@@ -1,0 +1,38 @@
+"""Aplica os seeds do banco como app_migrator (dono das tabelas). Idempotente.
+
+Uso:  DATABASE_URL_MIGRATOR=postgresql://app_migrator:...@localhost:5432/gabinete  python db/aplicar_seeds.py [--sintetico]
+
+--sintetico carrega dados 100% fictícios (0001_sintetico.sql). Só em desenvolvimento e teste; recusa rodar fora de dev.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+import psycopg
+
+SEEDS = Path(__file__).resolve().parent / "seeds"
+
+
+def main(argv: list[str]) -> int:
+    url = os.environ.get("DATABASE_URL_MIGRATOR", "").replace("postgresql+psycopg://", "postgresql://")
+    if not url:
+        print("Defina DATABASE_URL_MIGRATOR (papel app_migrator).", file=sys.stderr)
+        return 2
+    arquivos = ["0000_referencia.sql"]
+    if "--sintetico" in argv:
+        if os.environ.get("GABINETE_ENVIRONMENT", "dev") != "dev":
+            print("Seed sintético só roda com GABINETE_ENVIRONMENT=dev.", file=sys.stderr)
+            return 2
+        arquivos.append("0001_sintetico.sql")
+    with psycopg.connect(url, autocommit=True) as conn:
+        for nome in arquivos:
+            conn.execute((SEEDS / nome).read_text(encoding="utf-8"))  # type: ignore[arg-type]
+            print(f"seed aplicado: {nome}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

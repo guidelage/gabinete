@@ -1,0 +1,35 @@
+# Dex: provedor OIDC SOMENTE para desenvolvimento local. Não é o IdP de staging nem de produção.
+# Serve para exercitar o fluxo OIDC (code + PKCE) no BFF sem depender de conta externa.
+# Em staging/produção o IdP é gerenciado (Entra ID, sujeito ao spike de passkeys da S1). A interface é a mesma: OIDC.
+# Usuários e senha abaixo são públicos de propósito (senha: senha-dev-local). Nunca reutilize.
+issuer: http://localhost:5556/dex
+
+storage:
+  type: memory
+
+web:
+  http: 0.0.0.0:5556
+
+oauth2:
+  skipApprovalScreen: true
+  responseTypes: ["code"]
+  # Dex só emite PKCE se o cliente pedir; o BFF da S2 sempre pede (S256).
+
+enablePasswordDB: true
+
+staticClients:
+  - id: gabinete-bff
+    name: Gabinete (dev)
+    secret: dev-secret-nao-usar-fora-daqui
+    redirectURIs:
+      - http://localhost:8000/auth/callback
+
+staticPasswords:
+  - email: chefia@exemplo.invalid
+    username: chefia
+    userID: "dev-chefia"
+    hash: "$2a$10$XqzX9ynzZ0.qoK1m0uRvFetVDyH6sLIBUO9gD3LEhH.4SAn3eJAXC"
+  - email: assessor.fiscalizacao@exemplo.invalid
+    username: assessor
+    userID: "dev-assessor"
+    hash: "$2a$10$XqzX9ynzZ0.qoK1m0uRvFetVDyH6sLIBUO9gD3LEhH.4SAn3eJAXC"

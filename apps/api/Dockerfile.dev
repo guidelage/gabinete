@@ -1,0 +1,32 @@
+# Imagem de DESENVOLVIMENTO (inclui ferramentas de teste). A imagem de staging/produção é outra, sem dependências de dev.
+# Base e uv fixados por digest (consultados em 28/11/2026). Para atualizar, troque tag e digest juntos e rode os testes.
+FROM ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f AS uv
+
+FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+
+COPY --from=uv /uv /usr/local/bin/uv
+
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=0 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH"
+
+# Usuário sem privilégios (o código roda sem root).
+RUN useradd --system --uid 10001 --create-home --home-dir /home/app app \
+ && mkdir -p /opt/venv /app && chown -R app /opt/venv /app
+
+USER app
+WORKDIR /app/apps/api
+
+# Dependências primeiro (cache de camada): só pyproject e lockfile. --frozen = usa o uv.lock como está.
+COPY --chown=app apps/api/pyproject.toml apps/api/uv.lock ./
+RUN uv sync --frozen --no-install-project
+
+COPY --chown=app apps/api/src ./src
+COPY --chown=app apps/api/tests ./tests
+RUN uv sync --frozen
+
+EXPOSE 8000
+CMD ["uvicorn", "gabinete_api.main:app_padrao", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--reload", "--reload-dir", "/app/apps/api/src"]

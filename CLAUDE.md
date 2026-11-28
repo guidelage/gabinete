@@ -1,0 +1,40 @@
+\# CLAUDE.md — Projeto Gabinete (Onda 0)
+
+
+
+\## Contexto e Fonte de Verdade
+
+\- Monorepo privado do sistema do gabinete (ALERJ, legislatura 2027–2031).
+
+\- Fonte de verdade da arquitetura, cronograma e escopo: `03-onda-0-plataforma-gabinete.md` (versão 28/11/2026).
+
+\- Fonte de verdade do banco: `db/migrations/sql/0001\_base.sql`.
+
+
+
+\## Regras Inegociáveis
+
+1\. \*\*Segurança (OWASP ASVS 5.0.0 L2):\*\* Nenhum dado real de cidadão ou do gabinete em dev/staging. Portão de segurança não comprime.
+
+2\. \*\*Banco de Dados:\*\* PostgreSQL 18. Papéis de aplicação (`app\_api`, `app\_worker`, `app\_intake`, `app\_auditor`) nunca têm `SUPERUSER`, `BYPASSRLS` ou `CREATEROLE`. Toda escrita de auditoria passa por `auditoria.registrar()`. Leitura de contato passa por `atendimento.ver\_contato()`.
+
+3\. \*\*Stack travada:\*\* Python 3.14 (`uv`, `ruff`, `mypy`, `pytest`), FastAPI, SQLAlchemy, Alembic, `psycopg`, `httpx2` nos testes, Procrastinate, TypeScript 5.9.3 (NÃO subir para TS 7), Node 26 LTS.
+
+4\. \*\*Identidade:\*\* IdP gerenciado via OIDC padrão (Entra ID Free sujeito ao spike de 01/12; Dex `v2.46.1` apenas em dev local). Sem Keycloak no caminho crítico.
+
+5\. \*\*Supply Chain:\*\* Toda GitHub Action fixada por SHA completo e imagens Docker por digest. Nunca usar Trivy v0.69.4 ou imagens 0.69.5/0.69.6.
+
+6\. \*\*Escopo Onda 0:\*\* Sem IA, sem upload de arquivos, sem Instagram/WhatsApp/CRM na Onda 0. Trilha condicional (backfill RJ no `ctresb/leis` e coletor de proposições) só roda se a sexta anterior estiver em dia.
+
+7\. \*\*Jurídico/Legislativo:\*\* Não inventar artigos regimentais, prazos legais ou textos das 15 afirmações GIP. Art. 101 da CE-RJ está fora do sistema (ADI 4.700).
+
+
+
+\## Modo de Trabalho Comigo
+
+\- Trabalhe em fatias pequenas (1 tarefa focada por vez).
+
+\- Antes de grandes alterações ou novos arquivos, explique brevemente o plano e os trade-offs.
+
+\- Sempre rode os linters e testes afetados (`ruff`, `mypy`, `pytest`) e reporte exatamente o que foi testado e o que não foi.
+

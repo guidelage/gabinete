@@ -1,6 +1,7 @@
 """Aplica os seeds do banco como app_migrator (dono das tabelas). Idempotente.
 
-Uso:  DATABASE_URL_MIGRATOR=postgresql://app_migrator:...@localhost:5432/gabinete  python db/aplicar_seeds.py [--sintetico]
+Uso:
+    DATABASE_URL_MIGRATOR=postgresql://app_migrator:...@localhost:5432/gabinete python db/aplicar_seeds.py [--sintetico]
 
 --sintetico carrega dados 100% fictícios (0001_sintetico.sql). Só em desenvolvimento e teste; recusa rodar fora de dev.
 """
@@ -29,7 +30,7 @@ def main(argv: list[str]) -> int:
         arquivos.append("0001_sintetico.sql")
     with psycopg.connect(url, autocommit=True) as conn:
         for nome in arquivos:
-            conn.execute((SEEDS / nome).read_text(encoding="utf-8"))  # type: ignore[arg-type]
+            conn.execute((SEEDS / nome).read_text(encoding="utf-8"))
             print(f"seed aplicado: {nome}")
     return 0
 

@@ -1,0 +1,10 @@
+# Ruff para o Python de db/ (testes, seeds e migrations). Herda as regras e o tamanho de linha da API;
+# só muda o que é próprio daqui. Os testes de banco rodam com o ambiente de apps/api (uv run --project apps/api).
+extend = "../apps/api/pyproject.toml"
+
+# conftest e helpers são módulos locais dos testes (pytest.ini: pythonpath = .), não pacotes de terceiros.
+src = [".", "tests"]
+
+[lint.per-file-ignores]
+# pytest usa assert, como nos testes da API.
+"tests/**" = ["S101"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 
 import psycopg
@@ -12,7 +13,11 @@ from helpers import como, consulta, recusa, um
 IP = psycopg.errors.InsufficientPrivilege
 CV = psycopg.errors.CheckViolation
 
-HASH = "sha256('codigo-de-teste'::bytea)"
+# Hash do código de consulta (fictício). Vai sempre como parâmetro, nunca colado no texto do SQL.
+HASH = hashlib.sha256(b"codigo-de-teste").digest()
+NOVA_ENTRADA = (
+    "INSERT INTO atendimento.entrada (id, protocolo, codigo_consulta_hash, payload) VALUES (%s, %s, %s, %s::jsonb)"
+)
 
 
 def _entrada(db: psycopg.Connection, payload: str = '{"relato": "buraco na rua"}') -> tuple[str, str]:
@@ -20,10 +25,7 @@ def _entrada(db: psycopg.Connection, payload: str = '{"relato": "buraco na rua"}
     como(db, "app_intake")
     eid = str(uuid.uuid4())
     protocolo = um(db, "SELECT atendimento.novo_protocolo()")
-    db.execute(
-        f"INSERT INTO atendimento.entrada (id, protocolo, codigo_consulta_hash, payload) VALUES (%s, %s, {HASH}, %s::jsonb)",
-        (eid, protocolo, payload),
-    )
+    db.execute(NOVA_ENTRADA, (eid, protocolo, HASH, payload))
     return eid, protocolo
 
 
@@ -33,9 +35,9 @@ def _promover(db: psycopg.Connection, eid: str, protocolo: str) -> str:
     did = str(
         um(
             db,
-            f"""INSERT INTO atendimento.demanda (entrada_id, protocolo, codigo_consulta_hash, canal, relato)
-                VALUES (%s, %s, {HASH}, 'formulario', 'buraco na rua') RETURNING id""",
-            (eid, protocolo),
+            """INSERT INTO atendimento.demanda (entrada_id, protocolo, codigo_consulta_hash, canal, relato)
+               VALUES (%s, %s, %s, 'formulario', 'buraco na rua') RETURNING id""",
+            (eid, protocolo, HASH),
         )
     )
     db.execute(
@@ -62,20 +64,21 @@ def test_intake_nao_pode_forjar_status_nem_enviar_lixo(db: psycopg.Connection) -
     protocolo = um(db, "SELECT atendimento.novo_protocolo()")
     recusa(
         db,
-        f"INSERT INTO atendimento.entrada (id, protocolo, codigo_consulta_hash, payload, status) VALUES (%s, %s, {HASH}, '{{}}', 'promovida')",
-        (str(uuid.uuid4()), protocolo),
+        """INSERT INTO atendimento.entrada (id, protocolo, codigo_consulta_hash, payload, status)
+           VALUES (%s, %s, %s, '{}', 'promovida')""",
+        (str(uuid.uuid4()), protocolo, HASH),
         erro=IP,  # WITH CHECK da política de RLS
     )
     recusa(
         db,
-        f"INSERT INTO atendimento.entrada (id, protocolo, codigo_consulta_hash, payload) VALUES (%s, %s, {HASH}, %s::jsonb)",
-        (str(uuid.uuid4()), protocolo, '{"x": "' + "a" * 20000 + '"}'),
+        NOVA_ENTRADA,
+        (str(uuid.uuid4()), protocolo, HASH, '{"x": "' + "a" * 20000 + '"}'),
         erro=CV,
     )
     recusa(
         db,
-        f"INSERT INTO atendimento.entrada (id, protocolo, codigo_consulta_hash, payload) VALUES (%s, %s, {HASH}, '[1,2]')",
-        (str(uuid.uuid4()), protocolo),
+        NOVA_ENTRADA,
+        (str(uuid.uuid4()), protocolo, HASH, "[1,2]"),
         erro=CV,
     )
 
@@ -114,7 +117,10 @@ def test_ver_contato_funciona_para_atendimento_e_deixa_rastro(db: psycopg.Connec
     assert achou is True
     como(db, "app_auditor")
     rastro = consulta(
-        db, "SELECT acao, ator_id::text, detalhe ->> 'encontrado' FROM auditoria.evento WHERE acao = 'contato.ver' AND recurso_id = %s", (did,)
+        db,
+        "SELECT acao, ator_id::text, detalhe ->> 'encontrado' FROM auditoria.evento"
+        " WHERE acao = 'contato.ver' AND recurso_id = %s",
+        (did,),
     )
     assert rastro == [("contato.ver", ESTAGIARIA_ATEND, "true")]
 
@@ -138,9 +144,9 @@ def test_consulta_publica_por_protocolo_e_codigo(db: psycopg.Connection) -> None
     eid, protocolo = _entrada(db)
     _promover(db, eid, protocolo)
     como(db, "app_intake")
-    assert um(db, f"SELECT atendimento.consultar(%s, {HASH})", (protocolo,)) == "recebida"
+    assert um(db, "SELECT atendimento.consultar(%s, %s)", (protocolo, HASH)) == "recebida"
     assert um(db, "SELECT atendimento.consultar(%s, sha256('outro'::bytea))", (protocolo,)) is None
-    assert um(db, f"SELECT atendimento.consultar('0000-000000', {HASH})") is None
+    assert um(db, "SELECT atendimento.consultar('0000-000000', %s)", (HASH,)) is None
 
 
 def test_demanda_nao_nasce_de_entrada_duplicada(db: psycopg.Connection) -> None:
@@ -149,7 +155,8 @@ def test_demanda_nao_nasce_de_entrada_duplicada(db: psycopg.Connection) -> None:
     como(db, "app_worker")
     recusa(
         db,
-        f"INSERT INTO atendimento.demanda (entrada_id, protocolo, codigo_consulta_hash, canal, relato) VALUES (%s, 'x-1', {HASH}, 'formulario', 'r')",
-        (eid,),
+        """INSERT INTO atendimento.demanda (entrada_id, protocolo, codigo_consulta_hash, canal, relato)
+           VALUES (%s, 'x-1', %s, 'formulario', 'r')""",
+        (eid, HASH),
         erro=psycopg.errors.UniqueViolation,
     )

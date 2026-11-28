@@ -60,23 +60,14 @@ def test_compartilhamento_abre_leitura_sem_recursao_de_politica(db: psycopg.Conn
 
 
 def test_criar_card_exige_ser_da_area_e_assinar_com_o_proprio_id(db: psycopg.Connection) -> None:
-    cols = "(titulo, area_id, origem, rotina_descricao, criado_por)"
+    criar = (
+        "INSERT INTO mesa.tarefa (titulo, area_id, origem, rotina_descricao, criado_por)"
+        " VALUES ('x', %s, 'rotina', 'r', %s)"
+    )
     como(db, "app_api", ASSESSOR_FISC)
-    recusa(
-        db,
-        f"INSERT INTO mesa.tarefa {cols} VALUES ('x', %s, 'rotina', 'r', %s)",
-        (area(db, "atendimento"), ASSESSOR_FISC),
-        erro=IP,
-    )
-    recusa(
-        db,
-        f"INSERT INTO mesa.tarefa {cols} VALUES ('x', %s, 'rotina', 'r', %s)",
-        (area(db, "fiscalizacao"), COORD_ATEND),  # tentando criar "em nome de" outra pessoa
-        erro=IP,
-    )
-    db.execute(
-        f"INSERT INTO mesa.tarefa {cols} VALUES ('x', %s, 'rotina', 'r', %s)", (area(db, "fiscalizacao"), ASSESSOR_FISC)
-    )
+    recusa(db, criar, (area(db, "atendimento"), ASSESSOR_FISC), erro=IP)
+    recusa(db, criar, (area(db, "fiscalizacao"), COORD_ATEND), erro=IP)  # tentando criar "em nome de" outra pessoa
+    db.execute(criar, (area(db, "fiscalizacao"), ASSESSOR_FISC))
     assert um(db, "SELECT count(*) FROM mesa.tarefa") == 1
 
 
@@ -143,7 +134,7 @@ def test_checklist_de_pronto_precisa_estar_completo(db: psycopg.Connection) -> N
     tipo = str(
         um(
             db,
-            "UPDATE mesa.tipo_demanda SET checklist_pronto = '[\"fonte citada\", \"revisado\"]'::jsonb"
+            'UPDATE mesa.tipo_demanda SET checklist_pronto = \'["fonte citada", "revisado"]\'::jsonb'
             " WHERE nome = 'Análise de ato' RETURNING id",
         )
     )
@@ -153,7 +144,9 @@ def test_checklist_de_pronto_precisa_estar_completo(db: psycopg.Connection) -> N
     db.execute("UPDATE mesa.tarefa SET checklist_marcado = '[\"fonte citada\"]' WHERE id = %s", (t,))
     recusa(db, "UPDATE mesa.tarefa SET status = 'concluido' WHERE id = %s", (t,), erro=CV, contem="Checklist")
     db.execute(
-        "UPDATE mesa.tarefa SET checklist_marcado = '[\"fonte citada\", \"revisado\"]', status = 'concluido' WHERE id = %s", (t,)
+        "UPDATE mesa.tarefa SET checklist_marcado = '[\"fonte citada\", \"revisado\"]', status = 'concluido'"
+        " WHERE id = %s",
+        (t,),
     )
 
 
@@ -210,10 +203,14 @@ def test_movimento_grava_evento_do_card_e_auditoria_sozinho(db: psycopg.Connecti
     como(db, "app_api", COORD_ATEND)
     db.execute("SELECT set_config('app.motivo', 'começou', true)")
     db.execute("UPDATE mesa.tarefa SET status = 'em_andamento' WHERE id = %s", (t,))
-    eventos = consulta(db, "SELECT de, para, quem::text, motivo FROM mesa.evento_tarefa WHERE tarefa_id = %s ORDER BY id", (t,))
+    eventos = consulta(
+        db, "SELECT de, para, quem::text, motivo FROM mesa.evento_tarefa WHERE tarefa_id = %s ORDER BY id", (t,)
+    )
     assert eventos == [(None, "a_fazer", None, None), ("a_fazer", "em_andamento", COORD_ATEND, "começou")]
     como(db, "app_auditor")
-    acoes = consulta(db, "SELECT acao, detalhe ->> 'para' FROM auditoria.evento WHERE recurso_id = %s ORDER BY seq", (t,))
+    acoes = consulta(
+        db, "SELECT acao, detalhe ->> 'para' FROM auditoria.evento WHERE recurso_id = %s ORDER BY seq", (t,)
+    )
     assert acoes == [("tarefa.criar", "a_fazer"), ("tarefa.mover", "em_andamento")]
 
 
@@ -267,7 +264,9 @@ def test_wip_por_pessoa_conta_so_em_andamento(db: psycopg.Connection) -> None:
         tarefa(db, "atendimento", COORD_ATEND, status="em_andamento", responsavel_id=ESTAGIARIA_ATEND)
     tarefa(db, "atendimento", COORD_ATEND, status="a_fazer", responsavel_id=ESTAGIARIA_ATEND)
     como(db, "app_api", CHEFIA)
-    assert consulta(db, "SELECT em_andamento FROM mesa.v_wip_por_pessoa WHERE responsavel_id = %s", (ESTAGIARIA_ATEND,)) == [(3,)]
+    assert consulta(
+        db, "SELECT em_andamento FROM mesa.v_wip_por_pessoa WHERE responsavel_id = %s", (ESTAGIARIA_ATEND,)
+    ) == [(3,)]
 
 
 def test_catalogo_so_a_chefia_altera(db: psycopg.Connection) -> None:

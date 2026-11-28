@@ -17,12 +17,14 @@ dependencies = [
 [dependency-groups]
 dev = [
   "pytest==9.2.0",
-  "httpx2==2.16.2",  # exigido por starlette.testclient (2.16.0: 38 dias de publicada; pydantic/httpx2)
+  "httpx2==2.16.2",  # exigido por starlette.testclient (pydantic/httpx2); a idade mínima fica com o Dependabot
   "ruff==0.17.6",
   "mypy==2.4.1",
 ]
 
 [build-system]
+# O uv.lock não trava dependências de build: hatchling e as dependências dele vêm do PyPI no build, sem hash.
+# Este pin é o único controle (pendência no README).
 requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 

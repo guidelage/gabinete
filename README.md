@@ -27,7 +27,7 @@ SECURITY.md       como reportar falha, prazos de correção e regras de supply c
 - `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 63 testes de banco e os 9 da API contra um Postgres 18 com o mesmo digest do compose. Mudança só em Markdown, `docs/` ou `plano/` não roda.
 - `seguranca.yml`, em todo PR, push na `main` e toda segunda às 06:00: gitleaks no histórico inteiro, Semgrep (registry + `.semgrep/`), Trivy em `uv.lock`, `Dockerfile.dev` e na imagem da API, e o SBOM CycloneDX do Syft anexado como artefato (`sbom-cyclonedx`).
 - Actions fixadas por SHA de commit e scanners por digest. Para atualizar, troque SHA e comentário de versão juntos.
-- Dependabot, toda segunda às 06:00: um PR agrupado por ecossistema (Actions, imagens do `Dockerfile.dev`, `uv`), só com versões publicadas há 7 dias ou mais. Python fica na 3.14. Cada PR passa pelos dois workflows; nenhum é mergeado sozinho.
+- Dependabot, toda segunda às 06:00: um PR agrupado por ecossistema (Actions, imagens do `Dockerfile.dev`, `uv`), só com versões publicadas há 7 dias ou mais (exceto a imagem do `uv` no ghcr.io, que não informa data: ali a idade é conferida na revisão). Python fica na 3.14. Cada PR passa pelos dois workflows; nenhum é mergeado sozinho.
 
 ## Subir tudo com Docker (S1)
 
@@ -85,10 +85,10 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - Workflows do CI: `actionlint` (com shellcheck) sem erros. Os passos de `ci.yml` e os scanners de `seguranca.yml` rodaram localmente com as mesmas versões, imagens e digests, como usuário sem privilégio.
 - `ci.yml` e `seguranca.yml` verdes no próprio GitHub, no PR #2 e na `main` (`f1fa4b3`).
 - PR #3: `ruff` e `mypy --strict` limpos também em `db/` (testes, seeds e migrations), e os 63 testes de banco e os 9 da API verdes depois das correções.
+- `dependabot.yml` aceito pelo GitHub: os três ecossistemas rodaram e abriram os PRs #4 (`setup-uv` 10.4.0) e #5 (`httpx2` 2.16.2, `hatchling` 1.33.0), revisados (SHA da tag, hashes e attestations no PyPI) e mergeados. O cooldown funciona no Docker Hub e é pulado no ghcr.io.
 
 ## O que ainda NÃO foi validado
 
-- `dependabot.yml`: o GitHub só lê a configuração depois que ela chega na `main`. Conferir em *Insights → Dependency graph → Dependabot* se as três entradas aparecem sem erro e se o primeiro PR agrupado chega na segunda.
 - Fluxo OIDC de ponta a ponta (login no Dex): depende do BFF da S2.
 - Portabilidade para Azure Database for PostgreSQL (papéis, `CREATE ROLE`, `ALTER DEFAULT PRIVILEGES` e dono do banco) fica para a S6.
 
@@ -97,7 +97,9 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - **Dex sem healthcheck** no compose: aparece como "Up", não "healthy". Criar quando o BFF depender dele (S2).
 - **PKCE só com S256:** o discovery do Dex anuncia `plain` além de `S256`. O BFF da S2 sempre envia e exige `S256`; vale também restringir no IdP, se ele permitir.
 - O `Dockerfile.dev` atualiza a `libzstd1` à parte (CVE-2026-124851). Remover essa linha quando um digest novo da `python:3.14-slim` já trouxer a correção. O PR do Dependabot com o digest novo é a hora de conferir.
-- **Pins atualizados à mão** (o Dependabot não alcança): imagens do `infra/compose.yaml`, o Postgres do `ci.yml` (mesmo digest do compose, trocar os dois juntos) e as imagens dos scanners no `seguranca.yml`. E quando o Dependabot subir o `uv` no `Dockerfile.dev`, atualizar no mesmo PR a versão e o checksum do `setup-uv` no `ci.yml`.
+- **Pins atualizados à mão** (o Dependabot não alcança): imagens do `infra/compose.yaml`, o Postgres do `ci.yml` (mesmo digest do compose, trocar os dois juntos) e as imagens dos scanners no `seguranca.yml`. E quando o Dependabot subir o `uv` no `Dockerfile.dev`, atualizar no mesmo PR a versão e o checksum do `setup-uv` no `ci.yml`, e conferir a idade pela data da release em `astral-sh/uv` (o cooldown não vale no ghcr.io).
+- **Dependências de build sem trava:** o `uv.lock` não inclui o `hatchling` nem as dependências dele (`packaging`, `pathspec`, `pluggy`, `tomlkit`, `trove-classifiers`), que vêm do PyPI no build, sem hash. Só o pin do `hatchling` no `pyproject.toml` controla. Avaliar restringir as dependências de build do uv numa fatia própria.
+- **Proveniência da imagem do `uv`:** mais forte que a idade seria verificar a attestation de build (`gh attestation verify oci://ghcr.io/astral-sh/uv@sha256:...`). Candidato a passo do `seguranca.yml`.
 - **Alertas e atualizações de segurança do Dependabot** (*Settings → Advanced Security*): ligar no repositório. Sem isso, CVE nova espera o PR semanal e o cooldown.
 - O Semgrep não lê `apps/api/Dockerfile.dev` (só reconhece `Dockerfile` e `*.dockerfile`); o Trivy cobre esse arquivo.
 - O Trivy em `uv.lock` ignora as dependências de desenvolvimento; elas entram no scan da imagem dev, que as instala.

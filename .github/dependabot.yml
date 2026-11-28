@@ -35,6 +35,9 @@ updates:
       day: monday
       time: "06:00"
       timezone: America/Sao_Paulo
+    # O cooldown vale para o Docker Hub (python), que informa a data de publicação. No ghcr.io (imagem do uv) o
+    # Dependabot não tem essa data e pula o cooldown ("No verified registry publication date source for ghcr.io"):
+    # no PR do uv, a idade é conferida à mão pela data da release em github.com/astral-sh/uv.
     cooldown:
       default-days: 7
     ignore:

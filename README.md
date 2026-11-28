@@ -12,17 +12,22 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
   seeds/0000_referencia.sql        SLA e tipos de card (propostas internas, a calibrar)
   seeds/0001_sintetico.sql         usuários e ciclo FICTÍCIOS (só dev/teste)
   tests/                           63 testes de segurança e regras do banco
+  ruff.toml                        herda as regras do ruff da API
 apps/api/         FastAPI (/healthz, /readyz, cabeçalhos de segurança)
 docs/adr/         decisões de arquitetura (uma por arquivo)
 .github/workflows/ ci.yml (lint, tipos, testes no Postgres 18) e seguranca.yml (gitleaks, Semgrep, Trivy, SBOM)
+.github/dependabot.yml  PRs semanais de Actions, imagens do Dockerfile.dev e dependências Python
 .semgrep/         regras próprias do Semgrep (auditoria, contato de cidadão, papéis sem superpoderes)
+CODEOWNERS        quem revisa cada área
+SECURITY.md       como reportar falha, prazos de correção e regras de supply chain
 ```
 
 ## CI
 
-- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check`, `mypy --strict`, os 63 testes de banco e os 9 da API contra um Postgres 18 com o mesmo digest do compose. Mudança só em Markdown, `docs/` ou `plano/` não roda.
+- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 63 testes de banco e os 9 da API contra um Postgres 18 com o mesmo digest do compose. Mudança só em Markdown, `docs/` ou `plano/` não roda.
 - `seguranca.yml`, em todo PR, push na `main` e toda segunda às 06:00: gitleaks no histórico inteiro, Semgrep (registry + `.semgrep/`), Trivy em `uv.lock`, `Dockerfile.dev` e na imagem da API, e o SBOM CycloneDX do Syft anexado como artefato (`sbom-cyclonedx`).
 - Actions fixadas por SHA de commit e scanners por digest. Para atualizar, troque SHA e comentário de versão juntos.
+- Dependabot, toda segunda às 06:00: um PR agrupado por ecossistema (Actions, imagens do `Dockerfile.dev`, `uv`), só com versões publicadas há 7 dias ou mais. Python fica na 3.14. Cada PR passa pelos dois workflows; nenhum é mergeado sozinho.
 
 ## Subir tudo com Docker (S1)
 
@@ -40,8 +45,11 @@ Portas ficam em `127.0.0.1`. Para zerar o banco local: `docker compose -f infra/
 Precisa de Python 3.14 e [uv](https://docs.astral.sh/uv/).
 
 ```bash
-cd apps/api && uv sync --frozen
-uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
+(cd apps/api && uv sync --frozen)
+# lint e tipos de todo o repositório, na raiz (como o CI)
+uv run --project apps/api ruff check . && uv run --project apps/api ruff format --check .
+uv run --project apps/api mypy --strict --config-file apps/api/pyproject.toml $(git ls-files '*.py')
+(cd apps/api && uv run pytest)
 ```
 
 Testes de banco (precisam de um Postgres com um superusuário de teste; o banco `gabinete_test` é recriado a cada rodada):
@@ -75,10 +83,12 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - `docker compose up` em Windows 11 com Docker Desktop 4.100.1: `db` (PostgreSQL 18.7), `migrate`, `api` (`/healthz` e `/readyz` em 200) e `dex` (discovery OIDC em 200; precisou de `tmpfs` em `/tmp`, PR #1).
 - Migration 0001 e os 63 testes de banco verdes no **PostgreSQL 18.7**, inclusive num Postgres novo sem os scripts de `infra/db/init` (o conftest cria os papéis). Os 9 testes da API verdes, com o `/readyz` contra o banco real como `app_api`. `ruff` e `mypy --strict` limpos.
 - Workflows do CI: `actionlint` (com shellcheck) sem erros. Os passos de `ci.yml` e os scanners de `seguranca.yml` rodaram localmente com as mesmas versões, imagens e digests, como usuário sem privilégio.
+- `ci.yml` e `seguranca.yml` verdes no próprio GitHub, no PR #2 e na `main` (`f1fa4b3`).
+- PR #3: `ruff` e `mypy --strict` limpos também em `db/` (testes, seeds e migrations), e os 63 testes de banco e os 9 da API verdes depois das correções.
 
 ## O que ainda NÃO foi validado
 
-- Execução dos workflows no próprio GitHub: a primeira é a do PR que os introduziu.
+- `dependabot.yml`: o GitHub só lê a configuração depois que ela chega na `main`. Conferir em *Insights → Dependency graph → Dependabot* se as três entradas aparecem sem erro e se o primeiro PR agrupado chega na segunda.
 - Fluxo OIDC de ponta a ponta (login no Dex): depende do BFF da S2.
 - Portabilidade para Azure Database for PostgreSQL (papéis, `CREATE ROLE`, `ALTER DEFAULT PRIVILEGES` e dono do banco) fica para a S6.
 
@@ -86,9 +96,9 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 
 - **Dex sem healthcheck** no compose: aparece como "Up", não "healthy". Criar quando o BFF depender dele (S2).
 - **PKCE só com S256:** o discovery do Dex anuncia `plain` além de `S256`. O BFF da S2 sempre envia e exige `S256`; vale também restringir no IdP, se ele permitir.
-- **Atualização automática** de Actions, imagens e `uv.lock` por PR (Dependabot), como pede o plano.
-- O `Dockerfile.dev` atualiza a `libzstd1` à parte (CVE-2026-124851). Remover essa linha quando um digest novo da `python:3.14-slim` já trouxer a correção.
-- `ruff` e `mypy` ainda não cobrem o Python de `db/` (testes, `aplicar_seeds.py`, `migrations/env.py`).
+- O `Dockerfile.dev` atualiza a `libzstd1` à parte (CVE-2026-124851). Remover essa linha quando um digest novo da `python:3.14-slim` já trouxer a correção. O PR do Dependabot com o digest novo é a hora de conferir.
+- **Pins atualizados à mão** (o Dependabot não alcança): imagens do `infra/compose.yaml`, o Postgres do `ci.yml` (mesmo digest do compose, trocar os dois juntos) e as imagens dos scanners no `seguranca.yml`. E quando o Dependabot subir o `uv` no `Dockerfile.dev`, atualizar no mesmo PR a versão e o checksum do `setup-uv` no `ci.yml`.
+- **Alertas e atualizações de segurança do Dependabot** (*Settings → Advanced Security*): ligar no repositório. Sem isso, CVE nova espera o PR semanal e o cooldown.
 - O Semgrep não lê `apps/api/Dockerfile.dev` (só reconhece `Dockerfile` e `*.dockerfile`); o Trivy cobre esse arquivo.
 - O Trivy em `uv.lock` ignora as dependências de desenvolvimento; elas entram no scan da imagem dev, que as instala.
-- Proteção da `main` com checks obrigatórios: configurar no GitHub depois do primeiro CI verde. Atenção: com `paths-ignore`, um PR só de documentação não roda o `ci.yml`, então ele não pode ser check obrigatório sem ajuste.
+- Proteção da `main` com checks obrigatórios: o primeiro CI verde já saiu; falta configurar no GitHub. Atenção: com `paths-ignore`, um PR só de documentação não roda o `ci.yml`, então ele não pode ser check obrigatório sem ajuste. E "exigir revisão do `CODEOWNERS`" só faz sentido com um segundo revisor: com um só, trava os próprios PRs.

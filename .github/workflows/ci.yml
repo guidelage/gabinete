@@ -1,0 +1,96 @@
+# CI do monorepo (Onda 0): lint, tipos e testes contra PostgreSQL 18 real.
+#
+# Supply chain: toda Action fixada por SHA completo de commit (o comentário diz a versão) e toda imagem por digest.
+# SHAs e digests conferidos em 28/11/2026 na API do GitHub e nos registries. Para atualizar, troque SHA e comentário
+# juntos (nunca use tag: tag é móvel, e foi assim que o trivy-action foi comprometido em março/2026).
+#
+# Minutos do repositório privado: um job só, em sequência. Cada job é cobrado arredondado para cima e o preparo
+# (checkout, uv, dependências) custa mais que os testes. As checagens rodam todas mesmo se uma falhar, para um
+# único run mostrar todos os problemas.
+name: ci
+
+on:
+  # Mudança só de documentação não gasta minuto aqui (o seguranca.yml roda sempre: segredo também vaza em .md).
+  pull_request:
+    paths-ignore: ["**/*.md", "docs/**", "plano/**"]
+  push:
+    branches: [main]
+    paths-ignore: ["**/*.md", "docs/**", "plano/**"]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  qualidade-e-testes:
+    name: lint, tipos e testes (Postgres 18)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    services:
+      postgres:
+        # Mesmo digest do infra/compose.yaml (postgres:18).
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          # Container descartável do runner, sem dado nenhum. Não é segredo.
+          POSTGRES_PASSWORD: ci-somente-teste
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      # Superusuário só para os testes de banco (o conftest cria os papéis e recria o banco gabinete_test).
+      GABINETE_TEST_PG: host=localhost port=5432 user=postgres password=ci-somente-teste dbname=postgres
+      # Teste de integração da API: papel app_api (sem superpoderes) no banco que os testes de banco deixam pronto.
+      GABINETE_TEST_DATABASE_URL: postgresql://app_api:dev-api@localhost:5432/gabinete_test
+      # Sem banco é erro, não pulo: pular os testes daria um verde falso.
+      GABINETE_EXIGIR_BANCO: "1"
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          # Mesma versão do Dockerfile.dev; checksum oficial do uv-x86_64-unknown-linux-gnu.tar.gz da release 0.13.10.
+          version: "0.13.10"
+          checksum: bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+          python-version: "3.14"
+          enable-cache: true
+          cache-dependency-glob: apps/api/uv.lock
+
+      - name: dependências (falha se o uv.lock estiver desatualizado)
+        id: deps
+        run: uv sync --locked
+
+      - name: ruff check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: uv run --no-sync ruff check .
+
+      - name: ruff format --check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: uv run --no-sync ruff format --check .
+
+      - name: mypy --strict
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: uv run --no-sync mypy --strict
+
+      # Antes da API: estes testes criam o banco gabinete_test que o teste de integração da API usa.
+      - name: testes de banco (db/tests, Postgres 18)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        working-directory: db/tests
+        run: uv run --no-sync --project ../../apps/api pytest -ra
+
+      - name: testes da API (apps/api/tests, unitários e integração)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: uv run --no-sync pytest

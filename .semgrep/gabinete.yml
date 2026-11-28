@@ -1,0 +1,35 @@
+# Regras próprias do gabinete (Semgrep). Cada uma vem de uma regra inegociável do CLAUDE.md.
+# A migration (db/migrations) e os testes de banco mexem nessas tabelas de propósito; por isso as regras de tabela
+# valem só para o código da aplicação.
+rules:
+  - id: gabinete-auditoria-so-por-registrar
+    message: >-
+      Escrita direta em auditoria.evento. Toda escrita de auditoria passa por auditoria.registrar(), que encadeia o
+      hash e grava o ator a partir do usuário da transação.
+    severity: ERROR
+    languages: [python]
+    paths:
+      include: ["/apps/*/src/**", "/packages/**"]
+    pattern-regex: (?i)\b(insert\s+into|update|delete\s+from|truncate(\s+table)?|copy)\s+auditoria\.evento\b
+
+  - id: gabinete-contato-so-por-ver-contato
+    message: >-
+      Acesso direto a atendimento.contato. A leitura de contato de cidadão passa por atendimento.ver_contato(), que
+      confere a área e registra quem leu.
+    severity: ERROR
+    languages: [python]
+    paths:
+      include: ["/apps/*/src/**", "/packages/**"]
+    pattern-regex: (?i)\b(from|join)\s+atendimento\.contato\b
+
+  - id: gabinete-papel-sem-superpoderes
+    message: >-
+      Papel com superpoder. Nenhum papel recebe SUPERUSER nem BYPASSRLS, e os papéis de aplicação (app_api,
+      app_worker, app_intake, app_auditor) também não recebem CREATEROLE.
+    severity: ERROR
+    languages: [generic]
+    paths:
+      include: ["*.sql", "*.py"]
+    pattern-either:
+      - pattern-regex: (?i)\b(create|alter)\s+role\b[^;]*?\b(superuser|bypassrls)\b
+      - pattern-regex: (?i)\b(create|alter)\s+role\s+"?app_(api|worker|intake|auditor)\b[^;]*?\bcreaterole\b

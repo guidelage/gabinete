@@ -14,7 +14,15 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
   tests/                           63 testes de segurança e regras do banco
 apps/api/         FastAPI (/healthz, /readyz, cabeçalhos de segurança)
 docs/adr/         decisões de arquitetura (uma por arquivo)
+.github/workflows/ ci.yml (lint, tipos, testes no Postgres 18) e seguranca.yml (gitleaks, Semgrep, Trivy, SBOM)
+.semgrep/         regras próprias do Semgrep (auditoria, contato de cidadão, papéis sem superpoderes)
 ```
+
+## CI
+
+- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check`, `mypy --strict`, os 63 testes de banco e os 9 da API contra um Postgres 18 com o mesmo digest do compose. Mudança só em Markdown, `docs/` ou `plano/` não roda.
+- `seguranca.yml`, em todo PR, push na `main` e toda segunda às 06:00: gitleaks no histórico inteiro, Semgrep (registry + `.semgrep/`), Trivy em `uv.lock`, `Dockerfile.dev` e na imagem da API, e o SBOM CycloneDX do Syft anexado como artefato (`sbom-cyclonedx`).
+- Actions fixadas por SHA de commit e scanners por digest. Para atualizar, troque SHA e comentário de versão juntos.
 
 ## Subir tudo com Docker (S1)
 
@@ -43,6 +51,8 @@ export GABINETE_TEST_PG="host=localhost port=5432 user=postgres password=... dbn
 cd db/tests && uv run --project ../../apps/api pytest
 ```
 
+Sem `GABINETE_TEST_PG`, os testes de banco são pulados. Com `GABINETE_EXIGIR_BANCO=1`, que o CI define, a falta do banco vira erro: um pulo silencioso não pode passar por verde.
+
 Migrations à mão (a URL fica só na variável de ambiente, nunca no `alembic.ini`):
 
 ```bash
@@ -60,8 +70,25 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - **Nada sai para cidadão ou registro público sem aprovação humana** (status `em_revisao` obrigatório nos tipos que saem do gabinete).
 - **Separação institucional × eleitoral:** `mesa.tarefa.finalidade` só aceita `institucional`.
 
+## Validado em 28/11/2026
+
+- `docker compose up` em Windows 11 com Docker Desktop 4.100.1: `db` (PostgreSQL 18.7), `migrate`, `api` (`/healthz` e `/readyz` em 200) e `dex` (discovery OIDC em 200; precisou de `tmpfs` em `/tmp`, PR #1).
+- Migration 0001 e os 63 testes de banco verdes no **PostgreSQL 18.7**, inclusive num Postgres novo sem os scripts de `infra/db/init` (o conftest cria os papéis). Os 9 testes da API verdes, com o `/readyz` contra o banco real como `app_api`. `ruff` e `mypy --strict` limpos.
+- Workflows do CI: `actionlint` (com shellcheck) sem erros. Os passos de `ci.yml` e os scanners de `seguranca.yml` rodaram localmente com as mesmas versões, imagens e digests, como usuário sem privilégio.
+
 ## O que ainda NÃO foi validado
 
-- O Docker Compose e o Dex não foram executados no ambiente onde isto foi escrito (sem daemon Docker). Foram validados: YAML, digests das imagens, entrypoint/volume do Postgres 18 e do Dex lidos do registry.
-- A migration e os testes rodaram em **PostgreSQL 16.2**; o alvo é o 18. Rode a suíte no Postgres 18 do compose na S1.
+- Execução dos workflows no próprio GitHub: a primeira é a do PR que os introduziu.
+- Fluxo OIDC de ponta a ponta (login no Dex): depende do BFF da S2.
 - Portabilidade para Azure Database for PostgreSQL (papéis, `CREATE ROLE`, `ALTER DEFAULT PRIVILEGES` e dono do banco) fica para a S6.
+
+## Pendências conhecidas
+
+- **Dex sem healthcheck** no compose: aparece como "Up", não "healthy". Criar quando o BFF depender dele (S2).
+- **PKCE só com S256:** o discovery do Dex anuncia `plain` além de `S256`. O BFF da S2 sempre envia e exige `S256`; vale também restringir no IdP, se ele permitir.
+- **Atualização automática** de Actions, imagens e `uv.lock` por PR (Dependabot), como pede o plano.
+- O `Dockerfile.dev` atualiza a `libzstd1` à parte (CVE-2026-124851). Remover essa linha quando um digest novo da `python:3.14-slim` já trouxer a correção.
+- `ruff` e `mypy` ainda não cobrem o Python de `db/` (testes, `aplicar_seeds.py`, `migrations/env.py`).
+- O Semgrep não lê `apps/api/Dockerfile.dev` (só reconhece `Dockerfile` e `*.dockerfile`); o Trivy cobre esse arquivo.
+- O Trivy em `uv.lock` ignora as dependências de desenvolvimento; elas entram no scan da imagem dev, que as instala.
+- Proteção da `main` com checks obrigatórios: configurar no GitHub depois do primeiro CI verde. Atenção: com `paths-ignore`, um PR só de documentação não roda o `ci.yml`, então ele não pode ser check obrigatório sem ajuste.

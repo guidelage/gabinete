@@ -1,0 +1,122 @@
+# Scanners de segurança (Onda 0): gitleaks, Semgrep, Trivy (dependências, configuração e imagem) e SBOM do Syft.
+#
+# Supply chain: Actions por SHA completo de commit e scanners como imagens por digest (o digest é o checksum do
+# conteúdo: o Docker recusa a imagem se não bater). Versões do plano 03 (linha "Segurança no CI"), conferidas em
+# 28/11/2026. O Trivy fica em 0.76.2, posterior ao incidente de março/2026 (nunca v0.69.4 nem as imagens 0.69.5 e
+# 0.69.6). A assinatura cosign dessa imagem foi verificada na fixação: emitida pelo workflow de release do
+# aquasecurity/trivy em refs/tags/v0.76.2.
+#
+# Os scanners rodam em container com o usuário do runner, sem acesso ao socket do Docker. A imagem da API chega a eles
+# como arquivo .tar, e quem não precisa de rede roda com --network none.
+#
+# Minutos: um job só. Os passos rodam todos mesmo se um falhar, para um run mostrar todos os achados.
+name: seguranca
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Segunda, 06:00 em Brasília: CVE novo aparece sem nenhuma mudança no código.
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GITLEAKS_IMG: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  SEMGREP_IMG: docker.io/semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
+  TRIVY_IMG: ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+  SYFT_IMG: ghcr.io/anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a
+
+jobs:
+  scanners:
+    name: gitleaks, Semgrep, Trivy e SBOM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # o gitleaks lê o histórico inteiro, não só o último commit
+          persist-credentials: false
+
+      - name: preparar pastas (criadas pelo usuário do runner, não pelo root do Docker)
+        # A imagem do Syft é distroless, sem /tmp gravável: ele usa syft-tmp para abrir o .tar da imagem.
+        run: mkdir -p relatorios "$RUNNER_TEMP/trivy-cache" "$RUNNER_TEMP/syft-tmp"
+
+      - name: gitleaks (segredos em todo o histórico)
+        run: >-
+          docker run --rm --network none --user "$(id -u):$(id -g)"
+          -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo
+          -v "$GITHUB_WORKSPACE:/repo" -w /repo "$GITLEAKS_IMG"
+          git --redact --no-banner --exit-code 1
+          --report-format sarif --report-path relatorios/gitleaks.sarif .
+
+      - name: Semgrep (regras do registry e regras próprias em .semgrep/)
+        if: ${{ !cancelled() }}
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp
+          -v "$GITHUB_WORKSPACE:/src" -w /src "$SEMGREP_IMG"
+          semgrep scan --metrics=off --disable-version-check --error
+          --config p/python --config p/dockerfile --config p/github-actions
+          --config .semgrep/gabinete.yml
+          --sarif-output=relatorios/semgrep.sarif
+
+      - name: Trivy em dependências (uv.lock) e configuração (Dockerfile)
+        if: ${{ !cancelled() }}
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)"
+          -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/trivy-cache:/cache" "$TRIVY_IMG"
+          fs --cache-dir /cache --no-progress --scanners vuln,misconfig
+          --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /src
+
+      - name: construir a imagem da API (Dockerfile.dev) e exportar como .tar
+        id: build
+        if: ${{ !cancelled() }}
+        run: |
+          docker build -f apps/api/Dockerfile.dev -t gabinete-api-dev:ci .
+          docker save gabinete-api-dev:ci -o "$RUNNER_TEMP/imagem.tar"
+
+      - name: Trivy na imagem da API
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)"
+          -v "$RUNNER_TEMP/imagem.tar:/in/imagem.tar:ro" -v "$RUNNER_TEMP/trivy-cache:/cache" "$TRIVY_IMG"
+          image --input /in/imagem.tar --cache-dir /cache --no-progress --scanners vuln
+          --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+
+      - name: Syft (SBOM CycloneDX da imagem da API)
+        id: sbom
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: >-
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e SYFT_CHECK_FOR_APP_UPDATE=false
+          -e HOME=/tmp -v "$RUNNER_TEMP/syft-tmp:/tmp"
+          -v "$RUNNER_TEMP/imagem.tar:/in/imagem.tar:ro" -v "$GITHUB_WORKSPACE/relatorios:/out" "$SYFT_IMG"
+          scan docker-archive:/in/imagem.tar -o cyclonedx-json=/out/sbom-imagem.cdx.json
+
+      - name: anexar SBOM ao build
+        if: ${{ !cancelled() && steps.sbom.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-cyclonedx
+          path: relatorios/sbom-imagem.cdx.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: anexar relatórios SARIF (gitleaks e Semgrep)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: relatorios-seguranca
+          path: relatorios/*.sarif
+          if-no-files-found: warn
+          retention-days: 30

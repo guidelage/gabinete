@@ -2,7 +2,8 @@
 
 Precisam de um Postgres com um superusuário de teste. Defina GABINETE_TEST_PG com uma conninfo libpq, por exemplo:
     GABINETE_TEST_PG="host=localhost port=5432 user=postgres password=... dbname=postgres"
-Sem a variável, os testes de banco são pulados (e dizem por quê).
+Sem a variável, os testes de banco são pulados (e dizem por quê). Com GABINETE_EXIGIR_BANCO=1 (o CI define), a falta da
+variável é erro: pular os 63 testes não pode virar um verde falso.
 
 Cada teste usa UMA conexão de superusuário e troca de papel com SET ROLE (como app_api, app_worker...), então o RLS e os
 GRANTs valem como no app. Tudo roda em transação e termina em ROLLBACK: um teste não enxerga o dado do outro.
@@ -25,6 +26,7 @@ from sqlalchemy.engine import URL
 RAIZ = Path(__file__).resolve().parents[2]
 DB = "gabinete_test"
 PG = os.environ.get("GABINETE_TEST_PG")
+EXIGIR_BANCO = os.environ.get("GABINETE_EXIGIR_BANCO") == "1"
 
 # IDs fixos do seed sintético (db/seeds/0001_sintetico.sql)
 DEPUTADO = "00000000-0000-4000-8000-000000000001"
@@ -63,6 +65,8 @@ def _url_migrator() -> str:
 @pytest.fixture(scope="session")
 def banco() -> Iterator[None]:
     if not PG:
+        if EXIGIR_BANCO:
+            pytest.fail("GABINETE_TEST_PG não definida, mas GABINETE_EXIGIR_BANCO=1")
         pytest.skip("GABINETE_TEST_PG não definida: testes de banco pulados")
     with psycopg.connect(**_kw(dbname="postgres"), autocommit=True) as adm:
         existe = adm.execute("SELECT 1 FROM pg_roles WHERE rolname = 'app_migrator'").fetchone()

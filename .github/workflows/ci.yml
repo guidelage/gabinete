@@ -67,6 +67,9 @@ jobs:
           # O Dependabot sobe o uv só no Dockerfile.dev: no PR dele, atualize aqui versão e checksum juntos.
           version: "0.13.10"
           checksum: bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+          # Segunda camada: sem o checksum acima (ou um embutido na action), falha em vez de aceitar o do manifesto,
+          # que vem da mesma infraestrutura que o binário.
+          require-checksums: true
           python-version: "3.14"
           enable-cache: true
           cache-dependency-glob: apps/api/uv.lock

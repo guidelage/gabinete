@@ -32,7 +32,8 @@ jobs:
       contents: read
     services:
       postgres:
-        # Mesmo digest do infra/compose.yaml (postgres:18).
+        # Mesmo digest do infra/compose.yaml (postgres:18). Atualização manual, nos dois arquivos juntos:
+        # o Dependabot (.github/dependabot.yml) não cuida do compose nem de imagens dentro dos workflows.
         image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           # Container descartável do runner, sem dado nenhum. Não é segredo.
@@ -63,6 +64,7 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           # Mesma versão do Dockerfile.dev; checksum oficial do uv-x86_64-unknown-linux-gnu.tar.gz da release 0.13.10.
+          # O Dependabot sobe o uv só no Dockerfile.dev: no PR dele, atualize aqui versão e checksum juntos.
           version: "0.13.10"
           checksum: bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
           python-version: "3.14"
@@ -73,17 +75,25 @@ jobs:
         id: deps
         run: uv sync --locked
 
-      - name: ruff check
+      # Lint e tipos rodam na RAIZ, sobre todo o Python do repositório: código novo fora de apps/api e db/ não escapa.
+      # O ruff usa a config mais próxima de cada arquivo (apps/api/pyproject.toml, db/ruff.toml).
+      - name: ruff check (repositório inteiro)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: uv run --no-sync ruff check .
+        working-directory: .
+        run: uv run --no-sync --project apps/api ruff check .
 
-      - name: ruff format --check
+      - name: ruff format --check (repositório inteiro)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: uv run --no-sync ruff format --check .
+        working-directory: .
+        run: uv run --no-sync --project apps/api ruff format --check .
 
-      - name: mypy --strict
+      # mypy recebe cada .py versionado (git ls-files), com a config estrita da API.
+      - name: mypy --strict (todo .py versionado)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: uv run --no-sync mypy --strict
+        working-directory: .
+        run: |
+          mapfile -t arquivos < <(git ls-files '*.py')
+          uv run --no-sync --project apps/api mypy --strict --config-file apps/api/pyproject.toml "${arquivos[@]}"
 
       # Antes da API: estes testes criam o banco gabinete_test que o teste de integração da API usa.
       - name: testes de banco (db/tests, Postgres 18)

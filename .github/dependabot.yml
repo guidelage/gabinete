@@ -1,0 +1,65 @@
+# Atualização automática por PR (plano, "CI e ambientes": Actions e imagens fixadas por SHA ou digest, atualizações
+# por PR automático). Cada PR passa pelo ci.yml e pelo seguranca.yml como qualquer outro; nada é mergeado sozinho.
+#
+# Minutos do repositório privado: um PR agrupado por ecossistema por semana (major de Python sai em PR próprio).
+# Cooldown de 7 dias: a versão precisa ter uma semana de publicada antes de virar PR, porque release comprometida
+# costuma ser descoberta e retirada nesse intervalo (caso Trivy, março/2026). Isso não atrasa as atualizações de
+# SEGURANÇA, que não seguem o cooldown (e dependem dos alertas do Dependabot ligados no repositório).
+#
+# O que fica de fora e é atualizado à mão: imagens do infra/compose.yaml, a imagem do Postgres no ci.yml (mesmo
+# digest do compose) e as imagens dos scanners no seguranca.yml.
+version: 2
+
+updates:
+  # Actions dos workflows. O Dependabot mantém o pin por SHA e reescreve o comentário "# vX.Y.Z".
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Sao_Paulo
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci(deps)
+
+  # Imagens do apps/api/Dockerfile.dev (python:3.14-slim e uv), com tag e digest.
+  - package-ecosystem: docker
+    directory: /apps/api
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Sao_Paulo
+    cooldown:
+      default-days: 7
+    ignore:
+      # Stack travada em Python 3.14 (CLAUDE.md): só novos digests da 3.14-slim, nunca 3.15+.
+      - dependency-name: python
+        versions: [">= 3.15"]
+    groups:
+      imagens:
+        patterns: ["*"]
+    commit-message:
+      prefix: chore(deps)
+
+  # Dependências Python da API (pyproject.toml e uv.lock).
+  - package-ecosystem: uv
+    directory: /apps/api
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Sao_Paulo
+    cooldown:
+      default-days: 7
+    groups:
+      python-minor-e-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore(deps)

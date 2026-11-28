@@ -1,0 +1,15 @@
+# Quem revisa o quê. Num PR, vale a ÚLTIMA regra que casar com o arquivo.
+# Hoje há um responsável só. As linhas abaixo da padrão marcam o que é sensível para a segurança: quando o revisor
+# independente do portão (plano, S4/S7) entrar, basta acrescentá-lo nessas linhas.
+#
+# Só vira revisão OBRIGATÓRIA com a proteção da main ("Require review from Code Owners"). Com um responsável só, isso
+# trava os próprios PRs (o autor não aprova o que abriu); por ora o arquivo só pede a revisão.
+
+*                   @guidelage
+
+/.github/           @guidelage
+/.semgrep/          @guidelage
+/db/                @guidelage
+/infra/             @guidelage
+/CODEOWNERS         @guidelage
+/SECURITY.md        @guidelage

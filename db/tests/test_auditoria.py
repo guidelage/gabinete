@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+
 import psycopg
 
 from conftest import ASSESSOR_FISC, AUDITOR
@@ -20,7 +22,7 @@ def test_cadeia_fecha_e_cada_evento_aponta_para_o_anterior(db: psycopg.Connectio
     ok, invalido, total = consulta(db, "SELECT * FROM auditoria.verificar_cadeia()")[0]
     assert ok is True and invalido is None and total >= 3
     linhas = consulta(db, "SELECT seq, hash_anterior, hash FROM auditoria.evento ORDER BY seq")
-    for (s1, _, h1), (s2, ant2, _) in zip(linhas, linhas[1:], strict=False):
+    for (s1, _, h1), (s2, ant2, _) in itertools.pairwise(linhas):
         assert s2 == s1 + 1 and ant2 == h1
 
 
@@ -77,7 +79,8 @@ def test_adulteracao_com_gatilho_desligado_e_detectada(db: psycopg.Connection) -
     como(db, "postgres")
     db.execute("ALTER TABLE auditoria.evento DISABLE TRIGGER evento_imutavel")
     db.execute(
-        "UPDATE auditoria.evento SET detalhe = '{\"alterado\": true}' WHERE seq = (SELECT max(seq) - 1 FROM auditoria.evento)"
+        "UPDATE auditoria.evento SET detalhe = '{\"alterado\": true}'"
+        " WHERE seq = (SELECT max(seq) - 1 FROM auditoria.evento)"
     )
     ok, invalido, _ = consulta(db, "SELECT * FROM auditoria.verificar_cadeia()")[0]
     assert ok is False and invalido is not None

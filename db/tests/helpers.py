@@ -1,40 +1,40 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Any
 
 import psycopg
 import pytest
+from psycopg import sql
+from psycopg.abc import Params, QueryNoTemplate
 
 
 def como(conn: psycopg.Connection, papel: str, usuario: str | None = None) -> None:
     """Passa a agir como o papel de banco e (opcionalmente) como o usuário da sessão, como o BFF faria."""
     conn.execute("RESET ROLE")
-    conn.execute(f"SET ROLE {papel}")  # papel vem de constante do teste, nunca de entrada externa
+    conn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(papel)))
     conn.execute("SELECT set_config('app.usuario_id', %s, true)", (usuario or "",))
 
 
-def consulta(conn: psycopg.Connection, sql: str, params: Sequence[Any] | None = None) -> list[tuple[Any, ...]]:
-    return conn.execute(sql, params).fetchall()  # type: ignore[arg-type]
+def consulta(conn: psycopg.Connection, comando: QueryNoTemplate, params: Params | None = None) -> list[tuple[Any, ...]]:
+    return conn.execute(comando, params).fetchall()
 
 
-def um(conn: psycopg.Connection, sql: str, params: Sequence[Any] | None = None) -> Any:
-    linha = conn.execute(sql, params).fetchone()  # type: ignore[arg-type]
+def um(conn: psycopg.Connection, comando: QueryNoTemplate, params: Params | None = None) -> Any:
+    linha = conn.execute(comando, params).fetchone()
     assert linha is not None
     return linha[0]
 
 
 def recusa(
     conn: psycopg.Connection,
-    sql: str,
-    params: Sequence[Any] | None = None,
+    comando: QueryNoTemplate,
+    params: Params | None = None,
     erro: type[psycopg.Error] = psycopg.Error,
     contem: str | None = None,
 ) -> psycopg.Error:
     """Espera que o comando falhe, sem derrubar a transação do teste (usa SAVEPOINT)."""
-    with pytest.raises(erro) as info:
-        with conn.transaction():
-            conn.execute(sql, params)  # type: ignore[arg-type]
+    with pytest.raises(erro) as info, conn.transaction():
+        conn.execute(comando, params)
     if contem:
         assert contem.lower() in str(info.value).lower()
     return info.value
@@ -68,9 +68,12 @@ def tarefa(conn: psycopg.Connection, area_codigo: str, criado_por: str, **campos
         "criado_por": criado_por,
     }
     dados.update(campos)
-    colunas = ", ".join(dados)
-    marcas = ", ".join(["%s"] * len(dados))
-    tid = str(um(conn, f"INSERT INTO mesa.tarefa ({colunas}) VALUES ({marcas}) RETURNING id", list(dados.values())))
+    # Nomes de coluna entram como identificadores escapados, e valores só como parâmetros: nada de f-string em SQL.
+    comando = sql.SQL("INSERT INTO mesa.tarefa ({}) VALUES ({}) RETURNING id").format(
+        sql.SQL(", ").join(map(sql.Identifier, dados)),
+        sql.SQL(", ").join(sql.Placeholder() * len(dados)),
+    )
+    tid = str(um(conn, comando, list(dados.values())))
     for passo in _CAMINHO.get(status_final, []):
         conn.execute("UPDATE mesa.tarefa SET status = %s WHERE id = %s", (passo, tid))
     return tid

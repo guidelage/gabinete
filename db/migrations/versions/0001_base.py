@@ -29,7 +29,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Só para desenvolvimento local. Apagar o esquema de auditoria destrói a trilha: em staging/produção, restaure o backup.
+    # Só para desenvolvimento local. Apagar o esquema de auditoria destrói a trilha:
+    # em staging/produção, restaure o backup.
     if os.environ.get("ALLOW_DESTRUCTIVE_DOWNGRADE") != "1":
         raise RuntimeError("Downgrade apaga tudo. Para desenvolvimento local, defina ALLOW_DESTRUCTIVE_DOWNGRADE=1.")
     for schema in _SCHEMAS:

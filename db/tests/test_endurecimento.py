@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import psycopg
 import pytest
+from psycopg import sql
 
 from helpers import consulta, um
 
@@ -25,7 +26,7 @@ def test_papeis_da_aplicacao_sem_superpoderes(db: psycopg.Connection) -> None:
     linhas = consulta(
         db,
         "SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname = ANY(%s)",
-        (list(APP) + ["app_migrator"],),
+        ([*APP, "app_migrator"],),
     )
     assert len(linhas) == 5
     for nome, superuser, bypass, createrole, createdb in linhas:
@@ -63,7 +64,8 @@ def test_public_nao_tem_privilegio_em_nada(db: psycopg.Connection) -> None:
         """SELECT n.nspname || '.' || c.relname
              FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname = ANY(%s) AND c.relkind IN ('r', 'v', 'S', 'p')
-              AND EXISTS (SELECT 1 FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a WHERE a.grantee = 0)""",
+              AND EXISTS (SELECT 1 FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+                           WHERE a.grantee = 0)""",
         (list(SCHEMAS),),
     )
     assert tabelas == []
@@ -72,7 +74,8 @@ def test_public_nao_tem_privilegio_em_nada(db: psycopg.Connection) -> None:
         """SELECT n.nspname || '.' || p.proname
              FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
             WHERE n.nspname = ANY(%s)
-              AND EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.grantee = 0)""",
+              AND EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                           WHERE a.grantee = 0)""",
         (list(SCHEMAS),),
     )
     assert funcoes == [], "função com EXECUTE para PUBLIC"
@@ -80,7 +83,8 @@ def test_public_nao_tem_privilegio_em_nada(db: psycopg.Connection) -> None:
         db,
         """SELECT n.nspname FROM pg_namespace n
             WHERE n.nspname = ANY(%s)
-              AND EXISTS (SELECT 1 FROM aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a WHERE a.grantee = 0)""",
+              AND EXISTS (SELECT 1 FROM aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
+                           WHERE a.grantee = 0)""",
         (list(SCHEMAS),),
     )
     assert esquemas == []
@@ -111,6 +115,13 @@ def test_intake_so_enxerga_o_que_precisa(db: psycopg.Connection) -> None:
     from helpers import como, recusa
 
     como(db, "app_intake")
-    for tabela in ("core.usuario", "gip.bandeira", "mesa.tarefa", "atendimento.demanda", "atendimento.contato"):
-        recusa(db, f"SELECT 1 FROM {tabela}", erro=psycopg.errors.InsufficientPrivilege)
+    for schema, tabela in (
+        ("core", "usuario"),
+        ("gip", "bandeira"),
+        ("mesa", "tarefa"),
+        ("atendimento", "demanda"),
+        ("atendimento", "contato"),
+    ):
+        comando = sql.SQL("SELECT 1 FROM {}").format(sql.Identifier(schema, tabela))
+        recusa(db, comando, erro=psycopg.errors.InsufficientPrivilege)
     recusa(db, "SELECT 1 FROM atendimento.entrada", erro=psycopg.errors.InsufficientPrivilege)

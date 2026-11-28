@@ -26,7 +26,10 @@ CV = psycopg.errors.CheckViolation
 # ------------------------------------------------------------------ GIP: pauta e bandeira
 def test_pauta_sem_bandeira_exige_excecao_justificada_e_aprovada(db: psycopg.Connection) -> None:
     como(db, "app_migrator")
-    ins = "INSERT INTO gip.pauta (objeto, criado_por, bandeira_id, motivo_excecao, aprovado_por, aprovado_em) VALUES ('p', %s, %s, %s, %s, %s)"
+    ins = (
+        "INSERT INTO gip.pauta (objeto, criado_por, bandeira_id, motivo_excecao, aprovado_por, aprovado_em)"
+        " VALUES ('p', %s, %s, %s, %s, %s)"
+    )
     recusa(db, ins, (CHEFIA, None, None, None, None), erro=CV)  # sem bandeira e sem exceção
     recusa(db, ins, (CHEFIA, None, "urgência", None, None), erro=CV)  # exceção sem aprovação
     recusa(db, ins, (CHEFIA, None, None, CHEFIA, "2027-02-02"), erro=CV)  # aprovação sem motivo
@@ -38,14 +41,24 @@ def test_pauta_sem_bandeira_exige_excecao_justificada_e_aprovada(db: psycopg.Con
 def test_alerta_de_mais_de_tres_bandeiras_ativas(db: psycopg.Connection) -> None:
     como(db, "app_migrator")
     for i in range(3, 6):
-        db.execute("INSERT INTO gip.bandeira (ciclo_id, nome, ordem, criado_por) VALUES (%s, %s, %s, %s)", (CICLO, f"B{i}", i, CHEFIA))
+        db.execute(
+            "INSERT INTO gip.bandeira (ciclo_id, nome, ordem, criado_por) VALUES (%s, %s, %s, %s)",
+            (CICLO, f"B{i}", i, CHEFIA),
+        )
     como(db, "app_api", CHEFIA)
-    assert consulta(db, "SELECT ativas, excede_limite FROM gip.v_bandeiras_por_ciclo WHERE ciclo_id = %s", (CICLO,)) == [(5, True)]
+    assert consulta(
+        db, "SELECT ativas, excede_limite FROM gip.v_bandeiras_por_ciclo WHERE ciclo_id = %s", (CICLO,)
+    ) == [(5, True)]
 
 
 def test_gip_so_chefia_define_bandeira_e_assessor_propoe_pauta(db: psycopg.Connection) -> None:
     como(db, "app_api", ASSESSOR_FISC)
-    recusa(db, "INSERT INTO gip.bandeira (ciclo_id, nome, ordem, criado_por) VALUES (%s, 'x', 9, %s)", (CICLO, ASSESSOR_FISC), erro=IP)
+    recusa(
+        db,
+        "INSERT INTO gip.bandeira (ciclo_id, nome, ordem, criado_por) VALUES (%s, 'x', 9, %s)",
+        (CICLO, ASSESSOR_FISC),
+        erro=IP,
+    )
     ins = "INSERT INTO gip.pauta (objeto, bandeira_id, status, criado_por) VALUES ('p', %s, %s, %s)"
     recusa(db, ins, (BANDEIRA_A, "aprovada", ASSESSOR_FISC), erro=IP)  # propõe, não aprova
     db.execute(ins, (BANDEIRA_A, "proposta", ASSESSOR_FISC))
@@ -58,32 +71,54 @@ def test_gip_so_chefia_define_bandeira_e_assessor_propoe_pauta(db: psycopg.Conne
 def _cartao_concluido(db: psycopg.Connection, area: str, ator: str, tamanho: str, data: str, **extra: object) -> str:
     t = tarefa(db, area, ator, tamanho=tamanho, status="em_andamento", **extra)
     db.execute("UPDATE mesa.tarefa SET status = 'concluido' WHERE id = %s", (t,))
-    db.execute("UPDATE mesa.tarefa SET concluido_em = %s::timestamptz WHERE id = %s", (data, t))  # dono retroage no teste
+    # o dono das tabelas retroage a data no teste
+    db.execute("UPDATE mesa.tarefa SET concluido_em = %s::timestamptz WHERE id = %s", (data, t))
     return t
 
 
 def test_esforco_guarda_as_duas_contas_do_denominador(db: psycopg.Connection) -> None:
     como(db, "app_migrator")
-    pauta = str(um(db, "INSERT INTO gip.pauta (objeto, bandeira_id, criado_por) VALUES ('p', %s, %s) RETURNING id", (BANDEIRA_A, CHEFIA)))
+    pauta = str(
+        um(
+            db,
+            "INSERT INTO gip.pauta (objeto, bandeira_id, criado_por) VALUES ('p', %s, %s) RETURNING id",
+            (BANDEIRA_A, CHEFIA),
+        )
+    )
     ini = str(
         um(
             db,
-            "INSERT INTO gip.iniciativa (pauta_id, titulo, perfil, criado_por) VALUES (%s, 'i', 'fiscalizar', %s) RETURNING id",
+            "INSERT INTO gip.iniciativa (pauta_id, titulo, perfil, criado_por)"
+            " VALUES (%s, 'i', 'fiscalizar', %s) RETURNING id",
             (pauta, CHEFIA),
         )
     )
     # 8 pontos na bandeira A; rotina administrativa de 3 pontos; rotina comum de 1 ponto (sem bandeira)
-    _cartao_concluido(db, "fiscalizacao", ASSESSOR_FISC, "G", "2027-03-10T12:00:00-03", origem="iniciativa", iniciativa_id=ini, rotina_descricao=None)
+    _cartao_concluido(
+        db,
+        "fiscalizacao",
+        ASSESSOR_FISC,
+        "G",
+        "2027-03-10T12:00:00-03",
+        origem="iniciativa",
+        iniciativa_id=ini,
+        rotina_descricao=None,
+    )
     _cartao_concluido(db, "administrativo", CHEFIA, "M", "2027-03-11T12:00:00-03", rotina_administrativa=True)
     _cartao_concluido(db, "comunicacao", CHEFIA, "P", "2027-03-12T12:00:00-03")
     como(db, "app_api", CHEFIA)
     linha = consulta(
         db,
-        "SELECT pontos, den_principal, den_total, pct_principal, pct_total FROM gip.v_esforco_bandeira WHERE bandeira_id = %s",
+        "SELECT pontos, den_principal, den_total, pct_principal, pct_total"
+        " FROM gip.v_esforco_bandeira WHERE bandeira_id = %s",
         (BANDEIRA_A,),
     )[0]
     assert linha == (8, 9, 12, Decimal("88.9"), Decimal("66.7"))
-    ciclo = consulta(db, "SELECT pontos_bandeiras_ativas, pct_principal, pct_total FROM gip.v_esforco_ciclo WHERE ciclo_id = %s", (CICLO,))[0]
+    ciclo = consulta(
+        db,
+        "SELECT pontos_bandeiras_ativas, pct_principal, pct_total FROM gip.v_esforco_ciclo WHERE ciclo_id = %s",
+        (CICLO,),
+    )[0]
     assert ciclo == (8, Decimal("88.9"), Decimal("66.7"))
     # A bandeira B não recebeu esforço: não aparece, em vez de aparecer com zero inventado.
     assert consulta(db, "SELECT 1 FROM gip.v_esforco_bandeira WHERE bandeira_id = %s", (BANDEIRA_B,)) == []
@@ -99,7 +134,9 @@ def test_data_de_conclusao_e_sempre_o_relogio_do_banco(db: psycopg.Connection) -
 # ------------------------------------------------------------------ GIP: autoavaliação
 def _autoavaliacao(db: psycopg.Connection, participantes: list[str], respostas: int) -> str:
     como(db, "app_api", CHEFIA)
-    aid = str(um(db, "INSERT INTO gip.autoavaliacao (ciclo_id, criado_por) VALUES (%s, %s) RETURNING id", (CICLO, CHEFIA)))
+    aid = str(
+        um(db, "INSERT INTO gip.autoavaliacao (ciclo_id, criado_por) VALUES (%s, %s) RETURNING id", (CICLO, CHEFIA))
+    )
     for p in participantes:
         db.execute("INSERT INTO gip.autoavaliacao_participante VALUES (%s, %s)", (aid, p))
     for item in range(1, respostas + 1):
@@ -109,7 +146,13 @@ def _autoavaliacao(db: psycopg.Connection, participantes: list[str], respostas: 
 
 def test_autoavaliacao_exige_dois_participantes_e_quinze_itens(db: psycopg.Connection) -> None:
     aid = _autoavaliacao(db, [CHEFIA], 15)
-    recusa(db, "UPDATE gip.autoavaliacao SET finalizada_em = now() WHERE id = %s", (aid,), erro=CV, contem="2 participantes")
+    recusa(
+        db,
+        "UPDATE gip.autoavaliacao SET finalizada_em = now() WHERE id = %s",
+        (aid,),
+        erro=CV,
+        contem="2 participantes",
+    )
     db.execute("INSERT INTO gip.autoavaliacao_participante VALUES (%s, %s)", (aid, COORD_ATEND))
     db.execute("DELETE FROM gip.autoavaliacao_resposta WHERE autoavaliacao_id = %s AND item = 15", (aid,))
     recusa(db, "UPDATE gip.autoavaliacao SET finalizada_em = now() WHERE id = %s", (aid,), erro=CV, contem="15 itens")
@@ -119,22 +162,44 @@ def test_autoavaliacao_exige_dois_participantes_e_quinze_itens(db: psycopg.Conne
 
 def test_autoavaliacao_finalizada_nao_muda_e_nota_fora_de_faixa_e_recusada(db: psycopg.Connection) -> None:
     aid = _autoavaliacao(db, [CHEFIA, COORD_ATEND], 15)
-    recusa(db, "UPDATE gip.autoavaliacao_resposta SET nota = 6 WHERE autoavaliacao_id = %s AND item = 1", (aid,), erro=CV)
+    recusa(
+        db, "UPDATE gip.autoavaliacao_resposta SET nota = 6 WHERE autoavaliacao_id = %s AND item = 1", (aid,), erro=CV
+    )
     db.execute("UPDATE gip.autoavaliacao SET finalizada_em = now() WHERE id = %s", (aid,))
-    recusa(db, "UPDATE gip.autoavaliacao_resposta SET nota = 5 WHERE autoavaliacao_id = %s AND item = 1", (aid,), erro=CV, contem="finalizada")
-    recusa(db, "DELETE FROM gip.autoavaliacao_resposta WHERE autoavaliacao_id = %s", (aid,), erro=CV, contem="finalizada")
-    recusa(db, "UPDATE gip.autoavaliacao SET realizada_em = '2027-01-01' WHERE id = %s", (aid,), erro=CV, contem="finalizada")
+    recusa(
+        db,
+        "UPDATE gip.autoavaliacao_resposta SET nota = 5 WHERE autoavaliacao_id = %s AND item = 1",
+        (aid,),
+        erro=CV,
+        contem="finalizada",
+    )
+    recusa(
+        db, "DELETE FROM gip.autoavaliacao_resposta WHERE autoavaliacao_id = %s", (aid,), erro=CV, contem="finalizada"
+    )
+    recusa(
+        db,
+        "UPDATE gip.autoavaliacao SET realizada_em = '2027-01-01' WHERE id = %s",
+        (aid,),
+        erro=CV,
+        contem="finalizada",
+    )
     recusa(db, "INSERT INTO gip.autoavaliacao_resposta VALUES (%s, 1, 3)", (aid,), erro=CV, contem="finalizada")
 
 
 def test_leitura_por_bloco_da_autoavaliacao(db: psycopg.Connection) -> None:
     como(db, "app_migrator")
-    aid = str(um(db, "INSERT INTO gip.autoavaliacao (ciclo_id, criado_por) VALUES (%s, %s) RETURNING id", (CICLO, CHEFIA)))
+    aid = str(
+        um(db, "INSERT INTO gip.autoavaliacao (ciclo_id, criado_por) VALUES (%s, %s) RETURNING id", (CICLO, CHEFIA))
+    )
     notas = [1] * 5 + [3] * 5 + [5] * 5  # somas 5, 15, 25
     for item, nota in enumerate(notas, start=1):
         db.execute("INSERT INTO gip.autoavaliacao_resposta VALUES (%s, %s, %s)", (aid, item, nota))
     como(db, "app_api", CHEFIA)
-    assert consulta(db, "SELECT bloco, pontos, leitura FROM gip.v_autoavaliacao_blocos WHERE autoavaliacao_id = %s ORDER BY bloco", (aid,)) == [
+    assert consulta(
+        db,
+        "SELECT bloco, pontos, leitura FROM gip.v_autoavaliacao_blocos WHERE autoavaliacao_id = %s ORDER BY bloco",
+        (aid,),
+    ) == [
         (1, 5, "fraco"),
         (2, 15, "pontual"),
         (3, 25, "coracao_do_mandato"),
@@ -148,12 +213,16 @@ def test_so_admin_de_identidade_concede_papel_e_nunca_a_si_mesmo(db: psycopg.Con
         como(db, "app_api", uid)
         recusa(db, ins, (COORD_ATEND,), erro=IP)
     como(db, "app_api", ADMIN_ID)
-    recusa(db, "INSERT INTO core.papel_global (usuario_id, papel) VALUES (%s, 'chefia')", (ADMIN_ID,), erro=IP)  # auto-concessão
+    # auto-concessão
+    recusa(db, "INSERT INTO core.papel_global (usuario_id, papel) VALUES (%s, 'chefia')", (ADMIN_ID,), erro=IP)
     db.execute(ins, (COORD_ATEND,))
     como(db, "app_auditor")
-    assert consulta(db, "SELECT acao, ator_id::text, detalhe ->> 'papel' FROM auditoria.evento WHERE acao = 'papel.conceder' AND recurso_id = %s ORDER BY seq DESC LIMIT 1", (COORD_ATEND,)) == [
-        ("papel.conceder", ADMIN_ID, "auditor")
-    ]
+    assert consulta(
+        db,
+        "SELECT acao, ator_id::text, detalhe ->> 'papel' FROM auditoria.evento"
+        " WHERE acao = 'papel.conceder' AND recurso_id = %s ORDER BY seq DESC LIMIT 1",
+        (COORD_ATEND,),
+    ) == [("papel.conceder", ADMIN_ID, "auditor")]
 
 
 def test_papel_revogado_perde_efeito_na_hora(db: psycopg.Connection) -> None:
@@ -189,10 +258,15 @@ def test_calendario_de_dias_uteis(db: psycopg.Connection) -> None:
     como(db, "app_api", CHEFIA)
     assert str(um(db, "SELECT core.somar_dias_uteis('2027-02-05'::date, 1)")) == "2027-02-09"
     recusa(db, "SELECT core.somar_dias_uteis('2027-02-05'::date, -1)", erro=psycopg.errors.RaiseException)
-    recusa(db, "INSERT INTO core.calendario VALUES ('2027-12-25', false, 'x')", erro=IP)  # só o dono (seed) mexe no calendário
+    # só o dono (seed) mexe no calendário
+    recusa(db, "INSERT INTO core.calendario VALUES ('2027-12-25', false, 'x')", erro=IP)
 
 
 def test_email_de_usuario_deve_ser_minusculo_e_unico(db: psycopg.Connection) -> None:
     como(db, "app_migrator")
     recusa(db, "INSERT INTO core.usuario (nome, email) VALUES ('x', 'Maiusculo@exemplo.invalid')", erro=CV)
-    recusa(db, "INSERT INTO core.usuario (nome, email) VALUES ('x', 'chefia@exemplo.invalid')", erro=psycopg.errors.UniqueViolation)
+    recusa(
+        db,
+        "INSERT INTO core.usuario (nome, email) VALUES ('x', 'chefia@exemplo.invalid')",
+        erro=psycopg.errors.UniqueViolation,
+    )

@@ -1,0 +1,2 @@
+# Os fixtures imitam o código da API (apps/api/src), então seguem as mesmas regras de lint.
+extend = "../../apps/api/pyproject.toml"

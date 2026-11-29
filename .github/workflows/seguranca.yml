@@ -71,6 +71,25 @@ jobs:
           --config .semgrep/gabinete.yml
           --sarif-output=relatorios/semgrep.sarif
 
+      # As regras próprias também têm teste: os fixtures de .semgrep/testes imitam o repositório, e o resultado tem que
+      # ser exatamente o esperado (cada regra acusa o caso ruim e não acusa o caso autorizado).
+      - name: Semgrep, teste das regras próprias (.semgrep/testes)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$GITHUB_WORKSPACE/.semgrep:/regras:ro" -w /regras/testes "$SEMGREP_IMG" \
+            semgrep scan --metrics=off --disable-version-check --quiet --json --config /regras/gabinete.yml . \
+            > "$RUNNER_TEMP/semgrep-testes.json"
+          obtido=$(jq -r '[.results[] | (.check_id | split(".") | last) + " " + .path] | sort | join("\n")' \
+            "$RUNNER_TEMP/semgrep-testes.json")
+          esperado="gabinete-usuario-id-so-no-contexto apps/api/src/gabinete_api/rotas/forjar.py"
+          echo "$obtido"
+          if [ "$obtido" != "$esperado" ] || [ "$(jq '.errors | length' "$RUNNER_TEMP/semgrep-testes.json")" != 0 ]; then
+            echo "::error::as regras próprias do Semgrep não deram o resultado esperado"
+            exit 1
+          fi
+
       - name: Trivy em dependências (uv.lock) e configuração (Dockerfile)
         if: ${{ !cancelled() }}
         run: >-

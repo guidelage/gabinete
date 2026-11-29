@@ -22,6 +22,17 @@ rules:
       include: ["/apps/*/src/**", "/packages/**"]
     pattern-regex: (?i)\b(from|join)\s+atendimento\.contato\b
 
+  - id: gabinete-usuario-id-so-no-contexto
+    message: >-
+      app.usuario_id fora de gabinete_api/auth/contexto.py. Só esse arquivo grava o usuário da transação, e sempre a
+      partir de core.sessao_validar(): nunca de header, query string ou corpo (achado A2).
+    severity: ERROR
+    languages: [python]
+    paths:
+      include: ["/apps/*/src/**", "/packages/**"]
+      exclude: ["/apps/api/src/gabinete_api/auth/contexto.py"]
+    pattern-regex: (?i)\bapp\.usuario_id\b
+
   - id: gabinete-papel-sem-superpoderes
     message: >-
       Papel com superpoder. Nenhum papel recebe SUPERUSER nem BYPASSRLS, e os papéis de aplicação (app_api,

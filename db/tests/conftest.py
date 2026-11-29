@@ -3,7 +3,7 @@
 Precisam de um Postgres com um superusuário de teste. Defina GABINETE_TEST_PG com uma conninfo libpq, por exemplo:
     GABINETE_TEST_PG="host=localhost port=5432 user=postgres password=... dbname=postgres"
 Sem a variável, os testes de banco são pulados (e dizem por quê). Com GABINETE_EXIGIR_BANCO=1 (o CI define), a falta da
-variável é erro: pular os 63 testes não pode virar um verde falso.
+variável é erro: pular os testes de banco não pode virar um verde falso.
 
 Cada teste usa UMA conexão de superusuário e troca de papel com SET ROLE (como app_api, app_worker...), então o RLS e os
 GRANTs valem como no app. Tudo roda em transação e termina em ROLLBACK: um teste não enxerga o dado do outro.

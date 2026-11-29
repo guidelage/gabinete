@@ -1,7 +1,7 @@
 # ADR 0003: Isolamento por RLS e papéis de banco sem SUPERUSER nem BYPASSRLS
 
 Data: 28/11/2026. Status: aceita. Detalha a decisão 2 do [ADR 0001](0001-gip-como-modelo-de-dados.md).
-(O ADR 0002 fica reservado para o IdP, que depende do spike de 01/12.)
+O IdP está no [ADR 0002](0002-idp-gerenciado-via-oidc.md).
 
 ## Decisão
 
@@ -26,7 +26,8 @@ Data: 28/11/2026. Status: aceita. Detalha a decisão 2 do [ADR 0001](0001-gip-co
    e papéis o banco calcula (`app.minhas_areas()`, `app.tem_papel()`), e só contam vínculo e usuário ativos. Sem usuário
    na transação, as políticas que dependem de área ou papel não liberam nada (cards, GIP, atendimento). As tabelas de
    usuários, vínculos e papéis em `core` são legíveis por toda a aplicação, porque o login procura nelas antes de haver
-   sessão.
+   sessão. Exceção desde a migration `0006`: os vínculos (`core.identidade_externa`) saem por
+   `core.identidade_resolver()`, e a leitura direta fica com o admin de identidade e o próprio usuário.
 5. **`FORCE ROW LEVEL SECURITY` nas tabelas de dado sensível** (`atendimento.entrada`, `atendimento.demanda`,
    `atendimento.contato`, `mesa.tarefa`). Com `FORCE`, até o dono passa por política. Ele tem uma política explícita
    (`*_dono`), usada pelas funções `SECURITY DEFINER`.

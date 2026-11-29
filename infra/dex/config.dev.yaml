@@ -1,6 +1,6 @@
 # Dex: provedor OIDC SOMENTE para desenvolvimento local. Não é o IdP de staging nem de produção.
 # Serve para exercitar o fluxo OIDC (code + PKCE) no BFF sem depender de conta externa.
-# Em staging/produção o IdP é gerenciado (Entra ID, sujeito ao spike de passkeys da S1). A interface é a mesma: OIDC.
+# Fora de dev o IdP é gerenciado (ADR 0002: Zitadel Cloud Free em homologação, Google Workspace depois). Mesma interface: OIDC.
 # Usuários e senha abaixo são públicos de propósito (senha: senha-dev-local). Nunca reutilize.
 issuer: http://localhost:5556/dex
 

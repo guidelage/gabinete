@@ -13,12 +13,13 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
   migrations/sql/0003_detalhe_sem_dado_pessoal.sql  detalhe da auditoria recusa e-mail e telefone sem repetir o dado no erro (A5, A6)
   migrations/sql/0004_sessao.sql   core.sessao: sessão no servidor só com o hash do token, acesso por funções (ASVS V7)
   migrations/sql/0005_card_restrito.sql  confidencialidade do card decide leitura e escrita (restrito sem estagiário, sem compartilhamento)
+  migrations/sql/0006_login_oidc.sql     login OIDC: state, nonce e PKCE de uso único no servidor; vínculo (emissor, sub) resolvido por função
   seeds/0000_referencia.sql        SLA e tipos de card (propostas internas, a calibrar)
   seeds/0001_sintetico.sql         usuários e ciclo FICTÍCIOS (só dev/teste)
-  tests/                           578 testes de segurança e regras do banco (441 da matriz de autorização)
+  tests/                           600 testes de segurança e regras do banco (441 da matriz de autorização)
   ruff.toml                        herda as regras do ruff da API
-apps/api/         FastAPI: /healthz, /readyz, /me (sessão sob RLS), cabeçalhos de segurança e guarda de CSRF
-  src/gabinete_api/auth/          sessao.py (sessão e cookie __Host-), contexto.py (único ponto de app.usuario_id e eventos de segurança), csrf.py
+apps/api/         FastAPI (BFF): /healthz, /readyz, /me (sessão sob RLS), login e logout OIDC (/auth/*), cabeçalhos de segurança e guarda de CSRF
+  src/gabinete_api/auth/          sessao.py (sessão e cookie __Host-), contexto.py (único ponto de app.usuario_id e eventos de segurança), csrf.py, oidc.py (cliente OIDC agnóstico ao IdP), rotas.py (/auth/login, /auth/callback, /auth/logout)
 apps/web/         tela (React 19 + Vite 8 + TypeScript 5.9.3 estrito), servida pelo BFF na mesma origem: hoje só "Quem sou eu" (GET /me)
 docs/adr/         decisões de arquitetura (uma por arquivo): 0001 GIP, 0003 RLS e papéis, 0004 auditoria (0002, IdP, depende do spike)
 docs/dados/       classificacao.md: os 4 níveis e o mapa de cada esquema e tabela
@@ -32,7 +33,7 @@ SECURITY.md       como reportar falha, prazos de correção e regras de supply c
 
 ## CI
 
-- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 578 testes de banco e os 48 da API contra um Postgres 18 com o mesmo digest do compose. No `apps/web`, no mesmo Node (tag e digest lidos do `Dockerfile.dev`): `pnpm install --frozen-lockfile`, `tsc --noEmit`, os 10 testes do Vitest e o build de produção. Mudança só em Markdown, `docs/` ou `plano/` não roda.
+- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 600 testes de banco e os 95 da API contra um Postgres 18 com o mesmo digest do compose. No `apps/web`, no mesmo Node (tag e digest lidos do `Dockerfile.dev`): `pnpm install --frozen-lockfile`, `tsc --noEmit`, os 21 testes do Vitest e o build de produção. Mudança só em Markdown, `docs/` ou `plano/` não roda.
 - `seguranca.yml`, em todo PR, push na `main` e toda segunda às 06:00: gitleaks no histórico inteiro, Semgrep (registry com Python, Dockerfile, Actions, TypeScript e React, mais `.semgrep/`), **proveniência da imagem do `uv`** (`gh attestation verify` do digest fixado no `Dockerfile.dev`: workflow oficial do `astral-sh/uv`, runner do GitHub, commit da tag da versão), Trivy em `uv.lock` e `pnpm-lock.yaml` (inclusive dependências de desenvolvimento e build), no `Dockerfile.dev` e na imagem da API, e dois SBOMs CycloneDX do Syft (imagem e dependências do `apps/web`) anexados como artefato (`sbom-cyclonedx`).
 - Actions fixadas por SHA de commit e scanners por digest. Para atualizar, troque SHA e comentário de versão juntos.
 - Dependências de build: o pacote da API usa o backend do próprio uv (`uv_build`), que o uv 0.13.10 executa por "direct build", sem baixar nada do PyPI. O CI e o `Dockerfile.dev` rodam o `uv sync` com `--require-build-hashes`: se algo precisar de dependência de build sem hash, falha.
@@ -47,7 +48,9 @@ curl -s localhost:8000/readyz           # {"status":"pronto"}
 ```
 
 O serviço `migrate` aplica a migration e o seed sintético e termina; só então a `api` sobe.
-A tela fica em <http://localhost:8000/>. Sem login (o fluxo OIDC é do próximo PR), ela mostra "sem sessão", com o botão de entrar desabilitado.
+A tela fica em <http://localhost:8000/>. Para entrar: "Entrar com a conta do gabinete" leva ao Dex de dev (<http://localhost:5556/dex>), onde as contas sintéticas são `chefia@exemplo.invalid` e `assessor.fiscalizacao@exemplo.invalid`, com a senha pública de dev que está em `infra/dex/config.dev.yaml`. Na volta, a tela mostra "Quem sou eu"; "Sair" encerra a sessão.
+
+**Login OIDC, agnóstico ao IdP.** O BFF lê só variáveis `GABINETE_OIDC_*` (emissor, client_id, segredo, escopos, claim do usuário `sub` ou `oid`, `hd`, `amr`/`acr` exigidos, algoritmos aceitos). O usuário sai do vínculo `(emissor, claim)` em `core.identidade_externa`. Trocar de IdP é trocar as variáveis e cadastrar os vínculos novos. O IdP de produção segue pendente do ADR 0002 (Entra ID Free, Google Workspace ou Zitadel). No compose, o navegador abre o Dex em `http://localhost:5556/dex` (o `iss` conferido), e o container da API fala com ele por `GABINETE_OIDC_URL_INTERNA=http://dex:5556/dex`. O discovery vem da base interna, com `issuer` igual ao emissor; só token e JWKS são reescritos para a interna.
 Portas ficam em `127.0.0.1`. Para zerar o banco local: `docker compose -f infra/compose.yaml down -v`.
 
 ## Rodar sem Docker
@@ -106,6 +109,11 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - PR #3: `ruff` e `mypy --strict` limpos também em `db/` (testes, seeds e migrations), e os 63 testes de banco e os 9 da API verdes depois das correções.
 - Migration 0002 (achado A1): os 65 testes de banco verdes num PostgreSQL 18.7 novo e o upgrade 0001 → 0002 num banco que já estava na 0001, com seed e eventos. A cadeia continua íntegra, o ACL e o `SECURITY DEFINER` da função se mantêm e a tentativa de evento sem autor passa a ser recusada.
 - Migration 0003 (achados A5 e A6): os 110 testes de banco verdes num PostgreSQL 18.7 novo (20 formatos de telefone e 6 casos de chave ou número aninhado recusados sem ecoar o dado; 18 detalhes legítimos aceitos) e o upgrade 0001 → 0002 → 0003 em dois bancos existentes, um deles já com um telefone gravado antes da correção. A cadeia fecha em todas as etapas; a constraint fica validada no banco limpo e `NOT VALID` no outro, como previsto; o número recusado não aparece no log do Postgres.
+- PR #16, login e logout OIDC no BFF (migration 0006):
+  - **Navegador, contra o Dex real do compose:** "Entrar" levou ao Dex com PKCE `S256`; o login com `chefia@exemplo.invalid` voltou para "Quem sou eu" (Chefia Teste, área e papel Chefia). Nenhuma violação de CSP no console, `localStorage` e `sessionStorage` vazios e o cookie invisível ao JavaScript. "Sair" voltou para "sem sessão", e continuou assim ao recarregar. No banco: `auth.login_sucesso` e `auth.logout` com a chefia como autora, a sessão revogada com motivo `logout`, nenhum login pendente sobrando e a cadeia de auditoria íntegra.
+  - **Upgrade 0005 → 0006** no banco local, com o seed reaplicado (vínculos do Dex para a chefia e o assessor).
+  - **Testes:** 22 novos de banco (uso único e prazo de 10 min do pendente, formato, teto de 10.000, nenhum papel lê a tabela, resolução exata do vínculo, usuário desativado, `app_api` sem leitura livre dos vínculos, ACL e `search_path` das funções); 47 novos da API, com um IdP falso que só atende pela URL interna e confere `client_secret_basic` e PKCE (claims `iss`, `aud`, `azp`, `exp`, `iat`, `sub` e `nonce`; `alg` `none` e HS256; chave trocada; `hd`, `amr` e `acr`; claim `oid`; fluxo completo com sessão e auditoria; `state` adulterado, reusado ou sem cookie; usuário sem vínculo ou desativado; erro do IdP; rotação da sessão; logout com CSRF, `Clear-Site-Data` e `end_session_endpoint`; IdP fora do ar); 11 novos do Vitest (link de Entrar, aviso, botão Sair, cliente do logout recusando destino `javascript:` e `data:`).
+  - 600 de banco, 95 da API e 21 do Vitest verdes; `ruff`, `ruff format`, `mypy --strict`, `tsc --noEmit`, `actionlint`, Semgrep completo (0 achados), gitleaks e Trivy (lockfiles e imagem) limpos.
 - PR #15, esqueleto do `apps/web` e tela "Quem sou eu":
   - **Versões** (todas publicadas há 7 dias ou mais em 29/11/2026, exceto a imagem do Node, abaixo): React 19.3.1, Vite 8.3.8, Vitest 5.1.1, TypeScript 5.9.3, pnpm 12.23.0, Node 26.13.1 (`bookworm-slim`, por digest). O `pnpm-lock.yaml` tem 74 pacotes.
   - **Tela sob CSP estrita:** `GET /` devolve o `index.html` com `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`, `X-Frame-Options: DENY` e `Cross-Origin-Opener-Policy: same-origin`. O build não tem script nem estilo inline. No Chromium do app, a página carregou sem nenhuma violação de CSP, e nada foi gravado em `localStorage` ou `sessionStorage`.
@@ -138,7 +146,7 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 
 ## O que ainda NÃO foi validado
 
-- Fluxo OIDC de ponta a ponta (login no Dex): depende do BFF da S2.
+- Login OIDC contra um IdP de produção: depende do ADR 0002. Só o Dex de dev foi testado.
 - Portabilidade para Azure Database for PostgreSQL (papéis, `CREATE ROLE`, `ALTER DEFAULT PRIVILEGES` e dono do banco) fica para a S6.
 
 ## Pendências conhecidas
@@ -150,7 +158,12 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
   - A4: o dono desliga o gatilho da auditoria; hoje isso só é detectado. Fecha com a âncora externa (S5).
   - A5 (corrigido pela migration 0003): telefone passava no `CHECK` do `detalhe` da auditoria.
   - A6 (achado e corrigido na 0003): a violação de `CHECK` devolvia a linha inteira, com o dado, no `DETAIL` do erro e no log do Postgres. Os limites da regex estão no ADR 0004.
-- **PKCE `S256` no IdP de produção:** o Dex de dev já recusa `plain`. O IdP de produção (ADR 0002) pode anunciar `plain`; o BFF da S2 sempre envia e exige `S256` do lado dele.
+- **IdP de produção (ADR 0002):** o BFF sempre envia PKCE `S256` e recusa o IdP que anuncia PKCE sem `S256`. Na escolha, conferir:
+  - se o ID token traz `amr`/`acr` para exigir passkey (`GABINETE_OIDC_AMR_EXIGIDO`);
+  - o `post_logout_redirect_uri` (`{origem}/`), cadastrado se houver `end_session_endpoint`;
+  - `GABINETE_OIDC_CLAIM_USUARIO=oid` no Entra ID e `GABINETE_OIDC_HD` no Google Workspace.
+- **Login sem rate limit:** `/auth/login` não exige sessão. O teto de 10.000 logins pendentes protege o banco, mas não há limite por IP (S5).
+- **Authlib sem tipos:** o `mypy` ignora a falta de stubs só para `authlib.*`; o uso se resume a duas funções puras (desafio PKCE e montagem da URL), com o retorno passando por `str()`. HTTP e JWT são do `httpx2` e do `joserfc`, tipados.
 - O `Dockerfile.dev` atualiza a `libzstd1` à parte (CVE-2026-124851). Remover essa linha quando um digest novo da `python:3.14-slim` já trouxer a correção. O PR do Dependabot com o digest novo é a hora de conferir.
 - **Pins atualizados à mão** (o Dependabot não alcança): imagens do `infra/compose.yaml`, o Postgres do `ci.yml` (mesmo digest do compose, trocar os dois juntos) e as imagens dos scanners no `seguranca.yml`. Quando o Dependabot subir o `uv` no `Dockerfile.dev`, atualizar no mesmo PR:
   - a versão e o checksum do `setup-uv` no `ci.yml`;
@@ -168,6 +181,6 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - O Trivy em `uv.lock` e `pnpm-lock.yaml` roda com `--include-dev-deps`: as dependências de build e teste também derrubam o check.
 - **`apps/web`:**
   - A imagem `node:26.13.1-bookworm-slim` foi publicada em 24/11/2026: tinha 5 dias quando foi fixada, abaixo do cooldown de 7. Conferir o digest de novo (ou aceitar o primeiro PR do Dependabot) antes do portão.
-  - O botão "Entrar" está desabilitado de propósito: o login OIDC entra com o BFF da S2 (ADR 0002). Não existe atalho de dev para criar sessão pela tela.
+  - Não existe atalho de dev para criar sessão pela tela: o único caminho é o login OIDC.
   - O SBOM do `apps/web` vem do `pnpm-lock.yaml`, não do bundle: diz o que foi usado no build, não o que ficou no JavaScript servido.
 - Proteção da `main` com checks obrigatórios: o primeiro CI verde já saiu; falta configurar no GitHub. Atenção: com `paths-ignore`, um PR só de documentação não roda o `ci.yml`, então ele não pode ser check obrigatório sem ajuste. E "exigir revisão do `CODEOWNERS`" só faz sentido com um segundo revisor: com um só, trava os próprios PRs.

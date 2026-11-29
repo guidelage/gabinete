@@ -3,11 +3,62 @@
 from __future__ import annotations
 
 import itertools
+import json
+from typing import Any
 
 import psycopg
+import pytest
 
-from conftest import ASSESSOR_FISC, AUDITOR
+from conftest import ASSESSOR_FISC, AUDITOR, CHEFIA
 from helpers import como, consulta, recusa, um
+
+CV = psycopg.errors.CheckViolation
+
+# A5 (migration 0003): formatos de telefone brasileiro que o detalhe da auditoria recusa.
+TELEFONES = [
+    "21999990000",
+    "(21) 99999-0000",
+    "(21)99999-0000",
+    "21 99999-0000",
+    "21 9 9999-0000",
+    "21.99999.0000",
+    "21-99999-0000",
+    "+55 21 99999-0000",
+    "+55 (21) 99999-0000",
+    "+5521999990000",
+    "5521999990000",
+    "(021) 99999-0000",
+    "(21) 3333-4444",
+    "21 3333-4444",
+    "021 3333-4444",
+    "+55 21 3333 4444",
+    "+552133334444",
+    "99999-0000",
+    "9 9999-0000",
+    "99999 0000",
+]
+
+# Dado legítimo que aparece na auditoria e não pode dar falso positivo.
+LEGITIMOS: list[dict[str, Any]] = [
+    {"area_id": "00000000-0000-4000-8000-000000000004"},
+    {"id": "12345678-1234-4123-9123-123456789012"},
+    {"id": "99999999-9999-4999-9999-999999999999"},
+    {"id": "21999990-0000-4000-8000-219999900000"},
+    {"quando": "2026-11-29T00:50:02.123456Z"},
+    {"quando": "2026-11-29 00:50:02.123456+00", "dia": "2026-11-29", "hora": "23:59:59"},
+    {"hash": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"},
+    {"hash": "21999990000123456789abcdef0123456789abcdef0123456789abcdef012345"},
+    {"protocolo": "2027-000123"},
+    {"protocolo": "2031-990000"},
+    {"periodo": "legislatura 2027-2031", "anos": "1999-2000"},
+    {"epoch": 1796377402, "epoch_ms": 1796377402123},
+    {"n": 12345678, "m": 123456789, "seq": 42, "id": "abc123"},
+    {"valor": 2345.6789, "texto": "R$ 21.999,99"},
+    {"cep": "20271-000", "ip": "192.168.100.200", "versao": "1.57.2"},
+    {"de": "a_fazer", "para": "em_andamento", "area_id": "00000000-0000-4000-8000-000000000003"},
+    {"motivo": "retorno pedido pela chefia", "encontrado": True},
+    {"campos": ["telefone", "email"], "campo": "telefone", "telefone_idx": "ab12", "hotel": "x", "telefonema": 1},
+]
 
 
 def _registrar(db: psycopg.Connection, acao: str = "teste.acao", detalhe: str = "{}") -> int:
@@ -122,13 +173,65 @@ def test_remocao_da_cauda_e_detectada_pela_cabeca(db: psycopg.Connection) -> Non
     assert ok is False and invalido is None  # a cadeia restante é consistente, mas a cabeça não bate
 
 
-def test_detalhe_nao_aceita_texto_com_cara_de_email(db: psycopg.Connection) -> None:
-    como(db, "app_api", ASSESSOR_FISC)
-    recusa(
+def _recusa_sem_ecoar(db: psycopg.Connection, detalhe: dict[str, Any], segredo: str) -> None:
+    """O registrar() recusa, e nem a mensagem nem o DETAIL do erro trazem o dado de volta (A6)."""
+    erro = recusa(
         db,
         "SELECT auditoria.registrar('teste', 'x', NULL, %s::jsonb)",
-        ('{"quem": "fulano@exemplo.com"}',),
-        erro=psycopg.errors.CheckViolation,
+        (json.dumps(detalhe, ensure_ascii=False),),
+        erro=CV,
+        contem="dado pessoal",
+    )
+    assert erro.diag.message_detail is None
+    assert segredo not in str(erro)
+
+
+def test_detalhe_nao_aceita_texto_com_cara_de_email(db: psycopg.Connection) -> None:
+    como(db, "app_api", ASSESSOR_FISC)
+    _recusa_sem_ecoar(db, {"quem": "fulano@exemplo.com"}, "fulano@exemplo.com")
+
+
+@pytest.mark.parametrize("telefone", TELEFONES)
+def test_detalhe_recusa_telefone_sem_ecoar_o_numero(db: psycopg.Connection, telefone: str) -> None:
+    como(db, "app_api", CHEFIA)
+    _recusa_sem_ecoar(db, {"motivo": f"ligar {telefone} amanhã"}, telefone)
+
+
+@pytest.mark.parametrize(
+    "detalhe",
+    [
+        {"x": 21999990000},
+        {"a": {"b": ["(11) 98765-4321"]}},
+        {"telefone": "x"},
+        {"Celular": 1},
+        {"whatsapp": True},
+        {"a": {"tel": "x"}},
+    ],
+    ids=["numero-json", "aninhado", "chave-telefone", "chave-celular", "chave-whatsapp", "chave-tel-aninhada"],
+)
+def test_detalhe_recusa_telefone_aninhado_ou_na_chave(db: psycopg.Connection, detalhe: dict[str, Any]) -> None:
+    como(db, "app_api", CHEFIA)
+    _recusa_sem_ecoar(db, detalhe, json.dumps(detalhe, ensure_ascii=False))
+
+
+@pytest.mark.parametrize("detalhe", LEGITIMOS)
+def test_detalhe_aceita_id_data_hash_e_protocolo(db: psycopg.Connection, detalhe: dict[str, Any]) -> None:
+    como(db, "app_api", CHEFIA)
+    texto = json.dumps(detalhe)
+    eid = um(db, "SELECT auditoria.registrar('teste', 'x', NULL, %s::jsonb)", (texto,))
+    como(db, "app_auditor")
+    assert um(db, "SELECT detalhe = %s::jsonb FROM auditoria.evento WHERE id = %s", (texto, eid)) is True
+
+
+def test_check_da_tabela_barra_mesmo_sem_passar_por_registrar(db: psycopg.Connection) -> None:
+    """Segunda linha de defesa: só o superusuário de teste consegue INSERT direto, e o CHECK barra assim mesmo."""
+    como(db, "postgres")
+    recusa(
+        db,
+        "INSERT INTO auditoria.evento (ator_tipo, acao, recurso, detalhe) VALUES ('sistema', 'x', 'teste', %s::jsonb)",
+        ('{"motivo": "21 99999-0000"}',),
+        erro=CV,
+        contem="detalhe_sem_dado_pessoal",
     )
 
 

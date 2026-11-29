@@ -30,12 +30,14 @@ USER app
 WORKDIR /app/apps/api
 
 # Dependências primeiro (cache de camada): só pyproject e lockfile. --frozen = usa o uv.lock como está.
+# --require-build-hashes (experimental no uv 0.13): nada é construído com dependência de build sem hash. O pacote da API
+# sai do "direct build" do uv_build, sem baixar nada (ver o [build-system] do pyproject.toml).
 COPY --chown=app apps/api/pyproject.toml apps/api/uv.lock ./
-RUN uv sync --frozen --no-install-project
+RUN uv sync --frozen --no-install-project --require-build-hashes --preview-features build-dependency-hashes
 
 COPY --chown=app apps/api/src ./src
 COPY --chown=app apps/api/tests ./tests
-RUN uv sync --frozen
+RUN uv sync --frozen --require-build-hashes --preview-features build-dependency-hashes
 
 EXPOSE 8000
 CMD ["uvicorn", "gabinete_api.main:app_padrao", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--reload", "--reload-dir", "/app/apps/api/src"]

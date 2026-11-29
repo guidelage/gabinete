@@ -23,13 +23,12 @@ dev = [
 ]
 
 [build-system]
-# O uv.lock não trava dependências de build: hatchling e as dependências dele vêm do PyPI no build, sem hash.
-# Este pin é o único controle (pendência no README).
-requires = ["hatchling==1.33.0"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/gabinete_api"]
+# Backend do próprio uv. Com o uv numa versão dentro da faixa, ele faz o "direct build": constrói o pacote sozinho e
+# não baixa nenhuma dependência de build do PyPI (o uv.lock não trava dependências de build, então elas viriam sem
+# hash). O CI e o Dockerfile.dev rodam com --require-build-hashes: se o uv sair da faixa e precisar baixar o uv_build,
+# falha em vez de baixar sem hash. Ao subir o uv (Dockerfile.dev e ci.yml), suba esta faixa junto.
+requires = ["uv_build>=0.13.10,<0.14"]
+build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

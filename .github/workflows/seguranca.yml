@@ -79,6 +79,43 @@ jobs:
           fs --cache-dir /cache --no-progress --scanners vuln,misconfig
           --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /src
 
+      # Proveniência da imagem do uv. No ghcr.io o Dependabot não tem a data de publicação (sem cooldown); a attestation
+      # SLSA v1 da Astral (assinada pelo Sigstore com o OIDC do GitHub Actions) prova que o digest fixado no
+      # Dockerfile.dev foi construído pelo workflow oficial do astral-sh/uv, num runner do GitHub, a partir do commit da
+      # tag da versão. Tag e digest saem do próprio Dockerfile.dev: o PR do Dependabot que trocar a imagem passa por aqui.
+      # --repo (e não --owner) usa a API de attestations por repositório, que é pública: basta o GITHUB_TOKEN do job.
+      - name: proveniência da imagem do uv (gh attestation verify)
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          arquivo=apps/api/Dockerfile.dev
+          mapfile -t refs < <(grep -oE 'ghcr\.io/astral-sh/uv:[^@[:space:]]+@sha256:[0-9a-f]{64}' "$arquivo" || true)
+          if [ "${#refs[@]}" -ne 1 ]; then
+            echo "::error file=$arquivo::esperava 1 imagem do uv com tag e digest, achei ${#refs[@]}"
+            exit 1
+          fi
+          tag=${refs[0]#*:}
+          tag=${tag%@*}
+          digest=${refs[0]##*@}
+          # Commit da tag da release (tag leve ou anotada).
+          obj=$(gh api "repos/astral-sh/uv/git/ref/tags/$tag" --jq '.object.type + " " + .object.sha')
+          read -r tipo sha <<< "$obj"
+          if [ "$tipo" = tag ]; then sha=$(gh api "repos/astral-sh/uv/git/tags/$sha" --jq '.object.sha'); fi
+          if ! [[ $sha =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::não achei o commit da tag $tag em astral-sh/uv"
+            exit 1
+          fi
+          echo "uv $tag | $digest | commit da tag $sha | $(gh --version | head -1)"
+          gh attestation verify "oci://ghcr.io/astral-sh/uv@$digest" \
+            --repo astral-sh/uv \
+            --signer-workflow astral-sh/uv/.github/workflows/publish-docker-image.yml \
+            --source-digest "$sha" \
+            --deny-self-hosted-runners \
+            --format json \
+            --jq '.[] | {digest: .verificationResult.statement.subject[0].digest.sha256, workflow: .verificationResult.signature.certificate.subjectAlternativeName, commit: .verificationResult.signature.certificate.sourceRepositoryDigest}'
+
       - name: construir a imagem da API (Dockerfile.dev) e exportar como .tar
         id: build
         if: ${{ !cancelled() }}

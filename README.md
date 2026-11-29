@@ -15,10 +15,11 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
   migrations/sql/0005_card_restrito.sql  confidencialidade do card decide leitura e escrita (restrito sem estagiário, sem compartilhamento)
   migrations/sql/0006_login_oidc.sql     login OIDC: state, nonce e PKCE de uso único no servidor; vínculo (emissor, sub) resolvido por função
   migrations/sql/0007_mesa_api.sql       Mesa: colunas graváveis pelo app_api, responsável da área, confidencialidade pela coordenação, WIP, mesa.mover() e auditoria de edição
+  migrations/sql/0008_auditoria_identidade_externa.sql  todo vínculo com o IdP (inserir, alterar, apagar, truncar) vira evento de auditoria, sem o sub
   seeds/0000_referencia.sql        SLA e tipos de card (propostas internas, a calibrar)
   seeds/0001_sintetico.sql         usuários e ciclo FICTÍCIOS (só dev/teste)
   seeds/0002_mesa_sintetico.sql    cards FICTÍCIOS da Mesa (só dev; fora do banco dos testes)
-  tests/                           681 testes de segurança e regras do banco (441 da matriz de autorização)
+  tests/                           697 testes de segurança e regras do banco (441 da matriz de autorização)
   ruff.toml                        herda as regras do ruff da API
 apps/api/         FastAPI (BFF): /healthz, /readyz, /me (sessão sob RLS), login e logout OIDC (/auth/*), API de cards da Mesa (/mesa/*), cabeçalhos de segurança e guarda de CSRF
   src/gabinete_api/auth/          sessao.py (sessão e cookie __Host-), contexto.py (único ponto de app.usuario_id e eventos de segurança), csrf.py, oidc.py (cliente OIDC agnóstico ao IdP), rotas.py (/auth/login, /auth/callback, /auth/logout); log_acesso.py (log de acesso do uvicorn sem query string)
@@ -36,7 +37,7 @@ SECURITY.md       como reportar falha, prazos de correção e regras de supply c
 
 ## CI
 
-- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 681 testes de banco e os 415 da API contra um Postgres 18 com o mesmo digest do compose. No `apps/web`, no mesmo Node (tag e digest lidos do `Dockerfile.dev`): `pnpm install --frozen-lockfile`, `tsc --noEmit`, os 21 testes do Vitest e o build de produção. Mudança só em Markdown, `docs/` ou `plano/` não roda.
+- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 697 testes de banco e os 415 da API contra um Postgres 18 com o mesmo digest do compose. No `apps/web`, no mesmo Node (tag e digest lidos do `Dockerfile.dev`): `pnpm install --frozen-lockfile`, `tsc --noEmit`, os 21 testes do Vitest e o build de produção. Mudança só em Markdown, `docs/` ou `plano/` não roda.
 - `seguranca.yml`, em todo PR, push na `main` e toda segunda às 06:00: gitleaks no histórico inteiro, Semgrep (registry com Python, Dockerfile, Actions, TypeScript e React, mais `.semgrep/`), **proveniência da imagem do `uv`** (`gh attestation verify` do digest fixado no `Dockerfile.dev`: workflow oficial do `astral-sh/uv`, runner do GitHub, commit da tag da versão), Trivy em `uv.lock` e `pnpm-lock.yaml` (inclusive dependências de desenvolvimento e build), no `Dockerfile.dev` e na imagem da API, e dois SBOMs CycloneDX do Syft (imagem e dependências do `apps/web`) anexados como artefato (`sbom-cyclonedx`).
 - Actions fixadas por SHA de commit e scanners por digest. Para atualizar, troque SHA e comentário de versão juntos.
 - Dependências de build: o pacote da API usa o backend do próprio uv (`uv_build`), que o uv 0.13.10 executa por "direct build", sem baixar nada do PyPI. O CI e o `Dockerfile.dev` rodam o `uv sync` com `--require-build-hashes`: se algo precisar de dependência de build sem hash, falha.
@@ -112,6 +113,12 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - PR #3: `ruff` e `mypy --strict` limpos também em `db/` (testes, seeds e migrations), e os 63 testes de banco e os 9 da API verdes depois das correções.
 - Migration 0002 (achado A1): os 65 testes de banco verdes num PostgreSQL 18.7 novo e o upgrade 0001 → 0002 num banco que já estava na 0001, com seed e eventos. A cadeia continua íntegra, o ACL e o `SECURITY DEFINER` da função se mantêm e a tentativa de evento sem autor passa a ser recusada.
 - Migration 0003 (achados A5 e A6): os 110 testes de banco verdes num PostgreSQL 18.7 novo (20 formatos de telefone e 6 casos de chave ou número aninhado recusados sem ecoar o dado; 18 detalhes legítimos aceitos) e o upgrade 0001 → 0002 → 0003 em dois bancos existentes, um deles já com um telefone gravado antes da correção. A cadeia fecha em todas as etapas; a constraint fica validada no banco limpo e `NOT VALID` no outro, como previsto; o número recusado não aparece no log do Postgres.
+- PR #21, auditoria do vínculo com o IdP (migration 0008):
+  - **Eventos:** `identidade.vincular`, `identidade.alterar` (nomes dos campos; de/para de usuário e emissor), `identidade.desvincular` e `identidade.truncar`, sempre por `auditoria.registrar()`.
+  - **Quem rodou:** com usuário na transação, o evento é da pessoa (ator `usuario`); sem usuário (seed, migration, lote do `app_migrator`), é `servico` com o `papel_banco`. O gatilho é `SECURITY INVOKER` para isso, com `search_path` fixo e sem `EXECUTE` para nenhum papel de aplicação.
+  - **Sem o `sub`:** nem em claro nem em hash (um SHA-256 de identificador sequencial do IdP se reverte); o rastro usa o id do vínculo.
+  - **Testes:** 16 novos de banco (inserir pelo admin e sem usuário, revínculo em lote para um segundo emissor, trocar `sub`, mudar usuário e emissor, `UPDATE` sem mudança, apagar, truncar, `app_api` ainda sem `DELETE`, regras da 0006, ACL, `search_path` e cadeia íntegra).
+  - **Compose:** upgrade 0007 → 0008 no banco local, com o seed reaplicado.
 - PR #20, API de cards da Mesa (migration 0007):
   - **Rotas:** `GET /mesa/areas`, `GET /mesa/cards` (filtros de área, status e responsável; cursor), `GET /mesa/minha-fila`, `GET /mesa/cards/{id}` (com o histórico), `POST /mesa/cards`, `PATCH /mesa/cards/{id}` e `POST /mesa/cards/{id}/mover`.
   - **Matriz pelas rotas:** 7 perfis × 6 cenários × 6 ações (ver, listar, editar, mover, concluir, reclassificar), com sessão real e o card pedido pelo UUID, mais criar em 3 áreas. A expectativa sai de um oráculo escrito da regra.
@@ -185,7 +192,7 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
   - registrar os limites do plano Free no runbook;
   - conferir a política de login, para que "só passkey" não dependa só do `amr`;
   - avaliar com o jurídico a região `us1` antes de cadastrar a equipe real;
-  - na migração para o Google: auditar por gatilho o cadastro de vínculo e definir como os vínculos antigos saem (a aplicação não tem `DELETE` em `core.identidade_externa`). Configurar `GABINETE_OIDC_HD` e aceitar que o logout é só local (o Google não tem `end_session_endpoint`).
+  - na migração para o Google: definir como os vínculos antigos saem (o rastro do vínculo já existe desde a 0008) (a aplicação não tem `DELETE` em `core.identidade_externa`). Configurar `GABINETE_OIDC_HD` e aceitar que o logout é só local (o Google não tem `end_session_endpoint`).
 - **Login sem rate limit:** `/auth/login` não exige sessão. O teto de 10.000 logins pendentes protege o banco, mas não há limite por IP (S5).
 - **Authlib sem tipos:** o `mypy` ignora a falta de stubs só para `authlib.*`; o uso se resume a duas funções puras (desafio PKCE e montagem da URL), com o retorno passando por `str()`. HTTP e JWT são do `httpx2` e do `joserfc`, tipados.
 - O `Dockerfile.dev` atualiza a `libzstd1` à parte (CVE-2026-124851). Remover essa linha quando um digest novo da `python:3.14-slim` já trouxer a correção. O PR do Dependabot com o digest novo é a hora de conferir.

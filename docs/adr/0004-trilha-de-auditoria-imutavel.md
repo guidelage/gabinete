@@ -47,9 +47,10 @@ Data: 28/11/2026. Status: aceita. Detalha a decisão 3 do [ADR 0001](0001-gip-co
   [modelo de ameaças](../seguranca/ameacas-stride.md)). A edição de um evento ou a remoção do fim da cadeia aparecem em
   `verificar_cadeia()`. Mas quem reescrever eventos **e** cabeça de forma coerente só é pego pela âncora externa, que
   não existe até a S5.
-- **Brecha no ator (achado A1):** quem chama `registrar()` pode passar `p_ator_tipo = 'servico'` com um usuário na
-  transação, e o evento sai sem `ator_id`. Corrigir antes da S3, numa migration curta, para que com usuário na
-  transação só valha `usuario`.
+- **Brecha no ator (achado A1), corrigida em 29/11/2026 pela migration `0002`:** quem chamava `registrar()` podia
+  passar `p_ator_tipo = 'servico'` com um usuário na transação, e o evento saía sem `ator_id`. Agora, com usuário na
+  transação, outro `p_ator_tipo` é recusado com `insufficient_privilege`, e a ação inteira volta junto (falha fechado).
+  Sem usuário (worker, seeds), o serviço ainda escolhe entre `servico` e `sistema`.
 - **Tentativa negada não vira evento.** O evento grava na mesma transação da ação: se a ação falha, por exemplo
   `ver_contato()` recusando quem não é do atendimento, nada fica registrado. Isso é de propósito (só registra o que
   aconteceu). A tentativa negada precisa ser registrada pelo BFF numa transação própria (S2).
@@ -65,6 +66,8 @@ Testes em `db/tests/test_auditoria.py`, rodados no CI contra PostgreSQL 18:
 - `test_cadeia_fecha_e_cada_evento_aponta_para_o_anterior`
 - `test_ator_vem_do_usuario_da_transacao_e_nao_do_chamador`
 - `test_servico_sem_usuario_grava_como_servico`
+- `test_com_usuario_na_sessao_ninguem_esconde_o_autor` (A1)
+- `test_sem_usuario_o_servico_pode_se_declarar_sistema`
 - `test_ninguem_grava_direto_na_tabela`
 - `test_so_o_auditor_le_a_trilha`
 - `test_update_delete_truncate_bloqueados_ate_para_o_dono`

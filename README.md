@@ -9,9 +9,10 @@ Tudo neste repositório roda com dados sintéticos (`@exemplo.invalid`).
 infra/            compose.yaml (esqueleto local), dex/ (IdP de DEV), db/init/ (papéis e bancos de DEV)
 db/               Alembic + SQL das migrations, seeds, testes de banco
   migrations/sql/0001_base.sql     esquemas core, gip, mesa, atendimento, auditoria (RLS + cadeia de hash)
+  migrations/sql/0002_registrar_ator.sql  auditoria.registrar() não aceita evento sem autor com usuário na sessão (A1)
   seeds/0000_referencia.sql        SLA e tipos de card (propostas internas, a calibrar)
   seeds/0001_sintetico.sql         usuários e ciclo FICTÍCIOS (só dev/teste)
-  tests/                           63 testes de segurança e regras do banco
+  tests/                           65 testes de segurança e regras do banco
   ruff.toml                        herda as regras do ruff da API
 apps/api/         FastAPI (/healthz, /readyz, cabeçalhos de segurança)
 docs/adr/         decisões de arquitetura (uma por arquivo): 0001 GIP, 0003 RLS e papéis, 0004 auditoria (0002, IdP, depende do spike)
@@ -26,7 +27,7 @@ SECURITY.md       como reportar falha, prazos de correção e regras de supply c
 
 ## CI
 
-- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 63 testes de banco e os 9 da API contra um Postgres 18 com o mesmo digest do compose. Mudança só em Markdown, `docs/` ou `plano/` não roda.
+- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 65 testes de banco e os 9 da API contra um Postgres 18 com o mesmo digest do compose. Mudança só em Markdown, `docs/` ou `plano/` não roda.
 - `seguranca.yml`, em todo PR, push na `main` e toda segunda às 06:00: gitleaks no histórico inteiro, Semgrep (registry + `.semgrep/`), Trivy em `uv.lock`, `Dockerfile.dev` e na imagem da API, e o SBOM CycloneDX do Syft anexado como artefato (`sbom-cyclonedx`).
 - Actions fixadas por SHA de commit e scanners por digest. Para atualizar, troque SHA e comentário de versão juntos.
 - Dependabot, toda segunda às 06:00: um PR agrupado por ecossistema (Actions, imagens do `Dockerfile.dev`, `uv`), só com versões publicadas há 7 dias ou mais (exceto a imagem do `uv` no ghcr.io, que não informa data: ali a idade é conferida na revisão). Python fica na 3.14. Cada PR passa pelos dois workflows; nenhum é mergeado sozinho.
@@ -87,6 +88,7 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - Workflows do CI: `actionlint` (com shellcheck) sem erros. Os passos de `ci.yml` e os scanners de `seguranca.yml` rodaram localmente com as mesmas versões, imagens e digests, como usuário sem privilégio.
 - `ci.yml` e `seguranca.yml` verdes no próprio GitHub, no PR #2 e na `main` (`f1fa4b3`).
 - PR #3: `ruff` e `mypy --strict` limpos também em `db/` (testes, seeds e migrations), e os 63 testes de banco e os 9 da API verdes depois das correções.
+- Migration 0002 (achado A1): os 65 testes de banco verdes num PostgreSQL 18.7 novo e o upgrade 0001 → 0002 num banco que já estava na 0001, com seed e eventos. A cadeia continua íntegra, o ACL e o `SECURITY DEFINER` da função se mantêm e a tentativa de evento sem autor passa a ser recusada.
 - `dependabot.yml` aceito pelo GitHub: os três ecossistemas rodaram e abriram os PRs #4 (`setup-uv` 10.4.0) e #5 (`httpx2` 2.16.2, `hatchling` 1.33.0), revisados (SHA da tag, hashes e attestations no PyPI) e mergeados. O cooldown funciona no Docker Hub e é pulado no ghcr.io.
 
 ## O que ainda NÃO foi validado
@@ -97,7 +99,7 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 ## Pendências conhecidas
 
 - **Achados do modelo de ameaças** ([docs/seguranca/ameacas-stride.md](docs/seguranca/ameacas-stride.md), confirmados em teste no Postgres 18):
-  - A1: `auditoria.registrar()` aceita `p_ator_tipo = 'servico'` com usuário na sessão e grava o evento sem autor. Corrigir antes da S3.
+  - A1 (corrigido pela migration 0002): `auditoria.registrar()` aceitava `p_ator_tipo = 'servico'` com usuário na sessão e gravava o evento sem autor. Agora recusa.
   - A2: a API pode trocar `app.usuario_id` e agir como outra pessoa. Fecha com a sessão do BFF (S2).
   - A3: o `app_worker` lê `atendimento.contato` sem filtro de RLS. Decidir sobre a chave na S3.
   - A4: o dono desliga o gatilho da auditoria; hoje isso só é detectado. Fecha com a âncora externa (S5).

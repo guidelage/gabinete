@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buscarUsuario } from "./api";
+import { avisoDoLogin, buscarUsuario, sair } from "./api";
 
 function resposta(status: number, corpo?: unknown): typeof fetch {
   return (async () =>
@@ -43,5 +43,51 @@ describe("buscarUsuario", () => {
     ],
   ])("%s vira erro, sem quebrar a tela", async (_, buscar) => {
     expect(await buscarUsuario(buscar)).toEqual({ tipo: "erro" });
+  });
+});
+
+describe("sair", () => {
+  it("faz POST em /auth/logout na mesma origem, com cookie e sem cache", async () => {
+    let chamada: { url: string; init: RequestInit | undefined } | undefined;
+    const espiao = (async (url: string, init?: RequestInit) => {
+      chamada = { url, init };
+      return new Response(JSON.stringify({ redirecionar: "/" }), { status: 200 });
+    }) as typeof fetch;
+    expect(await sair(espiao)).toEqual({ tipo: "ok", destino: "/" });
+    expect(chamada?.url).toBe("/auth/logout");
+    expect(chamada?.init?.method).toBe("POST");
+    expect(chamada?.init?.credentials).toBe("same-origin");
+    expect(chamada?.init?.cache).toBe("no-store");
+  });
+
+  it("segue o end_session_endpoint do IdP quando o BFF devolve um", async () => {
+    const fim = "https://idp.exemplo.invalid/logout?client_id=gabinete-bff";
+    expect(await sair(resposta(200, { redirecionar: fim }))).toEqual({ tipo: "ok", destino: fim });
+  });
+
+  it.each([
+    ["javascript:", { redirecionar: "javascript:alert(1)" }],
+    ["data:", { redirecionar: "data:text/html,oi" }],
+    ["caminho relativo", { redirecionar: "//outro.exemplo.invalid" }],
+    ["sem campo", {}],
+  ])("destino %s é recusado", async (_, corpo) => {
+    expect(await sair(resposta(200, corpo))).toEqual({ tipo: "erro" });
+  });
+
+  it("403 da guarda de CSRF ou rede fora vira erro", async () => {
+    expect(await sair(resposta(403, { detail: "origem não permitida" }))).toEqual({ tipo: "erro" });
+    const fora = (async () => {
+      throw new TypeError("rede");
+    }) as typeof fetch;
+    expect(await sair(fora)).toEqual({ tipo: "erro" });
+  });
+});
+
+describe("avisoDoLogin", () => {
+  it("só reconhece os dois avisos do BFF", () => {
+    expect(avisoDoLogin("?login=falhou")).toBe("falhou");
+    expect(avisoDoLogin("?login=indisponivel")).toBe("indisponivel");
+    expect(avisoDoLogin("?login=<script>")).toBeNull();
+    expect(avisoDoLogin("")).toBeNull();
   });
 });

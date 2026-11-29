@@ -39,3 +39,46 @@ export async function buscarUsuario(buscar: typeof fetch = fetch): Promise<Estad
     return { tipo: "erro" };
   }
 }
+
+export type Saida = { tipo: "ok"; destino: string } | { tipo: "erro" };
+
+// Para onde o navegador vai depois do logout: "/" (logout só local) ou o end_session_endpoint do IdP, que o BFF tirou
+// do discovery. Qualquer outra coisa (javascript:, data:, caminho relativo estranho) é recusada.
+function destinoSeguro(v: unknown): string | null {
+  if (v === "/") return "/";
+  if (typeof v !== "string") return null;
+  try {
+    const url = new URL(v);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+// Logout: POST na mesma origem (o navegador manda Sec-Fetch-Site: same-origin, que a guarda de CSRF exige). O BFF
+// revoga a sessão no servidor, apaga o cookie e manda Clear-Site-Data.
+export async function sair(buscar: typeof fetch = fetch): Promise<Saida> {
+  try {
+    const r = await buscar("/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
+    if (!r.ok) return { tipo: "erro" };
+    const corpo: unknown = await r.json();
+    const destino =
+      typeof corpo === "object" && corpo !== null ? destinoSeguro((corpo as Record<string, unknown>).redirecionar) : null;
+    return destino === null ? { tipo: "erro" } : { tipo: "ok", destino };
+  } catch {
+    return { tipo: "erro" };
+  }
+}
+
+export type Aviso = "falhou" | "indisponivel" | null;
+
+// O BFF volta do callback com ?login=falhou ou ?login=indisponivel, sem dizer o motivo (ele fica na auditoria).
+export function avisoDoLogin(busca: string): Aviso {
+  const valor = new URLSearchParams(busca).get("login");
+  return valor === "falhou" || valor === "indisponivel" ? valor : null;
+}

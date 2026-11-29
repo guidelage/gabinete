@@ -68,17 +68,30 @@ h2 {
   color: var(--fraco);
 }
 
-.entrar {
+.entrar,
+.sair {
+  display: inline-block;
   font: inherit;
   padding: 0.75rem 1.25rem;
   border: 2px solid var(--borda);
   background: var(--fundo);
   color: var(--texto);
+  text-decoration: none;
+  cursor: pointer;
 }
 
-.entrar:disabled {
+.sair {
+  margin-top: 1rem;
+}
+
+.sair:disabled {
   cursor: not-allowed;
   opacity: 0.7;
+}
+
+.aviso {
+  border-left: 4px solid var(--destaque);
+  padding: 0.5rem 0.75rem;
 }
 
 :focus-visible {

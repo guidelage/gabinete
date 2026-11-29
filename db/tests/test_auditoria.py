@@ -41,6 +41,32 @@ def test_servico_sem_usuario_grava_como_servico(db: psycopg.Connection) -> None:
     assert consulta(db, "SELECT ator_id, ator_tipo FROM auditoria.evento WHERE id = %s", (eid,)) == [(None, "servico")]
 
 
+def test_com_usuario_na_sessao_ninguem_esconde_o_autor(db: psycopg.Connection) -> None:
+    """Achado A1 (migration 0002): com usuário na transação, outro ator_tipo é recusado, não vira evento sem autor."""
+    como(db, "app_api", ASSESSOR_FISC)
+    for tipo in ("servico", "sistema"):
+        recusa(
+            db,
+            "SELECT auditoria.registrar('teste.acao', 'teste', 'x', '{}'::jsonb, %s)",
+            (tipo,),
+            erro=psycopg.errors.InsufficientPrivilege,
+            contem="usuário na transação",
+        )
+    eid = um(db, "SELECT auditoria.registrar('teste.acao', 'teste', 'x', '{}'::jsonb, 'usuario')")
+    como(db, "app_auditor")
+    assert consulta(db, "SELECT count(*) FROM auditoria.evento WHERE ator_id IS NULL AND acao = 'teste.acao'") == [(0,)]
+    assert consulta(db, "SELECT ator_id::text, ator_tipo FROM auditoria.evento WHERE id = %s", (eid,)) == [
+        (ASSESSOR_FISC, "usuario")
+    ]
+
+
+def test_sem_usuario_o_servico_pode_se_declarar_sistema(db: psycopg.Connection) -> None:
+    como(db, "app_worker")
+    eid = um(db, "SELECT auditoria.registrar('teste.acao', 'teste', 'x', '{}'::jsonb, 'sistema')")
+    como(db, "app_auditor")
+    assert consulta(db, "SELECT ator_id, ator_tipo FROM auditoria.evento WHERE id = %s", (eid,)) == [(None, "sistema")]
+
+
 def test_ninguem_grava_direto_na_tabela(db: psycopg.Connection) -> None:
     for papel in ("app_api", "app_worker", "app_intake", "app_auditor"):
         como(db, papel)

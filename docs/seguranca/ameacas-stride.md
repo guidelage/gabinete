@@ -10,7 +10,7 @@ como pendente, com a semana do plano. Nenhum dado real existe hoje: o risco resi
 
 | Componente | Estado hoje | Onde |
 | --- | --- | --- |
-| PostgreSQL 18 (banco `gabinete`) | Implementado: esquemas, RLS, papéis, auditoria, 63 testes | `db/migrations/sql/0001_base.sql`, `db/tests/` |
+| PostgreSQL 18 (banco `gabinete`) | Implementado: esquemas, RLS, papéis, auditoria, com testes de banco no CI | `db/migrations/sql/` (`0001_base.sql`, `0002_registrar_ator.sql`), `db/tests/` |
 | Banco `acervo` | Criado vazio, só no compose local | `infra/db/init/02-bancos.sql` |
 | API FastAPI | Só `/healthz` e `/readyz`, com cabeçalhos de segurança. Nenhuma rota de dado | `apps/api/src/gabinete_api/` |
 | Containers locais | `db`, `migrate`, `api` e `dex`, com portas presas em `127.0.0.1` | `infra/compose.yaml`, `apps/api/Dockerfile.dev` |
@@ -89,7 +89,7 @@ controle falhe antes; **Baixo** tem dano limitado ou só existe em dev.
 | ID | Ameaça | Controle implementado (evidência) | Pendente | Residual |
 | --- | --- | --- | --- | --- |
 | R1 | Ação sem rastro porque o serviço "esqueceu" de registrar | O gatilho do card audita criação e movimento sozinho (`test_movimento_grava_evento_do_card_e_auditoria_sozinho`); mudança de papel é auditada (`papel.conceder`); toda leitura de contato é auditada (`test_ver_contato_funciona_para_atendimento_e_deixa_rastro`) | S2/S3: login, falha de login e falha de autorização como evento (plano); logs estruturados e inventário de logs (S3) | Médio |
-| R2 | Gravar evento **sem autor** com um usuário na sessão | `registrar()` tira o ator da transação, não do parâmetro (`test_ator_vem_do_usuario_da_transacao_e_nao_do_chamador`). **Mas quem chama pode passar `p_ator_tipo = 'servico'`, e o evento sai com `ator_id` nulo** (achado A1) | Migration curta: com usuário na transação, `registrar()` ignora ou recusa `p_ator_tipo` diferente de `usuario` | **Médio**, corrigir antes da S3 |
+| R2 | Gravar evento **sem autor** com um usuário na sessão | `registrar()` tira o ator da transação, não do parâmetro (`test_ator_vem_do_usuario_da_transacao_e_nao_do_chamador`). Desde a migration `0002`, com usuário na transação, `p_ator_tipo` diferente de `usuario` é recusado e a ação volta junto (`test_com_usuario_na_sessao_ninguem_esconde_o_autor`). Era o achado A1 | — | Baixo |
 | R3 | Discutir a hora do evento | `ocorrido_em` vem do `clock_timestamp()` do banco e entra no hash em UTC | — | Baixo |
 
 ## I: Exposição de informação
@@ -133,18 +133,18 @@ Cada sonda passava **porque a fraqueza existe**.
 
 | ID | O que foi confirmado | Como reproduzir (como o papel indicado) | Ameaça |
 | --- | --- | --- | --- |
-| A1 | Com usuário na sessão, `registrar(..., p_ator_tipo => 'servico')` grava o evento com `ator_id` nulo | `app_api` com usuário: `SELECT auditoria.registrar('x', 'teste', 'x', '{}', 'servico')` | R2 |
+| A1 | Com usuário na sessão, `registrar(..., p_ator_tipo => 'servico')` gravava o evento com `ator_id` nulo. **Corrigido** pela migration `0002` (29/11/2026): agora é recusado | `app_api` com usuário: `SELECT auditoria.registrar('x', 'teste', 'x', '{}', 'servico')` | R2 |
 | A2 | A API troca `app.usuario_id` no meio da transação e passa a ver o que a chefia vê | `app_api` como estagiária: `SELECT set_config('app.usuario_id', '<id da chefia>', true)` | S1 |
 | A3 | O `app_worker` tem `SELECT` em `atendimento.contato` e política `USING (true)` | `SELECT * FROM atendimento.contato` como `app_worker` | I1, E5 |
 | A4 | O dono das tabelas desliga o gatilho de imutabilidade | `ALTER TABLE auditoria.evento DISABLE TRIGGER evento_imutavel` como `app_migrator` | T1 |
 | A5 | Telefone passa no `CHECK` do `detalhe` | `registrar(..., '{"motivo": "ligar 21 99999-0000"}')` | I3 |
 
-A1 é falha de código e tem correção pequena. A2 a A4 são limites conhecidos do desenho, e o que os fecha são os
-controles pendentes acima: sessão no BFF, cifra com Key Vault e âncora imutável. A5 é um `CHECK` incompleto.
+A1 era falha de código e foi corrigida na migration `0002`. A2 a A4 são limites conhecidos do desenho, e o que os
+fecha são os controles pendentes acima: sessão no BFF, cifra com Key Vault e âncora imutável. A5 é um `CHECK`
+incompleto.
 
 ## Pendências, por semana
 
-- **Antes da S3:** corrigir A1 (`registrar()` sem `p_ator_tipo` livre quando há usuário).
 - **S2:** BFF com sessão no servidor e `app.usuario_id` gravado num ponto só (S1); PKCE só `S256`, `state`, `nonce` e
   validação do ID token (S2); matriz de autorização com IDOR (T3); `confidencialidade` respeitada (I7); healthcheck do
   Dex (D4); eventos de login e de falha de autorização (R1).

@@ -13,7 +13,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from gabinete_api import __version__
+from gabinete_api import __version__, log_acesso
 from gabinete_api.auth import contexto, rotas
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.auth.csrf import guarda_csrf
@@ -44,6 +44,8 @@ _CABECALHOS_TELA = {"Content-Security-Policy": CSP_TELA, "Cross-Origin-Opener-Po
 def criar_app(settings: Settings | None = None, transporte_oidc: httpx2.BaseTransport | None = None) -> FastAPI:
     """`transporte_oidc` só existe para os testes simularem o IdP; em execução é o transporte HTTP padrão."""
     cfg = settings or get_settings()
+    # Antes de tudo: nenhuma requisição deste app grava query string no log de acesso (code e state do OIDC).
+    log_acesso.instalar()
     app = FastAPI(
         title="Gabinete API",
         version=__version__,

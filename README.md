@@ -19,7 +19,7 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
   tests/                           600 testes de segurança e regras do banco (441 da matriz de autorização)
   ruff.toml                        herda as regras do ruff da API
 apps/api/         FastAPI (BFF): /healthz, /readyz, /me (sessão sob RLS), login e logout OIDC (/auth/*), cabeçalhos de segurança e guarda de CSRF
-  src/gabinete_api/auth/          sessao.py (sessão e cookie __Host-), contexto.py (único ponto de app.usuario_id e eventos de segurança), csrf.py, oidc.py (cliente OIDC agnóstico ao IdP), rotas.py (/auth/login, /auth/callback, /auth/logout)
+  src/gabinete_api/auth/          sessao.py (sessão e cookie __Host-), contexto.py (único ponto de app.usuario_id e eventos de segurança), csrf.py, oidc.py (cliente OIDC agnóstico ao IdP), rotas.py (/auth/login, /auth/callback, /auth/logout); log_acesso.py (log de acesso do uvicorn sem query string)
 apps/web/         tela (React 19 + Vite 8 + TypeScript 5.9.3 estrito), servida pelo BFF na mesma origem: hoje só "Quem sou eu" (GET /me)
 docs/adr/         decisões de arquitetura (uma por arquivo): 0001 GIP, 0002 IdP (Zitadel Cloud Free, migração para Google Workspace), 0003 RLS e papéis, 0004 auditoria
 docs/dados/       classificacao.md: os 4 níveis e o mapa de cada esquema e tabela
@@ -33,7 +33,7 @@ SECURITY.md       como reportar falha, prazos de correção e regras de supply c
 
 ## CI
 
-- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 600 testes de banco e os 95 da API contra um Postgres 18 com o mesmo digest do compose. No `apps/web`, no mesmo Node (tag e digest lidos do `Dockerfile.dev`): `pnpm install --frozen-lockfile`, `tsc --noEmit`, os 21 testes do Vitest e o build de produção. Mudança só em Markdown, `docs/` ou `plano/` não roda.
+- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 600 testes de banco e os 105 da API contra um Postgres 18 com o mesmo digest do compose. No `apps/web`, no mesmo Node (tag e digest lidos do `Dockerfile.dev`): `pnpm install --frozen-lockfile`, `tsc --noEmit`, os 21 testes do Vitest e o build de produção. Mudança só em Markdown, `docs/` ou `plano/` não roda.
 - `seguranca.yml`, em todo PR, push na `main` e toda segunda às 06:00: gitleaks no histórico inteiro, Semgrep (registry com Python, Dockerfile, Actions, TypeScript e React, mais `.semgrep/`), **proveniência da imagem do `uv`** (`gh attestation verify` do digest fixado no `Dockerfile.dev`: workflow oficial do `astral-sh/uv`, runner do GitHub, commit da tag da versão), Trivy em `uv.lock` e `pnpm-lock.yaml` (inclusive dependências de desenvolvimento e build), no `Dockerfile.dev` e na imagem da API, e dois SBOMs CycloneDX do Syft (imagem e dependências do `apps/web`) anexados como artefato (`sbom-cyclonedx`).
 - Actions fixadas por SHA de commit e scanners por digest. Para atualizar, troque SHA e comentário de versão juntos.
 - Dependências de build: o pacote da API usa o backend do próprio uv (`uv_build`), que o uv 0.13.10 executa por "direct build", sem baixar nada do PyPI. O CI e o `Dockerfile.dev` rodam o `uv sync` com `--require-build-hashes`: se algo precisar de dependência de build sem hash, falha.
@@ -109,6 +109,11 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - PR #3: `ruff` e `mypy --strict` limpos também em `db/` (testes, seeds e migrations), e os 63 testes de banco e os 9 da API verdes depois das correções.
 - Migration 0002 (achado A1): os 65 testes de banco verdes num PostgreSQL 18.7 novo e o upgrade 0001 → 0002 num banco que já estava na 0001, com seed e eventos. A cadeia continua íntegra, o ACL e o `SECURITY DEFINER` da função se mantêm e a tentativa de evento sem autor passa a ser recusada.
 - Migration 0003 (achados A5 e A6): os 110 testes de banco verdes num PostgreSQL 18.7 novo (20 formatos de telefone e 6 casos de chave ou número aninhado recusados sem ecoar o dado; 18 detalhes legítimos aceitos) e o upgrade 0001 → 0002 → 0003 em dois bancos existentes, um deles já com um telefone gravado antes da correção. A cadeia fecha em todas as etapas; a constraint fica validada no banco limpo e `NOT VALID` no outro, como previsto; o número recusado não aparece no log do Postgres.
+- PR #19, log de acesso sem query string:
+  - **Antes:** o uvicorn gravava a URL inteira do `/auth/callback`, com `code` e `state`.
+  - **Depois:** o filtro do `log_acesso.py` deixa só cliente, método, caminho, versão e status.
+  - **Testes:** 10 novos, num uvicorn real em porta local (h11 e httptools, app criado antes e depois do `log_config`). Sem a chamada em `criar_app()`, os 4 do uvicorn real falham.
+  - **Compose:** a linha do callback sai `"GET /auth/callback HTTP/1.1" 303`, sem os valores.
 - Spike do IdP (ADR 0002), contra o Zitadel Cloud Free com o usuário sintético `teste-gabinete` e uma passkey:
   - **Discovery:** só `S256` no PKCE, `client_secret_basic` entre os métodos do token e `end_session_endpoint` anunciado.
   - **Login:** code + PKCE `S256` com cliente confidencial e ID token `RS256`, com `iss`, `aud` (duas entradas, com `azp`), `exp`, `iat` e `nonce` aprovados.

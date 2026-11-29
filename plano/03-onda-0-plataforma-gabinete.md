@@ -1,6 +1,6 @@
 # Onda 0 — Plataforma do gabinete (dez/2026–jan/2027)
 
-> Versão revisada em 28/11/2026. Fonte de verdade da Onda 0; substitui a versão de 27/11. Os widgets (cronograma e modelo GIP) estão no documento original e não vão neste arquivo.
+> Versão revisada em 28/11/2026, com o ajuste de 29/11/2026 sobre o IdP ([ADR 0002](../docs/adr/0002-idp-gerenciado-via-oidc.md)). Fonte de verdade da Onda 0; substitui a versão de 27/11. Os widgets (cronograma e modelo GIP) estão no documento original e não vão neste arquivo.
 
 Nov 27, 2026 · @Guilherme Delage
 
@@ -10,7 +10,7 @@ A Onda 0 entrega, até 31/01/2027, a plataforma base com login por passkeys, a M
 
 **Entra na Onda 0**
 
-- Plataforma base: monorepo, Postgres 18, IdP gerenciado com passkeys (sujeito ao spike da S1), RBAC + row-level security, trilha de auditoria imutável, fila de jobs, CI com scanners.
+- Plataforma base: monorepo, Postgres 18, IdP gerenciado com passkeys (Zitadel Cloud Free em homologação e pré-lançamento, Google Workspace quando houver domínio; ADR 0002), RBAC + row-level security, trilha de auditoria imutável, fila de jobs, CI com scanners.
 - Mesa de demandas v0, sem IA: Kanban das 8 áreas, SLA, limite de cards em andamento, modelo GIP (bandeira → pauta → iniciativa → tarefa).
 - Formulário público com protocolo, em hostname separado.
 - Autoavaliação GIP digital (15 itens, coletiva).
@@ -102,6 +102,32 @@ As datas de sexta são antecipadas nas semanas de Natal e Ano-novo (24/12 e 31/1
 
 ## Veredito sobre o IdP
 
+**Decisão de 29/11/2026 ([ADR 0002](../docs/adr/0002-idp-gerenciado-via-oidc.md)).** O IdP de homologação e pré-lançamento é o **Zitadel Cloud Free**:
+
+- custo zero, sem cartão e sem domínio próprio nesta etapa;
+- passkeys sem trava de licença;
+- OIDC completo, com `end_session_endpoint`.
+
+A migração para o **Google Workspace** está planejada para quando o domínio do mandato for contratado e as contas da equipe existirem, de preferência antes da entrada da equipe completa. O Entra ID Free saiu como primeiro passo pelos riscos abertos abaixo, sem spike executado nele. O Keycloak continua fora do caminho crítico.
+
+O spike foi feito contra o Zitadel, com usuário sintético e nenhum dado real, nos mesmos 5 pontos:
+
+1. **Passkey:** login de ponta a ponta, com `amr: ["user", "mfa"]`.
+2. **OIDC do BFF:** code + PKCE `S256`, cliente confidencial `client_secret_basic`, `iss`, `aud`, `exp`, `iat` e `nonce` validados.
+3. **Claims:** `sub` opaco; `aud` com duas entradas mais `azp`; sem `acr`.
+4. **Logout:** `end_session_endpoint` com `post_logout_redirect_uri`, de ponta a ponta.
+5. **Dono da instância:** **pendente**. A instância é do gabinete, com duas contas administrativas dedicadas com passkey e nunca a sua conta pessoal.
+
+Restam três condições antes da equipe real:
+
+- conferir a política de login sem senha;
+- registrar os limites do plano Free;
+- avaliar com o jurídico a região `us1` da instância.
+
+A S2 não fica travada: o BFF já faz login OIDC desde o PR #16.
+
+O que vem abaixo, até a tabela de resultados, é a análise de 28/11, mantida como histórico.
+
 Troque: o Keycloak sai do caminho crítico e o Microsoft Entra ID (tenant Free) vira o IdP-alvo, condicionado a um spike de 3 horas na terça (01/12) que prova passkeys de ponta a ponta. Sem o spike decidido, não começo a S2.
 
 **Por que trocar**
@@ -146,7 +172,9 @@ Base de cálculo: preços de varejo da [Azure Retail Prices API](https://prices.
 | Container Apps de produção (api 0,5 vCPU e 1 GiB; intake e worker 0,25 vCPU e 0,5 GiB; 1 réplica cada, 24 h) | 147 | 27 | Franquia de 180 mil vCPU-s e 360 mil GiB-s por mês desconsiderada: reduz menos de US$ 2. |
 | Container Apps de staging, escalando a zero | 10 | 2 | Estimativa. |
 | Keycloak em Container Apps (1 vCPU, 2 GiB, 24 h) | 157 | 29 | Só no desenho antigo; o staging dele soma cerca de R$ 23. |
-| Entra ID Free | 0 | 0 | Verificar licença de passkey no spike. |
+| Zitadel Cloud Free | 0 | 0 | IdP de homologação e pré-lançamento (ADR 0002). Limites do plano a registrar no runbook. |
+| Google Workspace | não estimado | não estimado | Destino do ADR 0002, cobrado por usuário. Entra na conta quando houver o domínio do mandato. |
+| Entra ID Free | 0 | 0 | Fora do primeiro passo (ADR 0002). |
 | Key Vault (2 cofres) e Blob imutável de 5 GB | 2 | 0,5 | Operações e armazenamento mínimos. |
 | Log Analytics | 0 | 0 | Primeiros 5 GB por mês grátis; acima disso R$ 24,73 por GB. |
 | Container Registry Basic | 27 | 5 | Opcional: a alternativa é o GHCR, cujos limites no plano gratuito não verifiquei. |
@@ -194,7 +222,7 @@ As barras marcam a semana de cada entrega; o portão e o go/no-go estão destaca
 ### S1 · 30/11–06/12 · Fundação
 
 - Plataforma: monorepo; CI com ruff, mypy, pytest, Semgrep, gitleaks, Trivy e Syft (SBOM); Actions fixadas por SHA; Docker Compose local com Postgres 18 e Dex (IdP só de desenvolvimento).
-- Spike do IdP (terça, 01/12, no máximo 3 horas): passkey de ponta a ponta no Entra ID Free, com tenant de teste e nenhum dado real. O resultado vai para o ADR 0002 e decide a S2.
+- Spike do IdP: **feito em 29/11** contra o Zitadel Cloud Free, em vez do Entra ID Free, com usuário sintético e nenhum dado real. Resultado e decisão no ADR 0002.
 - Segurança: classificação de dados em 4 níveis; modelo de ameaças STRIDE da plataforma base; ADRs 0001–0004 (modelo GIP, IdP gerenciado, RLS, auditoria).
 - Mesa: migrations dos esquemas `core`, `gip`, `mesa`, `atendimento` e `auditoria`; seed sintético.
 - Acervo: checkout parcial do ctresb/leis fixado num commit; inventário das bases da ALERJ (URLs, paginação, tempo de resposta, robots.txt).
@@ -203,11 +231,11 @@ As barras marcam a semana de cada entrega; o portão e o go/no-go estão destaca
 
 ### S2 · 07–13/12 · Identidade e autorização
 
-- Plataforma: IdP gerenciado configurado conforme o veredito do spike (só passkeys, se o spike passar); BFF com OIDC (code + PKCE, cliente confidencial); sessão no servidor; cookie `__Host-`.
+- Plataforma: IdP gerenciado configurado conforme o ADR 0002 (Zitadel com política de login só por passkey; o BFF exige `amr` com `mfa`); BFF com OIDC (code + PKCE, cliente confidencial); sessão no servidor; cookie `__Host-`.
 - Segurança: políticas de RLS e a matriz de autorização escrita como testes (papel × ação × recurso), incluindo IDOR.
 - Acervo: loader (YAML, validação, segmentação por artigo) rodando no federal e em 3 UFs piloto.
 - Institucional: ofício enviado pelo deputado eleito; pedido de reunião com a TI da ALERJ.
-- **Pronto quando:** login OIDC em dev (por passkey, se o spike passar); matriz de autorização 100% verde; 3 UFs carregadas com dispositivos.
+- **Pronto quando:** login OIDC em dev (Dex) e em homologação (Zitadel, por passkey); matriz de autorização 100% verde; 3 UFs carregadas com dispositivos.
 
 ### S3 · 14–20/12 · Mesa v0 e auditoria
 
@@ -247,7 +275,7 @@ As barras marcam a semana de cada entrega; o portão e o go/no-go estão destaca
 ### S8 · 18–24/01 · Produção
 
 - Ambiente de produção onde a TI da ALERJ permitir, com restauração testada também lá.
-- Cadastro presencial das passkeys da equipe, duas por pessoa.
+- Cadastro presencial das passkeys da equipe, duas por pessoa. Se o domínio do mandato já existir, migrar para o Google Workspace antes do cadastro, para não revincular todo mundo depois (ADR 0002).
 - Carga das bandeiras e pautas reais, a partir do seu diagnóstico.
 - Autoavaliação GIP com a equipe (2 pessoas ou mais) no planejamento de janeiro.
 - **Pronto quando:** equipe logada em produção; primeiras pautas reais na Mesa.
@@ -454,7 +482,7 @@ A lista completa sai do CSV oficial da OWASP para `docs/seguranca/asvs-5.0.0-l2.
 | V3 Frontend | 19 | Cookies `__Host-`, `Secure`, `HttpOnly`, `SameSite` (3.3.1–3.3.4); HSTS (3.4.1); CORS fixo (3.4.2); CSP com `frame-ancestors 'none'` (3.4.3, 3.4.6); `nosniff` e Referrer-Policy (3.4.4–3.4.5); Mesa e formulário em hostnames separados (3.5.4) | `postMessage` (3.5.5), se não for usado |
 | V4 API | 10 | `Content-Type` correto em toda resposta (4.1.1); API sem redirecionar HTTP para HTTPS (4.1.2); cabeçalhos de proxy só de fonte confiável (4.1.3) | GraphQL (4.3), WebSocket (4.4) |
 | V5 Arquivos | 9 | Documentar que o v0 não aceita upload e bloquear na borda (5.1.1, 5.2.1) | demais itens, até existir upload |
-| V6 Autenticação | 35 | Só passkeys no IdP (se o spike da S1 passar), com verificação de usuário (6.3.3); sem contas padrão (6.3.2); caminhos de autenticação documentados, sem caminho oculto (6.1.3, 6.3.4); anti força bruta (6.3.1); recuperação de passkey perdida com prova de identidade presencial, sem pular o MFA (6.4.3–6.4.4); assinatura das asserções do IdP sempre validada (6.8.2); força de autenticação conferida via `acr`/`amr` (6.8.4) | senhas (6.2), se nenhum usuário tiver senha; OTP e SMS (6.5, 6.6); SAML (6.8.3) |
+| V6 Autenticação | 35 | Só passkeys no IdP (política de login do Zitadel, ADR 0002), com verificação de usuário (6.3.3); sem contas padrão (6.3.2); caminhos de autenticação documentados, sem caminho oculto (6.1.3, 6.3.4); anti força bruta (6.3.1); recuperação de passkey perdida com prova de identidade presencial, sem pular o MFA (6.4.3–6.4.4); assinatura das asserções do IdP sempre validada (6.8.2); força de autenticação conferida via `amr` com `mfa` (6.8.4; o Zitadel não emite `acr`, e no Google Workspace a garantia passa a ser a política do Workspace) | senhas (6.2), se nenhum usuário tiver senha; OTP e SMS (6.5, 6.6); SAML (6.8.3) |
 | V7 Sessão | 18 | Sessão no servidor com token de referência aleatório (7.2.1–7.2.3); sessão nova a cada login (7.2.4); inatividade e vida máxima documentadas, proposta inicial de 30 min e 12 h (7.1.1, 7.3.1–7.3.2); logout invalida no servidor (7.4.1); desativar usuário encerra todas as sessões (7.4.2); admin encerra sessões (7.4.5); reautenticação para mudar fator (7.5.1); logout coerente entre app e IdP (7.6.1) | — |
 | V8 Autorização | 7 | Matriz de permissões documentada, inclusive por campo (8.1.1–8.1.2); função e dado restritos (8.2.1–8.2.2) via serviço + RLS; contato mascarado por campo (8.2.3); decisão sempre no servidor (8.3.1) | multi-tenant (8.4.1) |
 | V9 Tokens autocontidos | 7 | O BFF valida o ID token do IdP: assinatura, algoritmos permitidos, chave do emissor pré-configurado, validade, tipo e audiência (9.1.1–9.2.3). Nenhum JWT chega ao navegador | — |
@@ -618,7 +646,7 @@ A camada federal de projetos de lei (API v2 da Câmara, LexML) entra no "Já exi
 
 ## Stack e repositório
 
-Python com FastAPI atrás de um BFF, Postgres 18 com RLS, IdP gerenciado (Entra ID) com passkeys, sujeito ao spike da S1, e React no front, tudo em containers no Azure. São dois repositórios: o monorepo privado do gabinete e um repositório público para o acervo e o coletor, que também alimenta o ctresb/leis.
+Python com FastAPI atrás de um BFF, Postgres 18 com RLS, IdP gerenciado com passkeys (Zitadel Cloud Free agora, Google Workspace depois; ADR 0002), e React no front, tudo em containers no Azure. São dois repositórios: o monorepo privado do gabinete e um repositório público para o acervo e o coletor, que também alimenta o ctresb/leis.
 
 ### Stack com versões conferidas em 27/11/2026
 
@@ -631,7 +659,7 @@ Python com FastAPI atrás de um BFF, Postgres 18 com RLS, IdP gerenciado (Entra 
 | Vetores (Onda 1) | pgvector | 0.8.7 | Fica pronto, sem uso na Onda 0. |
 | ORM e migrations | SQLAlchemy, Alembic, psycopg | 2.1.9, 1.20.1, 3.3.9 |  |
 | Fila de jobs | Procrastinate | 3.12.0 | Fila no próprio Postgres, sem Redis. Temporal fica para a Onda 2. |
-| Identidade | IdP gerenciado (Entra ID) + Authlib no BFF | Dex 2.46.1 em dev, 1.9.10 | Sem operar IdP próprio. A interface é OIDC padrão, então trocar de IdP (inclusive para o SSO da ALERJ) é configuração. Plano B: Keycloak. |
+| Identidade | IdP gerenciado (Zitadel Cloud Free, depois Google Workspace; ADR 0002) + Authlib no BFF | Dex 2.46.1 em dev, 1.9.10 | Sem operar IdP próprio. A interface é OIDC padrão, então trocar de IdP (inclusive para o SSO da ALERJ) é configuração. Plano B: Keycloak. |
 | Criptografia | cryptography + Key Vault | 50.0.2 | AES-GCM de campo com envelope de chave. |
 | Logs e traces | structlog, OpenTelemetry SDK | 26.1.0, 1.45.2 | JSON estruturado, enviado ao Log Analytics. |
 | Gateway de LLM | módulo próprio `llm_gateway` | — | Só a interface na Onda 0. LangGraph 1.2.24, langchain-core 1.8.5 e o SDK do Langfuse 5.2.0 entram na Onda 1. |
@@ -714,7 +742,7 @@ O gabinete consome esse repositório como pacote. O que é de leis do RJ vai com
 
 ## Pendências, riscos e fontes
 
-Quatro pendências travam datas: a resposta da TI da ALERJ sobre hospedagem trava a S8, e a escolha do revisor independente trava a S7. O spike do IdP trava a S2, e o custeio da produção trava a S8 se a ALERJ não hospedar. As demais não seguram a Onda 0.
+Três pendências travam datas: a resposta da TI da ALERJ sobre hospedagem trava a S8, e a escolha do revisor independente trava a S7. O custeio da produção também trava a S8 se a ALERJ não hospedar. O spike do IdP, que travava a S2, foi decidido em 29/11 (ADR 0002). As demais não seguram a Onda 0.
 
 ### Pendências
 
@@ -729,7 +757,10 @@ Quatro pendências travam datas: a resposta da TI da ALERJ sobre hospedagem trav
 - [ ] Langfuse em nuvem ou auto-hospedado, antes da Onda 1.
 - [ ] Dedicação integral; estagiário a partir da Onda 2.
 - [ ] Para ondas seguintes: cobertura do Querido Diário, classificação da conta do WhatsApp Business App, revisão do app pela Meta, calendário orçamentário.
-- [ ] Spike do IdP na S1 (01/12): se a passkey funciona no tenant Free; se falhar, decisão sua entre MFA pelo Authenticator e Keycloak (trava a S2).
+- [x] Spike do IdP: feito em 29/11 contra o Zitadel Cloud Free; decisão no ADR 0002.
+- [ ] Governança da instância Zitadel: duas contas administrativas dedicadas com passkey, nunca a sua conta pessoal; política de login sem senha; limites do plano Free no runbook.
+- [ ] Região `us1` da instância Zitadel: avaliar com o jurídico antes de cadastrar a equipe real, ou antecipar a migração para o Google Workspace.
+- [ ] Domínio do mandato e contas Google da equipe, para a migração do ADR 0002. Antes do revínculo: spike do Google (logout só local, `hd`, sem `amr`/`acr`) e auditoria do cadastro de vínculo.
 - [ ] Custeio: quem paga a produção e com qual verba, já que não há dinheiro antes de fevereiro (trava a S8 sem hospedagem da ALERJ).
 - [ ] SSO institucional da ALERJ: se existe e se a Casa exige usá-lo (pergunta no ofício).
 
@@ -744,7 +775,8 @@ Quatro pendências travam datas: a resposta da TI da ALERJ sobre hospedagem trav
 | Você é chefia e administrador ao mesmo tempo | Poder demais numa pessoa só | Contas separadas, acesso temporário registrado, resumo semanal ao deputado. |
 | Supply chain do CI (caso Trivy) | Roubo de segredo do pipeline | Pin por SHA, SBOM, OIDC sem segredo longo, versões posteriores ao incidente. |
 | ctresb/leis mantido por uma pessoa, que pede apoio para armazenamento | Fonte pode parar | Fixar commit e guardar cópia das pastas usadas no nosso storage; contribuir com código. |
-| Passkey não funciona no Entra Free | Sem login só por passkey; a S2 atrasa | Spike de 3 horas na S1; se falhar, decisão sua entre MFA pelo Authenticator e Keycloak, com corte da trilha condicional. |
+| Zitadel Cloud Free sem SLA ou com limite de plano atingido | Login novo para; as sessões abertas seguem | Limites registrados no runbook; o BFF é agnóstico, e trocar de IdP é configuração mais revínculo (ADR 0002). |
+| Migração para o Google Workspace tarde demais | Revínculo em massa da equipe já cadastrada | Migrar antes do cadastro da equipe completa (S8), se o domínio existir; spike do Google antes. |
 | Sem dinheiro antes de fevereiro | Sem produção paga na S8; dado real só entra se a ALERJ hospedar | Plano de R$ 0 (local, critério de sexta, staging com crédito). Sem hospedagem nem custeio até a S7, a decisão sobe ao deputado. |
 | Premissa do art. 101 da CE-RJ caiu (ADI 4.700) | Módulo de pedidos de informação da Onda 2 seria desenhado sobre regra que não vale para o deputado individual | Bloco próprio nas perguntas ao jurídico; nenhum prazo de 30 dias no sistema; Onda 2 só depois da resposta. |
 
@@ -763,5 +795,6 @@ Quatro pendências travam datas: a resposta da TI da ALERJ sobre hospedagem trav
 - Versões de bibliotecas: PyPI, npm e tags dos repositórios no GitHub
 - ADI 4.700 (STF): [resumo do julgado](https://informativos.trilhante.com.br/julgados/stf-adi-4700-df) e [Informativo 1041](https://www.stf.jus.br/arquivo/informativo/documento/informativo1041.htm), consultados em 28/11/2026; falta o inteiro teor do acórdão
 - Microsoft Entra ID: [passkeys (FIDO2) e licenças](https://learn.microsoft.com/en-us/entra/identity/authentication/how-to-enable-passkey-fido2) e [relato de falha AADSTS135016 em tenant Free](https://techcommunity.microsoft.com/t5/microsoft-entra/passkey-sign-in-fails-in-entra-free-tenants-aadsts135016-fido/m-p/4547136), 28/11/2026
+- Zitadel Cloud Free: spike de 29/11/2026 (discovery, login, claims e logout). As evidências estão no [ADR 0002](../docs/adr/0002-idp-gerenciado-via-oidc.md)
 - Custos: [Azure Retail Prices API](https://prices.azure.com/api/retail/prices), região Brazil South, e [preços do Container Apps](https://azure.microsoft.com/en-us/pricing/details/container-apps/), 28/11/2026
 - Créditos: [conta gratuita da Azure](https://azure.microsoft.com/en-us/pricing/free-services/) e [Azure for Students](https://learn.microsoft.com/en-us/azure/education-hub/about-azure-for-students), 28/11/2026

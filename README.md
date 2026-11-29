@@ -10,9 +10,10 @@ infra/            compose.yaml (esqueleto local), dex/ (IdP de DEV), db/init/ (p
 db/               Alembic + SQL das migrations, seeds, testes de banco
   migrations/sql/0001_base.sql     esquemas core, gip, mesa, atendimento, auditoria (RLS + cadeia de hash)
   migrations/sql/0002_registrar_ator.sql  auditoria.registrar() não aceita evento sem autor com usuário na sessão (A1)
+  migrations/sql/0003_detalhe_sem_dado_pessoal.sql  detalhe da auditoria recusa e-mail e telefone sem repetir o dado no erro (A5, A6)
   seeds/0000_referencia.sql        SLA e tipos de card (propostas internas, a calibrar)
   seeds/0001_sintetico.sql         usuários e ciclo FICTÍCIOS (só dev/teste)
-  tests/                           65 testes de segurança e regras do banco
+  tests/                           110 testes de segurança e regras do banco
   ruff.toml                        herda as regras do ruff da API
 apps/api/         FastAPI (/healthz, /readyz, cabeçalhos de segurança)
 docs/adr/         decisões de arquitetura (uma por arquivo): 0001 GIP, 0003 RLS e papéis, 0004 auditoria (0002, IdP, depende do spike)
@@ -27,7 +28,7 @@ SECURITY.md       como reportar falha, prazos de correção e regras de supply c
 
 ## CI
 
-- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 65 testes de banco e os 9 da API contra um Postgres 18 com o mesmo digest do compose. Mudança só em Markdown, `docs/` ou `plano/` não roda.
+- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 110 testes de banco e os 9 da API contra um Postgres 18 com o mesmo digest do compose. Mudança só em Markdown, `docs/` ou `plano/` não roda.
 - `seguranca.yml`, em todo PR, push na `main` e toda segunda às 06:00: gitleaks no histórico inteiro, Semgrep (registry + `.semgrep/`), Trivy em `uv.lock`, `Dockerfile.dev` e na imagem da API, e o SBOM CycloneDX do Syft anexado como artefato (`sbom-cyclonedx`).
 - Actions fixadas por SHA de commit e scanners por digest. Para atualizar, troque SHA e comentário de versão juntos.
 - Dependabot, toda segunda às 06:00: um PR agrupado por ecossistema (Actions, imagens do `Dockerfile.dev`, `uv`), só com versões publicadas há 7 dias ou mais (exceto a imagem do `uv` no ghcr.io, que não informa data: ali a idade é conferida na revisão). Python fica na 3.14. Cada PR passa pelos dois workflows; nenhum é mergeado sozinho.
@@ -89,6 +90,7 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - `ci.yml` e `seguranca.yml` verdes no próprio GitHub, no PR #2 e na `main` (`f1fa4b3`).
 - PR #3: `ruff` e `mypy --strict` limpos também em `db/` (testes, seeds e migrations), e os 63 testes de banco e os 9 da API verdes depois das correções.
 - Migration 0002 (achado A1): os 65 testes de banco verdes num PostgreSQL 18.7 novo e o upgrade 0001 → 0002 num banco que já estava na 0001, com seed e eventos. A cadeia continua íntegra, o ACL e o `SECURITY DEFINER` da função se mantêm e a tentativa de evento sem autor passa a ser recusada.
+- Migration 0003 (achados A5 e A6): os 110 testes de banco verdes num PostgreSQL 18.7 novo (20 formatos de telefone e 6 casos de chave ou número aninhado recusados sem ecoar o dado; 18 detalhes legítimos aceitos) e o upgrade 0001 → 0002 → 0003 em dois bancos existentes, um deles já com um telefone gravado antes da correção. A cadeia fecha em todas as etapas; a constraint fica validada no banco limpo e `NOT VALID` no outro, como previsto; o número recusado não aparece no log do Postgres.
 - `dependabot.yml` aceito pelo GitHub: os três ecossistemas rodaram e abriram os PRs #4 (`setup-uv` 10.4.0) e #5 (`httpx2` 2.16.2, `hatchling` 1.33.0), revisados (SHA da tag, hashes e attestations no PyPI) e mergeados. O cooldown funciona no Docker Hub e é pulado no ghcr.io.
 
 ## O que ainda NÃO foi validado
@@ -103,14 +105,14 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
   - A2: a API pode trocar `app.usuario_id` e agir como outra pessoa. Fecha com a sessão do BFF (S2).
   - A3: o `app_worker` lê `atendimento.contato` sem filtro de RLS. Decidir sobre a chave na S3.
   - A4: o dono desliga o gatilho da auditoria; hoje isso só é detectado. Fecha com a âncora externa (S5).
-  - A5: telefone passa no `CHECK` do `detalhe` da auditoria.
+  - A5 (corrigido pela migration 0003): telefone passava no `CHECK` do `detalhe` da auditoria.
+  - A6 (achado e corrigido na 0003): a violação de `CHECK` devolvia a linha inteira, com o dado, no `DETAIL` do erro e no log do Postgres. Os limites da regex estão no ADR 0004.
 - **Dex sem healthcheck** no compose: aparece como "Up", não "healthy". Criar quando o BFF depender dele (S2).
 - **PKCE só com S256:** o discovery do Dex anuncia `plain` além de `S256`. O BFF da S2 sempre envia e exige `S256`; vale também restringir no IdP, se ele permitir.
 - O `Dockerfile.dev` atualiza a `libzstd1` à parte (CVE-2026-124851). Remover essa linha quando um digest novo da `python:3.14-slim` já trouxer a correção. O PR do Dependabot com o digest novo é a hora de conferir.
 - **Pins atualizados à mão** (o Dependabot não alcança): imagens do `infra/compose.yaml`, o Postgres do `ci.yml` (mesmo digest do compose, trocar os dois juntos) e as imagens dos scanners no `seguranca.yml`. E quando o Dependabot subir o `uv` no `Dockerfile.dev`, atualizar no mesmo PR a versão e o checksum do `setup-uv` no `ci.yml`, e conferir a idade pela data da release em `astral-sh/uv` (o cooldown não vale no ghcr.io).
 - **Dependências de build sem trava:** o `uv.lock` não inclui o `hatchling` nem as dependências dele (`packaging`, `pathspec`, `pluggy`, `tomlkit`, `trove-classifiers`), que vêm do PyPI no build, sem hash. Só o pin do `hatchling` no `pyproject.toml` controla. Avaliar restringir as dependências de build do uv numa fatia própria.
 - **Proveniência da imagem do `uv`:** mais forte que a idade seria verificar a attestation de build (`gh attestation verify oci://ghcr.io/astral-sh/uv@sha256:...`). Candidato a passo do `seguranca.yml`.
-- **Alertas e atualizações de segurança do Dependabot** (*Settings → Advanced Security*): ligar no repositório. Sem isso, CVE nova espera o PR semanal e o cooldown.
 - O Semgrep não lê `apps/api/Dockerfile.dev` (só reconhece `Dockerfile` e `*.dockerfile`); o Trivy cobre esse arquivo.
 - O Trivy em `uv.lock` ignora as dependências de desenvolvimento; elas entram no scan da imagem dev, que as instala.
 - Proteção da `main` com checks obrigatórios: o primeiro CI verde já saiu; falta configurar no GitHub. Atenção: com `paths-ignore`, um PR só de documentação não roda o `ci.yml`, então ele não pode ser check obrigatório sem ajuste. E "exigir revisão do `CODEOWNERS`" só faz sentido com um segundo revisor: com um só, trava os próprios PRs.

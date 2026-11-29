@@ -8,7 +8,7 @@
 
 \- Fonte de verdade da arquitetura, cronograma e escopo: `03-onda-0-plataforma-gabinete.md` (versão 28/11/2026).
 
-\- Fonte de verdade do banco: `db/migrations/sql/0001\_base.sql`.
+\- Fonte de verdade do banco: `db/migrations/sql/` (`0001\_base.sql` e as migrations seguintes, aplicadas em ordem pelo Alembic).
 
 
 

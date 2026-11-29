@@ -26,8 +26,15 @@ Data: 28/11/2026. Status: aceita. Detalha a decisão 3 do [ADR 0001](0001-gip-co
    - `contato.ver`, dentro de `atendimento.ver_contato()`.
 
    Login, falha de autorização e exportação virão do BFF, também por `registrar()`.
-6. **Nada de dado pessoal em claro no `detalhe`.** Há um `CHECK` que recusa texto com cara de e-mail, e o evento
-   guarda o `ator_id`, não o nome. Outro `CHECK` exige ator quando o tipo é `usuario`.
+6. **Nada de dado pessoal em claro no `detalhe`** (migration `0003`). A função `auditoria.detalhe_tem_dado_pessoal()`
+   reúne três regras: e-mail, telefone brasileiro e chave de JSON com nome de telefone (`telefone`, `celular`,
+   `whatsapp`, `fone`, `tel`, `phone`). Ela é usada em dois lugares:
+   - **`registrar()` recusa antes do `INSERT`**, com mensagem fixa e sem `DETAIL`. O valor não volta no erro nem vai
+     ao log do Postgres (achado A6).
+   - **O `CHECK detalhe_sem_dado_pessoal`** é a segunda linha de defesa, para quem gravasse sem passar por
+     `registrar()`.
+
+   O evento guarda o `ator_id`, não o nome. Outro `CHECK` exige ator quando o tipo é `usuario`.
 7. **Âncora fora do banco** (S5): um job diário grava a cabeça (`seq` e hash) num Blob com imutabilidade e envia os
    eventos ao Log Analytics.
 
@@ -54,7 +61,30 @@ Data: 28/11/2026. Status: aceita. Detalha a decisão 3 do [ADR 0001](0001-gip-co
 - **Tentativa negada não vira evento.** O evento grava na mesma transação da ação: se a ação falha, por exemplo
   `ver_contato()` recusando quem não é do atendimento, nada fica registrado. Isso é de propósito (só registra o que
   aconteceu). A tentativa negada precisa ser registrada pelo BFF numa transação própria (S2).
-- O `CHECK` do `detalhe` só pega e-mail; telefone passa (achado A5). O `motivo` de `ver_contato()` é texto livre.
+- **Telefone no `detalhe` (achado A5), corrigido em 29/11/2026 pela migration `0003`.** A regra exige que o número
+  não encoste em letra, dígito, `_` ou `-`. É isso que deixa passar UUID, hash SHA-256 e protocolo `AAAA-NNNNNN`.
+  - **Barrados:** celular com DDD em qualquer formatação, com ou sem `+55`, parênteses e separador (espaço, ponto
+    ou hífen), inclusive compacto (`21999990000`, `5521999990000`); fixo com DDD formatado (`(21) 3333-4444`,
+    `21 3333-4444`, `+552133334444`); celular sem DDD com separador (`99999-0000`, `9 9999-0000`); número JSON e
+    chave de telefone em qualquer nível.
+  - **Passam de propósito (risco residual):**
+    - fixo compacto de 10 dígitos sem `+55` (`2133334444`), que colide com epoch em segundos;
+    - número sem DDD e sem separador (`999990000`) e fixo ou celular antigo de 8 dígitos sem DDD (`3333-4444`,
+      `9999-0000`), que colidem com ID, contagem e intervalo de anos (`2027-2031`);
+    - separador fora de espaço, ponto e hífen (hífen Unicode, barra, espaço não separável);
+    - número escrito por extenso ou espaçado dígito a dígito;
+    - telefone estrangeiro.
+  - **Falso positivo conhecido:** dois dígitos seguidos de um intervalo de anos ("art. 25 2026-2027") e qualquer número
+    de 11 dígitos com os dois primeiros diferentes de 0 e o terceiro igual a 9. Um CPF sem pontuação nesse formato
+    também é barrado, o que é desejável.
+  - **Nome e endereço** em texto livre, como o `motivo` de `ver_contato()`, não são detectáveis por regex. Isso
+    fica para a interface orientar.
+- **Eventos gravados antes da `0003`** não podem ser corrigidos, porque a trilha é imutável. Se algum tiver telefone,
+  a migration avisa, a constraint fica `NOT VALID` e a regra vale para os eventos novos.
+- **O `CHECK` ainda repete a linha no `DETAIL`** se for ele a barrar. Isso só acontece com quem grava direto na
+  tabela, o que nenhum papel de aplicação consegue: o caminho normal é o `registrar()`, que barra antes.
+- **O erro da recusa não traz o valor, mas o texto do comando pode trazer.** Se o comando mandar o dado escrito no
+  próprio SQL (literal) em vez de parâmetro, o Postgres grava o comando no log. O BFF sempre usa parâmetro.
 - Um evento grava por vez, porque todos travam a mesma linha da cabeça. É aceitável no volume de um gabinete; medir na S3.
 - `verificar_cadeia()` percorre a tabela inteira. Quando crescer, verificar a partir da última âncora.
 - A tabela não tem expurgo: a retenção da trilha vai ser definida com o jurídico.
@@ -73,7 +103,11 @@ Testes em `db/tests/test_auditoria.py`, rodados no CI contra PostgreSQL 18:
 - `test_update_delete_truncate_bloqueados_ate_para_o_dono`
 - `test_adulteracao_com_gatilho_desligado_e_detectada`
 - `test_remocao_da_cauda_e_detectada_pela_cabeca`
-- `test_detalhe_nao_aceita_texto_com_cara_de_email`
+- `test_detalhe_nao_aceita_texto_com_cara_de_email` (sem ecoar o e-mail, A6)
+- `test_detalhe_recusa_telefone_sem_ecoar_o_numero` (20 formatos, A5 e A6)
+- `test_detalhe_recusa_telefone_aninhado_ou_na_chave` (6 casos)
+- `test_detalhe_aceita_id_data_hash_e_protocolo` (18 casos sem falso positivo)
+- `test_check_da_tabela_barra_mesmo_sem_passar_por_registrar`
 - `test_ator_usuario_exige_usuario_identificado`
 - `test_cabeca_atual_so_para_auditor_e_worker`
 

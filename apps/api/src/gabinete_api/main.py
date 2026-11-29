@@ -1,4 +1,5 @@
-"""API do gabinete: saúde, prontidão, cabeçalhos de segurança, guarda de CSRF e /me (sessão sob RLS)."""
+"""BFF do gabinete: saúde, prontidão, cabeçalhos de segurança, guarda de CSRF, /me (sessão sob RLS) e a tela (apps/web)
+servida na mesma origem."""
 
 from __future__ import annotations
 
@@ -8,7 +9,8 @@ from typing import Annotated, Any
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from gabinete_api import __version__
 from gabinete_api.auth import contexto
@@ -18,14 +20,23 @@ from gabinete_api.config import Settings, get_settings
 
 log = logging.getLogger("gabinete_api")
 
-# A API só devolve JSON: nada de página, script ou iframe.
+# Toda resposta: JSON e assets não carregam nada, e nada abre em iframe.
 _CABECALHOS = {
     "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
     "Cache-Control": "no-store",
     "Referrer-Policy": "no-referrer",
     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
     "Cross-Origin-Resource-Policy": "same-origin",
 }
+
+# A página da tela: só script, estilo e chamadas da mesma origem. Sem 'unsafe-inline' e sem 'unsafe-eval' (o build do
+# Vite não gera script nem estilo inline, e o React não usa style= aqui).
+CSP_TELA = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+    "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
+_CABECALHOS_TELA = {"Content-Security-Policy": CSP_TELA, "Cross-Origin-Opener-Policy": "same-origin"}
 
 
 def criar_app(settings: Settings | None = None) -> FastAPI:
@@ -83,7 +94,23 @@ def criar_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="não encontrado")
         return {"id": linha[0], "nome": linha[1], "areas": list(linha[2]), "papeis": list(linha[3])}
 
+    _servir_tela(app, cfg)
     return app
+
+
+def _servir_tela(app: FastAPI, cfg: Settings) -> None:
+    """Serve o build do apps/web: / devolve o index.html com a CSP da tela; /assets, os arquivos com hash no nome."""
+    if cfg.web_dist is None:
+        return
+    indice = cfg.web_dist / "index.html"
+    if not indice.is_file():
+        log.warning("GABINETE_WEB_DIST sem index.html: a tela não será servida")
+        return
+    app.mount("/assets", StaticFiles(directory=cfg.web_dist / "assets"), name="assets")
+
+    @app.get("/", include_in_schema=False)
+    def tela() -> FileResponse:
+        return FileResponse(indice, media_type="text/html; charset=utf-8", headers=_CABECALHOS_TELA)
 
 
 def app_padrao() -> FastAPI:

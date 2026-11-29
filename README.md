@@ -14,7 +14,9 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
   tests/                           63 testes de segurança e regras do banco
   ruff.toml                        herda as regras do ruff da API
 apps/api/         FastAPI (/healthz, /readyz, cabeçalhos de segurança)
-docs/adr/         decisões de arquitetura (uma por arquivo)
+docs/adr/         decisões de arquitetura (uma por arquivo): 0001 GIP, 0003 RLS e papéis, 0004 auditoria (0002, IdP, depende do spike)
+docs/dados/       classificacao.md: os 4 níveis e o mapa de cada esquema e tabela
+docs/seguranca/   ameacas-stride.md: modelo de ameaças da plataforma base, com evidência e pendências
 .github/workflows/ ci.yml (lint, tipos, testes no Postgres 18) e seguranca.yml (gitleaks, Semgrep, Trivy, SBOM)
 .github/dependabot.yml  PRs semanais de Actions, imagens do Dockerfile.dev e dependências Python
 .semgrep/         regras próprias do Semgrep (auditoria, contato de cidadão, papéis sem superpoderes)
@@ -94,6 +96,12 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 
 ## Pendências conhecidas
 
+- **Achados do modelo de ameaças** ([docs/seguranca/ameacas-stride.md](docs/seguranca/ameacas-stride.md), confirmados em teste no Postgres 18):
+  - A1: `auditoria.registrar()` aceita `p_ator_tipo = 'servico'` com usuário na sessão e grava o evento sem autor. Corrigir antes da S3.
+  - A2: a API pode trocar `app.usuario_id` e agir como outra pessoa. Fecha com a sessão do BFF (S2).
+  - A3: o `app_worker` lê `atendimento.contato` sem filtro de RLS. Decidir sobre a chave na S3.
+  - A4: o dono desliga o gatilho da auditoria; hoje isso só é detectado. Fecha com a âncora externa (S5).
+  - A5: telefone passa no `CHECK` do `detalhe` da auditoria.
 - **Dex sem healthcheck** no compose: aparece como "Up", não "healthy". Criar quando o BFF depender dele (S2).
 - **PKCE só com S256:** o discovery do Dex anuncia `plain` além de `S256`. O BFF da S2 sempre envia e exige `S256`; vale também restringir no IdP, se ele permitir.
 - O `Dockerfile.dev` atualiza a `libzstd1` à parte (CVE-2026-124851). Remover essa linha quando um digest novo da `python:3.14-slim` já trouxer a correção. O PR do Dependabot com o digest novo é a hora de conferir.

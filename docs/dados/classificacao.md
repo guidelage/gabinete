@@ -1,0 +1,144 @@
+# Classificação de dados (4 níveis)
+
+Data: 28/11/2026. Base: `db/migrations/sql/0001_base.sql` na `main` (`621699b`). Requisito: ASVS 5.0.0 14.1.1 e 14.1.2
+(classificar os dados e dizer como cada nível é protegido).
+
+Esta página descreve o que **existe hoje** no banco e no repositório. Quando uma tabela, coluna ou arquivo com dado
+entrar, a classificação muda no mesmo PR.
+
+## Os 4 níveis
+
+| Nível | O que é | Exemplos daqui |
+| --- | --- | --- |
+| **1. Público** | Já é público ou foi feito para ser publicado. Não identifica pessoa comum. | Normas e proposições do acervo; feriados com fonte. |
+| **2. Interno** | Trabalho do gabinete. Vazar não expõe cidadão, mas expõe a estratégia do mandato e dados da equipe. | Cards, bandeiras, pautas, iniciativas, catálogo de SLA, usuários da equipe. |
+| **3. Restrito** | Dado pessoal de cidadão (LGPD) e a trilha de auditoria. | Relato, bairro e contato do cidadão; formulário em quarentena; eventos de auditoria. |
+| **4. Segredo** | Credencial ou chave. Quem tem, entra ou decifra. | Senhas reais dos papéis do banco, segredo do cliente OIDC, chaves AES e HMAC. |
+
+Dado de **cidadão** é sempre Restrito, mesmo quando parece banal (bairro, tema). Relato de quem escreve a um deputado
+pode trazer dado pessoal sensível, como saúde ou opinião política: o tratamento é o do nível 3, sem exceção.
+
+## O que cada nível exige
+
+| Requisito | Público | Interno | Restrito | Segredo |
+| --- | --- | --- | --- | --- |
+| Quem acessa | Qualquer pessoa | Equipe autenticada, por área e papel (RLS) | Só quem precisa, pela área ou com motivo, e toda leitura de contato vira evento de auditoria | Só a identidade do serviço que usa; pessoas, por janela temporária registrada |
+| No banco | Banco `acervo`, separado | RLS ligada | RLS com `FORCE`; contato cifrado no app (AES-256-GCM) com índice cego (HMAC-SHA-256) | Nunca no banco do gabinete |
+| Fora do banco | Pode sair do gabinete | Não sai do gabinete; sem exportação | Nunca em log, URL, mensagem de erro ou `detalhe` de auditoria em claro | Nunca no Git, em log ou em variável impressa |
+| Integridade | URL e SHA-256 da fonte | Histórico do card imutável | Auditoria com cadeia de hash | Rotação prevista na política de chaves |
+| Dev e staging | Pode usar o real | Só sintético | Só sintético | Valores de dev públicos de propósito; os reais só no Key Vault |
+
+"Só sintético" vale até o portão de segurança (S7). Antes dele, nenhum dado real entra em ambiente nenhum.
+
+## Mapa do banco `gabinete`
+
+Os esquemas reais são `app`, `core`, `gip`, `mesa`, `atendimento`, `auditoria` e `mobilizacao` (`0001_base.sql`,
+linhas 41–47). "gabinete" é o nome do **banco**, não de um esquema. O `acervo` é **outro banco** (abaixo).
+
+"RLS" na tabela: **FORCE** = RLS ligada e forçada também para o dono das tabelas; **ligada** = RLS ligada (o dono
+passa, mas o dono nunca é papel de login da aplicação); **sem** = sem RLS de propósito, e o teste
+`test_todas_as_tabelas_tem_rls_exceto_a_lista_esperada` trava a lista.
+
+Atenção: o `app_worker` tem política `USING (true)` em quase todas as tabelas com RLS, inclusive `atendimento.contato`.
+As regras de "quem lê" abaixo valem para o `app_api`, isto é, para as pessoas. O worker é um serviço interno que passa
+por elas (risco registrado no [modelo de ameaças](../seguranca/ameacas-stride.md)).
+
+### `app`: sem dado
+
+Só funções auxiliares das políticas de RLS (`usuario_atual`, `minhas_areas`, `tem_papel`, `pode_escrever_area`,
+`pode_concluir_area`...). Nenhuma tabela.
+
+### `core`: Interno
+
+| Tabela | Nível | O que tem de sensível | RLS e acesso |
+| --- | --- | --- | --- |
+| `usuario` | Interno, **com dado pessoal da equipe** | Nome e e-mail institucional | ligada. `app_api` e `app_worker` leem; só `admin_identidade` escreve, nunca o próprio registro |
+| `identidade_externa` | Interno, **com dado pessoal da equipe** | `sub` do IdP, que identifica a pessoa | ligada. Mesma regra; leitura aberta porque o login procura por `(emissor, sub)` antes de haver sessão |
+| `membro_area` | Interno | Quem está em qual área, com qual papel | ligada. Escrita só do `admin_identidade`, nunca para si; toda mudança é auditada (`papel.conceder`) |
+| `papel_global` | Interno | Quem é deputado, chefia, auditor ou admin | ligada. Mesma regra e mesma auditoria |
+| `area` | Interno | As 8 áreas (referência) | sem. Só leitura para a aplicação |
+| `calendario` | Interno (conteúdo público) | Feriados, sempre com fonte | sem. Só leitura para a aplicação |
+
+O plano classifica `core` como Interno, e isso foi mantido. Mesmo assim, nome, e-mail e `sub` são dado pessoal da
+equipe: por isso o `CHECK detalhe_sem_email` impede e-mail no `detalhe` da auditoria, e os eventos guardam o
+`ator_id`, não o nome.
+
+### `gip`: Interno
+
+| Tabelas | Nível | Observação | RLS e acesso |
+| --- | --- | --- | --- |
+| `ciclo`, `bandeira`, `pauta`, `iniciativa`, `registro_preditor` | Interno | Estratégia do mandato | ligada. Leem chefia, deputado, coordenador e assessor; escreve a chefia; coordenador e assessor propõem pauta e iniciativa, e o coordenador edita as iniciativas da própria área |
+| `fonte`, `iniciativa_fonte` | Interno | A fonte é pública; saber que o mandato a acompanha é estratégia | ligada |
+| `ator`, `iniciativa_ator` | Interno | Só atores institucionais (parlamentar, secretaria, prefeitura, entidade, imprensa), nunca pessoa comum | ligada |
+| `eixo`, `instrumento`, `diagnostico` | Interno | Listas fechadas da caixa de ferramentas (nascem vazias) | ligada |
+| `autoavaliacao`, `autoavaliacao_participante`, `autoavaliacao_resposta`, `autoavaliacao_item` | Interno | Notas da equipe sobre o próprio mandato | ligada. Finalizada, não muda mais (gatilhos) |
+
+As views (`v_bandeiras_por_ciclo`, `v_autoavaliacao_blocos`, `v_esforco_bandeira`, `v_esforco_ciclo`) são
+`security_invoker`: aplicam a RLS de quem consulta, nunca a do dono.
+
+### `mesa`: Interno
+
+| Tabela | Nível | Observação | RLS e acesso |
+| --- | --- | --- | --- |
+| `tarefa` | Interno; o card pode ser marcado `restrito` | Título e descrição livres; card de origem `demanda` aponta para uma demanda de cidadão | **FORCE**. Lê quem é da área, o responsável, áreas com quem foi compartilhado, chefia e deputado; sem `DELETE` |
+| `comentario` | Interno | **Texto livre**: pode receber dado de cidadão por descuido | ligada. Só quem vê o card; imutável |
+| `evento_tarefa` | Interno | Histórico de status (base do SLA) | ligada. Gravado só pelo gatilho; imutável |
+| `compartilhamento` | Interno | Que área vê qual card | ligada |
+| `politica_sla` | Interno | Valores internos de SLA, não prazos legais | ligada. Escreve só a chefia |
+| `tipo_demanda`, `transicao_permitida` | Interno | Catálogo | sem. Só leitura para a aplicação |
+
+A coluna `mesa.tarefa.confidencialidade` (`interno` ou `restrito`) já existe, mas **ainda não muda quem lê**: a
+política de leitura não olha para ela. Pendência abaixo.
+
+### `atendimento`: Restrito
+
+| Tabela | Nível | O que tem | RLS e acesso |
+| --- | --- | --- | --- |
+| `entrada` | Restrito | Formulário em quarentena: `payload` **em claro** (até 16 KiB), `ip_hash`, `codigo_consulta_hash` | **FORCE**. `app_intake` só insere (status `nova`) e não lê de volta; `app_worker` lê e promove |
+| `demanda` | Restrito | Relato, município, bairro, tema, protocolo, status público | **FORCE**. Leem atendimento, chefia e deputado; o `app_worker` lê tudo |
+| `contato` | Restrito | Nome, telefone e e-mail **cifrados**; índices cegos de telefone e e-mail | **FORCE**. `app_api` não tem `SELECT`: só `atendimento.ver_contato()`, que exige área ou motivo e audita cada leitura. O `app_worker` lê e insere |
+
+O cidadão só consulta o `status_publico`, por `atendimento.consultar(protocolo, hash do código)`.
+
+### `auditoria`: Restrito
+
+| Tabela | Nível | O que tem | Acesso |
+| --- | --- | --- | --- |
+| `evento` | Restrito | Quem fez o quê e quando; `detalhe` em JSON, que nunca deve trazer dado pessoal em claro | Ninguém grava direto: só `auditoria.registrar()`. Só o `app_auditor` lê |
+| `cabeca` | Restrito | Último `seq` e último hash da cadeia | Nenhum papel de aplicação acessa a tabela; leitura por `auditoria.cabeca_atual()` (auditor e worker) |
+
+Detalhes em [ADR 0004](../adr/0004-trilha-de-auditoria-imutavel.md).
+
+### `mobilizacao`: Restrito (vazio)
+
+Reservado para o CRM territorial da Onda 1. Nasce vazio e **sem `USAGE` para nenhum papel**. Vai ter papéis e RLS
+próprios quando existir, e nunca se mistura com o gabinete institucional.
+
+## Banco `acervo`: Público (vazio)
+
+Banco separado para normas e proposições, que só recebe dado público e nunca dado de cidadão nem do gabinete. Hoje é
+criado **só no compose local** (`infra/db/init/02-bancos.sql`), vazio, com `REVOKE ALL ... FROM PUBLIC` e sem `CONNECT`
+para os papéis da aplicação. O CI não cria esse banco.
+
+## Fora do banco
+
+| Onde | Nível | Proteção hoje |
+| --- | --- | --- |
+| `infra/.env` (`POSTGRES_PASSWORD` local) | Segredo (só desta máquina) | No `.gitignore`; o gitleaks varre o histórico inteiro |
+| Senhas `dev-*` em `infra/db/init/01-roles.sql` e `db/tests/conftest.py` | **Públicas de propósito**, só para dev | Nunca reutilizar. Em staging e produção, os papéis vêm do Terraform com senha no Key Vault |
+| Segredo do cliente e senhas em `infra/dex/config.dev.yaml` | Públicos de propósito, só para dev | Dex preso em `127.0.0.1`; não é o IdP de staging nem de produção |
+| `db/seeds/0001_sintetico.sql` | Interno (fictício) | Domínio `@exemplo.invalid`; o script recusa rodar fora de `GABINETE_ENVIRONMENT=dev` |
+| Logs da API (stdout) | Interno | Não podem carregar Restrito nem Segredo; a URL do banco é `SecretStr` (teste `test_senha_do_banco_nao_aparece_na_representacao_da_config`) |
+| Artefatos do CI (SBOM e SARIF) | Interno | Repositório privado; ficam 30 dias |
+
+## Pendências
+
+- **Retenção por nível:** quanto tempo guardar cada tipo de dado. Definir com o jurídico; aqui não entra prazo inventado.
+- **`entrada.payload` em claro depois da promoção:** o esquema não expurga a quarentena. O worker da S5 precisa apagar
+  ou minimizar o `payload` depois de cifrar o contato.
+- **`ip_hash`:** hash simples de IP se reverte por força bruta. Quando o intake existir (S5), precisa ser HMAC com chave.
+- **`confidencialidade = 'restrito'` no card:** fazer a leitura respeitar o campo, na RLS ou no serviço (S2/S3).
+- **Texto livre** (`mesa.comentario`, `tarefa.descricao`, motivo em `ver_contato`): orientar na interface a não colar
+  dado de cidadão. O `CHECK` da auditoria só barra e-mail, não telefone.
+- **Dicionário de dados** (`docs/dados/`, previsto no plano) e **política de chaves** (`docs/seguranca/`, S3).
+- Um teste que falhe quando uma tabela nova entrar sem classificação (por exemplo, exigindo `COMMENT` com o nível).

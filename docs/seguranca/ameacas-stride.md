@@ -1,0 +1,154 @@
+# Modelo de ameaças (STRIDE): Plataforma Base
+
+Data: 28/11/2026. Código: `main` em `621699b`. Revisar a cada fatia que mude o banco, a API, a infra ou o CI; o portão
+(S7) exige uma versão atualizada para plataforma, Mesa e formulário.
+
+Cada controle aponta para a **evidência**: um teste, um arquivo ou um workflow. O que ainda não existe está marcado
+como pendente, com a semana do plano. Nenhum dado real existe hoje: o risco residual é avaliado para quando houver.
+
+## Escopo
+
+| Componente | Estado hoje | Onde |
+| --- | --- | --- |
+| PostgreSQL 18 (banco `gabinete`) | Implementado: esquemas, RLS, papéis, auditoria, 63 testes | `db/migrations/sql/0001_base.sql`, `db/tests/` |
+| Banco `acervo` | Criado vazio, só no compose local | `infra/db/init/02-bancos.sql` |
+| API FastAPI | Só `/healthz` e `/readyz`, com cabeçalhos de segurança. Nenhuma rota de dado | `apps/api/src/gabinete_api/` |
+| Containers locais | `db`, `migrate`, `api` e `dex`, com portas presas em `127.0.0.1` | `infra/compose.yaml`, `apps/api/Dockerfile.dev` |
+| Dex (IdP de dev) | No ar; nenhum cliente o usa ainda | `infra/dex/config.dev.yaml` |
+| CI e supply chain | `ci.yml`, `seguranca.yml` e Dependabot | `.github/` |
+| BFF com OIDC e sessão | **Futuro (S2)** | — |
+| `intake` (formulário) e `worker` | **Futuro (S5)**; os papéis de banco e as tabelas já existem | — |
+
+## Fluxo de dados e fronteiras de confiança
+
+```mermaid
+flowchart LR
+  subgraph internet["Internet (não confiável)"]
+    eq["Equipe no navegador"]
+    cid["Cidadão"]
+  end
+  subgraph app["Aplicação"]
+    bff["BFF / API<br/>(S2: sessão e OIDC)"]
+    intake["intake<br/>(S5)"]
+    worker["worker<br/>(S5)"]
+  end
+  idp["IdP OIDC<br/>Dex em dev, Entra em prod"]
+  subgraph pg["PostgreSQL 18"]
+    gab[("gabinete")]
+    acv[("acervo")]
+  end
+  op["Operador<br/>(app_migrator)"]
+  ci["GitHub Actions,<br/>registries, PyPI"]
+
+  eq -- "F1: HTTPS, cookie de sessão" --> bff
+  bff -- "F2: code + PKCE" --> idp
+  cid -- "F3: formulário" --> intake
+  bff -- "F4: app_api + app.usuario_id" --> gab
+  intake -- "F5: app_intake, só INSERT" --> gab
+  worker -- "F6: app_worker" --> gab
+  op -- "F7: migrations" --> gab
+  ci -- "F8: imagens e dependências" --> app
+```
+
+Fronteiras: **internet ↔ aplicação** (F1, F3); **aplicação ↔ banco** (F4 a F6: o banco não confia na aplicação além do
+papel de login); **operador ↔ banco** (F7: o papel mais poderoso); **CI ↔ fornecedores** (F8: código de terceiros).
+
+## Ativos, em ordem de gravidade
+
+1. **Contato e relato do cidadão** (`atendimento.*`): Restrito. Vazar fere a LGPD e a confiança no mandato.
+2. **Integridade da trilha de auditoria** (`auditoria.evento`): sem ela não há como provar quem fez o quê.
+3. **Identidade e papéis da equipe** (`core.*`, sessão): quem controla isso controla o resto.
+4. **Credenciais** (senhas reais dos papéis, segredo OIDC, chaves): nível Segredo.
+5. **Pipeline** (CI, imagens, dependências): o caminho para pôr código malicioso em produção.
+
+Escala do risco residual: **Alto** expõe dado de cidadão ou apaga rastro sem detecção; **Médio** exige que outro
+controle falhe antes; **Baixo** tem dano limitado ou só existe em dev.
+
+## S: Falsificação de identidade
+
+| ID | Ameaça | Controle implementado (evidência) | Pendente | Residual |
+| --- | --- | --- | --- | --- |
+| S1 | A API (ou uma injeção de SQL nela) grava em `app.usuario_id` o ID de outra pessoa e passa a agir como ela, inclusive para ler contato | O valor vale só na transação (`set_config(..., true)`); o `app_api` não ignora a RLS, então o máximo é o que **algum** usuário real pode fazer; SQL só parametrizado (plano, V1) e Semgrep `p/python`. **Confirmado em teste: a troca funciona** (achado A2) | S2: o BFF grava o ID só a partir da sessão no servidor, depois do OIDC validado, num único ponto do código, com regra do Semgrep barrando `set_config('app.usuario_id'` fora dele | **Alto** até a S2 |
+| S2 | Token ou código OIDC forjado ou interceptado (login como outra pessoa) | Ainda não há login. No Dex de dev: só `responseTypes: ["code"]` e redirect URI exata | S2: code + PKCE **só S256** (o discovery do Dex anuncia também `plain`), `state` e `nonce`, validação de assinatura, `iss`, `aud` e `exp` (ASVS V9 e V10), cliente confidencial | Médio |
+| S3 | Mesmo `sub` vindo de outro emissor e mapeado para a conta errada | `UNIQUE (emissor, sub)`; `CHECK` exige `https://` (ou `http://localhost` em dev) no emissor | S2: o BFF aceita só o emissor configurado (`OIDC_ISSUER`) | Baixo |
+| S4 | Senhas de dev (Dex, papéis `dev-*`) usadas fora de dev | São públicas de propósito e documentadas; portas presas em `127.0.0.1` | S4: papéis de staging e produção pelo Terraform, com senha no Key Vault | Baixo |
+
+## T: Adulteração
+
+| ID | Ameaça | Controle implementado (evidência) | Pendente | Residual |
+| --- | --- | --- | --- | --- |
+| T1 | Apagar ou editar evento de auditoria | Gatilhos recusam `UPDATE`, `DELETE` e `TRUNCATE`, até para o dono (`test_update_delete_truncate_bloqueados_ate_para_o_dono`); nenhum papel grava direto (`test_ninguem_grava_direto_na_tabela`); cadeia de hash e `verificar_cadeia()` (`test_adulteracao_com_gatilho_desligado_e_detectada`, `test_remocao_da_cauda_e_detectada_pela_cabeca`). **O dono consegue desligar o gatilho** (achado A4): isso é detectado, não impedido | S5: âncora diária da cabeça em Blob imutável e envio ao Log Analytics. Sem a âncora, quem reescreve a cadeia inteira **e** a cabeça não é detectado | **Alto** até a S5 |
+| T2 | Reescrever o histórico do card ou retroagir a conclusão | `evento_tarefa` e `comentario` imutáveis (`test_historico_do_card_e_imutavel`, `test_comentario_so_para_quem_ve_o_card_e_nao_se_edita`); `concluido_em` vem do relógio do banco (`test_data_de_conclusao_e_sempre_o_relogio_do_banco`) | — | Baixo |
+| T3 | Criar ou mover card em área alheia, ou assinar como outra pessoa | RLS com `WITH CHECK` e `criado_por = app.usuario_atual()` (`test_criar_card_exige_ser_da_area_e_assinar_com_o_proprio_id`); estagiário não conclui (`test_estagiario_nao_conclui_coordenador_conclui`); sem `DELETE` (`test_ninguem_apaga_card_pela_aplicacao`) | S2: matriz papel × ação × recurso como teste, com IDOR | Baixo |
+| T4 | Formulário forjando status ou mandando lixo | Política do `app_intake` só aceita `status = 'nova'`; `payload` precisa ser objeto JSON de até 16 KiB (`test_intake_nao_pode_forjar_status_nem_enviar_lixo`) | S5: validação de schema no intake | Baixo |
+| T5 | Dependência, Action ou imagem adulterada (caso Trivy, março/2026) | Actions por SHA de commit; imagens por digest; assinatura cosign do Trivy conferida na fixação; `setup-uv` com `checksum` e `require-checksums`; hashes no `uv.lock`; Dependabot com cooldown de 7 dias; Trivy, Semgrep, gitleaks e SBOM a cada PR (`seguranca.yml`) | Dependências de build (`hatchling` e as dele) sem hash; a imagem do `uv` no ghcr.io fica sem cooldown e sem verificação de proveniência (pendências no README) | Médio |
+| T6 | Escrever no sistema de arquivos do container da API ou do Dex | `read_only: true`, `/tmp` em `tmpfs`, `cap_drop: [ALL]`, `no-new-privileges`; a API roda como usuário sem privilégio (uid 10001) | Os containers `db` e `migrate` não têm esse endurecimento (o Postgres precisa escrever); equivalentes no Container Apps na S4 | Baixo |
+
+## R: Repúdio
+
+| ID | Ameaça | Controle implementado (evidência) | Pendente | Residual |
+| --- | --- | --- | --- | --- |
+| R1 | Ação sem rastro porque o serviço "esqueceu" de registrar | O gatilho do card audita criação e movimento sozinho (`test_movimento_grava_evento_do_card_e_auditoria_sozinho`); mudança de papel é auditada (`papel.conceder`); toda leitura de contato é auditada (`test_ver_contato_funciona_para_atendimento_e_deixa_rastro`) | S2/S3: login, falha de login e falha de autorização como evento (plano); logs estruturados e inventário de logs (S3) | Médio |
+| R2 | Gravar evento **sem autor** com um usuário na sessão | `registrar()` tira o ator da transação, não do parâmetro (`test_ator_vem_do_usuario_da_transacao_e_nao_do_chamador`). **Mas quem chama pode passar `p_ator_tipo = 'servico'`, e o evento sai com `ator_id` nulo** (achado A1) | Migration curta: com usuário na transação, `registrar()` ignora ou recusa `p_ator_tipo` diferente de `usuario` | **Médio**, corrigir antes da S3 |
+| R3 | Discutir a hora do evento | `ocorrido_em` vem do `clock_timestamp()` do banco e entra no hash em UTC | — | Baixo |
+
+## I: Exposição de informação
+
+| ID | Ameaça | Controle implementado (evidência) | Pendente | Residual |
+| --- | --- | --- | --- | --- |
+| I1 | Ler contato de cidadão sem precisar | `app_api` sem `SELECT` na tabela (`test_aplicacao_nao_le_contato_direto`); só `ver_contato()`, que exige área ou motivo e audita (`test_ver_contato_recusa_quem_nao_e_do_atendimento_e_exige_motivo_da_chefia`); `FORCE` RLS (`test_dados_sensiveis_com_force_rls`); regra do Semgrep `gabinete-contato-so-por-ver-contato` | S3: cifra AES-256-GCM no app com chave no Key Vault (as colunas já são `bytea`). **O `app_worker` lê a tabela inteira** (achado A3): se o worker tiver a chave, comprometer o worker expõe todos os contatos. Avaliar na S3 um worker que só cifra | **Alto** até a S3 |
+| I2 | O formulário fica em claro na quarentena | `app_intake` só insere e não lê de volta (`test_intake_so_insere_e_nao_le_de_volta`); `FORCE` RLS | S5: o worker apaga ou minimiza o `payload` depois de cifrar o contato; `ip_hash` como HMAC com chave, não hash simples | Médio |
+| I3 | Dado pessoal vazando para a trilha de auditoria | `CHECK detalhe_sem_email` (`test_detalhe_nao_aceita_texto_com_cara_de_email`); eventos guardam `ator_id`, não nome. **Telefone passa** (achado A5); o `motivo` de `ver_contato()` é texto livre | Orientar na interface; avaliar um `CHECK` também para telefone | Médio |
+| I4 | Enumerar protocolos ou descobrir o status de outra pessoa | Protocolo sequencial, mas a consulta exige o hash do código e devolve só `status_publico` (`test_consulta_publica_por_protocolo_e_codigo`) | S5: código com entropia suficiente, ALTCHA e rate limit; consulta por POST (ASVS 14.2.1) | Baixo |
+| I5 | A API revelar infraestrutura ou documentação | `/readyz` falha fechado e sem detalhe (`test_readyz_falha_fechado_sem_vazar_detalhe`); `/docs` e `/openapi.json` só em dev (`test_documentacao_da_api_so_em_dev`); cabeçalhos `nosniff`, `no-store`, CSP `default-src 'none'` (`test_cabecalhos_de_seguranca_em_toda_resposta`); `uvicorn --no-server-header` | — | Baixo |
+| I6 | Segredo no repositório ou em log | gitleaks no histórico inteiro; `.env` e `*.key` no `.gitignore`; a URL do banco é `SecretStr`, sem valor padrão (`test_senha_do_banco_nao_aparece_na_representacao_da_config`) | S4: Key Vault com identidade gerenciada | Baixo |
+| I7 | Card marcado `restrito` lido por quem é da área | — (o campo `confidencialidade` existe, mas a política de leitura não o usa) | S2/S3: a leitura respeita o campo | Médio |
+| I8 | Tráfego sem TLS | Em dev, tudo em `127.0.0.1` | S4: TLS 1.2+ e Postgres com `sslmode=verify-full` (ASVS V12) | Baixo em dev |
+
+## D: Negação de serviço
+
+| ID | Ameaça | Controle implementado (evidência) | Pendente | Residual |
+| --- | --- | --- | --- | --- |
+| D1 | Inundar o formulário | `payload` limitado a 16 KiB | S5: ALTCHA, rate limit, hostname próprio para o intake | Médio |
+| D2 | Banco lento travando a API | `/readyz` com `connect_timeout` (padrão 2 s); `/healthz` não toca no banco (`test_healthz_nao_depende_do_banco`) | — | Baixo |
+| D3 | A auditoria virar gargalo | Cada evento trava a linha da cabeça (`FOR UPDATE`): grava um por vez | Medir na S3; aceitável no volume de um gabinete | Baixo |
+| D4 | BFF sobe antes do IdP | — (o Dex não tem healthcheck e aparece "Up", não "healthy") | S2: healthcheck do Dex quando o BFF depender dele | Baixo |
+
+## E: Elevação de privilégio
+
+| ID | Ameaça | Controle implementado (evidência) | Pendente | Residual |
+| --- | --- | --- | --- | --- |
+| E1 | Papel da aplicação com `SUPERUSER`, `BYPASSRLS` ou `CREATEROLE` | Criados com `NOSUPERUSER NOBYPASSRLS NOCREATEROLE` (`infra/db/init/01-roles.sql`); a migration aborta se algum tiver esses atributos; teste `test_papeis_da_aplicacao_sem_superpoderes`; regra do Semgrep `gabinete-papel-sem-superpoderes` | — | Baixo |
+| E2 | Sequestrar função `SECURITY DEFINER` pelo `search_path` | Todas com `SET search_path = pg_catalog, pg_temp` (`test_security_definer_sempre_com_search_path_fixo`); `EXECUTE` revogado de `PUBLIC` por padrão (`test_public_nao_tem_privilegio_em_nada`) | — | Baixo |
+| E3 | Conceder papel a si mesmo | Só o `admin_identidade` concede, nunca para si (`test_so_admin_de_identidade_concede_papel_e_nunca_a_si_mesmo`); revogar vale na hora (`test_papel_revogado_perde_efeito_na_hora`) | Plano: conta de administração separada da conta de chefia | Baixo |
+| E4 | Credencial do `app_migrator` (dono de tudo, com `CREATEROLE`) | Não é superusuário nem `BYPASSRLS` (a migration aborta se for); a API conecta como `app_api` (`config.py`) e só o serviço `migrate` usa o `app_migrator` | S4: só no pipeline de deploy, com senha no Key Vault e acesso por janela registrada | Médio |
+| E5 | Comprometer o `app_worker`, que passa pela RLS em quase tudo | Ainda não existe código de worker; não lê a auditoria (`test_so_o_auditor_le_a_trilha`) | S5: worker sem porta exposta; avaliar papéis por tarefa | Médio |
+| E6 | Escapar do container | `cap_drop: [ALL]`, `no-new-privileges`, usuário sem privilégio, imagem sem `pip` | S4: equivalentes no Container Apps | Baixo |
+| E7 | Token do CI usado para escrever no repositório | `permissions: {}` no topo e só `contents: read` no job; `persist-credentials: false`; nenhum segredo nos workflows; PRs do Dependabot rodam sem segredo | S4: deploy por OIDC do GitHub, sem segredo de longa duração | Baixo |
+
+## Achados confirmados em teste (28/11/2026)
+
+Rodados num PostgreSQL 18.7 novo, com a migration e o seed sintético, por um arquivo de sondas **fora** do repositório.
+Cada sonda passava **porque a fraqueza existe**.
+
+| ID | O que foi confirmado | Como reproduzir (como o papel indicado) | Ameaça |
+| --- | --- | --- | --- |
+| A1 | Com usuário na sessão, `registrar(..., p_ator_tipo => 'servico')` grava o evento com `ator_id` nulo | `app_api` com usuário: `SELECT auditoria.registrar('x', 'teste', 'x', '{}', 'servico')` | R2 |
+| A2 | A API troca `app.usuario_id` no meio da transação e passa a ver o que a chefia vê | `app_api` como estagiária: `SELECT set_config('app.usuario_id', '<id da chefia>', true)` | S1 |
+| A3 | O `app_worker` tem `SELECT` em `atendimento.contato` e política `USING (true)` | `SELECT * FROM atendimento.contato` como `app_worker` | I1, E5 |
+| A4 | O dono das tabelas desliga o gatilho de imutabilidade | `ALTER TABLE auditoria.evento DISABLE TRIGGER evento_imutavel` como `app_migrator` | T1 |
+| A5 | Telefone passa no `CHECK` do `detalhe` | `registrar(..., '{"motivo": "ligar 21 99999-0000"}')` | I3 |
+
+A1 é falha de código e tem correção pequena. A2 a A4 são limites conhecidos do desenho, e o que os fecha são os
+controles pendentes acima: sessão no BFF, cifra com Key Vault e âncora imutável. A5 é um `CHECK` incompleto.
+
+## Pendências, por semana
+
+- **Antes da S3:** corrigir A1 (`registrar()` sem `p_ator_tipo` livre quando há usuário).
+- **S2:** BFF com sessão no servidor e `app.usuario_id` gravado num ponto só (S1); PKCE só `S256`, `state`, `nonce` e
+  validação do ID token (S2); matriz de autorização com IDOR (T3); `confidencialidade` respeitada (I7); healthcheck do
+  Dex (D4); eventos de login e de falha de autorização (R1).
+- **S3:** cifra do contato com Key Vault e decisão sobre a chave no worker (I1); logs estruturados e inventário (R1);
+  política de chaves.
+- **S4:** Key Vault, TLS e `verify-full`, papéis pelo Terraform, deploy por OIDC (S4, I6, I8, E4, E7).
+- **S5:** âncora diária da auditoria (T1); expurgo do `payload` e `ip_hash` com HMAC (I2); ALTCHA e rate limit (D1, I4).

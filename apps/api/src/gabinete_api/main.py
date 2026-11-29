@@ -1,15 +1,19 @@
-"""Esqueleto da API (S1): saúde, prontidão e cabeçalhos de segurança. Nada de regra de negócio ainda."""
+"""API do gabinete: saúde, prontidão, cabeçalhos de segurança, guarda de CSRF e /me (sessão sob RLS)."""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
+from typing import Annotated, Any
 
 import psycopg
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
 from gabinete_api import __version__
+from gabinete_api.auth import contexto
+from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
+from gabinete_api.auth.csrf import guarda_csrf
 from gabinete_api.config import Settings, get_settings
 
 log = logging.getLogger("gabinete_api")
@@ -33,6 +37,11 @@ def criar_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url="/openapi.json" if cfg.docs_habilitada else None,
     )
+    app.state.settings = cfg
+    contexto.instalar(app)
+    # A guarda de CSRF entra antes dos cabeçalhos: o middleware registrado por último é o de fora, então a recusa da
+    # guarda também sai com os cabeçalhos de segurança.
+    app.middleware("http")(guarda_csrf(cfg))
 
     @app.middleware("http")
     async def cabecalhos_de_seguranca(
@@ -58,6 +67,21 @@ def criar_app(settings: Settings | None = None) -> FastAPI:
             log.exception("readyz: banco indisponível")
             return JSONResponse({"status": "indisponivel"}, status_code=503)
         return JSONResponse({"status": "pronto"})
+
+    @app.get("/me")
+    def me(ctx: Annotated[Contexto, Depends(contexto_do_usuario)]) -> dict[str, Any]:
+        """Quem é o usuário da sessão. Áreas e papéis vêm do banco, pelo usuário da transação, nunca do cliente."""
+        linha = ctx.conn.execute(
+            """SELECT u.id::text, u.nome,
+                      coalesce((SELECT array_agg(a.codigo ORDER BY a.codigo) FROM core.area a
+                                 WHERE a.id = ANY (app.minhas_areas())), '{}'),
+                      coalesce((SELECT array_agg(g.papel ORDER BY g.papel) FROM core.papel_global g
+                                 WHERE g.usuario_id = app.usuario_atual() AND g.ativo), '{}')
+                 FROM core.usuario u WHERE u.id = app.usuario_atual()"""
+        ).fetchone()
+        if linha is None:  # sessão válida de usuário que a RLS não devolve: falha fechado
+            raise HTTPException(status_code=404, detail="não encontrado")
+        return {"id": linha[0], "nome": linha[1], "areas": list(linha[2]), "papeis": list(linha[3])}
 
     return app
 

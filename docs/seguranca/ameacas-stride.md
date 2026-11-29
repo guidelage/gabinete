@@ -69,7 +69,7 @@ controle falhe antes; **Baixo** tem dano limitado ou só existe em dev.
 | ID | Ameaça | Controle implementado (evidência) | Pendente | Residual |
 | --- | --- | --- | --- | --- |
 | S1 | A API (ou uma injeção de SQL nela) grava em `app.usuario_id` o ID de outra pessoa e passa a agir como ela, inclusive para ler contato | O valor vale só na transação (`set_config(..., true)`); o `app_api` não ignora a RLS, então o máximo é o que **algum** usuário real pode fazer; SQL só parametrizado (plano, V1) e Semgrep `p/python`. **Confirmado em teste: a troca funciona** (achado A2) | S2: o BFF grava o ID só a partir da sessão no servidor, depois do OIDC validado, num único ponto do código, com regra do Semgrep barrando `set_config('app.usuario_id'` fora dele | **Alto** até a S2 |
-| S2 | Token ou código OIDC forjado ou interceptado (login como outra pessoa) | Ainda não há login. No Dex de dev: só `responseTypes: ["code"]` e redirect URI exata | S2: code + PKCE **só S256** (o discovery do Dex anuncia também `plain`), `state` e `nonce`, validação de assinatura, `iss`, `aud` e `exp` (ASVS V9 e V10), cliente confidencial | Médio |
+| S2 | Token ou código OIDC forjado ou interceptado (login como outra pessoa) | Ainda não há login. No Dex de dev: só `responseTypes: ["code"]`, redirect URI exata e PKCE obrigatório só com `S256` (`oauth2.pkce`): o discovery anuncia só `S256`, e um pedido com `plain` ou sem PKCE volta com `invalid_request` | S2: no BFF, code + PKCE **só S256** também do lado do cliente (o IdP de produção pode aceitar `plain`), `state` e `nonce`, validação de assinatura, `iss`, `aud` e `exp` (ASVS V9 e V10), cliente confidencial | Médio |
 | S3 | Mesmo `sub` vindo de outro emissor e mapeado para a conta errada | `UNIQUE (emissor, sub)`; `CHECK` exige `https://` (ou `http://localhost` em dev) no emissor | S2: o BFF aceita só o emissor configurado (`OIDC_ISSUER`) | Baixo |
 | S4 | Senhas de dev (Dex, papéis `dev-*`) usadas fora de dev | São públicas de propósito e documentadas; portas presas em `127.0.0.1` | S4: papéis de staging e produção pelo Terraform, com senha no Key Vault | Baixo |
 
@@ -112,7 +112,7 @@ controle falhe antes; **Baixo** tem dano limitado ou só existe em dev.
 | D1 | Inundar o formulário | `payload` limitado a 16 KiB | S5: ALTCHA, rate limit, hostname próprio para o intake | Médio |
 | D2 | Banco lento travando a API | `/readyz` com `connect_timeout` (padrão 2 s); `/healthz` não toca no banco (`test_healthz_nao_depende_do_banco`) | — | Baixo |
 | D3 | A auditoria virar gargalo | Cada evento trava a linha da cabeça (`FOR UPDATE`): grava um por vez | Medir na S3; aceitável no volume de um gabinete | Baixo |
-| D4 | BFF sobe antes do IdP | — (o Dex não tem healthcheck e aparece "Up", não "healthy") | S2: healthcheck do Dex quando o BFF depender dele | Baixo |
+| D4 | BFF sobe antes do IdP | Healthcheck do Dex no compose (`wget --spider` em `/dex/healthz`, compatível com `read_only` e `cap_drop`): o serviço aparece `healthy` | S2: o BFF depender do Dex com `condition: service_healthy` | Baixo |
 
 ## E: Elevação de privilégio
 
@@ -147,8 +147,8 @@ imutável.
 ## Pendências, por semana
 
 - **S2:** BFF com sessão no servidor e `app.usuario_id` gravado num ponto só (S1); PKCE só `S256`, `state`, `nonce` e
-  validação do ID token (S2); matriz de autorização com IDOR (T3); `confidencialidade` respeitada (I7); healthcheck do
-  Dex (D4); eventos de login e de falha de autorização (R1).
+  validação do ID token (S2); matriz de autorização com IDOR (T3); `confidencialidade` respeitada (I7); o BFF
+  esperar o Dex `healthy` (D4); eventos de login e de falha de autorização (R1).
 - **S3:** cifra do contato com Key Vault e decisão sobre a chave no worker (I1); logs estruturados e inventário (R1);
   política de chaves.
 - **S4:** Key Vault, TLS e `verify-full`, papéis pelo Terraform, deploy por OIDC (S4, I6, I8, E4, E7).

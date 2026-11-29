@@ -83,7 +83,6 @@ services:
       retries: 5
 
   # IdP de DEV (OIDC). Staging e produção usam IdP gerenciado atrás da mesma interface OIDC.
-  # Pendência (S2): sem healthcheck, aparece "Up" e não "healthy". Criar quando o BFF depender dele.
   dex:
     image: ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
     command: ["dex", "serve", "/etc/dex/config.yaml"]
@@ -98,6 +97,14 @@ services:
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
+    # A imagem é Alpine e traz o wget do busybox; /dex/healthz responde 200 quando o servidor está de pé.
+    # Só lê pela rede (--spider, sem gravar arquivo), então funciona com read_only e cap_drop.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:5556/dex/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
 
 volumes:
   pgdata:

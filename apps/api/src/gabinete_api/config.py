@@ -41,8 +41,8 @@ class Settings(BaseSettings):
     oidc_claim_usuario: Literal["sub", "oid"] = "sub"
     # Google Workspace: exige que a claim `hd` seja este domínio. Vazio = não confere.
     oidc_hd: str | None = None
-    # Força da autenticação (ASVS 6.8.4, ADR 0002): vazio = não exige (Dex de dev não manda amr/acr). Em produção, por
-    # exemplo, GABINETE_OIDC_AMR_EXIGIDO='["hwk","swk","mfa"]' (basta um) e GABINETE_OIDC_ACR_EXIGIDO='["..."]'.
+    # Força da autenticação (ASVS 6.8.4, ADR 0002): vazio = não exige (Dex de dev não manda amr/acr). Basta um valor
+    # da lista. No Zitadel, GABINETE_OIDC_AMR_EXIGIDO='["mfa"]' e acr vazio (o Zitadel não emite acr).
     oidc_amr_exigido: list[str] = Field(default_factory=list)
     oidc_acr_exigido: list[str] = Field(default_factory=list)
     oidc_algoritmos: list[str] = Field(default_factory=lambda: ["RS256", "ES256", "PS256", "EdDSA"])

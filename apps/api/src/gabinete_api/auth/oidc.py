@@ -1,4 +1,4 @@
-"""Cliente OIDC do BFF, agnóstico ao IdP (ADR 0002 segue aberto: Entra ID, Google ou Zitadel; Dex só em dev).
+"""Cliente OIDC do BFF, agnóstico ao IdP (ADR 0002: Zitadel em homologação, Google Workspace depois; Dex só em dev).
 
 Fluxo: authorization code + PKCE S256, cliente confidencial (client_secret_basic), `state` e `nonce`. Tokens nunca vão
 ao navegador (ASVS 10.1.1): o BFF troca o code, valida o ID token e descarta tudo; o que fica é a sessão do servidor.

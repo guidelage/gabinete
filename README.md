@@ -12,9 +12,10 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
   migrations/sql/0002_registrar_ator.sql  auditoria.registrar() não aceita evento sem autor com usuário na sessão (A1)
   migrations/sql/0003_detalhe_sem_dado_pessoal.sql  detalhe da auditoria recusa e-mail e telefone sem repetir o dado no erro (A5, A6)
   migrations/sql/0004_sessao.sql   core.sessao: sessão no servidor só com o hash do token, acesso por funções (ASVS V7)
+  migrations/sql/0005_card_restrito.sql  confidencialidade do card decide leitura e escrita (restrito sem estagiário, sem compartilhamento)
   seeds/0000_referencia.sql        SLA e tipos de card (propostas internas, a calibrar)
   seeds/0001_sintetico.sql         usuários e ciclo FICTÍCIOS (só dev/teste)
-  tests/                           128 testes de segurança e regras do banco
+  tests/                           578 testes de segurança e regras do banco (441 da matriz de autorização)
   ruff.toml                        herda as regras do ruff da API
 apps/api/         FastAPI: /healthz, /readyz, /me (sessão sob RLS), cabeçalhos de segurança e guarda de CSRF
   src/gabinete_api/auth/          sessao.py (sessão e cookie __Host-), contexto.py (único ponto de app.usuario_id e eventos de segurança), csrf.py
@@ -30,7 +31,7 @@ SECURITY.md       como reportar falha, prazos de correção e regras de supply c
 
 ## CI
 
-- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 128 testes de banco e os 39 da API contra um Postgres 18 com o mesmo digest do compose. Mudança só em Markdown, `docs/` ou `plano/` não roda.
+- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 578 testes de banco e os 42 da API contra um Postgres 18 com o mesmo digest do compose. Mudança só em Markdown, `docs/` ou `plano/` não roda.
 - `seguranca.yml`, em todo PR, push na `main` e toda segunda às 06:00: gitleaks no histórico inteiro, Semgrep (registry + `.semgrep/`), **proveniência da imagem do `uv`** (`gh attestation verify` do digest fixado no `Dockerfile.dev`: workflow oficial do `astral-sh/uv`, runner do GitHub, commit da tag da versão), Trivy em `uv.lock`, `Dockerfile.dev` e na imagem da API, e o SBOM CycloneDX do Syft anexado como artefato (`sbom-cyclonedx`).
 - Actions fixadas por SHA de commit e scanners por digest. Para atualizar, troque SHA e comentário de versão juntos.
 - Dependências de build: o pacote da API usa o backend do próprio uv (`uv_build`), que o uv 0.13.10 executa por "direct build", sem baixar nada do PyPI. O CI e o `Dockerfile.dev` rodam o `uv sync` com `--require-build-hashes`: se algo precisar de dependência de build sem hash, falha.
@@ -94,6 +95,11 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - PR #3: `ruff` e `mypy --strict` limpos também em `db/` (testes, seeds e migrations), e os 63 testes de banco e os 9 da API verdes depois das correções.
 - Migration 0002 (achado A1): os 65 testes de banco verdes num PostgreSQL 18.7 novo e o upgrade 0001 → 0002 num banco que já estava na 0001, com seed e eventos. A cadeia continua íntegra, o ACL e o `SECURITY DEFINER` da função se mantêm e a tentativa de evento sem autor passa a ser recusada.
 - Migration 0003 (achados A5 e A6): os 110 testes de banco verdes num PostgreSQL 18.7 novo (20 formatos de telefone e 6 casos de chave ou número aninhado recusados sem ecoar o dado; 18 detalhes legítimos aceitos) e o upgrade 0001 → 0002 → 0003 em dois bancos existentes, um deles já com um telefone gravado antes da correção. A cadeia fecha em todas as etapas; a constraint fica validada no banco limpo e `NOT VALID` no outro, como previsto; o número recusado não aparece no log do Postgres.
+- PR #14, card restrito e matriz de autorização (migration 0005):
+  - **Regra do card restrito** (decidida em 29/11/2026): chefia, deputado, responsável, quem criou e coordenador ou assessor da área dona; estagiário não vê; compartilhar não abre (e só card interno pode ser compartilhado); escrever exige ver o card; marcar como restrito exige continuar vendo. Comentário e histórico herdam a regra porque consultam o card sob a RLS de quem pergunta; o compartilhamento ganhou a regra explícita. Funções novas `SECURITY DEFINER` com `search_path` fixo e `EXECUTE` só para o `app_api`.
+  - **Matriz:** 7 perfis × 9 cards × 7 ações = 441 combinações pelo UUID direto (164 permitidas, 277 negadas), com a expectativa vinda de um oráculo escrito a partir da especificação, e não do SQL. Mais 9 cenários nomeados de IDOR horizontal e vertical, funções de chefia, admin e auditor, separação institucional × eleitoral e revisão humana. **Sem a `0005`, 33 combinações falham.**
+  - **API:** 3 testes pela sessão real (`contexto_do_usuario`): o card restrito pelo UUID dá 200 para a coordenadora e 404 para a estagiária da área e para o assessor de outra área.
+  - **Upgrade 0001 → 0005** num banco com seed e um card restrito criado na `0004`: a estagiária via o card na `0004` e deixa de ver na `0005`; a cadeia de auditoria fica íntegra.
 - PR #13, contexto do usuário e eventos de segurança:
   - **Ponto único:** `auth/contexto.py` valida o cookie com `core.sessao_validar()`, faz commit da renovação, abre a transação de trabalho e grava `app.usuario_id` a partir do que o banco devolveu. É o único arquivo autorizado: a regra `gabinete-usuario-id-so-no-contexto` acusa o nome em qualquer outro código da aplicação, e o `seguranca.yml` testa a regra com fixtures (acusa `rotas/forjar.py` e não acusa o arquivo autorizado nem `app.usuario_idade`). O Semgrep completo, como no CI, sai limpo.
   - **Eventos em transação própria:** `auth.sessao_invalida` (ausente, malformado, recusada), `auth.acesso_negado` (com o autor) e `auth.csrf_recusado`, só com método, rota e motivo. Testado que o evento fica e que a escrita da rota volta junto com a transação de trabalho, e que o token não aparece em nenhum evento.
@@ -140,6 +146,7 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
   - A imagem base `python:3.14-slim` (Docker Official Image) não tem attestation do GitHub, e a proveniência dela não é verificada. Ficam o digest e o Trivy.
   - O `gh` que verifica a attestation vem da imagem do runner do GitHub, não de uma versão fixada.
   - A attestation prova **de onde** veio a imagem do `uv` (workflow oficial, commit da tag), não que o código da Astral é inofensivo.
+- **Pool de conexões antes de produção:** hoje cada requisição autenticada abre uma conexão ao banco, mais uma por evento de segurança (PR #13). Serve em dev; em staging e produção precisa de pool (por exemplo `psycopg_pool`).
 - O Semgrep não lê `apps/api/Dockerfile.dev` (só reconhece `Dockerfile` e `*.dockerfile`); o Trivy cobre esse arquivo.
 - O Trivy em `uv.lock` ignora as dependências de desenvolvimento; elas entram no scan da imagem dev, que as instala.
 - Proteção da `main` com checks obrigatórios: o primeiro CI verde já saiu; falta configurar no GitHub. Atenção: com `paths-ignore`, um PR só de documentação não roda o `ci.yml`, então ele não pode ser check obrigatório sem ajuste. E "exigir revisão do `CODEOWNERS`" só faz sentido com um segundo revisor: com um só, trava os próprios PRs.

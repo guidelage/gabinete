@@ -81,15 +81,16 @@ As views (`v_bandeiras_por_ciclo`, `v_autoavaliacao_blocos`, `v_esforco_bandeira
 
 | Tabela | Nível | Observação | RLS e acesso |
 | --- | --- | --- | --- |
-| `tarefa` | Interno; o card pode ser marcado `restrito` | Título e descrição livres; card de origem `demanda` aponta para uma demanda de cidadão | **FORCE**. Lê quem é da área, o responsável, áreas com quem foi compartilhado, chefia e deputado; sem `DELETE` |
-| `comentario` | Interno | **Texto livre**: pode receber dado de cidadão por descuido | ligada. Só quem vê o card; imutável |
-| `evento_tarefa` | Interno | Histórico de status (base do SLA) | ligada. Gravado só pelo gatilho; imutável |
-| `compartilhamento` | Interno | Que área vê qual card | ligada |
+| `tarefa` | Interno; o card pode ser marcado `restrito` | Título e descrição livres; card de origem `demanda` aponta para uma demanda de cidadão | **FORCE**. Card interno: lê quem é da área, o responsável, áreas com quem foi compartilhado, chefia e deputado. Card restrito (migration `0005`): chefia, deputado, o responsável, quem criou e coordenador ou assessor da área dona, sem estagiário e sem compartilhamento. Escrever exige poder escrever na área e poder ver o card; sem `DELETE` |
+| `comentario` | Interno | **Texto livre**: pode receber dado de cidadão por descuido | ligada. Só quem vê o card (herda a regra do card restrito); imutável |
+| `evento_tarefa` | Interno | Histórico de status (base do SLA) | ligada. Gravado só pelo gatilho; só quem vê o card; imutável |
+| `compartilhamento` | Interno | Que área vê qual card | ligada. Não mostra card restrito para quem não pode vê-lo; só card interno pode ser compartilhado |
 | `politica_sla` | Interno | Valores internos de SLA, não prazos legais | ligada. Escreve só a chefia |
 | `tipo_demanda`, `transicao_permitida` | Interno | Catálogo | sem. Só leitura para a aplicação |
 
-A coluna `mesa.tarefa.confidencialidade` (`interno` ou `restrito`) já existe, mas **ainda não muda quem lê**: a
-política de leitura não olha para ela. Pendência abaixo.
+A coluna `mesa.tarefa.confidencialidade` (`interno` ou `restrito`) decide quem lê e quem escreve desde a migration
+`0005`. A regra de card restrito foi decidida em 29/11/2026, porque o plano listava o campo sem dizer quem o vê. Ela é
+testada pela matriz de autorização (`db/tests/test_matriz_autorizacao.py`).
 
 ### `atendimento`: Restrito
 
@@ -138,7 +139,6 @@ para os papéis da aplicação. O CI não cria esse banco.
 - **`entrada.payload` em claro depois da promoção:** o esquema não expurga a quarentena. O worker da S5 precisa apagar
   ou minimizar o `payload` depois de cifrar o contato.
 - **`ip_hash`:** hash simples de IP se reverte por força bruta. Quando o intake existir (S5), precisa ser HMAC com chave.
-- **`confidencialidade = 'restrito'` no card:** fazer a leitura respeitar o campo, na RLS ou no serviço (S2/S3).
 - **Texto livre** (`mesa.comentario`, `tarefa.descricao`, motivo em `ver_contato`): orientar na interface a não colar
   dado de cidadão. A auditoria barra e-mail e telefone (migration `0003`), mas nome e endereço não são detectáveis por
   regex.

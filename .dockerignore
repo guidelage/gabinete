@@ -1,0 +1,5 @@
+# O contexto do build é a raiz do repositório: nada de dependência instalada ou build local dentro da imagem.
+**/node_modules
+**/dist
+**/.venv
+.git

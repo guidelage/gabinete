@@ -67,7 +67,7 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp
           -v "$GITHUB_WORKSPACE:/src" -w /src "$SEMGREP_IMG"
           semgrep scan --metrics=off --disable-version-check --error
-          --config p/python --config p/dockerfile --config p/github-actions
+          --config p/python --config p/dockerfile --config p/github-actions --config p/typescript --config p/react
           --config .semgrep/gabinete.yml
           --sarif-output=relatorios/semgrep.sarif
 
@@ -90,13 +90,14 @@ jobs:
             exit 1
           fi
 
-      - name: Trivy em dependências (uv.lock) e configuração (Dockerfile)
+      # --include-dev-deps: as dependências de build do apps/web (vite, vitest, esbuild) rodam no CI e no build da imagem.
+      - name: Trivy em dependências (uv.lock e pnpm-lock.yaml) e configuração (Dockerfile)
         if: ${{ !cancelled() }}
         run: >-
           docker run --rm --user "$(id -u):$(id -g)"
           -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/trivy-cache:/cache" "$TRIVY_IMG"
           fs --cache-dir /cache --no-progress --scanners vuln,misconfig
-          --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /src
+          --include-dev-deps --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /src
 
       # Proveniência da imagem do uv. No ghcr.io o Dependabot não tem a data de publicação (sem cooldown); a attestation
       # SLSA v1 da Astral (assinada pelo Sigstore com o OIDC do GitHub Actions) prova que o digest fixado no
@@ -159,12 +160,22 @@ jobs:
           -v "$RUNNER_TEMP/imagem.tar:/in/imagem.tar:ro" -v "$GITHUB_WORKSPACE/relatorios:/out" "$SYFT_IMG"
           scan docker-archive:/in/imagem.tar -o cyclonedx-json=/out/sbom-imagem.cdx.json
 
+      # A imagem leva só o build estático do apps/web; as dependências npm (inclusive as de build) vêm do pnpm-lock.yaml.
+      - name: Syft (SBOM CycloneDX das dependências do apps/web)
+        id: sbom-web
+        if: ${{ !cancelled() }}
+        run: >-
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e SYFT_CHECK_FOR_APP_UPDATE=false
+          -e HOME=/tmp -v "$RUNNER_TEMP/syft-tmp:/tmp"
+          -v "$GITHUB_WORKSPACE/apps/web:/in:ro" -v "$GITHUB_WORKSPACE/relatorios:/out" "$SYFT_IMG"
+          scan dir:/in -o cyclonedx-json=/out/sbom-web.cdx.json
+
       - name: anexar SBOM ao build
-        if: ${{ !cancelled() && steps.sbom.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.sbom.outcome == 'success' && steps.sbom-web.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-cyclonedx
-          path: relatorios/sbom-imagem.cdx.json
+          path: relatorios/sbom-*.cdx.json
           if-no-files-found: error
           retention-days: 30
 

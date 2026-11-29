@@ -45,9 +45,33 @@ updates:
       # Stack travada em Python 3.14 (CLAUDE.md): só novos digests da 3.14-slim, nunca 3.15+.
       - dependency-name: python
         versions: [">= 3.15"]
+      # Node 26 LTS (CLAUDE.md): só digests e patches da 26, nunca 27+. O ci.yml lê esta mesma referência.
+      - dependency-name: node
+        versions: [">= 27"]
     groups:
       imagens:
         patterns: ["*"]
+    commit-message:
+      prefix: chore(deps)
+
+  # Dependências do apps/web (package.json e pnpm-lock.yaml). Cooldown de 7 dias, o mesmo do pnpm-workspace.yaml.
+  - package-ecosystem: npm
+    directory: /apps/web
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Sao_Paulo
+    cooldown:
+      default-days: 7
+    ignore:
+      # TypeScript travado em 5.9.3 até o portão (CLAUDE.md): nada de 6.x ou 7.x.
+      - dependency-name: typescript
+        versions: [">= 6"]
+    groups:
+      web-minor-e-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
     commit-message:
       prefix: chore(deps)
 

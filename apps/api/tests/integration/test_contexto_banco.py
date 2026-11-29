@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -97,6 +98,14 @@ def test_me_sem_sessao_valida_da_401_e_fica_na_auditoria(
         ("auth.sessao_invalida", "servico", None, {"metodo": "GET", "rota": "/me", "motivo": motivo})
     ]
     assert token is None or token not in eventos[0][4]
+
+
+def test_com_a_tela_servida_o_me_continua_protegido(tmp_path: Path) -> None:
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<!doctype html><title>Gabinete</title>", encoding="utf-8")
+    c = TestClient(criar_app(Settings(database_url=SecretStr(_url()), web_dist=tmp_path)))
+    assert c.get("/").status_code == 200
+    assert c.get("/me").status_code == 401
 
 
 def test_me_com_sessao_revogada_da_401(cliente: TestClient) -> None:

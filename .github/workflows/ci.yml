@@ -100,6 +100,23 @@ jobs:
           mapfile -t arquivos < <(git ls-files '*.py')
           uv run --no-sync --project apps/api mypy --strict --config-file apps/api/pyproject.toml "${arquivos[@]}"
 
+      # apps/web no MESMO Node da imagem: a referência (tag e digest) é lida do Dockerfile.dev, então o PR do Dependabot
+      # que trocar o Node já é testado com ele. Roda como usuário do runner; o pnpm-workspace.yaml barra versão com menos
+      # de 7 dias e o --frozen-lockfile falha se o pnpm-lock.yaml não bater com o package.json.
+      - name: web (lockfile travado, tsc --noEmit, Vitest e build de produção)
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: |
+          node_img=$(grep -oE 'node:[^[:space:]@]+@sha256:[0-9a-f]{64}' apps/api/Dockerfile.dev)
+          echo "Node: $node_img"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI=true \
+            -v "$GITHUB_WORKSPACE/apps/web:/web" -w /web "$node_img" sh -euc \
+            'npm install --prefix /tmp/pnpm --no-fund --no-audit pnpm@12.23.0 \
+              && /tmp/pnpm/node_modules/.bin/pnpm install --frozen-lockfile \
+              && /tmp/pnpm/node_modules/.bin/pnpm tipos \
+              && /tmp/pnpm/node_modules/.bin/pnpm test \
+              && /tmp/pnpm/node_modules/.bin/pnpm build'
+
       # Antes da API: estes testes criam o banco gabinete_test que o teste de integração da API usa.
       - name: testes de banco (db/tests, Postgres 18)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}

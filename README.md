@@ -19,11 +19,12 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
   ruff.toml                        herda as regras do ruff da API
 apps/api/         FastAPI: /healthz, /readyz, /me (sessão sob RLS), cabeçalhos de segurança e guarda de CSRF
   src/gabinete_api/auth/          sessao.py (sessão e cookie __Host-), contexto.py (único ponto de app.usuario_id e eventos de segurança), csrf.py
+apps/web/         tela (React 19 + Vite 8 + TypeScript 5.9.3 estrito), servida pelo BFF na mesma origem: hoje só "Quem sou eu" (GET /me)
 docs/adr/         decisões de arquitetura (uma por arquivo): 0001 GIP, 0003 RLS e papéis, 0004 auditoria (0002, IdP, depende do spike)
 docs/dados/       classificacao.md: os 4 níveis e o mapa de cada esquema e tabela
 docs/seguranca/   ameacas-stride.md: modelo de ameaças da plataforma base, com evidência e pendências
 .github/workflows/ ci.yml (lint, tipos, testes no Postgres 18) e seguranca.yml (gitleaks, Semgrep, Trivy, SBOM)
-.github/dependabot.yml  PRs semanais de Actions, imagens do Dockerfile.dev e dependências Python
+.github/dependabot.yml  PRs semanais de Actions, imagens do Dockerfile.dev e dependências Python e npm
 .semgrep/         regras próprias do Semgrep (auditoria, contato de cidadão, app.usuario_id só no contexto, papéis sem superpoderes) e testes/ com os fixtures
 CODEOWNERS        quem revisa cada área
 SECURITY.md       como reportar falha, prazos de correção e regras de supply chain
@@ -31,11 +32,11 @@ SECURITY.md       como reportar falha, prazos de correção e regras de supply c
 
 ## CI
 
-- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 578 testes de banco e os 42 da API contra um Postgres 18 com o mesmo digest do compose. Mudança só em Markdown, `docs/` ou `plano/` não roda.
-- `seguranca.yml`, em todo PR, push na `main` e toda segunda às 06:00: gitleaks no histórico inteiro, Semgrep (registry + `.semgrep/`), **proveniência da imagem do `uv`** (`gh attestation verify` do digest fixado no `Dockerfile.dev`: workflow oficial do `astral-sh/uv`, runner do GitHub, commit da tag da versão), Trivy em `uv.lock`, `Dockerfile.dev` e na imagem da API, e o SBOM CycloneDX do Syft anexado como artefato (`sbom-cyclonedx`).
+- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 578 testes de banco e os 48 da API contra um Postgres 18 com o mesmo digest do compose. No `apps/web`, no mesmo Node (tag e digest lidos do `Dockerfile.dev`): `pnpm install --frozen-lockfile`, `tsc --noEmit`, os 10 testes do Vitest e o build de produção. Mudança só em Markdown, `docs/` ou `plano/` não roda.
+- `seguranca.yml`, em todo PR, push na `main` e toda segunda às 06:00: gitleaks no histórico inteiro, Semgrep (registry com Python, Dockerfile, Actions, TypeScript e React, mais `.semgrep/`), **proveniência da imagem do `uv`** (`gh attestation verify` do digest fixado no `Dockerfile.dev`: workflow oficial do `astral-sh/uv`, runner do GitHub, commit da tag da versão), Trivy em `uv.lock` e `pnpm-lock.yaml` (inclusive dependências de desenvolvimento e build), no `Dockerfile.dev` e na imagem da API, e dois SBOMs CycloneDX do Syft (imagem e dependências do `apps/web`) anexados como artefato (`sbom-cyclonedx`).
 - Actions fixadas por SHA de commit e scanners por digest. Para atualizar, troque SHA e comentário de versão juntos.
 - Dependências de build: o pacote da API usa o backend do próprio uv (`uv_build`), que o uv 0.13.10 executa por "direct build", sem baixar nada do PyPI. O CI e o `Dockerfile.dev` rodam o `uv sync` com `--require-build-hashes`: se algo precisar de dependência de build sem hash, falha.
-- Dependabot, toda segunda às 06:00: um PR agrupado por ecossistema (Actions, imagens do `Dockerfile.dev`, `uv`), só com versões publicadas há 7 dias ou mais (exceto a imagem do `uv` no ghcr.io, que não informa data: ali a idade é conferida na revisão e a proveniência, pelo `seguranca.yml`). Python fica na 3.14. Cada PR passa pelos dois workflows; nenhum é mergeado sozinho.
+- Dependabot, toda segunda às 06:00: um PR agrupado por ecossistema (Actions, imagens do `Dockerfile.dev`, `uv`, npm do `apps/web`), só com versões publicadas há 7 dias ou mais (exceto a imagem do `uv` no ghcr.io, que não informa data: ali a idade é conferida na revisão e a proveniência, pelo `seguranca.yml`). Python fica na 3.14, Node na 26 e TypeScript na 5.9.3. Cada PR passa pelos dois workflows; nenhum é mergeado sozinho.
 
 ## Subir tudo com Docker (S1)
 
@@ -46,6 +47,7 @@ curl -s localhost:8000/readyz           # {"status":"pronto"}
 ```
 
 O serviço `migrate` aplica a migration e o seed sintético e termina; só então a `api` sobe.
+A tela fica em <http://localhost:8000/>. Sem login (o fluxo OIDC é do próximo PR), ela mostra "sem sessão", com o botão de entrar desabilitado.
 Portas ficam em `127.0.0.1`. Para zerar o banco local: `docker compose -f infra/compose.yaml down -v`.
 
 ## Rodar sem Docker
@@ -59,6 +61,15 @@ uv run --project apps/api ruff check . && uv run --project apps/api ruff format 
 uv run --project apps/api mypy --strict --config-file apps/api/pyproject.toml $(git ls-files '*.py')
 (cd apps/api && uv run pytest)
 ```
+
+Tela (precisa de Node 26 e pnpm 12.23.0):
+
+```bash
+cd apps/web && pnpm install --frozen-lockfile
+pnpm tipos && pnpm test && pnpm build   # o build vai para apps/web/dist
+```
+
+A API só serve a tela em `/` quando `GABINETE_WEB_DIST` aponta para um build com `index.html` (a imagem já define). Sem ela, a API sobe sem tela.
 
 Testes de banco (precisam de um Postgres com um superusuário de teste; o banco `gabinete_test` é recriado a cada rodada):
 
@@ -95,6 +106,12 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - PR #3: `ruff` e `mypy --strict` limpos também em `db/` (testes, seeds e migrations), e os 63 testes de banco e os 9 da API verdes depois das correções.
 - Migration 0002 (achado A1): os 65 testes de banco verdes num PostgreSQL 18.7 novo e o upgrade 0001 → 0002 num banco que já estava na 0001, com seed e eventos. A cadeia continua íntegra, o ACL e o `SECURITY DEFINER` da função se mantêm e a tentativa de evento sem autor passa a ser recusada.
 - Migration 0003 (achados A5 e A6): os 110 testes de banco verdes num PostgreSQL 18.7 novo (20 formatos de telefone e 6 casos de chave ou número aninhado recusados sem ecoar o dado; 18 detalhes legítimos aceitos) e o upgrade 0001 → 0002 → 0003 em dois bancos existentes, um deles já com um telefone gravado antes da correção. A cadeia fecha em todas as etapas; a constraint fica validada no banco limpo e `NOT VALID` no outro, como previsto; o número recusado não aparece no log do Postgres.
+- PR #15, esqueleto do `apps/web` e tela "Quem sou eu":
+  - **Versões** (todas publicadas há 7 dias ou mais em 29/11/2026, exceto a imagem do Node, abaixo): React 19.3.1, Vite 8.3.8, Vitest 5.1.1, TypeScript 5.9.3, pnpm 12.23.0, Node 26.13.1 (`bookworm-slim`, por digest). O `pnpm-lock.yaml` tem 74 pacotes.
+  - **Tela sob CSP estrita:** `GET /` devolve o `index.html` com `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`, `X-Frame-Options: DENY` e `Cross-Origin-Opener-Policy: same-origin`. O build não tem script nem estilo inline. No Chromium do app, a página carregou sem nenhuma violação de CSP, e nada foi gravado em `localStorage` ou `sessionStorage`.
+  - **Estados:** o 401 do `/me` vira a tela "sem sessão" (vista no navegador). O 200 com uma sessão sintética da estagiária foi conferido por `curl` (id, nome, áreas e papéis) e pelo Vitest; no navegador, não, porque um cookie `HttpOnly` antigo de um teste local em `localhost` ocupava o nome. A sessão de teste foi revogada.
+  - **Imagem:** o Node fica só no estágio de build; a imagem final não tem `node` e roda como uid 10001. `docker compose up` com `db`, `migrate`, `api` e `dex` saudáveis.
+  - **Testes:** 10 do Vitest (6 do cliente do `/me`, 4 da tela), 6 novos da API (CSP e cabeçalhos do `/`, assets com `nosniff`, 404 sem listar pasta, API sem build, JSON com a CSP de antes e `/me` protegido com a tela servida). 578 de banco e 48 da API verdes. `actionlint`, Semgrep completo (241 regras, 0 achados), Trivy fs (0 em `uv.lock` e `pnpm-lock.yaml`, inclusive dev) e Syft no `apps/web` rodaram localmente com os digests do workflow.
 - PR #14, card restrito e matriz de autorização (migration 0005):
   - **Regra do card restrito** (decidida em 29/11/2026): chefia, deputado, responsável, quem criou e coordenador ou assessor da área dona; estagiário não vê; compartilhar não abre (e só card interno pode ser compartilhado); escrever exige ver o card; marcar como restrito exige continuar vendo. Comentário e histórico herdam a regra porque consultam o card sob a RLS de quem pergunta; o compartilhamento ganhou a regra explícita. Funções novas `SECURITY DEFINER` com `search_path` fixo e `EXECUTE` só para o `app_api`.
   - **Matriz:** 7 perfis × 9 cards × 7 ações = 441 combinações pelo UUID direto (164 permitidas, 277 negadas), com a expectativa vinda de um oráculo escrito a partir da especificação, e não do SQL. Mais 9 cenários nomeados de IDOR horizontal e vertical, funções de chefia, admin e auditor, separação institucional × eleitoral e revisão humana. **Sem a `0005`, 33 combinações falham.**
@@ -148,5 +165,9 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
   - A attestation prova **de onde** veio a imagem do `uv` (workflow oficial, commit da tag), não que o código da Astral é inofensivo.
 - **Pool de conexões antes de produção:** hoje cada requisição autenticada abre uma conexão ao banco, mais uma por evento de segurança (PR #13). Serve em dev; em staging e produção precisa de pool (por exemplo `psycopg_pool`).
 - O Semgrep não lê `apps/api/Dockerfile.dev` (só reconhece `Dockerfile` e `*.dockerfile`); o Trivy cobre esse arquivo.
-- O Trivy em `uv.lock` ignora as dependências de desenvolvimento; elas entram no scan da imagem dev, que as instala.
+- O Trivy em `uv.lock` e `pnpm-lock.yaml` roda com `--include-dev-deps`: as dependências de build e teste também derrubam o check.
+- **`apps/web`:**
+  - A imagem `node:26.13.1-bookworm-slim` foi publicada em 24/11/2026: tinha 5 dias quando foi fixada, abaixo do cooldown de 7. Conferir o digest de novo (ou aceitar o primeiro PR do Dependabot) antes do portão.
+  - O botão "Entrar" está desabilitado de propósito: o login OIDC entra com o BFF da S2 (ADR 0002). Não existe atalho de dev para criar sessão pela tela.
+  - O SBOM do `apps/web` vem do `pnpm-lock.yaml`, não do bundle: diz o que foi usado no build, não o que ficou no JavaScript servido.
 - Proteção da `main` com checks obrigatórios: o primeiro CI verde já saiu; falta configurar no GitHub. Atenção: com `paths-ignore`, um PR só de documentação não roda o `ci.yml`, então ele não pode ser check obrigatório sem ajuste. E "exigir revisão do `CODEOWNERS`" só faz sentido com um segundo revisor: com um só, trava os próprios PRs.

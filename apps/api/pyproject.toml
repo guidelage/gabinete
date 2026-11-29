@@ -12,12 +12,16 @@ dependencies = [
   "SQLAlchemy==2.1.9",
   "alembic==1.20.1",
   "psycopg[binary,pool]==3.3.9",
+  # OIDC no BFF: Authlib (PKCE e montagem do pedido de autorização) e joserfc (JWS/JWT do ID token e JWKS).
+  "authlib==1.9.10",
+  "joserfc==1.8.0",
+  # Cliente HTTP do BFF para o IdP (discovery, token, JWKS). O mesmo que o starlette.testclient já usa.
+  "httpx2==2.16.2",
 ]
 
 [dependency-groups]
 dev = [
   "pytest==9.2.0",
-  "httpx2==2.16.2",  # exigido por starlette.testclient (pydantic/httpx2); a idade mínima fica com o Dependabot
   "ruff==0.17.6",
   "mypy==2.4.1",
 ]
@@ -50,3 +54,8 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
 python_version = "3.14"
 strict = true
 files = ["src", "tests"]
+
+# Authlib não publica tipos (py.typed). Só duas funções puras dele são usadas (auth/oidc.py), e o retorno passa por str().
+[[tool.mypy.overrides]]
+module = ["authlib.*"]
+ignore_missing_imports = true

@@ -1,5 +1,5 @@
-"""BFF do gabinete: saúde, prontidão, cabeçalhos de segurança, guarda de CSRF, /me (sessão sob RLS) e a tela (apps/web)
-servida na mesma origem."""
+"""BFF do gabinete: saúde, prontidão, cabeçalhos de segurança, guarda de CSRF, login e logout OIDC (/auth/*), /me
+(sessão sob RLS) e a tela (apps/web) servida na mesma origem."""
 
 from __future__ import annotations
 
@@ -7,15 +7,17 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
+import httpx2
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from gabinete_api import __version__
-from gabinete_api.auth import contexto
+from gabinete_api.auth import contexto, rotas
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.auth.csrf import guarda_csrf
+from gabinete_api.auth.oidc import ClienteOIDC
 from gabinete_api.config import Settings, get_settings
 
 log = logging.getLogger("gabinete_api")
@@ -39,7 +41,8 @@ CSP_TELA = (
 _CABECALHOS_TELA = {"Content-Security-Policy": CSP_TELA, "Cross-Origin-Opener-Policy": "same-origin"}
 
 
-def criar_app(settings: Settings | None = None) -> FastAPI:
+def criar_app(settings: Settings | None = None, transporte_oidc: httpx2.BaseTransport | None = None) -> FastAPI:
+    """`transporte_oidc` só existe para os testes simularem o IdP; em execução é o transporte HTTP padrão."""
     cfg = settings or get_settings()
     app = FastAPI(
         title="Gabinete API",
@@ -93,6 +96,12 @@ def criar_app(settings: Settings | None = None) -> FastAPI:
         if linha is None:  # sessão válida de usuário que a RLS não devolve: falha fechado
             raise HTTPException(status_code=404, detail="não encontrado")
         return {"id": linha[0], "nome": linha[1], "areas": list(linha[2]), "papeis": list(linha[3])}
+
+    if cfg.oidc_habilitado:
+        # Sem seguir redirect: discovery, token e JWKS respondem direto; um redirect do IdP é tratado como falha.
+        http = httpx2.Client(timeout=cfg.oidc_timeout_s, follow_redirects=False, transport=transporte_oidc)
+        app.state.oidc = ClienteOIDC(cfg, http)
+        app.include_router(rotas.router)
 
     _servir_tela(app, cfg)
     return app

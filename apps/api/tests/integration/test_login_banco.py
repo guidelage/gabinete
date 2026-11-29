@@ -100,7 +100,8 @@ def _falhou(r: httpx2.Response) -> None:
 
 
 def _motivos(auditor: psycopg.Connection, desde: int) -> list[tuple[str, str]]:
-    return [(e[0], e[3]["motivo"]) for e in _eventos(auditor, desde)]
+    # Só os eventos de autenticação: montar o cenário pelo superusuário também audita (ex.: identidade.vincular, 0008).
+    return [(e[0], e[3]["motivo"]) for e in _eventos(auditor, desde) if e[0].startswith("auth.")]
 
 
 def test_login_completo_cria_sessao_e_audita(

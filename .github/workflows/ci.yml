@@ -74,9 +74,11 @@ jobs:
           enable-cache: true
           cache-dependency-glob: apps/api/uv.lock
 
+      # --require-build-hashes (experimental no uv 0.13): falha se algo precisar de dependência de build sem hash. O
+      # pacote da API sai do "direct build" do uv_build, sem baixar nada; se o uv sair da faixa do [build-system], quebra.
       - name: dependências (falha se o uv.lock estiver desatualizado)
         id: deps
-        run: uv sync --locked
+        run: uv sync --locked --require-build-hashes --preview-features build-dependency-hashes
 
       # Lint e tipos rodam na RAIZ, sobre todo o Python do repositório: código novo fora de apps/api e db/ não escapa.
       # O ruff usa a config mais próxima de cada arquivo (apps/api/pyproject.toml, db/ruff.toml).

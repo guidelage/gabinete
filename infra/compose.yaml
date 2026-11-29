@@ -59,9 +59,21 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      # O BFF busca o discovery do Dex no primeiro login; com o Dex de pé antes, o login não falha na subida (D4).
+      dex:
+        condition: service_healthy
     environment:
       GABINETE_ENVIRONMENT: dev
       GABINETE_DATABASE_URL: postgresql://app_api:dev-api@db:5432/gabinete
+      # OIDC contra o Dex de dev. Dois endereços para o MESMO IdP:
+      #   EMISSOR: o que o navegador abre e o `iss` que o ID token tem que trazer (igual ao `issuer` do config do Dex);
+      #   URL_INTERNA: o que o container da API alcança pela rede do compose (discovery, token e JWKS).
+      # O BFF busca o discovery na interna, exige issuer == EMISSOR e só reescreve token e JWKS para a interna.
+      GABINETE_OIDC_EMISSOR: http://localhost:5556/dex
+      GABINETE_OIDC_URL_INTERNA: http://dex:5556/dex
+      GABINETE_OIDC_CLIENT_ID: gabinete-bff
+      # Público de propósito, o mesmo de infra/dex/config.dev.yaml. Fora de dev o segredo vem do Key Vault (S4).
+      GABINETE_OIDC_CLIENT_SECRET: dev-secret-nao-usar-fora-daqui
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

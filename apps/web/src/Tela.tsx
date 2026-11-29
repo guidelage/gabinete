@@ -1,4 +1,4 @@
-import type { Estado } from "./api";
+import type { Aviso, Estado } from "./api";
 
 const NOME_AREA: Record<string, string> = {
   chefia: "Chefia",
@@ -35,7 +35,19 @@ function Lista({ titulo, itens, nomes }: { titulo: string; itens: string[]; nome
   );
 }
 
-export function Tela({ estado }: { estado: Estado }) {
+const TEXTO_AVISO: Record<Exclude<Aviso, null>, string> = {
+  falhou: "Não foi possível entrar. Tente de novo; se continuar, fale com quem administra o acesso.",
+  indisponivel: "O provedor de identidade não respondeu. Tente de novo em instantes.",
+};
+
+interface Props {
+  estado: Estado;
+  aviso?: Aviso;
+  aoSair?: () => void;
+  saindo?: boolean;
+}
+
+export function Tela({ estado, aviso = null, aoSair, saindo = false }: Props) {
   switch (estado.tipo) {
     case "carregando":
       return (
@@ -52,6 +64,9 @@ export function Tela({ estado }: { estado: Estado }) {
           <Lista titulo="Áreas" itens={usuario.areas} nomes={NOME_AREA} />
           <Lista titulo="Papéis" itens={usuario.papeis} nomes={NOME_PAPEL} />
           <p className="nota">Áreas e papéis vêm do banco, calculados para a sua sessão.</p>
+          <button type="button" className="sair" onClick={aoSair} disabled={saindo || aoSair === undefined}>
+            {saindo ? "Saindo…" : "Sair"}
+          </button>
         </main>
       );
     }
@@ -60,13 +75,16 @@ export function Tela({ estado }: { estado: Estado }) {
         <main className="pagina">
           <h1>Gabinete</h1>
           <p>Não há sessão ativa.</p>
-          {/* O botão é ligado ao login OIDC do BFF quando o IdP for decidido (ADR 0002). Não há outro jeito de entrar. */}
-          <button type="button" className="entrar" disabled aria-describedby="aviso-login">
+          {aviso !== null && (
+            <p className="aviso" role="alert">
+              {TEXTO_AVISO[aviso]}
+            </p>
+          )}
+          {/* Navegação normal na mesma origem: o BFF redireciona ao IdP (OIDC, code + PKCE). Não há outro jeito de
+              entrar: nem formulário de senha aqui, nem atalho de dev. */}
+          <a className="entrar" href="/auth/login">
             Entrar com a conta do gabinete
-          </button>
-          <p id="aviso-login" className="nota">
-            O login entra com o provedor de identidade definido no ADR 0002.
-          </p>
+          </a>
         </main>
       );
     case "erro":

@@ -12,6 +12,13 @@ INSERT INTO core.usuario (id, nome, email) VALUES
   ('00000000-0000-4000-8000-000000000007', 'Admin Identidade',      'admin.identidade@exemplo.invalid')
 ON CONFLICT (id) DO NOTHING;
 
+-- Vínculo com o Dex de DEV (infra/dex/config.dev.yaml). O `sub` do Dex não é o userID: é o protobuf
+-- {user_id, connector_id = "local"} em base64url sem preenchimento. Só a chefia e o assessor têm conta no Dex.
+INSERT INTO core.identidade_externa (usuario_id, emissor, sub) VALUES
+  ('00000000-0000-4000-8000-000000000002', 'http://localhost:5556/dex', 'CgpkZXYtY2hlZmlhEgVsb2NhbA'),    -- dev-chefia
+  ('00000000-0000-4000-8000-000000000004', 'http://localhost:5556/dex', 'CgxkZXYtYXNzZXNzb3ISBWxvY2Fs')  -- dev-assessor
+ON CONFLICT DO NOTHING;
+
 INSERT INTO core.papel_global (usuario_id, papel) VALUES
   ('00000000-0000-4000-8000-000000000001', 'deputado'),
   ('00000000-0000-4000-8000-000000000002', 'chefia'),

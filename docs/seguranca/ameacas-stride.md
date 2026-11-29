@@ -12,11 +12,11 @@ como pendente, com a semana do plano. Nenhum dado real existe hoje: o risco resi
 | --- | --- | --- |
 | PostgreSQL 18 (banco `gabinete`) | Implementado: esquemas, RLS, papéis, auditoria, com testes de banco no CI | `db/migrations/sql/` (`0001_base.sql` e seguintes), `db/tests/` |
 | Banco `acervo` | Criado vazio, só no compose local | `infra/db/init/02-bancos.sql` |
-| API FastAPI | Só `/healthz` e `/readyz`, com cabeçalhos de segurança. Nenhuma rota de dado | `apps/api/src/gabinete_api/` |
+| API FastAPI (BFF) | `/healthz`, `/readyz`, `/me`, login e logout OIDC (`/auth/*`) e a tela na mesma origem, com cabeçalhos de segurança e guarda de CSRF | `apps/api/src/gabinete_api/` |
 | Containers locais | `db`, `migrate`, `api` e `dex`, com portas presas em `127.0.0.1` | `infra/compose.yaml`, `apps/api/Dockerfile.dev` |
-| Dex (IdP de dev) | No ar; nenhum cliente o usa ainda | `infra/dex/config.dev.yaml` |
+| Dex (IdP de dev) | No ar; o BFF faz login nele (PR #16) | `infra/dex/config.dev.yaml` |
 | CI e supply chain | `ci.yml`, `seguranca.yml` e Dependabot | `.github/` |
-| BFF com OIDC e sessão | **Futuro (S2)** | — |
+| BFF com OIDC e sessão | Login, callback e logout contra o Dex de dev (PR #16). IdP de produção: **pendente do ADR 0002** | `apps/api/src/gabinete_api/auth/` |
 | `intake` (formulário) e `worker` | **Futuro (S5)**; os papéis de banco e as tabelas já existem | — |
 
 ## Fluxo de dados e fronteiras de confiança
@@ -28,7 +28,7 @@ flowchart LR
     cid["Cidadão"]
   end
   subgraph app["Aplicação"]
-    bff["BFF / API<br/>(S2: sessão e OIDC)"]
+    bff["BFF / API<br/>(sessão e OIDC)"]
     intake["intake<br/>(S5)"]
     worker["worker<br/>(S5)"]
   end
@@ -69,10 +69,10 @@ controle falhe antes; **Baixo** tem dano limitado ou só existe em dev.
 | ID | Ameaça | Controle implementado (evidência) | Pendente | Residual |
 | --- | --- | --- | --- | --- |
 | S1 | A API (ou uma injeção de SQL nela) grava em `app.usuario_id` o ID de outra pessoa e passa a agir como ela, inclusive para ler contato | O valor vale só na transação (`set_config(..., true)`); o `app_api` não ignora a RLS, então o máximo é o que **algum** usuário real pode fazer; SQL só parametrizado (plano, V1) e Semgrep `p/python`. Desde o PR #13: `app.usuario_id` só é gravado em `gabinete_api/auth/contexto.py`, a partir do `usuario_id` que `core.sessao_validar()` devolve para o cookie, nunca de header, query string ou corpo (`test_cliente_nao_forja_outro_usuario_por_header_ou_query`); a regra `gabinete-usuario-id-so-no-contexto` barra o nome em qualquer outro arquivo da aplicação, com teste próprio no `seguranca.yml`. Era o achado A2 | Login OIDC no BFF (ADR 0002). Resta o caminho que nenhuma regra fecha: código da API comprometido ou injeção de SQL numa rota, que poderiam chamar `set_config` dentro da transação de trabalho (por isso SQL só parametrizado) | Médio |
-| S2 | Token ou código OIDC forjado ou interceptado (login como outra pessoa) | Ainda não há login. No Dex de dev: só `responseTypes: ["code"]`, redirect URI exata e PKCE obrigatório só com `S256` (`oauth2.pkce`): o discovery anuncia só `S256`, e um pedido com `plain` ou sem PKCE volta com `invalid_request` | S2: no BFF, code + PKCE **só S256** também do lado do cliente (o IdP de produção pode aceitar `plain`), `state` e `nonce`, validação de assinatura, `iss`, `aud` e `exp` (ASVS V9 e V10), cliente confidencial | Médio |
-| S3 | Mesmo `sub` vindo de outro emissor e mapeado para a conta errada | `UNIQUE (emissor, sub)`; `CHECK` exige `https://` (ou `http://localhost` em dev) no emissor | S2: o BFF aceita só o emissor configurado (`OIDC_ISSUER`) | Baixo |
+| S2 | Token ou código OIDC forjado ou interceptado (login como outra pessoa) | Desde o PR #16 (`auth/oidc.py`, `auth/rotas.py`): authorization code + PKCE **só S256** do lado do BFF, mesmo que o IdP aceite `plain`; cliente confidencial (`client_secret_basic`); `state` comparado em tempo constante com o cookie `__Host-gabinete_login` (10 min) e consumido uma vez no servidor (`core.login_pendente`, migration `0006`); `nonce` e `code_verifier` nunca vão ao navegador. ID token: algoritmo assimétrico conferido no cabeçalho antes de verificar (`none` e HS256 com o segredo do cliente recusados), assinatura pela JWKS do IdP, `iss` exato, `aud`, `azp`, `exp`/`iat` e `nonce` (`test_id_token_com_claim_errada_e_recusado`, `test_alg_none_e_hs256_com_o_segredo_do_cliente_sao_recusados_antes_de_verificar`, `test_state_reusado_e_recusado_e_auditado`, `test_callback_sem_cookie_de_login_e_recusado`). Tokens são descartados depois do callback: o navegador só recebe o cookie da sessão. No Dex de dev, também só `code` e PKCE `S256` | IdP de produção segue pendente do ADR 0002 (Entra ID Free, Google Workspace ou Zitadel): conferir lá `amr`/`acr` (`GABINETE_OIDC_AMR_EXIGIDO`), redirect URI exata e PKCE. Mix-up entre IdPs (ASVS 10.2.2) não se aplica com um IdP só | Baixo |
+| S3 | Mesmo `sub` vindo de outro emissor e mapeado para a conta errada | `UNIQUE (emissor, sub)`; `CHECK` exige `https://` (ou `http://localhost` em dev) no emissor. Desde o PR #16: o BFF aceita só o emissor configurado (`GABINETE_OIDC_EMISSOR`, igualdade exata com o `issuer` do discovery e o `iss` do token) e resolve o usuário por `core.identidade_resolver(emissor, claim)`, também por igualdade exata (`test_resolver_sem_vinculo_exato_nao_acha_ninguem`). A claim é configurável (`sub` ou `oid`), e o `hd` do Google Workspace pode ser exigido. O `app_api` deixou de ler todos os vínculos (só o admin de identidade e o próprio usuário; o `app_worker`, nada) | Trocar de IdP é trocar as variáveis `GABINETE_OIDC_*` e cadastrar os vínculos novos; o vínculo antigo não vale para o emissor novo | Baixo |
 | S4 | Senhas de dev (Dex, papéis `dev-*`) usadas fora de dev | São públicas de propósito e documentadas; portas presas em `127.0.0.1` | S4: papéis de staging e produção pelo Terraform, com senha no Key Vault | Baixo |
-| S5 | Sessão roubada, adivinhada ou fixada (agir como alguém depois do login dele) | Migration `0004` e `auth/sessao.py`: token aleatório de 256 bits, sem dado do usuário; o banco guarda só o SHA-256 (`test_criar_guarda_so_o_hash_e_nunca_o_token`); sessão nova a cada login, com a anterior revogada (`test_login_novo_revoga_a_sessao_anterior`); 30 min de inatividade e 12 h de vida decididos pelo banco (`test_expira_com_30_minutos_de_inatividade`, `test_expira_com_12_horas_mesmo_com_atividade`); logout e revogação de todas no servidor; usuário desativado perde a sessão na hora; cookie `__Host-`, `Secure`, `HttpOnly`, `SameSite=Lax` (`test_cookie_de_sessao_host_secure_httponly_lax_sem_domain_nem_validade`) | S2: rotas do BFF (login, callback, logout) usando esta camada; `Clear-Site-Data` no logout (ASVS 14.3.1). A guarda de CSRF já existe desde o PR #13: `POST`, `PUT`, `PATCH` e `DELETE` só passam com `Sec-Fetch-Site: same-origin` ou, sem ele, com `Origin` igual à origem pública (`test_post_so_passa_da_mesma_origem`) | Médio até a S2 |
+| S5 | Sessão roubada, adivinhada ou fixada (agir como alguém depois do login dele) | Migration `0004` e `auth/sessao.py`: token aleatório de 256 bits, sem dado do usuário; o banco guarda só o SHA-256 (`test_criar_guarda_so_o_hash_e_nunca_o_token`); 30 min de inatividade e 12 h de vida decididos pelo banco; usuário desativado perde a sessão na hora; cookie `__Host-`, `Secure`, `HttpOnly`, `SameSite=Lax`. Desde o PR #16, as rotas usam essa camada: o callback cria uma sessão nova e revoga a que o navegador trazia (fixação, `test_login_novo_revoga_a_sessao_anterior_do_navegador`); o logout é `POST` atrás da guarda de CSRF, revoga no servidor, apaga o cookie e manda `Clear-Site-Data: "cookies", "storage"` (ASVS 14.3.1, `test_logout_revoga_a_sessao_apaga_cookie_e_limpa_o_navegador`, `test_logout_exige_mesma_origem`). Logout no IdP quando ele anuncia `end_session_endpoint`; Dex e Google não anunciam, e aí o logout é só local | Logout coerente com o IdP de produção (ASVS 7.6.1) depende do ADR 0002 e do `post_logout_redirect_uri` cadastrado lá | Baixo |
 
 ## T: Adulteração
 
@@ -90,7 +90,7 @@ controle falhe antes; **Baixo** tem dano limitado ou só existe em dev.
 
 | ID | Ameaça | Controle implementado (evidência) | Pendente | Residual |
 | --- | --- | --- | --- | --- |
-| R1 | Ação sem rastro porque o serviço "esqueceu" de registrar | O gatilho do card audita criação e movimento sozinho (`test_movimento_grava_evento_do_card_e_auditoria_sozinho`); mudança de papel é auditada (`papel.conceder`); toda leitura de contato é auditada (`test_ver_contato_funciona_para_atendimento_e_deixa_rastro`). Desde o PR #13, o BFF registra em transação própria, que sobrevive ao rollback da rota: sessão inválida (`auth.sessao_invalida`), acesso negado pelo banco (`auth.acesso_negado`, com o autor) e CSRF recusado (`auth.csrf_recusado`), só com método, rota e motivo (`test_acesso_negado_volta_a_transacao_mas_o_evento_fica`) | Login e falha de login do OIDC (PR do BFF); logs estruturados e inventário de logs (S3) | Baixo |
+| R1 | Ação sem rastro porque o serviço "esqueceu" de registrar | O gatilho do card audita criação e movimento sozinho (`test_movimento_grava_evento_do_card_e_auditoria_sozinho`); mudança de papel é auditada (`papel.conceder`); toda leitura de contato é auditada (`test_ver_contato_funciona_para_atendimento_e_deixa_rastro`). O BFF registra em transação própria, que sobrevive ao rollback da rota: sessão inválida, acesso negado e CSRF recusado (PR #13) e, desde o PR #16, `auth.login_sucesso` e `auth.logout` (com o autor) e `auth.login_falha` com um motivo fixo (`state_invalido`, `state_vencido_ou_reusado`, `nonce_invalido`, `usuario_desconhecido`, `usuario_desativado`, `idp_indisponivel` e outros), nunca token, code, `state`, `sub` ou e-mail (`test_login_completo_cria_sessao_e_audita`, `test_usuario_sem_vinculo_e_recusado`) | Logs estruturados e inventário de logs (S3) | Baixo |
 | R2 | Gravar evento **sem autor** com um usuário na sessão | `registrar()` tira o ator da transação, não do parâmetro (`test_ator_vem_do_usuario_da_transacao_e_nao_do_chamador`). Desde a migration `0002`, com usuário na transação, `p_ator_tipo` diferente de `usuario` é recusado e a ação volta junto (`test_com_usuario_na_sessao_ninguem_esconde_o_autor`). Era o achado A1 | — | Baixo |
 | R3 | Discutir a hora do evento | `ocorrido_em` vem do `clock_timestamp()` do banco e entra no hash em UTC | — | Baixo |
 
@@ -115,7 +115,8 @@ controle falhe antes; **Baixo** tem dano limitado ou só existe em dev.
 | D1 | Inundar o formulário | `payload` limitado a 16 KiB | S5: ALTCHA, rate limit, hostname próprio para o intake | Médio |
 | D2 | Banco lento travando a API | `/readyz` com `connect_timeout` (padrão 2 s); `/healthz` não toca no banco (`test_healthz_nao_depende_do_banco`) | — | Baixo |
 | D3 | A auditoria virar gargalo | Cada evento trava a linha da cabeça (`FOR UPDATE`): grava um por vez | Medir na S3; aceitável no volume de um gabinete | Baixo |
-| D4 | BFF sobe antes do IdP | Healthcheck do Dex no compose (`wget --spider` em `/dex/healthz`, compatível com `read_only` e `cap_drop`): o serviço aparece `healthy` | S2: o BFF depender do Dex com `condition: service_healthy` | Baixo |
+| D4 | BFF sobe antes do IdP, ou o IdP cai | Healthcheck do Dex no compose (`wget --spider` em `/dex/healthz`) e, desde o PR #16, a `api` depende do Dex com `condition: service_healthy`. Com o IdP fora do ar, o login volta para a tela com aviso e um `auth.login_falha` (`idp_indisponivel`), e o logout local funciona do mesmo jeito (`test_idp_fora_do_ar_no_login_volta_para_a_tela`, `test_idp_fora_do_ar_nao_impede_o_logout_local`); chamadas ao IdP com timeout de 5 s e sem seguir redirect | — | Baixo |
+| D5 | Encher o banco de logins pendentes (`/auth/login` não exige sessão) | Pendentes vencidos são apagados a cada login novo, e há teto de 10.000 (`test_pendentes_vencidos_somem_no_login_seguinte_e_ha_teto`): acima disso o login recusa, e o que já existe não é afetado | S5: rate limit por IP no `/auth/login` | Baixo |
 
 ## E: Elevação de privilégio
 
@@ -149,9 +150,8 @@ pendentes acima: cifra com Key Vault e âncora imutável.
 
 ## Pendências, por semana
 
-- **S2:** rotas do BFF com OIDC sobre a sessão e o contexto já prontos; PKCE só `S256`, `state`, `nonce` e
-  validação do ID token (S2); a matriz de autorização estendida às rotas do BFF (T3); o BFF esperar o Dex
-  `healthy` (D4); eventos de login e de falha de login (R1).
+- **S2:** a matriz de autorização estendida às rotas do BFF (T3). Login OIDC (S2, S3, S5), o BFF esperar o Dex (D4)
+  e os eventos de login (R1) entraram no PR #16; a escolha do IdP de produção segue no ADR 0002.
 - **S3:** cifra do contato com Key Vault e decisão sobre a chave no worker (I1); logs estruturados e inventário (R1);
   política de chaves.
 - **S4:** Key Vault, TLS e `verify-full`, papéis pelo Terraform, deploy por OIDC (S4, I6, I8, E4, E7).

@@ -53,7 +53,9 @@ def test_todas_as_tabelas_tem_rls_exceto_a_lista_esperada(db: psycopg.Connection
     assert sem == SEM_RLS_ESPERADO, f"tabela nova sem RLS (ou lista desatualizada): {sem ^ SEM_RLS_ESPERADO}"
 
 
-@pytest.mark.parametrize("tabela", ["mesa.tarefa", "atendimento.entrada", "atendimento.demanda", "atendimento.contato"])
+@pytest.mark.parametrize(
+    "tabela", ["mesa.tarefa", "atendimento.entrada", "atendimento.demanda", "atendimento.contato", "core.sessao"]
+)
 def test_dados_sensiveis_com_force_rls(db: psycopg.Connection, tabela: str) -> None:
     assert um(db, "SELECT relforcerowsecurity FROM pg_class WHERE oid = %s::regclass", (tabela,)) is True
 

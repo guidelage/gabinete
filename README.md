@@ -11,11 +11,12 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
   migrations/sql/0001_base.sql     esquemas core, gip, mesa, atendimento, auditoria (RLS + cadeia de hash)
   migrations/sql/0002_registrar_ator.sql  auditoria.registrar() não aceita evento sem autor com usuário na sessão (A1)
   migrations/sql/0003_detalhe_sem_dado_pessoal.sql  detalhe da auditoria recusa e-mail e telefone sem repetir o dado no erro (A5, A6)
+  migrations/sql/0004_sessao.sql   core.sessao: sessão no servidor só com o hash do token, acesso por funções (ASVS V7)
   seeds/0000_referencia.sql        SLA e tipos de card (propostas internas, a calibrar)
   seeds/0001_sintetico.sql         usuários e ciclo FICTÍCIOS (só dev/teste)
-  tests/                           110 testes de segurança e regras do banco
+  tests/                           128 testes de segurança e regras do banco
   ruff.toml                        herda as regras do ruff da API
-apps/api/         FastAPI (/healthz, /readyz, cabeçalhos de segurança)
+apps/api/         FastAPI (/healthz, /readyz, cabeçalhos de segurança); auth/sessao.py: sessão no servidor e cookie __Host-
 docs/adr/         decisões de arquitetura (uma por arquivo): 0001 GIP, 0003 RLS e papéis, 0004 auditoria (0002, IdP, depende do spike)
 docs/dados/       classificacao.md: os 4 níveis e o mapa de cada esquema e tabela
 docs/seguranca/   ameacas-stride.md: modelo de ameaças da plataforma base, com evidência e pendências
@@ -28,7 +29,7 @@ SECURITY.md       como reportar falha, prazos de correção e regras de supply c
 
 ## CI
 
-- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 110 testes de banco e os 9 da API contra um Postgres 18 com o mesmo digest do compose. Mudança só em Markdown, `docs/` ou `plano/` não roda.
+- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 128 testes de banco e os 16 da API contra um Postgres 18 com o mesmo digest do compose. Mudança só em Markdown, `docs/` ou `plano/` não roda.
 - `seguranca.yml`, em todo PR, push na `main` e toda segunda às 06:00: gitleaks no histórico inteiro, Semgrep (registry + `.semgrep/`), **proveniência da imagem do `uv`** (`gh attestation verify` do digest fixado no `Dockerfile.dev`: workflow oficial do `astral-sh/uv`, runner do GitHub, commit da tag da versão), Trivy em `uv.lock`, `Dockerfile.dev` e na imagem da API, e o SBOM CycloneDX do Syft anexado como artefato (`sbom-cyclonedx`).
 - Actions fixadas por SHA de commit e scanners por digest. Para atualizar, troque SHA e comentário de versão juntos.
 - Dependências de build: o pacote da API usa o backend do próprio uv (`uv_build`), que o uv 0.13.10 executa por "direct build", sem baixar nada do PyPI. O CI e o `Dockerfile.dev` rodam o `uv sync` com `--require-build-hashes`: se algo precisar de dependência de build sem hash, falha.
@@ -92,6 +93,11 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - PR #3: `ruff` e `mypy --strict` limpos também em `db/` (testes, seeds e migrations), e os 63 testes de banco e os 9 da API verdes depois das correções.
 - Migration 0002 (achado A1): os 65 testes de banco verdes num PostgreSQL 18.7 novo e o upgrade 0001 → 0002 num banco que já estava na 0001, com seed e eventos. A cadeia continua íntegra, o ACL e o `SECURITY DEFINER` da função se mantêm e a tentativa de evento sem autor passa a ser recusada.
 - Migration 0003 (achados A5 e A6): os 110 testes de banco verdes num PostgreSQL 18.7 novo (20 formatos de telefone e 6 casos de chave ou número aninhado recusados sem ecoar o dado; 18 detalhes legítimos aceitos) e o upgrade 0001 → 0002 → 0003 em dois bancos existentes, um deles já com um telefone gravado antes da correção. A cadeia fecha em todas as etapas; a constraint fica validada no banco limpo e `NOT VALID` no outro, como previsto; o número recusado não aparece no log do Postgres.
+- PR #12, sessão no servidor (migration 0004):
+  - **Banco:** `core.sessao` guarda só o SHA-256 do token; nenhum papel de aplicação lê ou grava a tabela (`FORCE` RLS, sem `GRANT`), e o `app_api` só usa as quatro funções `core.sessao_*` (`SECURITY DEFINER`, `search_path` fixo, `EXECUTE` só para ele). 18 testes novos de banco: só o hash gravado, renovação da atividade, expiração por 30 min de inatividade e por 12 h mesmo com atividade, logout, rotação no login novo, token adulterado ou inexistente, usuário desativado, revogação de todas (o próprio ou o admin, auditada), nenhum papel na tabela e ACL e `search_path` das funções.
+  - **API:** 7 testes novos: token de 256 bits, só o hash vai ao banco, token malformado nem chega ao banco, `Set-Cookie` exato (`__Host-gabinete_sessao=…; HttpOnly; Path=/; SameSite=lax; Secure`), cookie apagado e ciclo de vida como `app_api` contra o Postgres.
+  - **Upgrade 0001 → 0002 → 0003 → 0004** num banco existente: cadeia de auditoria íntegra em todas as etapas; o `app_api` recebe `permission denied` ao ler `core.sessao`.
+  - **Cookie em `http://localhost`:** no Chromium 156, `__Host-` com `Secure` é aceito e devolvido em `http://localhost` e em `http://127.0.0.1` (`isSecureContext` = true), e o `document.cookie` não o vê (`HttpOnly`). Outros navegadores não foram testados.
 - PR #11, Dex:
   - **Healthcheck:** `wget --spider` em `/dex/healthz` (a imagem é Alpine, com o `wget` do busybox), com `read_only` e `cap_drop` mantidos. `docker compose ps` mostra `api`, `db` e `dex` como `healthy`, e o discovery responde `200`.
   - **PKCE:** com `oauth2.pkce` (`enforce: true`, `codeChallengeMethodsSupported: ["S256"]`, opção que existe no `cmd/dex/config.go` da tag v2.46.1), o discovery anuncia só `S256`. Um pedido com `plain` volta com `invalid_request` ("Unsupported PKCE challenge method"), sem PKCE também ("PKCE is required"), e com `S256` segue para o login.

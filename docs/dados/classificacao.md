@@ -56,6 +56,7 @@ Só funções auxiliares das políticas de RLS (`usuario_atual`, `minhas_areas`,
 | `identidade_externa` | Interno, **com dado pessoal da equipe** | `sub` do IdP, que identifica a pessoa | ligada. Mesma regra; leitura aberta porque o login procura por `(emissor, sub)` antes de haver sessão |
 | `membro_area` | Interno | Quem está em qual área, com qual papel | ligada. Escrita só do `admin_identidade`, nunca para si; toda mudança é auditada (`papel.conceder`) |
 | `papel_global` | Interno | Quem é deputado, chefia, auditor ou admin | ligada. Mesma regra e mesma auditoria |
+| `sessao` | Interno | Hash SHA-256 do token (o token em si é **Segredo** e vive só no cookie), dono, horários de atividade e revogação | **FORCE**. Nenhum papel de aplicação acessa a tabela; o `app_api` só usa as funções `core.sessao_*` (migration `0004`) |
 | `area` | Interno | As 8 áreas (referência) | sem. Só leitura para a aplicação |
 | `calendario` | Interno (conteúdo público) | Feriados, sempre com fonte | sem. Só leitura para a aplicação |
 

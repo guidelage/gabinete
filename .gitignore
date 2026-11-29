@@ -16,3 +16,7 @@ __pycache__/
 *.sql.gz
 *.dump
 data/
+
+# Frontend
+node_modules/
+apps/web/dist/

@@ -92,6 +92,9 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - PR #3: `ruff` e `mypy --strict` limpos também em `db/` (testes, seeds e migrations), e os 63 testes de banco e os 9 da API verdes depois das correções.
 - Migration 0002 (achado A1): os 65 testes de banco verdes num PostgreSQL 18.7 novo e o upgrade 0001 → 0002 num banco que já estava na 0001, com seed e eventos. A cadeia continua íntegra, o ACL e o `SECURITY DEFINER` da função se mantêm e a tentativa de evento sem autor passa a ser recusada.
 - Migration 0003 (achados A5 e A6): os 110 testes de banco verdes num PostgreSQL 18.7 novo (20 formatos de telefone e 6 casos de chave ou número aninhado recusados sem ecoar o dado; 18 detalhes legítimos aceitos) e o upgrade 0001 → 0002 → 0003 em dois bancos existentes, um deles já com um telefone gravado antes da correção. A cadeia fecha em todas as etapas; a constraint fica validada no banco limpo e `NOT VALID` no outro, como previsto; o número recusado não aparece no log do Postgres.
+- PR #11, Dex:
+  - **Healthcheck:** `wget --spider` em `/dex/healthz` (a imagem é Alpine, com o `wget` do busybox), com `read_only` e `cap_drop` mantidos. `docker compose ps` mostra `api`, `db` e `dex` como `healthy`, e o discovery responde `200`.
+  - **PKCE:** com `oauth2.pkce` (`enforce: true`, `codeChallengeMethodsSupported: ["S256"]`, opção que existe no `cmd/dex/config.go` da tag v2.46.1), o discovery anuncia só `S256`. Um pedido com `plain` volta com `invalid_request` ("Unsupported PKCE challenge method"), sem PKCE também ("PKCE is required"), e com `S256` segue para o login.
 - PR #10, supply chain:
   - **Proveniência da imagem do `uv`:** o passo do `seguranca.yml`, extraído do YAML e rodado com o `gh` 2.106.0, aprova o digest do `Dockerfile.dev`: SLSA v1, `publish-docker-image.yml` do `astral-sh/uv`, commit `e3e7c1e` da tag `0.13.10`. Falha (`exit 1`) com digest de outra imagem, com tag 0.13.9 e o digest da 0.13.10, sem digest, com duas referências e com tag inexistente.
   - **Backend `uv_build`:** constrói por "direct build" sem baixar dependência de build; o `uv.lock` não muda. Com a faixa do `uv_build` excluindo o uv em uso, o `--require-build-hashes` falha (`exit 1`), como esperado.
@@ -111,8 +114,7 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
   - A4: o dono desliga o gatilho da auditoria; hoje isso só é detectado. Fecha com a âncora externa (S5).
   - A5 (corrigido pela migration 0003): telefone passava no `CHECK` do `detalhe` da auditoria.
   - A6 (achado e corrigido na 0003): a violação de `CHECK` devolvia a linha inteira, com o dado, no `DETAIL` do erro e no log do Postgres. Os limites da regex estão no ADR 0004.
-- **Dex sem healthcheck** no compose: aparece como "Up", não "healthy". Criar quando o BFF depender dele (S2).
-- **PKCE só com S256:** o discovery do Dex anuncia `plain` além de `S256`. O BFF da S2 sempre envia e exige `S256`; vale também restringir no IdP, se ele permitir.
+- **PKCE `S256` no IdP de produção:** o Dex de dev já recusa `plain`. O IdP de produção (ADR 0002) pode anunciar `plain`; o BFF da S2 sempre envia e exige `S256` do lado dele.
 - O `Dockerfile.dev` atualiza a `libzstd1` à parte (CVE-2026-124851). Remover essa linha quando um digest novo da `python:3.14-slim` já trouxer a correção. O PR do Dependabot com o digest novo é a hora de conferir.
 - **Pins atualizados à mão** (o Dependabot não alcança): imagens do `infra/compose.yaml`, o Postgres do `ci.yml` (mesmo digest do compose, trocar os dois juntos) e as imagens dos scanners no `seguranca.yml`. Quando o Dependabot subir o `uv` no `Dockerfile.dev`, atualizar no mesmo PR:
   - a versão e o checksum do `setup-uv` no `ci.yml`;

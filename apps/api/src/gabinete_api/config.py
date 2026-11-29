@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     # Papel app_api (sem SUPERUSER e sem BYPASSRLS). Nunca o app_migrator.
     database_url: SecretStr = Field(description="URL libpq do papel app_api")
     db_connect_timeout_s: int = Field(default=2, ge=1, le=30)
+    # Origem do BFF vista pelo navegador. Sem Sec-Fetch-Site, a guarda de CSRF exige Origin exatamente igual a ela.
+    origem_publica: str = Field(default="http://localhost:8000", pattern=r"^https?://[^/]+$")
 
     @property
     def docs_habilitada(self) -> bool:

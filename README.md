@@ -16,20 +16,21 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
   seeds/0001_sintetico.sql         usuários e ciclo FICTÍCIOS (só dev/teste)
   tests/                           128 testes de segurança e regras do banco
   ruff.toml                        herda as regras do ruff da API
-apps/api/         FastAPI (/healthz, /readyz, cabeçalhos de segurança); auth/sessao.py: sessão no servidor e cookie __Host-
+apps/api/         FastAPI: /healthz, /readyz, /me (sessão sob RLS), cabeçalhos de segurança e guarda de CSRF
+  src/gabinete_api/auth/          sessao.py (sessão e cookie __Host-), contexto.py (único ponto de app.usuario_id e eventos de segurança), csrf.py
 docs/adr/         decisões de arquitetura (uma por arquivo): 0001 GIP, 0003 RLS e papéis, 0004 auditoria (0002, IdP, depende do spike)
 docs/dados/       classificacao.md: os 4 níveis e o mapa de cada esquema e tabela
 docs/seguranca/   ameacas-stride.md: modelo de ameaças da plataforma base, com evidência e pendências
 .github/workflows/ ci.yml (lint, tipos, testes no Postgres 18) e seguranca.yml (gitleaks, Semgrep, Trivy, SBOM)
 .github/dependabot.yml  PRs semanais de Actions, imagens do Dockerfile.dev e dependências Python
-.semgrep/         regras próprias do Semgrep (auditoria, contato de cidadão, papéis sem superpoderes)
+.semgrep/         regras próprias do Semgrep (auditoria, contato de cidadão, app.usuario_id só no contexto, papéis sem superpoderes) e testes/ com os fixtures
 CODEOWNERS        quem revisa cada área
 SECURITY.md       como reportar falha, prazos de correção e regras de supply chain
 ```
 
 ## CI
 
-- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 128 testes de banco e os 16 da API contra um Postgres 18 com o mesmo digest do compose. Mudança só em Markdown, `docs/` ou `plano/` não roda.
+- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 128 testes de banco e os 39 da API contra um Postgres 18 com o mesmo digest do compose. Mudança só em Markdown, `docs/` ou `plano/` não roda.
 - `seguranca.yml`, em todo PR, push na `main` e toda segunda às 06:00: gitleaks no histórico inteiro, Semgrep (registry + `.semgrep/`), **proveniência da imagem do `uv`** (`gh attestation verify` do digest fixado no `Dockerfile.dev`: workflow oficial do `astral-sh/uv`, runner do GitHub, commit da tag da versão), Trivy em `uv.lock`, `Dockerfile.dev` e na imagem da API, e o SBOM CycloneDX do Syft anexado como artefato (`sbom-cyclonedx`).
 - Actions fixadas por SHA de commit e scanners por digest. Para atualizar, troque SHA e comentário de versão juntos.
 - Dependências de build: o pacote da API usa o backend do próprio uv (`uv_build`), que o uv 0.13.10 executa por "direct build", sem baixar nada do PyPI. O CI e o `Dockerfile.dev` rodam o `uv sync` com `--require-build-hashes`: se algo precisar de dependência de build sem hash, falha.
@@ -93,6 +94,12 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - PR #3: `ruff` e `mypy --strict` limpos também em `db/` (testes, seeds e migrations), e os 63 testes de banco e os 9 da API verdes depois das correções.
 - Migration 0002 (achado A1): os 65 testes de banco verdes num PostgreSQL 18.7 novo e o upgrade 0001 → 0002 num banco que já estava na 0001, com seed e eventos. A cadeia continua íntegra, o ACL e o `SECURITY DEFINER` da função se mantêm e a tentativa de evento sem autor passa a ser recusada.
 - Migration 0003 (achados A5 e A6): os 110 testes de banco verdes num PostgreSQL 18.7 novo (20 formatos de telefone e 6 casos de chave ou número aninhado recusados sem ecoar o dado; 18 detalhes legítimos aceitos) e o upgrade 0001 → 0002 → 0003 em dois bancos existentes, um deles já com um telefone gravado antes da correção. A cadeia fecha em todas as etapas; a constraint fica validada no banco limpo e `NOT VALID` no outro, como previsto; o número recusado não aparece no log do Postgres.
+- PR #13, contexto do usuário e eventos de segurança:
+  - **Ponto único:** `auth/contexto.py` valida o cookie com `core.sessao_validar()`, faz commit da renovação, abre a transação de trabalho e grava `app.usuario_id` a partir do que o banco devolveu. É o único arquivo autorizado: a regra `gabinete-usuario-id-so-no-contexto` acusa o nome em qualquer outro código da aplicação, e o `seguranca.yml` testa a regra com fixtures (acusa `rotas/forjar.py` e não acusa o arquivo autorizado nem `app.usuario_idade`). O Semgrep completo, como no CI, sai limpo.
+  - **Eventos em transação própria:** `auth.sessao_invalida` (ausente, malformado, recusada), `auth.acesso_negado` (com o autor) e `auth.csrf_recusado`, só com método, rota e motivo. Testado que o evento fica e que a escrita da rota volta junto com a transação de trabalho, e que o token não aparece em nenhum evento.
+  - **CSRF:** `POST`, `PUT`, `PATCH` e `DELETE` só com `Sec-Fetch-Site: same-origin`, ou sem ele com `Origin` igual a `GABINETE_ORIGEM_PUBLICA`; sem nenhum dos dois, recusa.
+  - **`GET /me`:** devolve id, nome e as áreas e papéis que o banco calcula pelo usuário da transação; header e query string não trocam o usuário.
+  - 23 testes novos da API (16 → 39): 13 de CSRF sem banco e 10 de integração contra o Postgres (401 auditado sem cookie, malformado ou desconhecido; revogada; expirada; 200 para estagiária e chefia; não forja; acesso negado com rollback; CSRF auditado).
 - PR #12, sessão no servidor (migration 0004):
   - **Banco:** `core.sessao` guarda só o SHA-256 do token; nenhum papel de aplicação lê ou grava a tabela (`FORCE` RLS, sem `GRANT`), e o `app_api` só usa as quatro funções `core.sessao_*` (`SECURITY DEFINER`, `search_path` fixo, `EXECUTE` só para ele). 18 testes novos de banco: só o hash gravado, renovação da atividade, expiração por 30 min de inatividade e por 12 h mesmo com atividade, logout, rotação no login novo, token adulterado ou inexistente, usuário desativado, revogação de todas (o próprio ou o admin, auditada), nenhum papel na tabela e ACL e `search_path` das funções.
   - **API:** 7 testes novos: token de 256 bits, só o hash vai ao banco, token malformado nem chega ao banco, `Set-Cookie` exato (`__Host-gabinete_sessao=…; HttpOnly; Path=/; SameSite=lax; Secure`), cookie apagado e ciclo de vida como `app_api` contra o Postgres.
@@ -115,7 +122,7 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 
 - **Achados do modelo de ameaças** ([docs/seguranca/ameacas-stride.md](docs/seguranca/ameacas-stride.md), confirmados em teste no Postgres 18):
   - A1 (corrigido pela migration 0002): `auditoria.registrar()` aceitava `p_ator_tipo = 'servico'` com usuário na sessão e gravava o evento sem autor. Agora recusa.
-  - A2: a API pode trocar `app.usuario_id` e agir como outra pessoa. Fecha com a sessão do BFF (S2).
+  - A2 (mitigado no PR #13): a API podia trocar `app.usuario_id` e agir como outra pessoa. Agora só `auth/contexto.py` grava o valor, a partir de `core.sessao_validar()`, e uma regra do Semgrep barra o resto do código. Resta o código da API comprometido ou injeção de SQL (ver S1 no STRIDE).
   - A3: o `app_worker` lê `atendimento.contato` sem filtro de RLS. Decidir sobre a chave na S3.
   - A4: o dono desliga o gatilho da auditoria; hoje isso só é detectado. Fecha com a âncora externa (S5).
   - A5 (corrigido pela migration 0003): telefone passava no `CHECK` do `detalhe` da auditoria.

@@ -32,9 +32,13 @@ def hash_token(token: str) -> bytes:
     return hashlib.sha256(token.encode("ascii")).digest()
 
 
+def formato_valido(token: str | None) -> bool:
+    return token is not None and _FORMATO.fullmatch(token) is not None
+
+
 def _hash_se_valido(token: str | None) -> bytes | None:
     """Token com formato errado nem chega ao banco."""
-    if token is None or not _FORMATO.fullmatch(token):
+    if token is None or not formato_valido(token):
         return None
     return hash_token(token)
 

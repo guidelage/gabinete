@@ -36,6 +36,10 @@ Para as demais severidades o plano ainda não define prazo.
 ## Regras de supply chain
 
 - Toda GitHub Action fixada por SHA completo de commit, nunca por tag. Toda imagem Docker fixada por digest.
+- A imagem do `uv` só entra com proveniência verificada: attestation SLSA do workflow oficial do `astral-sh/uv`,
+  construída do commit da tag da versão (`gh attestation verify` no `seguranca.yml`, a cada PR).
+- Sem dependência de build sem hash: o pacote da API é construído pelo backend do próprio uv (`uv_build`, "direct
+  build"), e o `uv sync` do CI e da imagem roda com `--require-build-hashes`.
 - Trivy só em versão posterior ao incidente de março/2026. **Nunca** o binário v0.69.4, nem as imagens 0.69.5 e 0.69.6.
 - Nenhum segredo de longa duração no repositório. Senhas `dev-*` são públicas de propósito e só valem em desenvolvimento.
 

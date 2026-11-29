@@ -60,8 +60,8 @@ Só funções auxiliares das políticas de RLS (`usuario_atual`, `minhas_areas`,
 | `calendario` | Interno (conteúdo público) | Feriados, sempre com fonte | sem. Só leitura para a aplicação |
 
 O plano classifica `core` como Interno, e isso foi mantido. Mesmo assim, nome, e-mail e `sub` são dado pessoal da
-equipe: por isso o `CHECK detalhe_sem_email` impede e-mail no `detalhe` da auditoria, e os eventos guardam o
-`ator_id`, não o nome.
+equipe: por isso `auditoria.registrar()` e o `CHECK detalhe_sem_dado_pessoal` (migration `0003`) impedem e-mail e
+telefone no `detalhe` da auditoria, e os eventos guardam o `ator_id`, não o nome.
 
 ### `gip`: Interno
 
@@ -139,6 +139,7 @@ para os papéis da aplicação. O CI não cria esse banco.
 - **`ip_hash`:** hash simples de IP se reverte por força bruta. Quando o intake existir (S5), precisa ser HMAC com chave.
 - **`confidencialidade = 'restrito'` no card:** fazer a leitura respeitar o campo, na RLS ou no serviço (S2/S3).
 - **Texto livre** (`mesa.comentario`, `tarefa.descricao`, motivo em `ver_contato`): orientar na interface a não colar
-  dado de cidadão. O `CHECK` da auditoria só barra e-mail, não telefone.
+  dado de cidadão. A auditoria barra e-mail e telefone (migration `0003`), mas nome e endereço não são detectáveis por
+  regex.
 - **Dicionário de dados** (`docs/dados/`, previsto no plano) e **política de chaves** (`docs/seguranca/`, S3).
 - Um teste que falhe quando uma tabela nova entrar sem classificação (por exemplo, exigindo `COMMENT` com o nível).

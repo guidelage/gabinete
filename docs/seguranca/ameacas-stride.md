@@ -10,7 +10,7 @@ como pendente, com a semana do plano. Nenhum dado real existe hoje: o risco resi
 
 | Componente | Estado hoje | Onde |
 | --- | --- | --- |
-| PostgreSQL 18 (banco `gabinete`) | Implementado: esquemas, RLS, papéis, auditoria, com testes de banco no CI | `db/migrations/sql/` (`0001_base.sql`, `0002_registrar_ator.sql`), `db/tests/` |
+| PostgreSQL 18 (banco `gabinete`) | Implementado: esquemas, RLS, papéis, auditoria, com testes de banco no CI | `db/migrations/sql/` (`0001_base.sql` e seguintes), `db/tests/` |
 | Banco `acervo` | Criado vazio, só no compose local | `infra/db/init/02-bancos.sql` |
 | API FastAPI | Só `/healthz` e `/readyz`, com cabeçalhos de segurança. Nenhuma rota de dado | `apps/api/src/gabinete_api/` |
 | Containers locais | `db`, `migrate`, `api` e `dex`, com portas presas em `127.0.0.1` | `infra/compose.yaml`, `apps/api/Dockerfile.dev` |
@@ -98,7 +98,7 @@ controle falhe antes; **Baixo** tem dano limitado ou só existe em dev.
 | --- | --- | --- | --- | --- |
 | I1 | Ler contato de cidadão sem precisar | `app_api` sem `SELECT` na tabela (`test_aplicacao_nao_le_contato_direto`); só `ver_contato()`, que exige área ou motivo e audita (`test_ver_contato_recusa_quem_nao_e_do_atendimento_e_exige_motivo_da_chefia`); `FORCE` RLS (`test_dados_sensiveis_com_force_rls`); regra do Semgrep `gabinete-contato-so-por-ver-contato` | S3: cifra AES-256-GCM no app com chave no Key Vault (as colunas já são `bytea`). **O `app_worker` lê a tabela inteira** (achado A3): se o worker tiver a chave, comprometer o worker expõe todos os contatos. Avaliar na S3 um worker que só cifra | **Alto** até a S3 |
 | I2 | O formulário fica em claro na quarentena | `app_intake` só insere e não lê de volta (`test_intake_so_insere_e_nao_le_de_volta`); `FORCE` RLS | S5: o worker apaga ou minimiza o `payload` depois de cifrar o contato; `ip_hash` como HMAC com chave, não hash simples | Médio |
-| I3 | Dado pessoal vazando para a trilha de auditoria | `CHECK detalhe_sem_email` (`test_detalhe_nao_aceita_texto_com_cara_de_email`); eventos guardam `ator_id`, não nome. **Telefone passa** (achado A5); o `motivo` de `ver_contato()` é texto livre | Orientar na interface; avaliar um `CHECK` também para telefone | Médio |
+| I3 | Dado pessoal vazando para a trilha de auditoria ou para o log do banco | Desde a migration `0003`, `registrar()` recusa e-mail, telefone brasileiro e chave de telefone **antes** do `INSERT`, com mensagem fixa que não repete o valor (`test_detalhe_recusa_telefone_sem_ecoar_o_numero`, `test_detalhe_nao_aceita_texto_com_cara_de_email`); o `CHECK detalhe_sem_dado_pessoal` é a segunda linha de defesa (`test_check_da_tabela_barra_mesmo_sem_passar_por_registrar`); id, data, hash e protocolo passam (`test_detalhe_aceita_id_data_hash_e_protocolo`); eventos guardam `ator_id`, não nome. Eram os achados A5 e A6 | Nome e endereço em texto livre (o `motivo` de `ver_contato()`) não são detectáveis por regex: orientar na interface. Formatos de telefone que a regex deixa passar de propósito: ADR 0004 | Médio (nome e endereço) |
 | I4 | Enumerar protocolos ou descobrir o status de outra pessoa | Protocolo sequencial, mas a consulta exige o hash do código e devolve só `status_publico` (`test_consulta_publica_por_protocolo_e_codigo`) | S5: código com entropia suficiente, ALTCHA e rate limit; consulta por POST (ASVS 14.2.1) | Baixo |
 | I5 | A API revelar infraestrutura ou documentação | `/readyz` falha fechado e sem detalhe (`test_readyz_falha_fechado_sem_vazar_detalhe`); `/docs` e `/openapi.json` só em dev (`test_documentacao_da_api_so_em_dev`); cabeçalhos `nosniff`, `no-store`, CSP `default-src 'none'` (`test_cabecalhos_de_seguranca_em_toda_resposta`); `uvicorn --no-server-header` | — | Baixo |
 | I6 | Segredo no repositório ou em log | gitleaks no histórico inteiro; `.env` e `*.key` no `.gitignore`; a URL do banco é `SecretStr`, sem valor padrão (`test_senha_do_banco_nao_aparece_na_representacao_da_config`) | S4: Key Vault com identidade gerenciada | Baixo |
@@ -126,10 +126,10 @@ controle falhe antes; **Baixo** tem dano limitado ou só existe em dev.
 | E6 | Escapar do container | `cap_drop: [ALL]`, `no-new-privileges`, usuário sem privilégio, imagem sem `pip` | S4: equivalentes no Container Apps | Baixo |
 | E7 | Token do CI usado para escrever no repositório | `permissions: {}` no topo e só `contents: read` no job; `persist-credentials: false`; nenhum segredo nos workflows; PRs do Dependabot rodam sem segredo | S4: deploy por OIDC do GitHub, sem segredo de longa duração | Baixo |
 
-## Achados confirmados em teste (28/11/2026)
+## Achados confirmados em teste (28 e 29/11/2026)
 
 Rodados num PostgreSQL 18.7 novo, com a migration e o seed sintético, por um arquivo de sondas **fora** do repositório.
-Cada sonda passava **porque a fraqueza existe**.
+Cada sonda passava **porque a fraqueza existia**.
 
 | ID | O que foi confirmado | Como reproduzir (como o papel indicado) | Ameaça |
 | --- | --- | --- | --- |
@@ -137,11 +137,12 @@ Cada sonda passava **porque a fraqueza existe**.
 | A2 | A API troca `app.usuario_id` no meio da transação e passa a ver o que a chefia vê | `app_api` como estagiária: `SELECT set_config('app.usuario_id', '<id da chefia>', true)` | S1 |
 | A3 | O `app_worker` tem `SELECT` em `atendimento.contato` e política `USING (true)` | `SELECT * FROM atendimento.contato` como `app_worker` | I1, E5 |
 | A4 | O dono das tabelas desliga o gatilho de imutabilidade | `ALTER TABLE auditoria.evento DISABLE TRIGGER evento_imutavel` como `app_migrator` | T1 |
-| A5 | Telefone passa no `CHECK` do `detalhe` | `registrar(..., '{"motivo": "ligar 21 99999-0000"}')` | I3 |
+| A5 | Telefone passava no `CHECK` do `detalhe`. **Corrigido** pela migration `0003` (29/11/2026) | `registrar(..., '{"motivo": "ligar 21 99999-0000"}')` | I3 |
+| A6 | Quando um `CHECK` falha, o Postgres devolve a linha inteira no `DETAIL` do erro e grava no log do servidor ("Failing row contains (...)"), com o dado que se queria barrar. Achado durante a correção do A5; **corrigido** na mesma `0003`: `registrar()` recusa antes do `INSERT`, sem `DETAIL` | `registrar(..., '{"quem": "fulano@exemplo.invalid"}')` na `0001`: o e-mail aparece no `DETAIL` e no log | I3 |
 
-A1 era falha de código e foi corrigida na migration `0002`. A2 a A4 são limites conhecidos do desenho, e o que os
-fecha são os controles pendentes acima: sessão no BFF, cifra com Key Vault e âncora imutável. A5 é um `CHECK`
-incompleto.
+A1 era falha de código e foi corrigida na migration `0002`; A5 e A6 foram corrigidos na `0003`. A2 a A4 são limites
+conhecidos do desenho, e o que os fecha são os controles pendentes acima: sessão no BFF, cifra com Key Vault e âncora
+imutável.
 
 ## Pendências, por semana
 

@@ -21,7 +21,7 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
 apps/api/         FastAPI (BFF): /healthz, /readyz, /me (sessão sob RLS), login e logout OIDC (/auth/*), cabeçalhos de segurança e guarda de CSRF
   src/gabinete_api/auth/          sessao.py (sessão e cookie __Host-), contexto.py (único ponto de app.usuario_id e eventos de segurança), csrf.py, oidc.py (cliente OIDC agnóstico ao IdP), rotas.py (/auth/login, /auth/callback, /auth/logout)
 apps/web/         tela (React 19 + Vite 8 + TypeScript 5.9.3 estrito), servida pelo BFF na mesma origem: hoje só "Quem sou eu" (GET /me)
-docs/adr/         decisões de arquitetura (uma por arquivo): 0001 GIP, 0003 RLS e papéis, 0004 auditoria (0002, IdP, depende do spike)
+docs/adr/         decisões de arquitetura (uma por arquivo): 0001 GIP, 0002 IdP (Zitadel Cloud Free, migração para Google Workspace), 0003 RLS e papéis, 0004 auditoria
 docs/dados/       classificacao.md: os 4 níveis e o mapa de cada esquema e tabela
 docs/seguranca/   ameacas-stride.md: modelo de ameaças da plataforma base, com evidência e pendências
 .github/workflows/ ci.yml (lint, tipos, testes no Postgres 18) e seguranca.yml (gitleaks, Semgrep, Trivy, SBOM)
@@ -50,7 +50,7 @@ curl -s localhost:8000/readyz           # {"status":"pronto"}
 O serviço `migrate` aplica a migration e o seed sintético e termina; só então a `api` sobe.
 A tela fica em <http://localhost:8000/>. Para entrar: "Entrar com a conta do gabinete" leva ao Dex de dev (<http://localhost:5556/dex>), onde as contas sintéticas são `chefia@exemplo.invalid` e `assessor.fiscalizacao@exemplo.invalid`, com a senha pública de dev que está em `infra/dex/config.dev.yaml`. Na volta, a tela mostra "Quem sou eu"; "Sair" encerra a sessão.
 
-**Login OIDC, agnóstico ao IdP.** O BFF lê só variáveis `GABINETE_OIDC_*` (emissor, client_id, segredo, escopos, claim do usuário `sub` ou `oid`, `hd`, `amr`/`acr` exigidos, algoritmos aceitos). O usuário sai do vínculo `(emissor, claim)` em `core.identidade_externa`. Trocar de IdP é trocar as variáveis e cadastrar os vínculos novos. O IdP de produção segue pendente do ADR 0002 (Entra ID Free, Google Workspace ou Zitadel). No compose, o navegador abre o Dex em `http://localhost:5556/dex` (o `iss` conferido), e o container da API fala com ele por `GABINETE_OIDC_URL_INTERNA=http://dex:5556/dex`. O discovery vem da base interna, com `issuer` igual ao emissor; só token e JWKS são reescritos para a interna.
+**Login OIDC, agnóstico ao IdP.** O BFF lê só variáveis `GABINETE_OIDC_*` (emissor, client_id, segredo, escopos, claim do usuário `sub` ou `oid`, `hd`, `amr`/`acr` exigidos, algoritmos aceitos). O usuário sai do vínculo `(emissor, claim)` em `core.identidade_externa`. Trocar de IdP é trocar as variáveis e cadastrar os vínculos novos. Pelo [ADR 0002](docs/adr/0002-idp-gerenciado-via-oidc.md), homologação e pré-lançamento usam o Zitadel Cloud Free (cliente confidencial, PKCE `S256`, `sub`, `amr` com `mfa`, logout no `end_session_endpoint`), com migração planejada para o Google Workspace quando houver domínio do mandato. No compose, o navegador abre o Dex em `http://localhost:5556/dex` (o `iss` conferido), e o container da API fala com ele por `GABINETE_OIDC_URL_INTERNA=http://dex:5556/dex`. O discovery vem da base interna, com `issuer` igual ao emissor; só token e JWKS são reescritos para a interna.
 Portas ficam em `127.0.0.1`. Para zerar o banco local: `docker compose -f infra/compose.yaml down -v`.
 
 ## Rodar sem Docker
@@ -109,6 +109,11 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - PR #3: `ruff` e `mypy --strict` limpos também em `db/` (testes, seeds e migrations), e os 63 testes de banco e os 9 da API verdes depois das correções.
 - Migration 0002 (achado A1): os 65 testes de banco verdes num PostgreSQL 18.7 novo e o upgrade 0001 → 0002 num banco que já estava na 0001, com seed e eventos. A cadeia continua íntegra, o ACL e o `SECURITY DEFINER` da função se mantêm e a tentativa de evento sem autor passa a ser recusada.
 - Migration 0003 (achados A5 e A6): os 110 testes de banco verdes num PostgreSQL 18.7 novo (20 formatos de telefone e 6 casos de chave ou número aninhado recusados sem ecoar o dado; 18 detalhes legítimos aceitos) e o upgrade 0001 → 0002 → 0003 em dois bancos existentes, um deles já com um telefone gravado antes da correção. A cadeia fecha em todas as etapas; a constraint fica validada no banco limpo e `NOT VALID` no outro, como previsto; o número recusado não aparece no log do Postgres.
+- Spike do IdP (ADR 0002), contra o Zitadel Cloud Free com o usuário sintético `teste-gabinete` e uma passkey:
+  - **Discovery:** só `S256` no PKCE, `client_secret_basic` entre os métodos do token e `end_session_endpoint` anunciado.
+  - **Login:** code + PKCE `S256` com cliente confidencial e ID token `RS256`, com `iss`, `aud` (duas entradas, com `azp`), `exp`, `iat` e `nonce` aprovados.
+  - **Claims:** `amr` veio `["user", "mfa"]` com a passkey; `acr` e `oid` não vieram.
+  - **Logout:** `end_session_endpoint` com `post_logout_redirect_uri` funcionou de ponta a ponta.
 - PR #16, login e logout OIDC no BFF (migration 0006):
   - **Navegador, contra o Dex real do compose:** "Entrar" levou ao Dex com PKCE `S256`; o login com `chefia@exemplo.invalid` voltou para "Quem sou eu" (Chefia Teste, área e papel Chefia). Nenhuma violação de CSP no console, `localStorage` e `sessionStorage` vazios e o cookie invisível ao JavaScript. "Sair" voltou para "sem sessão", e continuou assim ao recarregar. No banco: `auth.login_sucesso` e `auth.logout` com a chefia como autora, a sessão revogada com motivo `logout`, nenhum login pendente sobrando e a cadeia de auditoria íntegra.
   - **Upgrade 0005 → 0006** no banco local, com o seed reaplicado (vínculos do Dex para a chefia e o assessor).
@@ -146,7 +151,7 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 
 ## O que ainda NÃO foi validado
 
-- Login OIDC contra um IdP de produção: depende do ADR 0002. Só o Dex de dev foi testado.
+- Login OIDC contra o Google Workspace, o destino previsto no ADR 0002. Ele depende do domínio do mandato e de um spike próprio para logout sem `end_session_endpoint`, `amr`/`acr` e `hd`. Até agora foram testados o Dex de dev e o Zitadel Cloud Free.
 - Portabilidade para Azure Database for PostgreSQL (papéis, `CREATE ROLE`, `ALTER DEFAULT PRIVILEGES` e dono do banco) fica para a S6.
 
 ## Pendências conhecidas
@@ -158,10 +163,12 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
   - A4: o dono desliga o gatilho da auditoria; hoje isso só é detectado. Fecha com a âncora externa (S5).
   - A5 (corrigido pela migration 0003): telefone passava no `CHECK` do `detalhe` da auditoria.
   - A6 (achado e corrigido na 0003): a violação de `CHECK` devolvia a linha inteira, com o dado, no `DETAIL` do erro e no log do Postgres. Os limites da regex estão no ADR 0004.
-- **IdP de produção (ADR 0002):** o BFF sempre envia PKCE `S256` e recusa o IdP que anuncia PKCE sem `S256`. Na escolha, conferir:
-  - se o ID token traz `amr`/`acr` para exigir passkey (`GABINETE_OIDC_AMR_EXIGIDO`);
-  - o `post_logout_redirect_uri` (`{origem}/`), cadastrado se houver `end_session_endpoint`;
-  - `GABINETE_OIDC_CLAIM_USUARIO=oid` no Entra ID e `GABINETE_OIDC_HD` no Google Workspace.
+- **IdP ([ADR 0002](docs/adr/0002-idp-gerenciado-via-oidc.md)):** a configuração do Zitadel está no ADR. Em homologação ela usa `GABINETE_OIDC_AMR_EXIGIDO='["mfa"]'`, sem `acr`, `sub` como claim e redirect e post-logout cadastrados exatos. Ainda falta:
+  - a governança da instância: duas contas administrativas dedicadas com passkey, nenhuma pessoal;
+  - registrar os limites do plano Free no runbook;
+  - conferir a política de login, para que "só passkey" não dependa só do `amr`;
+  - avaliar com o jurídico a região `us1` antes de cadastrar a equipe real;
+  - na migração para o Google: auditar por gatilho o cadastro de vínculo e definir como os vínculos antigos saem (a aplicação não tem `DELETE` em `core.identidade_externa`). Configurar `GABINETE_OIDC_HD` e aceitar que o logout é só local (o Google não tem `end_session_endpoint`).
 - **Login sem rate limit:** `/auth/login` não exige sessão. O teto de 10.000 logins pendentes protege o banco, mas não há limite por IP (S5).
 - **Authlib sem tipos:** o `mypy` ignora a falta de stubs só para `authlib.*`; o uso se resume a duas funções puras (desafio PKCE e montagem da URL), com o retorno passando por `str()`. HTTP e JWT são do `httpx2` e do `joserfc`, tipados.
 - O `Dockerfile.dev` atualiza a `libzstd1` à parte (CVE-2026-124851). Remover essa linha quando um digest novo da `python:3.14-slim` já trouxer a correção. O PR do Dependabot com o digest novo é a hora de conferir.

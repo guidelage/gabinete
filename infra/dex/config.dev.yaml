@@ -13,8 +13,11 @@ web:
 oauth2:
   skipApprovalScreen: true
   responseTypes: ["code"]
-  # Dex só emite PKCE se o cliente pedir; o BFF da S2 sempre pede (S256).
-  # Pendência (S2): o discovery anuncia também "plain". O BFF exige S256 e nunca aceita plain.
+  # PKCE obrigatório e só S256 (opção oauth2.pkce do Dex 2.46.1, cmd/dex/config.go). O discovery deixa de anunciar
+  # "plain", e um pedido sem PKCE ou com plain é recusado. O BFF também exige S256 do lado dele.
+  pkce:
+    enforce: true
+    codeChallengeMethodsSupported: ["S256"]
 
 enablePasswordDB: true
 

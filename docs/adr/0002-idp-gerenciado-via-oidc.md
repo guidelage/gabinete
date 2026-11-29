@@ -101,8 +101,9 @@ contra o BFF foi o Zitadel.
   e o vínculo do Zitadel deixa de valer. Limites de hoje:
   - a aplicação não tem `DELETE` em `core.identidade_externa`: os vínculos antigos ficam inertes até uma rotina de
     limpeza decidida à parte;
-  - o cadastro de vínculo ainda não é auditado por gatilho, ao contrário de `papel.conceder`. Um revínculo em lote
-    precisa desse rastro antes de acontecer.
+  - **resolvido na migration `0008`:** todo vínculo deixa rastro, inclusive em lote e sem usuário na transação
+    (`identidade.vincular`, `identidade.alterar`, `identidade.desvincular`, `identidade.truncar`). O evento leva o id do
+    vínculo, o usuário, o emissor, os nomes dos campos alterados e o papel de banco que rodou o comando, nunca o `sub`.
 - **O Google muda três coisas na configuração** (a conferir num spike próprio antes da troca):
   - **Logout:** o Google OIDC não oferece `end_session_endpoint`. O logout encerra a sessão no BFF, apaga o cookie e
     manda `Clear-Site-Data: "cookies", "storage"`, mas a sessão Google continua no navegador. Em computador
@@ -150,3 +151,11 @@ Testes que cobrem o comportamento do BFF usado acima (`apps/api/tests/`):
   - `test_login_completo_cria_sessao_e_audita`
   - `test_logout_com_end_session_do_idp_devolve_a_url_dele`
   - `test_logout_revoga_a_sessao_apaga_cookie_e_limpa_o_navegador`
+
+Rastro do revínculo (`db/tests/test_identidade_auditoria.py`, migration `0008`):
+
+- `test_vincular_pelo_admin_de_identidade_e_evento_da_pessoa`
+- `test_vincular_sem_usuario_na_transacao_e_evento_de_servico_com_o_papel`
+- `test_revinculo_em_lote_para_um_segundo_emissor`
+- `test_trocar_o_sub_registra_so_o_nome_do_campo`
+- `test_desvincular_pelo_dono_deixa_rastro`

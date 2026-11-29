@@ -503,8 +503,18 @@ def test_wip_sob_corrida_duas_transacoes_nao_passam_juntas() -> None:
         ca.execute("SELECT mesa.mover(%s, 'em_andamento', 1, NULL, NULL, false)", (a,))  # segura o lock
         fio = threading.Thread(target=mover_b)
         fio.start()
-        time.sleep(0.5)
-        assert fio.is_alive(), "a segunda transação devia estar esperando o lock do WIP"
+        # Espera o Postgres mostrar a segunda transação parada no advisory lock (sem depender de sleep fixo).
+        limite = time.monotonic() + 15
+        with psycopg.connect(_url(), autocommit=True) as olho:
+            while True:
+                linha = olho.execute(
+                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = 7001 AND NOT granted"
+                ).fetchone()
+                if linha and linha[0]:
+                    break
+                assert time.monotonic() < limite, "a segunda transação devia estar esperando o lock do WIP"
+                time.sleep(0.02)
+        assert fio.is_alive()
         ca.commit()
     fio.join(timeout=30)
     assert erro_b == ["GBW01"]

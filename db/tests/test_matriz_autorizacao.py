@@ -205,9 +205,13 @@ def test_idor_vertical_estagiaria_nao_aciona_funcao_de_chefia_admin_ou_auditor(
 def test_separacao_institucional_e_revisao_humana_continuam_valendo(db: psycopg.Connection) -> None:
     t = _montar(db, CARDS["chefia_interno"])
     como(db, "app_api", CHEFIA)
+    # Desde a 0007 o app_api nem tem UPDATE na coluna; o CHECK finalidade = 'institucional' segue valendo para o dono.
+    recusa(db, "UPDATE mesa.tarefa SET finalidade = 'eleitoral' WHERE id = %s", (t,), erro=IP)
+    como(db, "app_migrator")
     recusa(
         db, "UPDATE mesa.tarefa SET finalidade = 'eleitoral' WHERE id = %s", (t,), erro=psycopg.errors.CheckViolation
     )
+    como(db, "app_api", CHEFIA)
     tipo = um(
         db, "SELECT id FROM mesa.tipo_demanda WHERE exige_revisao AND area_id = %s LIMIT 1", (area(db, "comunicacao"),)
     )

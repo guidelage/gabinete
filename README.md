@@ -14,12 +14,15 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
   migrations/sql/0004_sessao.sql   core.sessao: sessão no servidor só com o hash do token, acesso por funções (ASVS V7)
   migrations/sql/0005_card_restrito.sql  confidencialidade do card decide leitura e escrita (restrito sem estagiário, sem compartilhamento)
   migrations/sql/0006_login_oidc.sql     login OIDC: state, nonce e PKCE de uso único no servidor; vínculo (emissor, sub) resolvido por função
+  migrations/sql/0007_mesa_api.sql       Mesa: colunas graváveis pelo app_api, responsável da área, confidencialidade pela coordenação, WIP, mesa.mover() e auditoria de edição
   seeds/0000_referencia.sql        SLA e tipos de card (propostas internas, a calibrar)
   seeds/0001_sintetico.sql         usuários e ciclo FICTÍCIOS (só dev/teste)
-  tests/                           600 testes de segurança e regras do banco (441 da matriz de autorização)
+  seeds/0002_mesa_sintetico.sql    cards FICTÍCIOS da Mesa (só dev; fora do banco dos testes)
+  tests/                           681 testes de segurança e regras do banco (441 da matriz de autorização)
   ruff.toml                        herda as regras do ruff da API
-apps/api/         FastAPI (BFF): /healthz, /readyz, /me (sessão sob RLS), login e logout OIDC (/auth/*), cabeçalhos de segurança e guarda de CSRF
+apps/api/         FastAPI (BFF): /healthz, /readyz, /me (sessão sob RLS), login e logout OIDC (/auth/*), API de cards da Mesa (/mesa/*), cabeçalhos de segurança e guarda de CSRF
   src/gabinete_api/auth/          sessao.py (sessão e cookie __Host-), contexto.py (único ponto de app.usuario_id e eventos de segurança), csrf.py, oidc.py (cliente OIDC agnóstico ao IdP), rotas.py (/auth/login, /auth/callback, /auth/logout); log_acesso.py (log de acesso do uvicorn sem query string)
+  src/gabinete_api/mesa/          esquemas.py (entrada com extra="forbid"; PATCH sem status), rotas.py (/mesa/areas, /mesa/cards, /mesa/minha-fila, /mesa/cards/{id}, PATCH e /mover)
 apps/web/         tela (React 19 + Vite 8 + TypeScript 5.9.3 estrito), servida pelo BFF na mesma origem: hoje só "Quem sou eu" (GET /me)
 docs/adr/         decisões de arquitetura (uma por arquivo): 0001 GIP, 0002 IdP (Zitadel Cloud Free, migração para Google Workspace), 0003 RLS e papéis, 0004 auditoria
 docs/dados/       classificacao.md: os 4 níveis e o mapa de cada esquema e tabela
@@ -33,7 +36,7 @@ SECURITY.md       como reportar falha, prazos de correção e regras de supply c
 
 ## CI
 
-- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 600 testes de banco e os 105 da API contra um Postgres 18 com o mesmo digest do compose. No `apps/web`, no mesmo Node (tag e digest lidos do `Dockerfile.dev`): `pnpm install --frozen-lockfile`, `tsc --noEmit`, os 21 testes do Vitest e o build de produção. Mudança só em Markdown, `docs/` ou `plano/` não roda.
+- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 681 testes de banco e os 415 da API contra um Postgres 18 com o mesmo digest do compose. No `apps/web`, no mesmo Node (tag e digest lidos do `Dockerfile.dev`): `pnpm install --frozen-lockfile`, `tsc --noEmit`, os 21 testes do Vitest e o build de produção. Mudança só em Markdown, `docs/` ou `plano/` não roda.
 - `seguranca.yml`, em todo PR, push na `main` e toda segunda às 06:00: gitleaks no histórico inteiro, Semgrep (registry com Python, Dockerfile, Actions, TypeScript e React, mais `.semgrep/`), **proveniência da imagem do `uv`** (`gh attestation verify` do digest fixado no `Dockerfile.dev`: workflow oficial do `astral-sh/uv`, runner do GitHub, commit da tag da versão), Trivy em `uv.lock` e `pnpm-lock.yaml` (inclusive dependências de desenvolvimento e build), no `Dockerfile.dev` e na imagem da API, e dois SBOMs CycloneDX do Syft (imagem e dependências do `apps/web`) anexados como artefato (`sbom-cyclonedx`).
 - Actions fixadas por SHA de commit e scanners por digest. Para atualizar, troque SHA e comentário de versão juntos.
 - Dependências de build: o pacote da API usa o backend do próprio uv (`uv_build`), que o uv 0.13.10 executa por "direct build", sem baixar nada do PyPI. O CI e o `Dockerfile.dev` rodam o `uv sync` com `--require-build-hashes`: se algo precisar de dependência de build sem hash, falha.
@@ -109,6 +112,15 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - PR #3: `ruff` e `mypy --strict` limpos também em `db/` (testes, seeds e migrations), e os 63 testes de banco e os 9 da API verdes depois das correções.
 - Migration 0002 (achado A1): os 65 testes de banco verdes num PostgreSQL 18.7 novo e o upgrade 0001 → 0002 num banco que já estava na 0001, com seed e eventos. A cadeia continua íntegra, o ACL e o `SECURITY DEFINER` da função se mantêm e a tentativa de evento sem autor passa a ser recusada.
 - Migration 0003 (achados A5 e A6): os 110 testes de banco verdes num PostgreSQL 18.7 novo (20 formatos de telefone e 6 casos de chave ou número aninhado recusados sem ecoar o dado; 18 detalhes legítimos aceitos) e o upgrade 0001 → 0002 → 0003 em dois bancos existentes, um deles já com um telefone gravado antes da correção. A cadeia fecha em todas as etapas; a constraint fica validada no banco limpo e `NOT VALID` no outro, como previsto; o número recusado não aparece no log do Postgres.
+- PR #20, API de cards da Mesa (migration 0007):
+  - **Rotas:** `GET /mesa/areas`, `GET /mesa/cards` (filtros de área, status e responsável; cursor), `GET /mesa/minha-fila`, `GET /mesa/cards/{id}` (com o histórico), `POST /mesa/cards`, `PATCH /mesa/cards/{id}` e `POST /mesa/cards/{id}/mover`.
+  - **Matriz pelas rotas:** 7 perfis × 6 cenários × 6 ações (ver, listar, editar, mover, concluir, reclassificar), com sessão real e o card pedido pelo UUID, mais criar em 3 áreas. A expectativa sai de um oráculo escrito da regra.
+  - **IDOR e entrada:** card invisível e inexistente dão o mesmo 404 nas três rotas. Campo fora do esquema dá 422 (criador, versão, demanda, finalidade, conclusão, status no `PATCH`). O banco recusa as mesmas colunas pelo GRANT.
+  - **WIP:** o 4º card em andamento dá 409; a coordenação passa com `excecao_wip` e fica `tarefa.wip_excedido`; a troca de responsável no `PATCH` segue a mesma regra. Sob corrida, duas transações, a segunda espera o lock (namespace 7001) e é recusada.
+  - **Lock otimista:** versão velha dá 409; dois `PATCH` simultâneos com a mesma versão dão um 200 e um 409.
+  - **Paginação:** ordem `criado_em DESC, id DESC` com cursor; cinco cards com o mesmo `criado_em` saem em 3 páginas sem repetir, mesmo com edição entre elas.
+  - **Compose:** upgrade 0006 → 0007 e o seed `0002_mesa_sintetico.sql` no banco local; as rotas responderam por `curl` com uma sessão sintética da coordenadora (revogada no fim).
+  - **Testes:** 81 novos de banco e 310 de integração da API. Dois testes de banco antigos mudaram o erro esperado (agora falta de privilégio na coluna, antes da regra).
 - PR #19, log de acesso sem query string:
   - **Antes:** o uvicorn gravava a URL inteira do `/auth/callback`, com `code` e `state`.
   - **Depois:** o filtro do `log_acesso.py` deixa só cliente, método, caminho, versão e status.

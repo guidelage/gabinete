@@ -127,7 +127,9 @@ def test_esforco_guarda_as_duas_contas_do_denominador(db: psycopg.Connection) ->
 def test_data_de_conclusao_e_sempre_o_relogio_do_banco(db: psycopg.Connection) -> None:
     t = tarefa(db, "atendimento", COORD_ATEND, status="em_andamento")
     como(db, "app_api", COORD_ATEND)
-    db.execute("UPDATE mesa.tarefa SET status = 'concluido', concluido_em = '2020-01-01' WHERE id = %s", (t,))
+    # Desde a 0007 o app_api nem tem UPDATE na coluna: a data não chega a ser enviada.
+    recusa(db, "UPDATE mesa.tarefa SET status = 'concluido', concluido_em = '2020-01-01' WHERE id = %s", (t,), erro=IP)
+    db.execute("UPDATE mesa.tarefa SET status = 'concluido' WHERE id = %s", (t,))
     assert um(db, "SELECT concluido_em > now() - interval '1 minute' FROM mesa.tarefa WHERE id = %s", (t,)) is True
 
 

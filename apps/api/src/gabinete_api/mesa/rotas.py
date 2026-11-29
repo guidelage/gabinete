@@ -1,0 +1,297 @@
+"""Rotas da Mesa v0: cards por área, minha fila, detalhe, criar, editar e mover.
+
+Autorização (pendência T3 do modelo de ameaças): toda rota roda na transação de trabalho de `contexto_do_usuario`, sob
+a RLS do usuário da sessão. Esta camada não decide quem vê nem quem escreve; ela:
+- valida a entrada (`esquemas.py`, `extra="forbid"`);
+- responde 404 IGUAL para card inexistente e card que a pessoa não vê (sem oráculo de existência para IDOR);
+- responde 403 (e audita `auth.acesso_negado`) quando a pessoa vê o card mas o banco recusa a escrita;
+- traduz o erro do banco num código fixo. A mensagem do Postgres nunca volta ao cliente (achado A6: o DETAIL de uma
+  violação pode trazer a linha inteira).
+
+Paginação: ordem `criado_em DESC, id DESC`, que não muda quando o card é editado ou movido, e cursor opaco com o par
+do último item (keyset). Teto de 200 por página.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import date, datetime
+from typing import Annotated, Any, NoReturn
+from uuid import UUID
+
+import psycopg
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from psycopg import sql
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from gabinete_api.auth.contexto import Contexto, contexto_do_usuario, registrar_evento_seguranca
+from gabinete_api.mesa.esquemas import ANULAVEIS, CAMPOS_EDITAVEIS, CardEdicao, CardNovo, Movimento, Status
+
+router = APIRouter(prefix="/mesa", tags=["mesa"])
+Ctx = Annotated[Contexto, Depends(contexto_do_usuario)]
+
+LIMITE_PADRAO = 50
+LIMITE_MAXIMO = 200
+FINAIS = ("concluido", "cancelado")
+
+_COLUNAS = sql.SQL(
+    """t.id, t.titulo, t.descricao, t.area_id, a.codigo AS area_codigo, t.responsavel_id, t.tipo_demanda_id, t.origem,
+       t.iniciativa_id, t.demanda_id, t.rotina_descricao, t.rotina_administrativa, t.status, t.prioridade, t.tamanho,
+       t.prazo_interno, t.prazo_externo, t.prazo_externo_base_legal, t.prazo_externo_url, t.checklist_marcado,
+       t.confidencialidade, t.versao, t.criado_por, t.criado_em, t.atualizado_em, t.concluido_em, t.cancelado_motivo"""
+)
+_DE = sql.SQL("FROM mesa.tarefa t JOIN core.area a ON a.id = t.area_id")
+
+# Código fixo por regra do banco. Restrição nomeada (CHECK da tabela) ou começo da mensagem dos gatilhos da Mesa.
+_POR_RESTRICAO = {
+    "tarefa_uma_origem": "origem_invalida",
+    "tarefa_origem_coerente": "origem_invalida",
+    "tarefa_rotina_adm_so_rotina": "origem_invalida",
+    "tarefa_prazo_externo_com_base": "prazo_externo_sem_base_legal",
+    "tarefa_cancelado_com_motivo": "cancelar_exige_motivo",
+    "tarefa_titulo_check": "titulo_invalido",
+}
+_POR_MENSAGEM = (
+    ("Transição de status", "transicao_invalida"),
+    ("Este tipo de card só conclui", "exige_revisao"),
+    ("Checklist de pronto", "checklist_incompleto"),
+    ("Responsável precisa", "responsavel_fora_da_area"),
+    ("O card já está", "mesmo_status"),
+    ("Card novo começa", "status_inicial_invalido"),
+)
+
+
+def _codigo_da_regra(erro: psycopg.Error) -> str:
+    restricao = erro.diag.constraint_name
+    if restricao in _POR_RESTRICAO:
+        return _POR_RESTRICAO[restricao]
+    mensagem = erro.diag.message_primary or ""
+    return next((codigo for inicio, codigo in _POR_MENSAGEM if mensagem.startswith(inicio)), "regra_do_card")
+
+
+@contextmanager
+def _erros_do_banco() -> Iterator[None]:
+    """Erro do banco -> resposta com código fixo. `InsufficientPrivilege` vai ao tratador global (403 auditado)."""
+    try:
+        yield
+    except psycopg.errors.NoDataFound:
+        _nao_encontrado()
+    except psycopg.errors.CheckViolation as erro:
+        raise HTTPException(status_code=422, detail=_codigo_da_regra(erro)) from None
+    except psycopg.errors.ForeignKeyViolation:
+        raise HTTPException(status_code=422, detail="referencia_invalida") from None
+    except psycopg.Error as erro:
+        if erro.sqlstate == "GBV01":
+            raise HTTPException(status_code=409, detail="versao_desatualizada") from None
+        if erro.sqlstate == "GBW01":
+            raise HTTPException(status_code=409, detail="limite_wip") from None
+        raise
+
+
+def _nao_encontrado() -> NoReturn:
+    raise HTTPException(status_code=404, detail="não encontrado")
+
+
+def _json(valor: Any) -> Any:
+    if isinstance(valor, UUID):
+        return str(valor)
+    if isinstance(valor, datetime | date):
+        return valor.isoformat()
+    return valor
+
+
+def _card(linha: dict[str, Any]) -> dict[str, Any]:
+    return {chave: _json(valor) for chave, valor in linha.items()}
+
+
+def _ler_card(ctx: Contexto, card_id: UUID) -> dict[str, Any] | None:
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(sql.SQL("SELECT {} {} WHERE t.id = %s").format(_COLUNAS, _DE), (card_id,))
+        linha = cur.fetchone()
+    return _card(linha) if linha else None
+
+
+# --- cursor -----------------------------------------------------------------------------------------------------------
+def _cursor_para(criado_em: datetime, card_id: UUID) -> str:
+    bruto = json.dumps({"c": criado_em.isoformat(), "i": str(card_id)}, separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(bruto).decode().rstrip("=")
+
+
+def _cursor_de(cursor: str) -> tuple[datetime, UUID]:
+    try:
+        bruto = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
+        dados = json.loads(bruto)
+        criado_em = datetime.fromisoformat(dados["c"])
+        if criado_em.tzinfo is None:
+            raise ValueError("sem fuso")
+        return criado_em, UUID(dados["i"])
+    except binascii.Error, ValueError, TypeError, KeyError, AttributeError, UnicodeDecodeError:
+        raise HTTPException(status_code=422, detail="cursor_invalido") from None
+
+
+def _listar(
+    ctx: Contexto, filtros: list[sql.Composable], params: list[Any], limite: int, cursor: str | None
+) -> dict[str, Any]:
+    if cursor is not None:
+        criado_em, card_id = _cursor_de(cursor)
+        filtros.append(sql.SQL("(t.criado_em, t.id) < (%s, %s)"))
+        params.extend([criado_em, card_id])
+    onde = sql.SQL(" AND ").join(filtros) if filtros else sql.SQL("true")
+    consulta = sql.SQL("SELECT {} {} WHERE {} ORDER BY t.criado_em DESC, t.id DESC LIMIT %s").format(
+        _COLUNAS, _DE, onde
+    )
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(consulta, [*params, limite + 1])
+        linhas = cur.fetchall()
+    proximo = _cursor_para(linhas[limite - 1]["criado_em"], linhas[limite - 1]["id"]) if len(linhas) > limite else None
+    return {"itens": [_card(linha) for linha in linhas[:limite]], "proximo_cursor": proximo}
+
+
+Limite = Annotated[int, Query(ge=1, le=LIMITE_MAXIMO)]
+Cursor = Annotated[str | None, Query(max_length=200)]
+
+
+# --- rotas ------------------------------------------------------------------------------------------------------------
+@router.get("/areas")
+def areas(ctx: Ctx) -> list[dict[str, Any]]:
+    """Todas as áreas e o que a pessoa da sessão pode fazer em cada uma (o banco calcula; a tela só mostra)."""
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """SELECT a.id, a.codigo, a.nome,
+                      app.pode_escrever_area(a.id) AS pode_escrever,
+                      app.pode_concluir_area(a.id) AS pode_concluir,
+                      app.coordena_area(a.id) AS coordena
+                 FROM core.area a ORDER BY a.nome, a.id"""
+        )
+        return [_card(linha) for linha in cur.fetchall()]
+
+
+@router.get("/cards")
+def listar_cards(
+    ctx: Ctx,
+    area_id: UUID | None = None,
+    status: Annotated[list[Status] | None, Query()] = None,
+    responsavel_id: UUID | None = None,
+    limite: Limite = LIMITE_PADRAO,
+    cursor: Cursor = None,
+) -> dict[str, Any]:
+    """Os cards que a RLS deixa a pessoa ver, com filtros opcionais."""
+    filtros: list[sql.Composable] = []
+    params: list[Any] = []
+    if area_id is not None:
+        filtros.append(sql.SQL("t.area_id = %s"))
+        params.append(area_id)
+    if status:
+        filtros.append(sql.SQL("t.status = ANY (%s)"))
+        params.append(list(dict.fromkeys(status)))
+    if responsavel_id is not None:
+        filtros.append(sql.SQL("t.responsavel_id = %s"))
+        params.append(responsavel_id)
+    return _listar(ctx, filtros, params, limite, cursor)
+
+
+@router.get("/minha-fila")
+def minha_fila(ctx: Ctx, limite: Limite = LIMITE_PADRAO, cursor: Cursor = None) -> dict[str, Any]:
+    """Cards em que a pessoa da sessão é a responsável, fora os concluídos e cancelados."""
+    filtros: list[sql.Composable] = [
+        sql.SQL("t.responsavel_id = app.usuario_atual()"),
+        sql.SQL("NOT (t.status = ANY (%s))"),
+    ]
+    return _listar(ctx, filtros, [list(FINAIS)], limite, cursor)
+
+
+@router.get("/cards/{card_id}")
+def ver_card(card_id: UUID, ctx: Ctx) -> dict[str, Any]:
+    card = _ler_card(ctx, card_id)
+    if card is None:
+        _nao_encontrado()
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "SELECT de, para, quem, quando, motivo FROM mesa.evento_tarefa WHERE tarefa_id = %s ORDER BY quando, id",
+            (card_id,),
+        )
+        card["historico"] = [_card(linha) for linha in cur.fetchall()]
+    return card
+
+
+@router.post("/cards", status_code=201)
+def criar_card(novo: CardNovo, ctx: Ctx, response: Response) -> dict[str, Any]:
+    dados = novo.model_dump()
+    dados["criado_por"] = ctx.usuario_id  # da sessão, nunca do corpo
+    colunas = list(dados)
+    comando = sql.SQL("INSERT INTO mesa.tarefa ({}) VALUES ({}) RETURNING id").format(
+        sql.SQL(", ").join(map(sql.Identifier, colunas)), sql.SQL(", ").join(sql.Placeholder() * len(colunas))
+    )
+    with _erros_do_banco():
+        linha = ctx.conn.execute(comando, [dados[c] for c in colunas]).fetchone()
+    card = _ler_card(ctx, linha[0]) if linha else None
+    if card is None:  # criou, mas não vê: não acontece pela RLS de inserir; falha fechado
+        _nao_encontrado()
+    response.headers["Location"] = f"/mesa/cards/{card['id']}"
+    return card
+
+
+def _travar_para_escrever(ctx: Contexto, request: Request, card_id: UUID, versao: int) -> None:
+    """Lock da linha com a versão esperada. 404 se não vê; 403 auditado se vê e não escreve; 409 se a versão mudou."""
+    linha = ctx.conn.execute("SELECT versao FROM mesa.tarefa WHERE id = %s FOR UPDATE", (card_id,)).fetchone()
+    if linha is None:
+        if ctx.conn.execute("SELECT 1 FROM mesa.tarefa WHERE id = %s", (card_id,)).fetchone() is None:
+            _nao_encontrado()
+        registrar_evento_seguranca(
+            request.app.state.settings, request, "auth.acesso_negado", "sem_escrita", ctx.usuario_id
+        )
+        raise HTTPException(status_code=403, detail="acesso negado")
+    if linha[0] != versao:
+        raise HTTPException(status_code=409, detail="versao_desatualizada")
+
+
+@router.patch("/cards/{card_id}")
+def editar_card(card_id: UUID, edicao: CardEdicao, ctx: Ctx, request: Request) -> dict[str, Any]:
+    campos = [c for c in CAMPOS_EDITAVEIS if c in edicao.model_fields_set]
+    if not campos:
+        raise HTTPException(status_code=422, detail="nada_a_alterar")
+    valores = {c: getattr(edicao, c) for c in campos}
+    nulos_proibidos = [c for c, v in valores.items() if v is None and c not in ANULAVEIS]
+    if nulos_proibidos:
+        raise HTTPException(status_code=422, detail="campo_nao_anulavel")
+    if "checklist_marcado" in valores:
+        valores["checklist_marcado"] = Jsonb(valores["checklist_marcado"])
+
+    _travar_para_escrever(ctx, request, card_id, edicao.versao)
+    comando = sql.SQL("UPDATE mesa.tarefa SET {} WHERE id = %s").format(
+        sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(c)) for c in campos)
+    )
+    with _erros_do_banco():
+        if edicao.excecao_wip:
+            ctx.conn.execute("SELECT set_config('app.excecao_wip', 'on', true)")
+        ctx.conn.execute(comando, [*valores.values(), card_id])
+        ctx.conn.execute("SELECT set_config('app.excecao_wip', '', true)")
+    card = _ler_card(ctx, card_id)
+    if card is None:  # a edição tirou o card da vista de quem editou (ex.: virou restrito): falha fechado
+        _nao_encontrado()
+    return card
+
+
+@router.post("/cards/{card_id}/mover")
+def mover_card(card_id: UUID, movimento: Movimento, ctx: Ctx) -> dict[str, Any]:
+    with _erros_do_banco():
+        ctx.conn.execute(
+            "SELECT mesa.mover(%s, %s, %s, %s, %s, %s)",
+            (
+                card_id,
+                movimento.para,
+                movimento.versao,
+                movimento.motivo,
+                movimento.cancelado_motivo,
+                movimento.excecao_wip,
+            ),
+        )
+    card = _ler_card(ctx, card_id)
+    if card is None:
+        _nao_encontrado()
+    return card

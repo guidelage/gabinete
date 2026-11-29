@@ -68,11 +68,11 @@ controle falhe antes; **Baixo** tem dano limitado ou só existe em dev.
 
 | ID | Ameaça | Controle implementado (evidência) | Pendente | Residual |
 | --- | --- | --- | --- | --- |
-| S1 | A API (ou uma injeção de SQL nela) grava em `app.usuario_id` o ID de outra pessoa e passa a agir como ela, inclusive para ler contato | O valor vale só na transação (`set_config(..., true)`); o `app_api` não ignora a RLS, então o máximo é o que **algum** usuário real pode fazer; SQL só parametrizado (plano, V1) e Semgrep `p/python`. **Confirmado em teste: a troca funciona** (achado A2) | S2: o BFF grava o ID só a partir da sessão no servidor, depois do OIDC validado, num único ponto do código, com regra do Semgrep barrando `set_config('app.usuario_id'` fora dele | **Alto** até a S2 |
+| S1 | A API (ou uma injeção de SQL nela) grava em `app.usuario_id` o ID de outra pessoa e passa a agir como ela, inclusive para ler contato | O valor vale só na transação (`set_config(..., true)`); o `app_api` não ignora a RLS, então o máximo é o que **algum** usuário real pode fazer; SQL só parametrizado (plano, V1) e Semgrep `p/python`. Desde o PR #13: `app.usuario_id` só é gravado em `gabinete_api/auth/contexto.py`, a partir do `usuario_id` que `core.sessao_validar()` devolve para o cookie, nunca de header, query string ou corpo (`test_cliente_nao_forja_outro_usuario_por_header_ou_query`); a regra `gabinete-usuario-id-so-no-contexto` barra o nome em qualquer outro arquivo da aplicação, com teste próprio no `seguranca.yml`. Era o achado A2 | Login OIDC no BFF (ADR 0002). Resta o caminho que nenhuma regra fecha: código da API comprometido ou injeção de SQL numa rota, que poderiam chamar `set_config` dentro da transação de trabalho (por isso SQL só parametrizado) | Médio |
 | S2 | Token ou código OIDC forjado ou interceptado (login como outra pessoa) | Ainda não há login. No Dex de dev: só `responseTypes: ["code"]`, redirect URI exata e PKCE obrigatório só com `S256` (`oauth2.pkce`): o discovery anuncia só `S256`, e um pedido com `plain` ou sem PKCE volta com `invalid_request` | S2: no BFF, code + PKCE **só S256** também do lado do cliente (o IdP de produção pode aceitar `plain`), `state` e `nonce`, validação de assinatura, `iss`, `aud` e `exp` (ASVS V9 e V10), cliente confidencial | Médio |
 | S3 | Mesmo `sub` vindo de outro emissor e mapeado para a conta errada | `UNIQUE (emissor, sub)`; `CHECK` exige `https://` (ou `http://localhost` em dev) no emissor | S2: o BFF aceita só o emissor configurado (`OIDC_ISSUER`) | Baixo |
 | S4 | Senhas de dev (Dex, papéis `dev-*`) usadas fora de dev | São públicas de propósito e documentadas; portas presas em `127.0.0.1` | S4: papéis de staging e produção pelo Terraform, com senha no Key Vault | Baixo |
-| S5 | Sessão roubada, adivinhada ou fixada (agir como alguém depois do login dele) | Migration `0004` e `auth/sessao.py`: token aleatório de 256 bits, sem dado do usuário; o banco guarda só o SHA-256 (`test_criar_guarda_so_o_hash_e_nunca_o_token`); sessão nova a cada login, com a anterior revogada (`test_login_novo_revoga_a_sessao_anterior`); 30 min de inatividade e 12 h de vida decididos pelo banco (`test_expira_com_30_minutos_de_inatividade`, `test_expira_com_12_horas_mesmo_com_atividade`); logout e revogação de todas no servidor; usuário desativado perde a sessão na hora; cookie `__Host-`, `Secure`, `HttpOnly`, `SameSite=Lax` (`test_cookie_de_sessao_host_secure_httponly_lax_sem_domain_nem_validade`) | S2: rotas do BFF (login, callback, logout) usando esta camada; CSRF nas rotas que mudam estado; `Clear-Site-Data` no logout (ASVS 14.3.1) | Médio até a S2 |
+| S5 | Sessão roubada, adivinhada ou fixada (agir como alguém depois do login dele) | Migration `0004` e `auth/sessao.py`: token aleatório de 256 bits, sem dado do usuário; o banco guarda só o SHA-256 (`test_criar_guarda_so_o_hash_e_nunca_o_token`); sessão nova a cada login, com a anterior revogada (`test_login_novo_revoga_a_sessao_anterior`); 30 min de inatividade e 12 h de vida decididos pelo banco (`test_expira_com_30_minutos_de_inatividade`, `test_expira_com_12_horas_mesmo_com_atividade`); logout e revogação de todas no servidor; usuário desativado perde a sessão na hora; cookie `__Host-`, `Secure`, `HttpOnly`, `SameSite=Lax` (`test_cookie_de_sessao_host_secure_httponly_lax_sem_domain_nem_validade`) | S2: rotas do BFF (login, callback, logout) usando esta camada; `Clear-Site-Data` no logout (ASVS 14.3.1). A guarda de CSRF já existe desde o PR #13: `POST`, `PUT`, `PATCH` e `DELETE` só passam com `Sec-Fetch-Site: same-origin` ou, sem ele, com `Origin` igual à origem pública (`test_post_so_passa_da_mesma_origem`) | Médio até a S2 |
 
 ## T: Adulteração
 
@@ -89,7 +89,7 @@ controle falhe antes; **Baixo** tem dano limitado ou só existe em dev.
 
 | ID | Ameaça | Controle implementado (evidência) | Pendente | Residual |
 | --- | --- | --- | --- | --- |
-| R1 | Ação sem rastro porque o serviço "esqueceu" de registrar | O gatilho do card audita criação e movimento sozinho (`test_movimento_grava_evento_do_card_e_auditoria_sozinho`); mudança de papel é auditada (`papel.conceder`); toda leitura de contato é auditada (`test_ver_contato_funciona_para_atendimento_e_deixa_rastro`) | S2/S3: login, falha de login e falha de autorização como evento (plano); logs estruturados e inventário de logs (S3) | Médio |
+| R1 | Ação sem rastro porque o serviço "esqueceu" de registrar | O gatilho do card audita criação e movimento sozinho (`test_movimento_grava_evento_do_card_e_auditoria_sozinho`); mudança de papel é auditada (`papel.conceder`); toda leitura de contato é auditada (`test_ver_contato_funciona_para_atendimento_e_deixa_rastro`). Desde o PR #13, o BFF registra em transação própria, que sobrevive ao rollback da rota: sessão inválida (`auth.sessao_invalida`), acesso negado pelo banco (`auth.acesso_negado`, com o autor) e CSRF recusado (`auth.csrf_recusado`), só com método, rota e motivo (`test_acesso_negado_volta_a_transacao_mas_o_evento_fica`) | Login e falha de login do OIDC (PR do BFF); logs estruturados e inventário de logs (S3) | Baixo |
 | R2 | Gravar evento **sem autor** com um usuário na sessão | `registrar()` tira o ator da transação, não do parâmetro (`test_ator_vem_do_usuario_da_transacao_e_nao_do_chamador`). Desde a migration `0002`, com usuário na transação, `p_ator_tipo` diferente de `usuario` é recusado e a ação volta junto (`test_com_usuario_na_sessao_ninguem_esconde_o_autor`). Era o achado A1 | — | Baixo |
 | R3 | Discutir a hora do evento | `ocorrido_em` vem do `clock_timestamp()` do banco e entra no hash em UTC | — | Baixo |
 
@@ -136,21 +136,21 @@ Cada sonda passava **porque a fraqueza existia**.
 | ID | O que foi confirmado | Como reproduzir (como o papel indicado) | Ameaça |
 | --- | --- | --- | --- |
 | A1 | Com usuário na sessão, `registrar(..., p_ator_tipo => 'servico')` gravava o evento com `ator_id` nulo. **Corrigido** pela migration `0002` (29/11/2026): agora é recusado | `app_api` com usuário: `SELECT auditoria.registrar('x', 'teste', 'x', '{}', 'servico')` | R2 |
-| A2 | A API troca `app.usuario_id` no meio da transação e passa a ver o que a chefia vê | `app_api` como estagiária: `SELECT set_config('app.usuario_id', '<id da chefia>', true)` | S1 |
+| A2 | A API troca `app.usuario_id` no meio da transação e passa a ver o que a chefia vê. **Mitigado** no PR #13: ponto único em `auth/contexto.py`, valor só de `core.sessao_validar()`, regra do Semgrep para o resto do código. O banco continua confiando no processo da API (ver S1) | `app_api` como estagiária: `SELECT set_config('app.usuario_id', '<id da chefia>', true)` | S1 |
 | A3 | O `app_worker` tem `SELECT` em `atendimento.contato` e política `USING (true)` | `SELECT * FROM atendimento.contato` como `app_worker` | I1, E5 |
 | A4 | O dono das tabelas desliga o gatilho de imutabilidade | `ALTER TABLE auditoria.evento DISABLE TRIGGER evento_imutavel` como `app_migrator` | T1 |
 | A5 | Telefone passava no `CHECK` do `detalhe`. **Corrigido** pela migration `0003` (29/11/2026) | `registrar(..., '{"motivo": "ligar 21 99999-0000"}')` | I3 |
 | A6 | Quando um `CHECK` falha, o Postgres devolve a linha inteira no `DETAIL` do erro e grava no log do servidor ("Failing row contains (...)"), com o dado que se queria barrar. Achado durante a correção do A5; **corrigido** na mesma `0003`: `registrar()` recusa antes do `INSERT`, sem `DETAIL` | `registrar(..., '{"quem": "fulano@exemplo.invalid"}')` na `0001`: o e-mail aparece no `DETAIL` e no log | I3 |
 
-A1 era falha de código e foi corrigida na migration `0002`; A5 e A6 foram corrigidos na `0003`. A2 a A4 são limites
-conhecidos do desenho, e o que os fecha são os controles pendentes acima: sessão no BFF, cifra com Key Vault e âncora
-imutável.
+A1 era falha de código e foi corrigida na migration `0002`; A5 e A6 foram corrigidos na `0003`. A2 foi mitigado no
+PR #13 (ponto único e regra do Semgrep). A3 e A4 são limites conhecidos do desenho, e o que os fecha são os controles
+pendentes acima: cifra com Key Vault e âncora imutável.
 
 ## Pendências, por semana
 
-- **S2:** BFF com sessão no servidor e `app.usuario_id` gravado num ponto só (S1); PKCE só `S256`, `state`, `nonce` e
+- **S2:** rotas do BFF com OIDC sobre a sessão e o contexto já prontos; PKCE só `S256`, `state`, `nonce` e
   validação do ID token (S2); matriz de autorização com IDOR (T3); `confidencialidade` respeitada (I7); o BFF
-  esperar o Dex `healthy` (D4); eventos de login e de falha de autorização (R1).
+  esperar o Dex `healthy` (D4); eventos de login e de falha de login (R1).
 - **S3:** cifra do contato com Key Vault e decisão sobre a chave no worker (I1); logs estruturados e inventário (R1);
   política de chaves.
 - **S4:** Key Vault, TLS e `verify-full`, papéis pelo Terraform, deploy por OIDC (S4, I6, I8, E4, E7).

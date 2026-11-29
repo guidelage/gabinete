@@ -58,9 +58,17 @@ Data: 28/11/2026. Status: aceita. Detalha a decisão 3 do [ADR 0001](0001-gip-co
   passar `p_ator_tipo = 'servico'` com um usuário na transação, e o evento saía sem `ator_id`. Agora, com usuário na
   transação, outro `p_ator_tipo` é recusado com `insufficient_privilege`, e a ação inteira volta junto (falha fechado).
   Sem usuário (worker, seeds), o serviço ainda escolhe entre `servico` e `sistema`.
-- **Tentativa negada não vira evento.** O evento grava na mesma transação da ação: se a ação falha, por exemplo
-  `ver_contato()` recusando quem não é do atendimento, nada fica registrado. Isso é de propósito (só registra o que
-  aconteceu). A tentativa negada precisa ser registrada pelo BFF numa transação própria (S2).
+- **Tentativa negada não vira evento no banco; o BFF registra à parte (desde o PR #13).** O evento grava na mesma
+  transação da ação: se a ação falha, por exemplo `ver_contato()` recusando quem não é do atendimento, nada fica
+  registrado ali. Isso é de propósito (só registra o que aconteceu). A tentativa negada é registrada pelo BFF numa
+  transação própria (`gabinete_api/auth/contexto.py`), que sobrevive ao rollback da rota:
+  - `auth.sessao_invalida`: cookie ausente, malformado ou recusado;
+  - `auth.acesso_negado`: o banco recusou, com o autor da sessão;
+  - `auth.csrf_recusado`.
+
+  O `detalhe` leva só método, modelo da rota e motivo, nunca token, cookie ou dado pessoal
+  (`test_acesso_negado_volta_a_transacao_mas_o_evento_fica`). Se a gravação do evento falhar, a resposta continua
+  negando, e a falha vai para o log.
 - **Telefone no `detalhe` (achado A5), corrigido em 29/11/2026 pela migration `0003`.** A regra exige que o número
   não encoste em letra, dígito, `_` ou `-`. É isso que deixa passar UUID, hash SHA-256 e protocolo `AAAA-NNNNNN`.
   - **Barrados:** celular com DDD em qualquer formatação, com ou sem `+55`, parênteses e separador (espaço, ponto

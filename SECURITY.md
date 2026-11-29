@@ -26,12 +26,14 @@ Para as demais severidades o plano ainda não define prazo.
 ## O que o pipeline verifica
 
 - **Em todo PR e push na `main`** ([`ci.yml`](.github/workflows/ci.yml)): `ruff` e `mypy --strict` em todo o Python
-  do repositório, testes de banco (RLS, auditoria, papéis) e da API contra um PostgreSQL 18 real.
+  do repositório, testes de banco (RLS, auditoria, papéis) e da API contra um PostgreSQL 18 real, e no `apps/web`
+  `pnpm install --frozen-lockfile`, `tsc --noEmit`, Vitest e o build de produção no mesmo Node da imagem.
 - **Em todo PR, push na `main` e toda segunda** ([`seguranca.yml`](.github/workflows/seguranca.yml)): gitleaks no
-  histórico inteiro, Semgrep com as regras próprias de [`.semgrep/`](.semgrep/), Trivy nas dependências e na imagem
-  (achado alto ou crítico com correção disponível derruba o check) e SBOM CycloneDX do Syft a cada build.
+  histórico inteiro, Semgrep (Python, TypeScript, React e as regras próprias de [`.semgrep/`](.semgrep/)), Trivy nas
+  dependências (`uv.lock` e `pnpm-lock.yaml`, inclusive as de build) e na imagem (achado alto ou crítico com correção
+  disponível derruba o check) e SBOM CycloneDX do Syft da imagem e das dependências do `apps/web` a cada build.
 - **Toda semana** ([`dependabot.yml`](.github/dependabot.yml)): PRs de atualização de Actions, imagens e
-  dependências Python, só para versões com pelo menos 7 dias de publicadas.
+  dependências Python e npm, só para versões com pelo menos 7 dias de publicadas.
 
 ## Regras de supply chain
 
@@ -40,6 +42,11 @@ Para as demais severidades o plano ainda não define prazo.
   construída do commit da tag da versão (`gh attestation verify` no `seguranca.yml`, a cada PR).
 - Sem dependência de build sem hash: o pacote da API é construído pelo backend do próprio uv (`uv_build`, "direct
   build"), e o `uv sync` do CI e da imagem roda com `--require-build-hashes`.
+- npm (`apps/web`): versões exatas no `package.json`, `pnpm-lock.yaml` versionado com integridade de cada pacote e
+  `pnpm install --frozen-lockfile` no CI e na imagem (lockfile divergente falha). O `pnpm-workspace.yaml` recusa
+  versão publicada há menos de 7 dias (`minimumReleaseAge`), o mesmo cooldown do Dependabot. TypeScript fica em 5.9.3.
+- A tela é estática e servida pelo BFF na mesma origem, com CSP sem `unsafe-inline` nem `unsafe-eval`: nenhum script,
+  estilo ou fonte de terceiros, e a imagem final não tem Node.
 - Trivy só em versão posterior ao incidente de março/2026. **Nunca** o binário v0.69.4, nem as imagens 0.69.5 e 0.69.6.
 - Nenhum segredo de longa duração no repositório. Senhas `dev-*` são públicas de propósito e só valem em desenvolvimento.
 

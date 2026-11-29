@@ -6,7 +6,7 @@
 
 \- Monorepo privado do sistema do gabinete (ALERJ, legislatura 2027–2031).
 
-\- Fonte de verdade da arquitetura, cronograma e escopo: `03-onda-0-plataforma-gabinete.md` (versão 28/11/2026).
+\- Fonte de verdade da arquitetura, cronograma e escopo: `03-onda-0-plataforma-gabinete.md` (versão 28/11/2026, com o ajuste de 29/11/2026 sobre o IdP).
 
 \- Fonte de verdade do banco: `db/migrations/sql/` (`0001\_base.sql` e as migrations seguintes, aplicadas em ordem pelo Alembic).
 
@@ -20,7 +20,7 @@
 
 3\. \*\*Stack travada:\*\* Python 3.14 (`uv`, `ruff`, `mypy`, `pytest`), FastAPI, SQLAlchemy, Alembic, `psycopg`, `httpx2` nos testes, Procrastinate, TypeScript 5.9.3 (NÃO subir para TS 7), Node 26 LTS.
 
-4\. \*\*Identidade:\*\* IdP gerenciado via OIDC padrão (Entra ID Free sujeito ao spike de 01/12; Dex `v2.46.1` apenas em dev local). Sem Keycloak no caminho crítico.
+4\. \*\*Identidade:\*\* IdP gerenciado via OIDC padrão, conforme o ADR 0002 (`docs/adr/0002-idp-gerenciado-via-oidc.md`). Zitadel Cloud Free em homologação e pré-lançamento; migração planejada para o Google Workspace quando houver o domínio do mandato; Dex `v2.46.1` apenas em dev local. Papéis, áreas e autorização ficam no PostgreSQL, nunca em claim do IdP. Sem Keycloak no caminho crítico.
 
 5\. \*\*Supply Chain:\*\* Toda GitHub Action fixada por SHA completo e imagens Docker por digest. Nunca usar Trivy v0.69.4 ou imagens 0.69.5/0.69.6.
 

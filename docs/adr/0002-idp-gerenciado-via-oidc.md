@@ -113,8 +113,8 @@ contra o BFF foi o Zitadel.
   - **Domínio:** `GABINETE_OIDC_HD` igual ao domínio do mandato, para recusar contas Google de fora.
 - **Mix-up entre IdPs** (ASVS 10.2.2) continua não se aplicando: o BFF fala com um IdP por vez. Se um dia aceitar dois ao
   mesmo tempo, este ADR precisa ser revisto.
-- O plano (`plano/03-onda-0-plataforma-gabinete.md`) e o CLAUDE.md ainda citam o Entra ID Free sujeito ao spike de
-  01/12. A atualização deles fica com o dono do plano.
+- O plano (`plano/03-onda-0-plataforma-gabinete.md`, ajuste de 29/11) e o CLAUDE.md já refletem esta decisão. A
+  análise do Entra de 28/11 fica no plano como histórico.
 
 ## Evidência
 

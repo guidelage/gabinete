@@ -19,6 +19,7 @@ from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.auth.csrf import guarda_csrf
 from gabinete_api.auth.oidc import ClienteOIDC
 from gabinete_api.config import Settings, get_settings
+from gabinete_api.mesa import rotas as mesa_rotas
 
 log = logging.getLogger("gabinete_api")
 
@@ -98,6 +99,8 @@ def criar_app(settings: Settings | None = None, transporte_oidc: httpx2.BaseTran
         if linha is None:  # sessão válida de usuário que a RLS não devolve: falha fechado
             raise HTTPException(status_code=404, detail="não encontrado")
         return {"id": linha[0], "nome": linha[1], "areas": list(linha[2]), "papeis": list(linha[3])}
+
+    app.include_router(mesa_rotas.router)
 
     if cfg.oidc_habilitado:
         # Sem seguir redirect: discovery, token e JWKS respondem direto; um redirect do IdP é tratado como falha.

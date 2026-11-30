@@ -131,6 +131,7 @@ para os papéis da aplicação. O CI não cria esse banco.
 | Senhas `dev-*` em `infra/db/init/01-roles.sql` e `db/tests/conftest.py` | **Públicas de propósito**, só para dev | Nunca reutilizar. Em staging e produção, os papéis vêm do Terraform com senha no Key Vault |
 | Segredo do cliente e senhas em `infra/dex/config.dev.yaml` | Públicos de propósito, só para dev | Dex preso em `127.0.0.1`; não é o IdP de staging nem de produção |
 | `db/seeds/0001_sintetico.sql` | Interno (fictício) | Domínio `@exemplo.invalid`; o script recusa rodar fora de `GABINETE_ENVIRONMENT=dev` |
+| Preferência de tema no navegador (`localStorage`, chave `gabinete.tema`) | Público | Só `claro`, `escuro` ou `sistema`; nenhum dado de pessoa. É o único armazenamento do `apps/web` (regra do Semgrep `gabinete-storage-so-tema`); o logout apaga (`Clear-Site-Data`) |
 | Logs da API (stdout) | Interno | Não podem carregar Restrito nem Segredo; a URL do banco é `SecretStr` (teste `test_senha_do_banco_nao_aparece_na_representacao_da_config`) |
 | Artefatos do CI (SBOM e SARIF) | Interno | Repositório privado; ficam 30 dias |
 

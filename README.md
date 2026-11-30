@@ -24,7 +24,11 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
 apps/api/         FastAPI (BFF): /healthz, /readyz, /me (sessão sob RLS), login e logout OIDC (/auth/*), API de cards da Mesa (/mesa/*), cabeçalhos de segurança e guarda de CSRF
   src/gabinete_api/auth/          sessao.py (sessão e cookie __Host-), contexto.py (único ponto de app.usuario_id e eventos de segurança), csrf.py, oidc.py (cliente OIDC agnóstico ao IdP), rotas.py (/auth/login, /auth/callback, /auth/logout); log_acesso.py (log de acesso do uvicorn sem query string)
   src/gabinete_api/mesa/          esquemas.py (entrada com extra="forbid"; PATCH sem status), rotas.py (/mesa/areas, /mesa/cards, /mesa/minha-fila, /mesa/cards/{id}, PATCH e /mover)
-apps/web/         tela (React 19 + Vite 8 + TypeScript 5.9.3 estrito), servida pelo BFF na mesma origem: hoje só "Quem sou eu" (GET /me)
+apps/web/         tela (React 19 + Vite 8 + TypeScript 5.9.3 estrito + Tailwind 4), servida pelo BFF na mesma origem: hoje a entrada e "Quem sou eu" (GET /me), com tema claro/escuro
+  src/components/ui/              primitivas no padrão shadcn/ui com os tokens da identidade (Button, Badge, Card, Input, Label, Separator, ThemeToggle, Shell)
+  public/assets/tema-inicial.js   aplica o tema antes do primeiro desenho (arquivo da mesma origem, sem script inline)
+docs/design/      IDENTIDADE.md (tokens, contraste, tipografia, tema), COMPONENTES.md (primitivas e teclado), REFERENCIAS.md (curadoria)
+.claude/skills/   mandato-ui: regras de interface para quem mexe no apps/web
 docs/adr/         decisões de arquitetura (uma por arquivo): 0001 GIP, 0002 IdP (Zitadel Cloud Free, migração para Google Workspace), 0003 RLS e papéis, 0004 auditoria
 docs/dados/       classificacao.md: os 4 níveis e o mapa de cada esquema e tabela
 docs/seguranca/   ameacas-stride.md: modelo de ameaças da plataforma base, com evidência e pendências
@@ -113,6 +117,13 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - PR #3: `ruff` e `mypy --strict` limpos também em `db/` (testes, seeds e migrations), e os 63 testes de banco e os 9 da API verdes depois das correções.
 - Migration 0002 (achado A1): os 65 testes de banco verdes num PostgreSQL 18.7 novo e o upgrade 0001 → 0002 num banco que já estava na 0001, com seed e eventos. A cadeia continua íntegra, o ACL e o `SECURITY DEFINER` da função se mantêm e a tentativa de evento sem autor passa a ser recusada.
 - Migration 0003 (achados A5 e A6): os 110 testes de banco verdes num PostgreSQL 18.7 novo (20 formatos de telefone e 6 casos de chave ou número aninhado recusados sem ecoar o dado; 18 detalhes legítimos aceitos) e o upgrade 0001 → 0002 → 0003 em dois bancos existentes, um deles já com um telefone gravado antes da correção. A cadeia fecha em todas as etapas; a constraint fica validada no banco limpo e `NOT VALID` no outro, como previsto; o número recusado não aparece no log do Postgres.
+- PR #22, fundação de interface e tema claro/escuro:
+  - **Dependências novas** (todas com 7 dias ou mais em 29/11/2026, versão exata): `tailwindcss` e `@tailwindcss/vite` 4.3.5, `@fontsource-variable/manrope` 5.3.0, `lucide-react` 1.77.0, `class-variance-authority` 0.7.1, `clsx` 2.1.1, `tailwind-merge` 3.7.1; só para teste, `happy-dom` 21.0.4 e `@types/node` 26.6.6.
+  - **CSP:** a tela ganhou `font-src 'self'` (a fonte é auto-hospedada em `/assets`); continua sem `'unsafe-inline'`, sem `data:` e sem origem externa. O tema inicial é `/assets/tema-inicial.js`, arquivo da mesma origem, sem `defer`, antes do CSS.
+  - **Navegador, no compose local** (build de produção na imagem): nenhuma violação de CSP no console em entrada, login real no Dex com `chefia@exemplo.invalid`, "Quem sou eu", troca de tema e Sair; nenhum recurso de outra origem; nenhum atributo `style` nem `<style>` no DOM; a Manrope carregou só o subconjunto latino e tem `tnum` de verdade ("1111" e "0000" com a mesma largura).
+  - **Tema:** um botão de ícone no cabeçalho (Sol no escuro, Lua no claro) alterna e grava só `gabinete.tema`; sem escolha, segue o sistema; o reload volta com a escolha antes do primeiro desenho; o tema atravessa o login no IdP; o Sair apaga a escolha (`Clear-Site-Data`), e o reload volta "Sistema".
+  - **Contraste medido na tela** (cor computada de cada texto contra o fundo real): mínimo de 7,17:1 no claro e 8,19:1 no escuro, deslogado e logado.
+  - **Testes:** 34 novos do Vitest (55 no total): tokens e contraste do `estilo.css`, código sem `style`/`innerHTML`/cor direta/armazenamento fora do tema, `tema.ts` e o `tema-inicial.js` dando o mesmo resultado em todas as combinações, `ThemeToggle` (botão de ícone) e `useTema` com DOM de verdade (`happy-dom`), contrato de cada primitiva. Regra nova do Semgrep `gabinete-storage-so-tema`, com fixture no `seguranca.yml`.
 - PR #21, auditoria do vínculo com o IdP (migration 0008):
   - **Eventos:** `identidade.vincular`, `identidade.alterar` (nomes dos campos; de/para de usuário e emissor), `identidade.desvincular` e `identidade.truncar`, sempre por `auditoria.registrar()`.
   - **Quem rodou:** com usuário na transação, o evento é da pessoa (ator `usuario`); sem usuário (seed, migration, lote do `app_migrator`), é `servico` com o `papel_banco`. O gatilho é `SECURITY INVOKER` para isso, com `search_path` fixo e sem `EXECUTE` para nenhum papel de aplicação.
@@ -214,4 +225,6 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
   - A imagem `node:26.13.1-bookworm-slim` foi publicada em 24/11/2026: tinha 5 dias quando foi fixada, abaixo do cooldown de 7. Conferir o digest de novo (ou aceitar o primeiro PR do Dependabot) antes do portão.
   - Não existe atalho de dev para criar sessão pela tela: o único caminho é o login OIDC.
   - O SBOM do `apps/web` vem do `pnpm-lock.yaml`, não do bundle: diz o que foi usado no build, não o que ficou no JavaScript servido.
+  - Sem linter próprio de TypeScript/React (ESLint): hoje valem o `tsc` estrito, os testes de código do `identidade.test.ts` e o Semgrep `p/typescript` e `p/react`.
+  - Dialog, Popover, Select e afins (Radix ou outra) só entram validados no navegador contra a CSP: algumas dependências injetam `<style>`, que a `style-src 'self'` bloqueia.
 - Proteção da `main` com checks obrigatórios: o primeiro CI verde já saiu; falta configurar no GitHub. Atenção: com `paths-ignore`, um PR só de documentação não roda o `ci.yml`, então ele não pode ser check obrigatório sem ajuste. E "exigir revisão do `CODEOWNERS`" só faz sentido com um segundo revisor: com um só, trava os próprios PRs.

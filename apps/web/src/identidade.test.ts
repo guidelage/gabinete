@@ -1,0 +1,126 @@
+/// <reference types="node" />
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+// As regras de docs/design/IDENTIDADE.md, conferidas no código: tokens, contraste e o que a CSP não deixa.
+const SRC = new URL(".", import.meta.url).pathname;
+const css = readFileSync(new URL("./estilo.css", import.meta.url), "utf-8");
+
+function bloco(seletor: string): Record<string, string> {
+  const inicio = css.indexOf(`${seletor} {`);
+  expect(inicio, `bloco ${seletor} no estilo.css`).toBeGreaterThanOrEqual(0);
+  const corpo = css.slice(inicio, css.indexOf("}", inicio));
+  return Object.fromEntries([...corpo.matchAll(/(--[a-z-]+):\s*(#[0-9a-f]{6});/g)].map((m) => [m[1], m[2]]));
+}
+
+const claro = bloco(":root");
+const escuro = bloco(':root[data-tema="escuro"]');
+const escuroDoSistema = bloco(":root:not([data-tema])");
+
+function luminancia(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const v = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
+}
+
+function contraste(a: string, b: string): number {
+  const [x, y] = [luminancia(a), luminancia(b)].sort((p, q) => q - p);
+  return ((x ?? 0) + 0.05) / ((y ?? 0) + 0.05);
+}
+
+// [texto ou elemento, fundo, mínimo]: 4,5 para texto; 3 para borda de campo e anel de foco (WCAG 1.4.11).
+const PARES: [string, string, number][] = [
+  ["--texto", "--superficie", 4.5],
+  ["--texto", "--fundo", 4.5],
+  ["--texto-fraco", "--superficie", 4.5],
+  ["--texto-fraco", "--fundo", 4.5],
+  ["--sobre-primaria", "--primaria", 4.5],
+  ["--sobre-destaque", "--destaque", 4.5],
+  ["--sucesso", "--superficie", 4.5],
+  ["--perigo", "--superficie", 4.5],
+  ["--link", "--superficie", 4.5],
+  ["--link", "--fundo", 4.5],
+  ["--borda-campo", "--superficie", 3],
+  ["--foco", "--fundo", 3],
+  ["--foco", "--superficie", 3],
+];
+
+describe("tokens e contraste", () => {
+  it("os dois blocos do tema escuro são iguais (atributo e preferência do sistema)", () => {
+    expect(escuroDoSistema).toEqual(escuro);
+  });
+
+  it("claro e escuro definem os mesmos tokens", () => {
+    expect(Object.keys(escuro).sort()).toEqual(Object.keys(claro).sort());
+    expect(Object.keys(claro).length).toBeGreaterThanOrEqual(14);
+  });
+
+  for (const [nome, tokens] of [
+    ["claro", claro],
+    ["escuro", escuro],
+  ] as const) {
+    it(`contraste AA no tema ${nome}`, () => {
+      for (const [a, b, minimo] of PARES) {
+        const ca = tokens[a];
+        const cb = tokens[b];
+        expect(ca && cb, `${a} e ${b} definidos`).toBeTruthy();
+        expect(contraste(ca ?? "", cb ?? ""), `${a} sobre ${b} (${nome})`).toBeGreaterThanOrEqual(minimo);
+      }
+    });
+  }
+
+  it("amarelo sobre fundo claro reprova (por isso é proibido como texto)", () => {
+    expect(contraste(claro["--destaque"] ?? "", claro["--superficie"] ?? "")).toBeLessThan(3);
+  });
+});
+
+function arquivos(dir: string): string[] {
+  return readdirSync(dir).flatMap((nome) => {
+    const caminho = join(dir, nome);
+    if (statSync(caminho).isDirectory()) return arquivos(caminho);
+    return /\.(ts|tsx)$/.test(nome) && !/\.test\.tsx?$/.test(nome) ? [caminho] : [];
+  });
+}
+
+describe("código do apps/web", () => {
+  // Sem comentários: o que vale é o código (um comentário pode citar a regra que proíbe).
+  const semComentarios = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+  const fontes = arquivos(SRC).map((caminho) => ({
+    nome: relative(SRC, caminho),
+    texto: semComentarios(readFileSync(caminho, "utf-8")),
+  }));
+
+  it("acha os arquivos (o teste não pode passar vazio)", () => {
+    expect(fontes.map((f) => f.nome)).toEqual(expect.arrayContaining(["Tela.tsx", "tema.ts"]));
+  });
+
+  it("nenhum style inline, innerHTML ou eval (a CSP bloquearia, e é proibido)", () => {
+    for (const { nome, texto } of fontes) {
+      expect(texto, nome).not.toMatch(/\bstyle=\{|dangerouslySetInnerHTML|\.innerHTML\s*=|\beval\(|new Function\(/);
+    }
+  });
+
+  it("nenhuma cor direta em componente nem texto amarelo", () => {
+    for (const { nome, texto } of fontes) {
+      expect(texto, nome).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+      expect(texto, nome).not.toMatch(/\btext-destaque\b/);
+    }
+  });
+
+  it("armazenamento do navegador só no módulo do tema", () => {
+    for (const { nome, texto } of fontes) {
+      if (nome === "tema.ts" || nome === "useTema.ts") continue;
+      expect(texto, nome).not.toMatch(/localStorage|sessionStorage|indexedDB/);
+    }
+  });
+
+  it("nenhuma fonte ou recurso de fora", () => {
+    for (const texto of [css, ...fontes.map((f) => f.texto)]) {
+      expect(texto).not.toMatch(/https?:\/\/(fonts\.googleapis|fonts\.gstatic|cdn\.)/);
+    }
+  });
+});

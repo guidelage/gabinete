@@ -4,7 +4,9 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { avisoDoLogin, buscarUsuario, sair, type Estado } from "./api";
+import { Shell } from "./components/ui/shell";
 import { Tela } from "./Tela";
+import { useTema } from "./useTema";
 
 // O aviso do callback (?login=...) é lido uma vez e tirado da barra de endereço.
 const aviso = avisoDoLogin(window.location.search);
@@ -13,6 +15,7 @@ if (window.location.search) window.history.replaceState(null, "", "/");
 function App() {
   const [estado, setEstado] = useState<Estado>({ tipo: "carregando" });
   const [saindo, setSaindo] = useState(false);
+  const { efetivo, alternarTema } = useTema();
 
   async function aoSair() {
     setSaindo(true);
@@ -35,7 +38,12 @@ function App() {
       vivo = false;
     };
   }, []);
-  return <Tela estado={estado} aviso={aviso} aoSair={() => void aoSair()} saindo={saindo} />;
+
+  return (
+    <Shell temaEfetivo={efetivo} aoAlternarTema={alternarTema}>
+      <Tela estado={estado} aviso={aviso} aoSair={() => void aoSair()} saindo={saindo} />
+    </Shell>
+  );
 }
 
 const raiz = document.getElementById("raiz");

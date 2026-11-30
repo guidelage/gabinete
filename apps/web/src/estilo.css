@@ -1,100 +1,136 @@
-/* Alto contraste, fonte do sistema, nada externo (a CSP só permite arquivos da mesma origem). */
+/* Fundação visual do Mandato OS. Valores e regras em docs/design/IDENTIDADE.md.
+   Tudo sai daqui como arquivo da mesma origem: a CSP do BFF não aceita estilo inline nem fonte de fora. */
+@import "tailwindcss";
+@import "@fontsource-variable/manrope/wght.css";
+
+/* Tokens semânticos. Claro por padrão; escuro com data-tema="escuro" (posto antes do primeiro desenho por
+   /assets/tema-inicial.js) ou, sem atributo, quando o sistema prefere escuro. */
 :root {
-  --fundo: #ffffff;
-  --texto: #0b0b0b;
-  --fraco: #3d3d3d;
-  --borda: #0b0b0b;
-  --destaque: #0047ab;
-  color-scheme: light dark;
+  --fundo: #f5f7fa;
+  --superficie: #ffffff;
+  --texto: #0e1a2e;
+  --texto-fraco: #4a5872;
+  --borda: #d5dbe5;
+  --borda-campo: #7a879c;
+  --primaria: #0b2d6b;
+  --sobre-primaria: #ffffff;
+  --destaque: #ffd200;
+  --sobre-destaque: #0b2d6b;
+  --sucesso: #0a6a33;
+  --perigo: #b42318;
+  --link: #0b2d6b;
+  --foco: #0b2d6b;
+  color-scheme: light;
+}
+
+:root[data-tema="escuro"] {
+  --fundo: #081122;
+  --superficie: #0f1b33;
+  --texto: #f5f7fa;
+  --texto-fraco: #a9b4c6;
+  --borda: #26344f;
+  --borda-campo: #5e6f8c;
+  --primaria: #ffd200;
+  --sobre-primaria: #0b2d6b;
+  --destaque: #ffd200;
+  --sobre-destaque: #0b2d6b;
+  --sucesso: #1fa356;
+  --perigo: #f97066;
+  --link: #8db4ff;
+  --foco: #ffd200;
+  color-scheme: dark;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --fundo: #0b0b0b;
-    --texto: #f5f5f5;
-    --fraco: #c8c8c8;
-    --borda: #f5f5f5;
-    --destaque: #8ab4ff;
+  /* Mesmo bloco de cima (um teste confere que os dois são iguais). */
+  :root:not([data-tema]) {
+    --fundo: #081122;
+    --superficie: #0f1b33;
+    --texto: #f5f7fa;
+    --texto-fraco: #a9b4c6;
+    --borda: #26344f;
+    --borda-campo: #5e6f8c;
+    --primaria: #ffd200;
+    --sobre-primaria: #0b2d6b;
+    --destaque: #ffd200;
+    --sobre-destaque: #0b2d6b;
+    --sucesso: #1fa356;
+    --perigo: #f97066;
+    --link: #8db4ff;
+    --foco: #ffd200;
+    color-scheme: dark;
   }
 }
 
-* {
-  box-sizing: border-box;
+/* Os tokens viram classes do Tailwind (bg-superficie, text-texto, border-borda-campo...). Sem a paleta padrão do
+   Tailwind: componente que tentar usar bg-blue-500 não compila em cor nenhuma. */
+@theme inline {
+  --color-*: initial;
+  --color-fundo: var(--fundo);
+  --color-superficie: var(--superficie);
+  --color-texto: var(--texto);
+  --color-texto-fraco: var(--texto-fraco);
+  --color-borda: var(--borda);
+  --color-borda-campo: var(--borda-campo);
+  --color-primaria: var(--primaria);
+  --color-sobre-primaria: var(--sobre-primaria);
+  --color-destaque: var(--destaque);
+  --color-sobre-destaque: var(--sobre-destaque);
+  --color-sucesso: var(--sucesso);
+  --color-perigo: var(--perigo);
+  --color-link: var(--link);
+  --color-foco: var(--foco);
+  --color-transparent: transparent;
+
+  --font-sans: "Manrope Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --radius-campo: 4px;
+  --radius-painel: 6px;
+  --shadow-*: initial;
 }
 
-body {
-  margin: 0;
-  background: var(--fundo);
-  color: var(--texto);
-  font: 1.0625rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+@layer base {
+  html {
+    background: var(--fundo);
+  }
+
+  body {
+    margin: 0;
+    background: var(--fundo);
+    color: var(--texto);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a {
+    color: var(--link);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--foco);
+    outline-offset: 2px;
+  }
 }
 
-.pagina {
-  max-width: 40rem;
-  margin: 3rem auto;
-  padding: 0 1rem;
+/* Movimento: só transição curta de cor e borda, e nenhuma com movimento reduzido. */
+@utility transicao {
+  transition-property: color, background-color, border-color, opacity;
+  transition-duration: 130ms;
+  transition-timing-function: ease-out;
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
 }
 
-h1 {
-  margin: 0 0 1rem;
-  font-size: 1.75rem;
-}
-
-h2 {
-  margin: 0 0 0.25rem;
-  font-size: 1rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.nome {
-  font-size: 1.375rem;
+/* Etiqueta: caixa alta, 12px, peso 600, tracking. */
+@utility etiqueta {
+  font-size: 0.75rem;
+  line-height: 1rem;
   font-weight: 600;
-  margin: 0 0 1.5rem;
-}
-
-.bloco {
-  border-top: 2px solid var(--borda);
-  padding: 0.75rem 0;
-}
-
-.bloco ul {
-  margin: 0;
-  padding-left: 1.25rem;
-}
-
-.vazio,
-.nota {
-  color: var(--fraco);
-}
-
-.entrar,
-.sair {
-  display: inline-block;
-  font: inherit;
-  padding: 0.75rem 1.25rem;
-  border: 2px solid var(--borda);
-  background: var(--fundo);
-  color: var(--texto);
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.sair {
-  margin-top: 1rem;
-}
-
-.sair:disabled {
-  cursor: not-allowed;
-  opacity: 0.7;
-}
-
-.aviso {
-  border-left: 4px solid var(--destaque);
-  padding: 0.5rem 0.75rem;
-}
-
-:focus-visible {
-  outline: 3px solid var(--destaque);
-  outline-offset: 2px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }

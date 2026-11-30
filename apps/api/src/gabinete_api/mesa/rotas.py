@@ -163,10 +163,41 @@ def areas(ctx: Ctx) -> list[dict[str, Any]]:
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """SELECT a.id, a.codigo, a.nome,
+                      (app.tem_papel('chefia') OR app.tem_papel('deputado')
+                       OR a.id = ANY (app.minhas_areas())) AS ve_cards,
+                      a.id = ANY (app.minhas_areas()) AS membro,
                       app.pode_escrever_area(a.id) AS pode_escrever,
                       app.pode_concluir_area(a.id) AS pode_concluir,
                       app.coordena_area(a.id) AS coordena
                  FROM core.area a ORDER BY a.nome, a.id"""
+        )
+        return [_card(linha) for linha in cur.fetchall()]
+
+
+@router.get("/areas/{area_id}/membros")
+def membros_elegiveis(area_id: UUID, ctx: Ctx) -> list[dict[str, Any]]:
+    """Quem pode ser responsável por um card desta área: a MESMA regra do banco (mesa.pode_ser_responsavel, migration
+    0007), membro ativo da área ou chefia. Só id, nome e o papel na área: nada de e-mail.
+
+    Vê a lista quem pode atribuir (escreve na área) e o deputado. Área inexistente ou sem acesso: o mesmo 404.
+    """
+    linha = ctx.conn.execute(
+        """SELECT 1 FROM core.area a
+            WHERE a.id = %s AND (app.pode_escrever_area(a.id) OR app.tem_papel('deputado'))""",
+        (area_id,),
+    ).fetchone()
+    if linha is None:
+        _nao_encontrado()
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """SELECT u.id, u.nome,
+                      (SELECT m.papel_na_area FROM core.membro_area m
+                        WHERE m.usuario_id = u.id AND m.area_id = %(area)s AND m.ativo) AS papel_na_area,
+                      app.usuario_tem_papel(u.id, 'chefia') AS chefia
+                 FROM core.usuario u
+                WHERE mesa.pode_ser_responsavel(u.id, %(area)s)
+                ORDER BY u.nome, u.id""",
+            {"area": area_id},
         )
         return [_card(linha) for linha in cur.fetchall()]
 

@@ -1,0 +1,19 @@
+# Referências visuais
+
+Curadoria para decisões de interface. Uma referência serve para **um padrão** que resolve um problema real da Mesa;
+nunca para copiar marca, ilustração ou tela inteira. Toda adoção passa pela [IDENTIDADE.md](IDENTIDADE.md) e pela
+CSP estrita, que vencem qualquer referência.
+
+| Referência | O que adotar | O que ignorar |
+| --- | --- | --- |
+| [Refero Design](https://refero.design) (acervo de telas de produtos reais) | Ver como produtos de trabalho resolvem padrões que vamos precisar: lista densa, filtro, quadro por status, estado vazio, histórico | Tendência visual do momento; tela de marketing; qualquer coisa que dependa de animação ou imagem decorativa |
+| [Linear](https://linear.app) | Densidade de informação com calma visual; atalhos de teclado como cidadãos de primeira classe; hierarquia por peso e cor de texto, não por caixas | Gradientes, brilho e fundos escuros "de vitrine"; a dependência de animação para dar sensação de velocidade |
+| [GOV.UK Design System](https://design-system.service.gov.uk) | Formulário de serviço público: rótulo acima do campo, mensagem de erro ligada ao campo, linguagem simples, foco amarelo de alto contraste, um assunto por página | A identidade do governo britânico (tipografia, cores, coroa); o padrão de página única sem navegação, que não serve para ferramenta interna |
+| [Geist](https://vercel.com/geist/introduction) (sistema da Vercel) | Escala de cinzas e tokens semânticos com nomes claros; componentes enxutos; o cuidado com números tabulares | A marca da Vercel e o preto-e-branco como identidade; a fonte Geist (a nossa é Manrope, auto-hospedada) |
+
+## Como registrar uma referência nova
+
+1. Qual problema da tela ela resolve, em uma frase.
+2. O link da página exata (não só o site).
+3. O que adotar e o que ignorar, como na tabela acima.
+4. Se ela pedir algo que a CSP ou a identidade proíbem, registre só o "ignorar".

@@ -44,3 +44,26 @@ rules:
     pattern-either:
       - pattern-regex: (?i)\b(create|alter)\s+role\b[^;]*?\b(superuser|bypassrls)\b
       - pattern-regex: (?i)\b(create|alter)\s+role\s+"?app_(api|worker|intake|auditor)\b[^;]*?\bcreaterole\b
+
+  - id: gabinete-storage-so-tema
+    message: >-
+      Armazenamento do navegador fora do módulo do tema. O apps/web só guarda a preferência de tema (chave
+      gabinete.tema, em src/tema.ts, src/useTema.ts e public/assets/tema-inicial.js). Token, dado de usuário ou de
+      cidadão nunca vai para localStorage, sessionStorage ou IndexedDB (docs/design/IDENTIDADE.md, STRIDE T7).
+    severity: ERROR
+    languages: [javascript, typescript]
+    paths:
+      include: ["/apps/web/src/**", "/apps/web/public/**"]
+      exclude:
+        - "/apps/web/src/tema.ts"
+        - "/apps/web/src/useTema.ts"
+        - "/apps/web/public/assets/tema-inicial.js"
+        - "*.test.ts"
+        - "*.test.tsx"
+    pattern-either:
+      - pattern: localStorage
+      - pattern: $X.localStorage
+      - pattern: sessionStorage
+      - pattern: $X.sessionStorage
+      - pattern: indexedDB
+      - pattern: $X.indexedDB

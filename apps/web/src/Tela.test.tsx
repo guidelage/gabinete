@@ -3,10 +3,13 @@ import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import type { Estado } from "./api";
+import { Button } from "./components/ui/button";
 import { Tela } from "./Tela";
 
-// Acha o primeiro <button> na árvore devolvida pela Tela (sem DOM: o Vitest roda em node).
-function botao(no: ReactNode): ReactElement<{ onClick?: () => void; disabled?: boolean }> | null {
+// Acha o primeiro Button na árvore devolvida pela Tela (sem DOM: o Vitest roda em node). Procura nos filhos e nas
+// ações do Card, sem renderizar.
+type PropsBotao = { onClick?: () => void; disabled?: boolean };
+function botao(no: ReactNode): ReactElement<PropsBotao> | null {
   if (Array.isArray(no)) {
     for (const filho of no) {
       const achado = botao(filho as ReactNode);
@@ -14,9 +17,9 @@ function botao(no: ReactNode): ReactElement<{ onClick?: () => void; disabled?: b
     }
     return null;
   }
-  if (!isValidElement<{ children?: ReactNode }>(no)) return null;
-  if (no.type === "button") return no as ReactElement<{ onClick?: () => void; disabled?: boolean }>;
-  return botao(no.props.children);
+  if (!isValidElement<{ children?: ReactNode; acoes?: ReactNode }>(no)) return null;
+  if (no.type === Button) return no as ReactElement<PropsBotao>;
+  return botao(no.props.acoes) ?? botao(no.props.children);
 }
 
 const CHEFIA: Estado = {
@@ -33,21 +36,21 @@ describe("Tela", () => {
     );
     expect(html).toContain("Quem sou eu");
     expect(html).toContain("Chefia Teste");
-    expect(html).toContain("<li>Chefia</li>");
+    expect(html).toMatch(/<li><span[^>]*>Chefia<\/span><\/li>/);
   });
 
   it("autenticado sem papel global diz 'Nenhum'", () => {
     const html = renderToString(
       <Tela estado={{ tipo: "autenticado", usuario: { id: "u5", nome: "E", areas: ["atendimento"], papeis: [] } }} />,
     );
-    expect(html).toContain("<li>Atendimento</li>");
+    expect(html).toMatch(/<li><span[^>]*>Atendimento<\/span><\/li>/);
     expect(html).toContain("Nenhum");
   });
 
   it("sem sessão: Entrar é um link para /auth/login na mesma origem, e não há formulário de senha", () => {
     const html = renderToString(<Tela estado={{ tipo: "sem_sessao" }} />);
     expect(html).toContain("Não há sessão ativa.");
-    expect(html).toMatch(/<a class="entrar" href="\/auth\/login">Entrar com a conta do gabinete<\/a>/);
+    expect(html).toMatch(/<a class="[^"]*" href="\/auth\/login">(<svg[^>]*>.*?<\/svg>)?Entrar com a conta do gabinete<\/a>/);
     expect(html).not.toContain("<form");
     expect(html).not.toContain("<input");
     expect(html).not.toContain("Quem sou eu");
@@ -68,12 +71,12 @@ describe("Tela", () => {
     expect(b?.props.disabled).toBe(false);
     b?.props.onClick?.();
     expect(chamou).toBe(1);
-    expect(renderToString(<Tela estado={CHEFIA} aoSair={() => undefined} />)).toMatch(/<button[^>]*>Sair<\/button>/);
+    expect(renderToString(<Tela estado={CHEFIA} aoSair={() => undefined} />)).toMatch(/<button[^>]*>(<svg[^>]*>.*?<\/svg>)?Sair<\/button>/);
   });
 
   it("enquanto sai, o botão fica desligado e diz Saindo…", () => {
     const html = renderToString(<Tela estado={CHEFIA} aoSair={() => undefined} saindo />);
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>Saindo…<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>(<svg[^>]*>.*?<\/svg>)?Saindo…<\/button>/);
   });
 
   it("nada é renderizado com style inline (a CSP bloquearia)", () => {

@@ -83,7 +83,9 @@ jobs:
             > "$RUNNER_TEMP/semgrep-testes.json"
           obtido=$(jq -r '[.results[] | (.check_id | split(".") | last) + " " + .path] | sort | join("\n")' \
             "$RUNNER_TEMP/semgrep-testes.json")
-          esperado="gabinete-usuario-id-so-no-contexto apps/api/src/gabinete_api/rotas/forjar.py"
+          esperado=$(printf '%s\n%s' \
+            "gabinete-storage-so-tema apps/web/src/guarda_token.ts" \
+            "gabinete-usuario-id-so-no-contexto apps/api/src/gabinete_api/rotas/forjar.py")
           echo "$obtido"
           if [ "$obtido" != "$esperado" ] || [ "$(jq '.errors | length' "$RUNNER_TEMP/semgrep-testes.json")" != 0 ]; then
             echo "::error::as regras próprias do Semgrep não deram o resultado esperado"

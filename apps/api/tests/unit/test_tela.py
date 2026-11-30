@@ -35,10 +35,13 @@ def test_raiz_serve_o_shell_com_csp_estrita(dist: Path) -> None:
     csp = r.headers["content-security-policy"]
     assert csp == CSP_TELA
     assert "'unsafe-inline'" not in csp and "'unsafe-eval'" not in csp
+    # Nenhuma diretiva aceita fonte de fora, data: ou curinga: tudo da mesma origem.
+    assert "http" not in csp and "data:" not in csp and "*" not in csp
     for diretiva in (
         "default-src 'none'",
         "script-src 'self'",
         "style-src 'self'",
+        "font-src 'self'",
         "connect-src 'self'",
         "frame-ancestors 'none'",
         "base-uri 'none'",

@@ -28,6 +28,8 @@
 
 7\. \*\*Jurídico/Legislativo:\*\* Não inventar artigos regimentais, prazos legais ou textos das 15 afirmações GIP. Art. 101 da CE-RJ está fora do sistema (ADI 4.700).
 
+8\. \*\*Interface (`apps/web`):\*\* toda tela ou componente obedece `docs/design/IDENTIDADE.md`, `docs/design/COMPONENTES.md` e a CSP estrita do BFF (sem script ou estilo inline, fonte só auto-hospedada, sem `'unsafe-inline'`). Use a skill `mandato-ui` (`.claude/skills/mandato-ui/SKILL.md`) antes de mexer na interface.
+
 
 
 \## Modo de Trabalho Comigo

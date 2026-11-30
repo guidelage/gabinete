@@ -587,10 +587,68 @@ def test_areas_dizem_o_que_a_pessoa_pode(cliente: TestClient) -> None:
         "id": None,
         "codigo": "atendimento",
         "nome": None,
+        "ve_cards": True,
+        "membro": True,
         "pode_escrever": True,
         "pode_concluir": False,
         "coordena": False,
     }
-    assert not por_codigo["fiscalizacao"]["pode_escrever"]
+    assert not por_codigo["fiscalizacao"]["pode_escrever"] and not por_codigo["fiscalizacao"]["ve_cards"]
+    chefia = cliente.get("/mesa/areas", headers=_h(CHEFIA)).json()
+    assert all(a["ve_cards"] for a in chefia)
+    assert [a["codigo"] for a in chefia if a["membro"]] == ["chefia"]
+    assert not any(a["ve_cards"] for a in cliente.get("/mesa/areas", headers=_h(AUDITOR)).json())
     coord = {a["codigo"]: a for a in cliente.get("/mesa/areas", headers=_h(COORD_ATEND)).json()}
     assert coord["atendimento"]["coordena"] is True and coord["atendimento"]["pode_concluir"] is True
+
+
+# --- membros elegíveis (responsável) --------------------------------------------------------------------------------
+@pytest.mark.parametrize("area", ["atendimento", "fiscalizacao", "chefia"])
+@pytest.mark.parametrize("perfil", list(PERFIS))
+def test_matriz_http_membros(cliente: TestClient, perfil: str, area: str) -> None:
+    """Vê a lista quem pode atribuir (escreve na área) e o deputado; o resto recebe o mesmo 404 de área inexistente."""
+    p = PERFIS[perfil]
+    r = cliente.get(f"/mesa/areas/{_area(area)}/membros", headers=_h(p.id))
+    permitido = escreve(p, area) or "deputado" in p.papeis
+    assert r.status_code == (200 if permitido else 404)
+    if not permitido:
+        assert r.json() == {"detail": "não encontrado"}
+
+
+def test_membros_de_area_inexistente_e_404_igual(cliente: TestClient) -> None:
+    r = cliente.get(f"/mesa/areas/{uuid.uuid4()}/membros", headers=_h(CHEFIA))
+    assert (r.status_code, r.json()) == (404, {"detail": "não encontrado"})
+
+
+def test_membros_seguem_a_regra_do_responsavel_e_nao_expoem_email(cliente: TestClient) -> None:
+    ativa = _pessoa_nova("atendimento", "estagiario")
+    desativada = _pessoa_nova("atendimento", "assessor")
+    vinculo_inativo = _pessoa_nova("atendimento", "assessor")
+    with _su() as su:
+        su.execute("UPDATE core.usuario SET ativo = false, desativado_em = now() WHERE id = %s", (desativada,))
+        su.execute("UPDATE core.membro_area SET ativo = false WHERE usuario_id = %s", (vinculo_inativo,))
+    r = cliente.get(f"/mesa/areas/{_area('atendimento')}/membros", headers=_h(COORD_ATEND))
+    assert r.status_code == 200
+    membros = {m["id"]: m for m in r.json()}
+    assert {str(COORD_ATEND), str(ESTAGIARIA), str(CHEFIA), str(ativa)} <= set(membros)
+    for fora in (ASSESSOR_FISC, AUDITOR, ADMIN_ID, DEPUTADO, desativada, vinculo_inativo):
+        assert str(fora) not in membros
+    assert membros[str(COORD_ATEND)]["papel_na_area"] == "coordenador"
+    assert membros[str(CHEFIA)]["chefia"] is True and membros[str(CHEFIA)]["papel_na_area"] is None
+    assert all(set(m) == {"id", "nome", "papel_na_area", "chefia"} for m in membros.values())
+    assert "@" not in r.text
+
+
+def test_quem_esta_na_lista_pode_ser_responsavel_e_quem_nao_esta_nao(cliente: TestClient) -> None:
+    """A lista e a regra do banco (gatilho da 0007) concordam: quem veio na lista pode ser responsável; quem ficou
+    fora, não."""
+    h = _h(COORD_ATEND)
+    membros = [m["id"] for m in cliente.get(f"/mesa/areas/{_area('atendimento')}/membros", headers=h).json()]
+    for alvo in (str(COORD_ATEND), str(ESTAGIARIA), str(CHEFIA)):
+        assert alvo in membros
+        card = _card("atendimento", COORD_ATEND)
+        r = cliente.patch(f"/mesa/cards/{card}", json={"versao": 1, "responsavel_id": alvo}, headers=h)
+        assert r.status_code == 200, alvo
+    card = _card("atendimento", COORD_ATEND)
+    r = cliente.patch(f"/mesa/cards/{card}", json={"versao": 1, "responsavel_id": str(ASSESSOR_FISC)}, headers=h)
+    assert str(ASSESSOR_FISC) not in membros and r.json() == {"detail": "responsavel_fora_da_area"}

@@ -1,18 +1,25 @@
 import type { ReactNode } from "react";
 
+import { cn } from "../../lib/cn";
 import type { TemaEfetivo } from "../../tema";
 import { ThemeToggle } from "./theme-toggle";
+
+export interface ItemNavegacao {
+  rotulo: string;
+  href: string;
+  atual: boolean;
+}
 
 interface ShellProps {
   temaEfetivo: TemaEfetivo;
   aoAlternarTema: () => void;
-  /** Área à direita do cabeçalho (ex.: nome da pessoa e "Sair"). */
-  acoes?: ReactNode;
+  /** Links entre as telas (só com sessão). A página atual leva aria-current="page". */
+  navegacao?: ItemNavegacao[];
   children: ReactNode;
 }
 
 /** Casca do app: "pular para o conteúdo" como primeiro foco, cabeçalho institucional enxuto e o <main>. */
-export function Shell({ temaEfetivo, aoAlternarTema, acoes, children }: ShellProps) {
+export function Shell({ temaEfetivo, aoAlternarTema, navegacao, children }: ShellProps) {
   return (
     <div className="min-h-screen bg-fundo text-texto">
       <a
@@ -22,7 +29,7 @@ export function Shell({ temaEfetivo, aoAlternarTema, acoes, children }: ShellPro
         Pular para o conteúdo
       </a>
       <header className="border-b border-borda bg-superficie">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
             {/* Faixa da marca: amarelo com azul-marinho, nunca amarelo sobre claro. */}
             <span aria-hidden="true" className="h-6 w-1.5 rounded-campo bg-destaque" />
@@ -31,13 +38,32 @@ export function Shell({ temaEfetivo, aoAlternarTema, acoes, children }: ShellPro
               <p className="m-0 text-base font-bold leading-tight">Mandato OS</p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <ThemeToggle efetivo={temaEfetivo} aoAlternar={aoAlternarTema} />
-            {acoes}
-          </div>
+          {navegacao !== undefined && navegacao.length > 0 && (
+            <nav aria-label="Principal" className="order-last w-full sm:order-none sm:w-auto">
+              <ul className="m-0 flex list-none gap-1 p-0">
+                {navegacao.map((item) => (
+                  <li key={item.href}>
+                    <a
+                      href={item.href}
+                      aria-current={item.atual ? "page" : undefined}
+                      className={cn(
+                        "inline-flex h-9 items-center rounded-campo border px-3 text-sm font-semibold no-underline transicao",
+                        item.atual
+                          ? "border-borda-campo bg-fundo text-texto"
+                          : "border-transparent text-texto-fraco hover:text-texto",
+                      )}
+                    >
+                      {item.rotulo}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )}
+          <ThemeToggle efetivo={temaEfetivo} aoAlternar={aoAlternarTema} />
         </div>
       </header>
-      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-5xl px-4 py-8 outline-none">
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-7xl px-4 py-8 outline-none">
         {children}
       </main>
     </div>

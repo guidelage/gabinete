@@ -1,10 +1,14 @@
 import "./estilo.css";
 
-import { StrictMode, useEffect, useState } from "react";
+import { StrictMode, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { avisoDoLogin, buscarUsuario, sair, type Estado } from "./api";
-import { Shell } from "./components/ui/shell";
+import { Shell, type ItemNavegacao } from "./components/ui/shell";
+import { criarCliente } from "./mesa/api";
+import { MinhaFila } from "./mesa/MinhaFila";
+import { Quadro } from "./mesa/Quadro";
+import { useRota, type Rota } from "./rota";
 import { Tela } from "./Tela";
 import { useTema } from "./useTema";
 
@@ -12,10 +16,18 @@ import { useTema } from "./useTema";
 const aviso = avisoDoLogin(window.location.search);
 if (window.location.search) window.history.replaceState(null, "", "/");
 
+const PAGINAS: { rota: Rota; rotulo: string }[] = [
+  { rota: "mesa", rotulo: "Mesa" },
+  { rota: "fila", rotulo: "Minha fila" },
+  { rota: "eu", rotulo: "Quem sou eu" },
+];
+
 function App() {
   const [estado, setEstado] = useState<Estado>({ tipo: "carregando" });
   const [saindo, setSaindo] = useState(false);
   const { efetivo, alternarTema } = useTema();
+  const rota = useRota();
+  const cliente = useMemo(() => criarCliente(), []);
 
   async function aoSair() {
     setSaindo(true);
@@ -39,9 +51,18 @@ function App() {
     };
   }, []);
 
+  const autenticado = estado.tipo === "autenticado";
+  const navegacao: ItemNavegacao[] | undefined = autenticado
+    ? PAGINAS.map((p) => ({ rotulo: p.rotulo, href: `#/${p.rota}`, atual: p.rota === rota }))
+    : undefined;
+
+  let conteudo = <Tela estado={estado} aviso={aviso} aoSair={() => void aoSair()} saindo={saindo} />;
+  if (estado.tipo === "autenticado" && rota === "mesa") conteudo = <Quadro cliente={cliente} usuarioId={estado.usuario.id} />;
+  if (estado.tipo === "autenticado" && rota === "fila") conteudo = <MinhaFila cliente={cliente} usuarioId={estado.usuario.id} />;
+
   return (
-    <Shell temaEfetivo={efetivo} aoAlternarTema={alternarTema}>
-      <Tela estado={estado} aviso={aviso} aoSair={() => void aoSair()} saindo={saindo} />
+    <Shell temaEfetivo={efetivo} aoAlternarTema={alternarTema} {...(navegacao ? { navegacao } : {})}>
+      {conteudo}
     </Shell>
   );
 }

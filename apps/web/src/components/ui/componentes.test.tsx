@@ -82,6 +82,30 @@ describe("primitivas", () => {
     expect(html).toContain('aria-label="Alternar para tema escuro"');
   });
 
+  it("Shell: navegação só quando passada, com aria-current na página atual", () => {
+    const sem = renderToString(
+      <Shell temaEfetivo="claro" aoAlternarTema={() => undefined}>
+        x
+      </Shell>,
+    );
+    expect(sem).not.toContain("<nav");
+    const com = renderToString(
+      <Shell
+        temaEfetivo="claro"
+        aoAlternarTema={() => undefined}
+        navegacao={[
+          { rotulo: "Mesa", href: "#/mesa", atual: false },
+          { rotulo: "Minha fila", href: "#/fila", atual: true },
+        ]}
+      >
+        x
+      </Shell>,
+    );
+    expect(com).toContain('<nav aria-label="Principal"');
+    expect(com).toMatch(/<a href="#\/fila" aria-current="page"[^>]*>Minha fila<\/a>/);
+    expect(com).toMatch(/<a href="#\/mesa" class="[^"]*">Mesa<\/a>/);
+  });
+
   it("nenhuma primitiva gera style inline", () => {
     const tudo = renderToString(
       <Shell temaEfetivo="escuro" aoAlternarTema={() => undefined}>

@@ -1,0 +1,174 @@
+// Cliente das rotas /mesa do BFF (PR #20), na mesma origem. Quem vê e quem escreve decide o banco; aqui só há o
+// formato da entrada, a checagem do formato da resposta e o código de erro fixo que o BFF devolve.
+
+export const STATUS = ["backlog", "a_fazer", "em_andamento", "aguardando_terceiro", "em_revisao", "concluido", "cancelado"] as const;
+export type Status = (typeof STATUS)[number];
+export type Prioridade = "baixa" | "media" | "alta";
+export type Tamanho = "P" | "M" | "G";
+export type Confidencialidade = "interno" | "restrito";
+
+export interface Area {
+  id: string;
+  codigo: string;
+  nome: string;
+  ve_cards: boolean;
+  /** A pessoa é membro ativo da área (o quadro abre na primeira delas). */
+  membro: boolean;
+  pode_escrever: boolean;
+  pode_concluir: boolean;
+  coordena: boolean;
+}
+
+export interface Membro {
+  id: string;
+  nome: string;
+  papel_na_area: string | null;
+  chefia: boolean;
+}
+
+export interface Evento {
+  de: Status | null;
+  para: Status;
+  quem: string | null;
+  quando: string;
+  motivo: string | null;
+}
+
+export interface Card {
+  id: string;
+  titulo: string;
+  descricao: string;
+  area_id: string;
+  area_codigo: string;
+  responsavel_id: string | null;
+  origem: "iniciativa" | "demanda" | "rotina";
+  rotina_descricao: string | null;
+  status: Status;
+  prioridade: Prioridade;
+  tamanho: Tamanho;
+  prazo_interno: string | null;
+  confidencialidade: Confidencialidade;
+  versao: number;
+  criado_por: string;
+  criado_em: string;
+  cancelado_motivo: string | null;
+  historico?: Evento[];
+}
+
+export interface Pagina {
+  itens: Card[];
+  proximo_cursor: string | null;
+}
+
+/** Falha com o código fixo do BFF (ex.: "versao_desatualizada", "limite_wip"), ou um código local. */
+export interface Falha {
+  ok: false;
+  status: number; // 0 = sem resposta do servidor
+  codigo: string;
+}
+export type Resultado<T> = { ok: true; dados: T } | Falha;
+
+type Buscar = typeof fetch;
+
+// --- formato da resposta ----------------------------------------------------------------------------------------
+const ehObjeto = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+const ehTexto = (v: unknown): v is string => typeof v === "string";
+const ehTextoOuNulo = (v: unknown): v is string | null => v === null || typeof v === "string";
+const ehStatus = (v: unknown): v is Status => typeof v === "string" && (STATUS as readonly string[]).includes(v);
+
+export function ehArea(v: unknown): v is Area {
+  return (
+    ehObjeto(v) &&
+    ehTexto(v.id) &&
+    ehTexto(v.codigo) &&
+    ehTexto(v.nome) &&
+    [v.ve_cards, v.membro, v.pode_escrever, v.pode_concluir, v.coordena].every((b) => typeof b === "boolean")
+  );
+}
+
+export function ehMembro(v: unknown): v is Membro {
+  return ehObjeto(v) && ehTexto(v.id) && ehTexto(v.nome) && ehTextoOuNulo(v.papel_na_area) && typeof v.chefia === "boolean";
+}
+
+export function ehCard(v: unknown): v is Card {
+  return (
+    ehObjeto(v) &&
+    ehTexto(v.id) &&
+    ehTexto(v.titulo) &&
+    ehTexto(v.area_id) &&
+    ehTextoOuNulo(v.responsavel_id) &&
+    ehStatus(v.status) &&
+    typeof v.versao === "number" &&
+    (v.historico === undefined || Array.isArray(v.historico))
+  );
+}
+
+function ehPagina(v: unknown): v is Pagina {
+  return ehObjeto(v) && Array.isArray(v.itens) && v.itens.every(ehCard) && ehTextoOuNulo(v.proximo_cursor);
+}
+
+// --- transporte ---------------------------------------------------------------------------------------------------
+function codigoDoErro(status: number, corpo: unknown): string {
+  if (ehObjeto(corpo) && ehTexto(corpo.detail)) {
+    // O BFF devolve códigos fixos em minúsculas com "_"; um texto livre (ex.: "não encontrado") vira o genérico.
+    if (/^[a-z_]+$/.test(corpo.detail)) return corpo.detail;
+  }
+  if (status === 422) return "dados_invalidos"; // validação do esquema (lista de campos), sem repetir o que veio
+  return `http_${status}`;
+}
+
+async function pedir<T>(
+  buscar: Buscar,
+  caminho: string,
+  ehValido: (v: unknown) => v is T,
+  init: { metodo?: "GET" | "POST" | "PATCH"; corpo?: unknown } = {},
+): Promise<Resultado<T>> {
+  try {
+    const r = await buscar(caminho, {
+      method: init.metodo ?? "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers:
+        init.corpo === undefined
+          ? { Accept: "application/json" }
+          : { Accept: "application/json", "Content-Type": "application/json" },
+      ...(init.corpo === undefined ? {} : { body: JSON.stringify(init.corpo) }),
+    });
+    const corpo: unknown = await r.json().catch(() => null);
+    if (!r.ok) return { ok: false, status: r.status, codigo: codigoDoErro(r.status, corpo) };
+    return ehValido(corpo) ? { ok: true, dados: corpo } : { ok: false, status: r.status, codigo: "resposta_invalida" };
+  } catch {
+    return { ok: false, status: 0, codigo: "sem_conexao" };
+  }
+}
+
+const listaDe =
+  <T,>(eh: (v: unknown) => v is T) =>
+  (v: unknown): v is T[] =>
+    Array.isArray(v) && v.every(eh);
+
+const seg = encodeURIComponent;
+
+export function criarCliente(buscar: Buscar = fetch) {
+  return {
+    areas: () => pedir(buscar, "/mesa/areas", listaDe(ehArea)),
+    membros: (areaId: string) => pedir(buscar, `/mesa/areas/${seg(areaId)}/membros`, listaDe(ehMembro)),
+    cards: (filtro: { areaId: string; status: Status; limite?: number; cursor?: string | null }) => {
+      const q = new URLSearchParams({ area_id: filtro.areaId, status: filtro.status, limite: String(filtro.limite ?? 20) });
+      if (filtro.cursor) q.set("cursor", filtro.cursor);
+      return pedir(buscar, `/mesa/cards?${q.toString()}`, ehPagina);
+    },
+    minhaFila: (cursor?: string | null) =>
+      pedir(buscar, `/mesa/minha-fila?${new URLSearchParams(cursor ? { limite: "50", cursor } : { limite: "50" }).toString()}`, ehPagina),
+    card: (id: string) => pedir(buscar, `/mesa/cards/${seg(id)}`, ehCard),
+    criar: (dados: Record<string, unknown>) => pedir(buscar, "/mesa/cards", ehCard, { metodo: "POST", corpo: dados }),
+    editar: (id: string, dados: Record<string, unknown>) =>
+      pedir(buscar, `/mesa/cards/${seg(id)}`, ehCard, { metodo: "PATCH", corpo: dados }),
+    mover: (
+      id: string,
+      mov: { para: Status; versao: number; motivo?: string; cancelado_motivo?: string; excecao_wip?: boolean },
+    ) => pedir(buscar, `/mesa/cards/${seg(id)}/mover`, ehCard, { metodo: "POST", corpo: mov }),
+  };
+}
+
+export type ClienteMesa = ReturnType<typeof criarCliente>;

@@ -1,0 +1,127 @@
+// Apoio dos testes das telas da Mesa (só importado por *.test.tsx): DOM do happy-dom, raiz React e cliente falso.
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { vi } from "vitest";
+
+import type { Area, Card, ClienteMesa, Falha, Membro, Pagina, Resultado, Status } from "./api";
+
+declare global {
+  // Avisa o React 19 de que act() roda num ambiente de teste.
+  var IS_REACT_ACT_ENVIRONMENT: boolean;
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+export const EU = "00000000-0000-4000-8000-000000000003";
+export const ESTAGIARIA = "00000000-0000-4000-8000-000000000005";
+export const CHEFIA = "00000000-0000-4000-8000-000000000002";
+export const AREA_ATEND = "a0000000-0000-4000-8000-000000000001";
+export const AREA_FISC = "a0000000-0000-4000-8000-000000000002";
+
+export function area(parcial: Partial<Area> & Pick<Area, "id" | "codigo" | "nome">): Area {
+  return { ve_cards: true, membro: false, pode_escrever: true, pode_concluir: true, coordena: false, ...parcial };
+}
+
+let n = 0;
+export function card(parcial: Partial<Card> = {}): Card {
+  n += 1;
+  return {
+    id: `c0000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+    titulo: `Card ${n}`,
+    descricao: "",
+    area_id: AREA_ATEND,
+    area_codigo: "atendimento",
+    responsavel_id: null,
+    origem: "rotina",
+    rotina_descricao: "r",
+    status: "a_fazer",
+    prioridade: "media",
+    tamanho: "M",
+    prazo_interno: null,
+    confidencialidade: "interno",
+    versao: 1,
+    criado_por: EU,
+    criado_em: `2026-11-29T10:00:${String(n % 60).padStart(2, "0")}+00:00`,
+    cancelado_motivo: null,
+    ...parcial,
+  };
+}
+
+export const MEMBROS: Membro[] = [
+  { id: CHEFIA, nome: "Chefia Teste", papel_na_area: null, chefia: true },
+  { id: EU, nome: "Coordenadora Atend.", papel_na_area: "coordenador", chefia: false },
+  { id: ESTAGIARIA, nome: "Estagiária Atend.", papel_na_area: "estagiario", chefia: false },
+];
+
+export const ok = <T,>(dados: T): Resultado<T> => ({ ok: true, dados });
+export const falha = (status: number, codigo: string): Falha => ({ ok: false, status, codigo });
+export const pagina = (itens: Card[], proximo_cursor: string | null = null): Resultado<Pagina> =>
+  ok({ itens, proximo_cursor });
+
+/** Cliente falso: cada método é um vi.fn com resposta padrão vazia; o teste troca o que precisar. */
+export function clienteFalso(sobrescrever: Partial<Record<keyof ClienteMesa, unknown>> = {}) {
+  const base = {
+    areas: vi.fn(async () => ok<Area[]>([])),
+    membros: vi.fn(async () => ok<Membro[]>(MEMBROS)),
+    cards: vi.fn(async (_f: { areaId: string; status: Status; cursor?: string | null }) => pagina([])),
+    minhaFila: vi.fn(async (_c?: string | null) => pagina([])),
+    card: vi.fn(async (_id: string): Promise<Resultado<Card>> => falha(404, "http_404")),
+    criar: vi.fn(async (_d: Record<string, unknown>): Promise<Resultado<Card>> => ok(card())),
+    editar: vi.fn(async (_id: string, _d: Record<string, unknown>): Promise<Resultado<Card>> => ok(card())),
+    mover: vi.fn(async (_id: string, _m: Record<string, unknown>): Promise<Resultado<Card>> => ok(card())),
+  };
+  // Cada substituto também vira vi.fn, para o teste poder conferir com quem foi chamado.
+  const trocados = Object.fromEntries(
+    Object.entries(sobrescrever).map(([k, f]) => [k, vi.fn(f as (...a: unknown[]) => unknown)]),
+  );
+  return Object.assign(base, trocados) as typeof base;
+}
+
+export type ClienteFalso = ReturnType<typeof clienteFalso>;
+
+export function montar(): { render: (no: ReactNode) => Promise<void>; caixa: HTMLDivElement; desmontar: () => void } {
+  const caixa = document.createElement("div");
+  document.body.append(caixa);
+  const raiz: Root = createRoot(caixa);
+  return {
+    caixa,
+    render: async (no) => {
+      await act(async () => raiz.render(no));
+      await esperar();
+    },
+    desmontar: () => {
+      act(() => raiz.unmount());
+      caixa.remove();
+    },
+  };
+}
+
+/** Deixa as promessas pendentes (respostas do cliente falso) assentarem dentro do act. */
+export async function esperar(): Promise<void> {
+  for (let i = 0; i < 5; i += 1) await act(async () => await Promise.resolve());
+}
+
+export async function clicar(el: Element | null | undefined): Promise<void> {
+  if (!(el instanceof HTMLElement)) throw new Error("elemento para clicar não existe");
+  await act(async () => el.click());
+  await esperar();
+}
+
+export async function digitar(el: Element | null | undefined, valor: string): Promise<void> {
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)) {
+    throw new Error("campo não existe");
+  }
+  const proto = Object.getPrototypeOf(el) as object;
+  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+  await act(async () => {
+    setter?.call(el, valor); // o setter nativo, para o React enxergar a mudança
+    el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  });
+  await esperar();
+}
+
+/** O botão com este texto exato (ou nome acessível), dentro de `raiz`. */
+export function botao(raiz: ParentNode, texto: string): HTMLButtonElement | undefined {
+  return [...raiz.querySelectorAll("button")].find(
+    (b) => b.textContent?.trim() === texto || b.getAttribute("aria-label") === texto,
+  );
+}

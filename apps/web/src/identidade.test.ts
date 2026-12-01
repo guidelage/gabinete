@@ -47,6 +47,23 @@ const PARES: [string, string, number][] = [
   ["--borda-campo", "--superficie", 3],
   ["--foco", "--fundo", 3],
   ["--foco", "--superficie", 3],
+  // Camadas da Mesa (PR #24): texto legível no canvas, no trilho e no cartão.
+  ["--texto", "--canvas", 4.5],
+  ["--texto-fraco", "--canvas", 4.5],
+  ["--texto", "--trilho", 4.5],
+  ["--texto-fraco", "--trilho", 4.5],
+  ["--texto", "--cartao", 4.5],
+  ["--texto-fraco", "--cartao", 4.5],
+  ["--link", "--cartao", 4.5],
+  ["--sucesso", "--cartao", 4.5],
+  ["--perigo", "--cartao", 4.5],
+  ["--foco", "--canvas", 3],
+  ["--foco", "--cartao", 3],
+  // Pílulas de prioridade e prazo: sempre o par fundo + texto.
+  ["--sobre-urgente", "--urgente", 4.5],
+  ["--sobre-prioridade-media", "--prioridade-media", 4.5],
+  ["--perigo", "--perigo-suave", 4.5],
+  ["--sucesso", "--sucesso-suave", 4.5],
 ];
 
 describe("tokens e contraste", () => {

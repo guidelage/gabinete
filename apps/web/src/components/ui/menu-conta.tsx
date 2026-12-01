@@ -1,0 +1,93 @@
+import { LogOut, UserRound } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+
+import { Avatar } from "./avatar";
+import { Badge } from "./badge";
+import { Button } from "./button";
+
+interface MenuContaProps {
+  nome: string;
+  areas: string[];
+  papeis: string[];
+  aoSair: () => void;
+  saindo: boolean;
+}
+
+/**
+ * Botão de avatar no cabeçalho que abre um painel com a conta (padrão "disclosure": botão com aria-expanded e
+ * aria-controls). O painel é posicionado por classes, relativo ao botão, sem style= inline. Esc ou clique fora fecham
+ * e devolvem o foco ao botão. Dentro: nome, áreas, papéis, o link para "Quem sou eu" e o único "Sair" da tela.
+ */
+export function MenuConta({ nome, areas, papeis, aoSair, saindo }: MenuContaProps) {
+  const [aberto, setAberto] = useState(false);
+  const id = useId();
+  const caixa = useRef<HTMLDivElement>(null);
+  const botao = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!aberto) return;
+    const fechar = (devolverFoco: boolean) => {
+      setAberto(false);
+      if (devolverFoco) botao.current?.focus();
+    };
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (e.key === "Escape") fechar(true);
+    };
+    const aoClicar = (e: MouseEvent) => {
+      if (caixa.current && e.target instanceof Node && !caixa.current.contains(e.target)) fechar(false);
+    };
+    document.addEventListener("keydown", aoTeclar);
+    document.addEventListener("mousedown", aoClicar);
+    return () => {
+      document.removeEventListener("keydown", aoTeclar);
+      document.removeEventListener("mousedown", aoClicar);
+    };
+  }, [aberto]);
+
+  return (
+    <div ref={caixa} className="relative">
+      <button
+        ref={botao}
+        type="button"
+        aria-expanded={aberto}
+        aria-controls={`${id}-painel`}
+        aria-label={`Conta de ${nome}`}
+        title={nome}
+        onClick={() => setAberto((v) => !v)}
+        className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full border border-transparent transicao hover:border-borda-campo"
+      >
+        <Avatar nome={nome} tamanho="medio" decorativo />
+      </button>
+      {aberto && (
+        <div
+          id={`${id}-painel`}
+          className="absolute top-full right-0 z-20 mt-2 w-72 rounded-painel border border-borda-cartao bg-superficie p-4 text-texto shadow-cartao-alta"
+        >
+          <div className="mb-3 flex items-center gap-3">
+            <Avatar nome={nome} tamanho="medio" decorativo />
+            <p className="m-0 font-semibold leading-tight">{nome}</p>
+          </div>
+          <p className="etiqueta m-0 mb-1 text-texto-fraco">Áreas</p>
+          <p className="m-0 mb-3 flex flex-wrap gap-1.5">
+            {areas.length ? areas.map((a) => <Badge key={a}>{a}</Badge>) : <span className="text-sm text-texto-fraco">Nenhuma</span>}
+          </p>
+          <p className="etiqueta m-0 mb-1 text-texto-fraco">Papéis</p>
+          <p className="m-0 mb-4 flex flex-wrap gap-1.5">
+            {papeis.length ? papeis.map((p) => <Badge key={p}>{p}</Badge>) : <span className="text-sm text-texto-fraco">Nenhum</span>}
+          </p>
+          <div className="flex items-center justify-between gap-2 border-t border-borda pt-3">
+            <a href="#/eu" className="inline-flex items-center gap-1.5 text-sm" onClick={() => setAberto(false)}>
+              <UserRound aria-hidden="true" focusable="false" size={14} />
+              Quem sou eu
+            </a>
+            {/* POST /auth/logout na mesma origem (guarda de CSRF); o BFF revoga a sessão e limpa o navegador. */}
+            <Button variante="secundaria" tamanho="compacto" onClick={aoSair} disabled={saindo}>
+              <LogOut aria-hidden="true" focusable="false" size={16} />
+              {saindo ? "Saindo…" : "Sair"}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,51 +1,112 @@
-import { CalendarClock, Lock, UserRound } from "lucide-react";
+import { AlignLeft, CalendarClock, ListChecks, Lock } from "lucide-react";
+import type { DragEvent } from "react";
 
-import { Badge } from "../components/ui/badge";
-import type { Card } from "./api";
-import { ROTULO_PRIORIDADE, ROTULO_STATUS, dataCurta } from "./regras";
+import { Avatar } from "../components/ui/avatar";
+import { cn } from "../lib/cn";
+import type { CardLista } from "./api";
+import {
+  CLASSE_PRAZO,
+  CLASSE_PRIORIDADE,
+  ROTULO_PRAZO,
+  ROTULO_PRIORIDADE,
+  ROTULO_STATUS,
+  dataCurta,
+  estadoDoPrazo,
+} from "./regras";
 
 interface ItemCardProps {
-  card: Card;
-  /** Nome do responsável, se a tela souber; senão aparece só que há alguém. */
+  card: CardLista;
+  /** Nome do responsável, se a tela souber (o avatar mostra as iniciais e o nome no title). */
   nomeResponsavel?: string | undefined;
   mostrarStatus?: boolean;
-  aoAbrir: (card: Card) => void;
+  aoAbrir: (card: CardLista) => void;
+  /** Arrastar e soltar: só quando a pessoa pode mover o card. O teclado usa os botões do detalhe. */
+  arrastavel?: boolean;
+  arrastando?: boolean;
+  aoComecarArrastar?: (card: CardLista, e: DragEvent<HTMLButtonElement>) => void;
+  aoTerminarArrastar?: () => void;
 }
 
-/** Resumo denso de um card. É um botão: Enter ou clique abre o detalhe. */
-export function ItemCard({ card, nomeResponsavel, mostrarStatus = false, aoAbrir }: ItemCardProps) {
-  const responsavel =
-    card.responsavel_id === null ? "Sem responsável" : (nomeResponsavel ?? "Responsável definido");
+const PILULA = "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums";
+
+/**
+ * Cartão do quadro: título, prioridade com peso de cor, e um rodapé de micro-indicadores (prazo com cor semântica,
+ * checklist feitos/total, descrição, restrito) com o avatar do responsável. É um botão: Enter ou clique abrem o
+ * detalhe; arrastar move entre colunas (HTML5 nativo, só classes, nada de style=).
+ */
+export function ItemCard({
+  card,
+  nomeResponsavel,
+  mostrarStatus = false,
+  aoAbrir,
+  arrastavel = false,
+  arrastando = false,
+  aoComecarArrastar,
+  aoTerminarArrastar,
+}: ItemCardProps) {
+  const prazo = estadoDoPrazo(card);
+  const checklistCompleto = card.checklist_total > 0 && card.checklist_feitos === card.checklist_total;
+  const nome = card.responsavel_id === null ? null : (nomeResponsavel ?? "Responsável definido");
   return (
     <button
       type="button"
+      draggable={arrastavel}
+      onDragStart={arrastavel ? (e) => aoComecarArrastar?.(card, e) : undefined}
+      onDragEnd={arrastavel ? aoTerminarArrastar : undefined}
       onClick={() => aoAbrir(card)}
-      className="block w-full cursor-pointer rounded-painel border border-borda bg-superficie p-3 text-left text-texto transicao hover:border-borda-campo"
+      aria-roledescription={arrastavel ? "card arrastável" : undefined}
+      className={cn(
+        "group block w-full cursor-pointer rounded-painel border border-borda-cartao bg-cartao p-3 text-left text-texto",
+        "shadow-cartao transition-all duration-150 hover:-translate-y-px hover:border-borda-campo hover:shadow-cartao-alta",
+        "motion-reduce:transition-none motion-reduce:hover:translate-y-0",
+        arrastavel && "cursor-grab active:cursor-grabbing",
+        arrastando && "opacity-40",
+      )}
     >
-      <span className="block text-sm font-semibold leading-snug">{card.titulo}</span>
-      <span className="mt-2 flex flex-wrap items-center gap-1.5">
-        {mostrarStatus && <Badge>{ROTULO_STATUS[card.status]}</Badge>}
-        <Badge variante={card.prioridade === "alta" ? "destaque" : "neutro"}>
+      <span className="mb-2 flex flex-wrap items-center gap-1.5">
+        <span className={cn(PILULA, "etiqueta py-0", CLASSE_PRIORIDADE[card.prioridade])}>
           {ROTULO_PRIORIDADE[card.prioridade]}
-        </Badge>
-        {card.confidencialidade === "restrito" && (
-          <Badge>
-            <Lock aria-hidden="true" focusable="false" size={12} className="mr-1" />
-            Restrito
-          </Badge>
-        )}
-      </span>
-      <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-texto-fraco">
-        <span className="inline-flex items-center gap-1">
-          <UserRound aria-hidden="true" focusable="false" size={14} />
-          {responsavel}
         </span>
-        {card.prazo_interno !== null && (
-          <span className="inline-flex items-center gap-1 tabular-nums">
-            <CalendarClock aria-hidden="true" focusable="false" size={14} />
-            Prazo {dataCurta(card.prazo_interno)}
+        {mostrarStatus && (
+          <span className={cn(PILULA, "border-borda-cartao text-texto-fraco")}>{ROTULO_STATUS[card.status]}</span>
+        )}
+        {card.confidencialidade === "restrito" && (
+          <span className={cn(PILULA, "border-borda-cartao text-texto-fraco")}>
+            <Lock aria-hidden="true" focusable="false" size={11} />
+            Restrito
           </span>
         )}
+      </span>
+      <span className="block text-sm font-semibold leading-snug">{card.titulo}</span>
+      <span className="mt-3 flex items-center justify-between gap-2">
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {prazo !== null && (
+            <span className={cn(PILULA, CLASSE_PRAZO[prazo])}>
+              <CalendarClock aria-hidden="true" focusable="false" size={12} />
+              {dataCurta(card.prazo_interno)}
+              {ROTULO_PRAZO[prazo] && <span className="sr-only"> ({ROTULO_PRAZO[prazo]})</span>}
+            </span>
+          )}
+          {card.checklist_total > 0 && (
+            <span
+              className={cn(
+                PILULA,
+                checklistCompleto ? "border-sucesso bg-sucesso-suave text-sucesso" : "border-borda-cartao text-texto-fraco",
+              )}
+            >
+              <ListChecks aria-hidden="true" focusable="false" size={12} />
+              {card.checklist_feitos}/{card.checklist_total}
+              <span className="sr-only"> itens do checklist feitos</span>
+            </span>
+          )}
+          {card.tem_descricao && (
+            <span className="inline-flex items-center text-texto-fraco" title="Tem descrição">
+              <AlignLeft aria-hidden="true" focusable="false" size={14} />
+              <span className="sr-only">Tem descrição</span>
+            </span>
+          )}
+        </span>
+        <Avatar nome={nome} />
       </span>
     </button>
   );

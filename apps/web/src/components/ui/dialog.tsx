@@ -10,6 +10,16 @@ interface DialogProps {
   /** Linha curta acima do título (caixa alta). */
   sobretitulo?: ReactNode;
   children: ReactNode;
+  /** "largo" para conteúdo em duas colunas (detalhe do card). */
+  tamanho?: "normal" | "largo";
+  /**
+   * Rodapé fixo (ex.: "Salvar alterações"). Fica FORA da área que rola: nunca cobre o fim do conteúdo (a dica de
+   * confidencialidade, por exemplo). Um botão de envio aqui aponta para o formulário pelo atributo `form`.
+   */
+  rodape?: ReactNode;
+  /** false: o título continua nomeando o diálogo, mas só para o leitor de tela (a tela já tem um cabeçalho visível,
+   *  como o título editável do card). */
+  tituloVisivel?: boolean;
   className?: string;
 }
 
@@ -17,7 +27,17 @@ interface DialogProps {
  * <dialog> nativo em modo modal (showModal): o navegador prende o foco dentro, Esc fecha e o resto da página fica
  * inerte. Sem biblioteca e sem estilo inline: posição, tamanho e o fundo (::backdrop) saem de classes.
  */
-export function Dialog({ aberto, aoFechar, titulo, sobretitulo, children, className }: DialogProps) {
+export function Dialog({
+  aberto,
+  aoFechar,
+  titulo,
+  sobretitulo,
+  children,
+  tamanho = "normal",
+  rodape,
+  tituloVisivel = true,
+  className,
+}: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const idTitulo = useId();
 
@@ -48,15 +68,19 @@ export function Dialog({ aberto, aoFechar, titulo, sobretitulo, children, classN
         aoFechar();
       }}
       className={cn(
-        "m-auto max-h-[90vh] w-[min(42rem,calc(100vw-2rem))] overflow-auto rounded-painel border border-borda",
-        "bg-superficie p-0 text-texto backdrop:bg-fundo/80",
+        // Coluna flexível: cabeçalho e rodapé parados, só o miolo rola. abre-suave: surge em 150 ms (nada com
+        // movimento reduzido), por @keyframes no CSS, sem biblioteca nem style= inline.
+        "abre-suave m-auto max-h-[90vh] flex-col overflow-hidden rounded-painel border border-borda bg-superficie p-0 text-texto open:flex",
+        tamanho === "largo" ? "w-[min(72rem,calc(100vw-2rem))]" : "w-[min(42rem,calc(100vw-2rem))]",
+        // Véu escuro nos dois temas: no claro, separa o diálogo do quadro de trás (com --fundo, ele sumia).
+        "backdrop:bg-veu/60",
         className,
       )}
     >
-      <header className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-borda bg-superficie px-5 py-4">
+      <header className="flex shrink-0 items-start justify-between gap-4 border-b border-borda bg-superficie px-5 py-4">
         <div>
           {sobretitulo !== undefined && <p className="etiqueta m-0 text-texto-fraco">{sobretitulo}</p>}
-          <h2 id={idTitulo} className="m-0 text-lg font-semibold">
+          <h2 id={idTitulo} className={tituloVisivel ? "m-0 text-lg font-semibold" : "sr-only"}>
             {titulo}
           </h2>
         </div>
@@ -70,7 +94,12 @@ export function Dialog({ aberto, aoFechar, titulo, sobretitulo, children, classN
           <X aria-hidden="true" focusable="false" size={18} />
         </button>
       </header>
-      <div className="px-5 py-4">{children}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+      {rodape !== undefined && (
+        <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-borda bg-superficie px-5 py-3">
+          {rodape}
+        </footer>
+      )}
     </dialog>
   );
 }

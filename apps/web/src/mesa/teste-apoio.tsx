@@ -3,7 +3,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
 
-import type { Area, Card, ClienteMesa, Falha, Membro, Pagina, Resultado, Status } from "./api";
+import type { Area, Card, ClienteMesa, Falha, FiltrosQuadro, Membro, Pagina, Resultado, Resumo, Status } from "./api";
 
 declare global {
   // Avisa o React 19 de que act() roda num ambiente de teste.
@@ -42,7 +42,11 @@ export function card(parcial: Partial<Card> = {}): Card {
     criado_por: EU,
     criado_em: `2026-11-29T10:00:${String(n % 60).padStart(2, "0")}+00:00`,
     cancelado_motivo: null,
+    checklist: [],
     ...parcial,
+    checklist_total: parcial.checklist_total ?? parcial.checklist?.length ?? 0,
+    checklist_feitos: parcial.checklist_feitos ?? parcial.checklist?.filter((i) => i.feito).length ?? 0,
+    tem_descricao: parcial.tem_descricao ?? Boolean(parcial.descricao?.trim()),
   };
 }
 
@@ -62,7 +66,11 @@ export function clienteFalso(sobrescrever: Partial<Record<keyof ClienteMesa, unk
   const base = {
     areas: vi.fn(async () => ok<Area[]>([])),
     membros: vi.fn(async () => ok<Membro[]>(MEMBROS)),
-    cards: vi.fn(async (_f: { areaId: string; status: Status; cursor?: string | null }) => pagina([])),
+    cards: vi.fn(
+      async (_f: { areaId: string; status: Status; cursor?: string | null; filtros?: FiltrosQuadro }) => pagina([]),
+    ),
+    // Sem resumo por padrão: a coluna cai para a contagem do que carregou (com "+").
+    resumo: vi.fn(async (_area: string, _f?: FiltrosQuadro): Promise<Resultado<Resumo>> => falha(404, "http_404")),
     minhaFila: vi.fn(async (_c?: string | null) => pagina([])),
     card: vi.fn(async (_id: string): Promise<Resultado<Card>> => falha(404, "http_404")),
     criar: vi.fn(async (_d: Record<string, unknown>): Promise<Resultado<Card>> => ok(card())),

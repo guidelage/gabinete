@@ -1,4 +1,4 @@
-import type { Falha, Prioridade, Status, Tamanho } from "./api";
+import type { CardLista, Falha, Prioridade, Status, Tamanho } from "./api";
 
 export const ROTULO_STATUS: Record<Status, string> = {
   backlog: "Backlog",
@@ -10,14 +10,48 @@ export const ROTULO_STATUS: Record<Status, string> = {
   cancelado: "Cancelado",
 };
 
+export interface Coluna {
+  id: string;
+  titulo: string;
+  status: Status[];
+  /** Classe do filete e do ponto de estágio (token --estagio-*). Decorativo: o nome da coluna está escrito. */
+  estagio: string;
+  pontoEstagio: string;
+}
+
 /** As 6 colunas do quadro (o plano, "Status do card"): concluído e cancelado dividem a última. */
-export const COLUNAS: { id: string; titulo: string; status: Status[] }[] = [
-  { id: "backlog", titulo: "Backlog", status: ["backlog"] },
-  { id: "a_fazer", titulo: "A fazer", status: ["a_fazer"] },
-  { id: "em_andamento", titulo: "Em andamento", status: ["em_andamento"] },
-  { id: "aguardando_terceiro", titulo: "Aguardando terceiro", status: ["aguardando_terceiro"] },
-  { id: "em_revisao", titulo: "Em revisão", status: ["em_revisao"] },
-  { id: "encerrado", titulo: "Concluído ou cancelado", status: ["concluido", "cancelado"] },
+export const COLUNAS: Coluna[] = [
+  { id: "backlog", titulo: "Backlog", status: ["backlog"], estagio: "border-t-estagio-backlog", pontoEstagio: "bg-estagio-backlog" },
+  { id: "a_fazer", titulo: "A fazer", status: ["a_fazer"], estagio: "border-t-estagio-a-fazer", pontoEstagio: "bg-estagio-a-fazer" },
+  {
+    id: "em_andamento",
+    titulo: "Em andamento",
+    status: ["em_andamento"],
+    estagio: "border-t-estagio-andamento",
+    pontoEstagio: "bg-estagio-andamento",
+  },
+  {
+    id: "aguardando_terceiro",
+    titulo: "Aguardando terceiro",
+    status: ["aguardando_terceiro"],
+    estagio: "border-t-estagio-aguardando",
+    pontoEstagio: "bg-estagio-aguardando",
+  },
+  {
+    id: "em_revisao",
+    titulo: "Em revisão",
+    status: ["em_revisao"],
+    estagio: "border-t-estagio-revisao",
+    pontoEstagio: "bg-estagio-revisao",
+  },
+  // "Encerrados": cada card da coluna mostra o badge de concluído ou cancelado.
+  {
+    id: "encerrado",
+    titulo: "Encerrados",
+    status: ["concluido", "cancelado"],
+    estagio: "border-t-estagio-encerrado",
+    pontoEstagio: "bg-estagio-encerrado",
+  },
 ];
 
 /**
@@ -44,7 +78,64 @@ export const ROTULO_ACAO: Record<Status, string> = {
   cancelado: "Cancelar card",
 };
 
-export const ROTULO_PRIORIDADE: Record<Prioridade, string> = { baixa: "Baixa", media: "Média", alta: "Alta" };
+export const ROTULO_PRIORIDADE: Record<Prioridade, string> = {
+  baixa: "Baixa",
+  media: "Média",
+  alta: "Alta",
+  urgente: "Urgente",
+};
+
+/** Peso visual da prioridade (pares fundo + texto da IDENTIDADE). Baixa fica discreta de propósito. */
+export const CLASSE_PRIORIDADE: Record<Prioridade, string> = {
+  urgente: "border-urgente bg-urgente text-sobre-urgente",
+  alta: "border-destaque bg-destaque text-sobre-destaque",
+  media: "border-prioridade-media bg-prioridade-media text-sobre-prioridade-media",
+  baixa: "border-borda-cartao bg-transparent text-texto-fraco",
+};
+
+export type EstadoPrazo = "vencido" | "proximo" | "concluido" | "normal";
+
+/** "2027-03-01" -> dias desde hoje (local), negativo se já passou. */
+function diasAte(iso: string, hoje: Date): number {
+  const [a, m, d] = iso.slice(0, 10).split("-").map(Number);
+  const alvo = Date.UTC(a ?? 0, (m ?? 1) - 1, d ?? 1);
+  const base = Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  return Math.round((alvo - base) / 86_400_000);
+}
+
+/** Cor semântica do prazo: concluído verde; vencido vermelho; hoje até 2 dias, atenção; o resto neutro. */
+export function estadoDoPrazo(card: Pick<CardLista, "prazo_interno" | "status">, hoje = new Date()): EstadoPrazo | null {
+  if (!card.prazo_interno) return null;
+  if (card.status === "concluido") return "concluido";
+  if (card.status === "cancelado") return "normal";
+  const dias = diasAte(card.prazo_interno, hoje);
+  if (dias < 0) return "vencido";
+  if (dias <= 2) return "proximo";
+  return "normal";
+}
+
+export const CLASSE_PRAZO: Record<EstadoPrazo, string> = {
+  vencido: "border-perigo bg-perigo-suave text-perigo",
+  proximo: "border-destaque bg-destaque text-sobre-destaque",
+  concluido: "border-sucesso bg-sucesso-suave text-sucesso",
+  normal: "border-borda-cartao bg-transparent text-texto-fraco",
+};
+
+export const ROTULO_PRAZO: Record<EstadoPrazo, string> = {
+  vencido: "vencido",
+  proximo: "vence em breve",
+  concluido: "concluído",
+  normal: "",
+};
+
+/** Iniciais para o avatar: primeira letra do primeiro e do último nome ("Chefia Teste" -> "CT"). */
+export function iniciais(nome: string): string {
+  const partes = nome.trim().split(/\s+/).filter(Boolean);
+  if (partes.length === 0) return "?";
+  const primeira = partes[0]?.[0] ?? "";
+  const ultima = partes.length > 1 ? (partes[partes.length - 1]?.[0] ?? "") : "";
+  return (primeira + ultima).toUpperCase();
+}
 export const ROTULO_TAMANHO: Record<Tamanho, string> = { P: "P", M: "M", G: "G" };
 
 /** "2027-03-01" -> "01/03/2027". Só a data, sem fuso (o prazo interno é uma data). */
@@ -78,6 +169,7 @@ const MENSAGEM: Record<string, string> = {
   referencia_invalida: "Algum item escolhido não existe mais. Recarregue e tente de novo.",
   nada_a_alterar: "Nenhuma alteração para salvar.",
   campo_nao_anulavel: "Um campo obrigatório ficou vazio.",
+  checklist_invalido: "Cada item do checklist precisa ter de 1 a 200 caracteres, e o checklist, no máximo 50 itens.",
   dados_invalidos: "Confira os campos do formulário.",
   http_401: "Sua sessão terminou. Entre de novo para continuar.",
   http_403: "Você não tem permissão para esta ação.",

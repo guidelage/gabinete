@@ -14,7 +14,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Status = Literal["backlog", "a_fazer", "em_andamento", "aguardando_terceiro", "em_revisao", "concluido", "cancelado"]
-Prioridade = Literal["baixa", "media", "alta"]
+# "urgente" desde a migration 0010.
+Prioridade = Literal["baixa", "media", "alta", "urgente"]
 Tamanho = Literal["P", "M", "G"]
 Confidencialidade = Literal["interno", "restrito"]
 
@@ -27,6 +28,20 @@ ItemChecklist = Annotated[str, StringConstraints(strip_whitespace=True, min_leng
 
 class _Entrada(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=False, frozen=True)
+
+
+TextoItem = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+MAX_ITENS_CHECKLIST = 50
+
+
+class ItemChecklistLivre(_Entrada):
+    """Um item do checklist livre do card (migration 0009): o mesmo formato que o CHECK do banco aceita."""
+
+    texto: TextoItem
+    feito: bool = False
+
+
+ChecklistLivre = Annotated[list[ItemChecklistLivre], Field(max_length=MAX_ITENS_CHECKLIST)]
 
 
 class CardNovo(_Entrada):
@@ -48,6 +63,7 @@ class CardNovo(_Entrada):
     prazo_externo_base_legal: TextoCurto | None = None
     prazo_externo_url: UrlFonte | None = None
     confidencialidade: Confidencialidade = "interno"
+    checklist: ChecklistLivre = []
 
 
 class CardEdicao(_Entrada):
@@ -64,6 +80,7 @@ class CardEdicao(_Entrada):
     prazo_externo_base_legal: TextoCurto | None = None
     prazo_externo_url: UrlFonte | None = None
     checklist_marcado: list[ItemChecklist] | None = Field(default=None, max_length=50)
+    checklist: ChecklistLivre | None = None
     confidencialidade: Confidencialidade | None = None
     # Pedido de passar do limite de WIP ao trocar o responsável de um card em andamento (só a coordenação consegue).
     excecao_wip: bool = False
@@ -84,6 +101,7 @@ CAMPOS_EDITAVEIS = (
     "prazo_externo_base_legal",
     "prazo_externo_url",
     "checklist_marcado",
+    "checklist",
     "confidencialidade",
 )
 

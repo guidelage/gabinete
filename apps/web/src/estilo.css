@@ -20,6 +20,29 @@
   --perigo: #b42318;
   --link: #0b2d6b;
   --foco: #0b2d6b;
+  --veu: #081122;
+  /* Camadas da Mesa: canvas (fundo do quadro) < trilho (coluna) < cartão. A separação vem do degrau de cor, da
+     borda do cartão e da sombra sutil; o texto passa de AA em todas. */
+  --canvas: #d6dee9;
+  --trilho: #edf1f6;
+  --cartao: #ffffff;
+  --borda-cartao: #b9c3d2;
+  --sombra-cartao: 0 1px 2px rgb(11 45 107 / 0.1);
+  --sombra-cartao-alta: 0 4px 10px rgb(11 45 107 / 0.14);
+  /* Estágio de cada coluna (filete de 2px e ponto). Decorativo: a coluna sempre tem o nome escrito. */
+  --estagio-backlog: #6b7890;
+  --estagio-a-fazer: #2563b0;
+  --estagio-andamento: #a37b00;
+  --estagio-aguardando: #b45309;
+  --estagio-revisao: #4338ca;
+  --estagio-encerrado: #0a6a33;
+  /* Prioridade e prazos: fundo + texto, sempre em par. */
+  --urgente: #b42318;
+  --sobre-urgente: #ffffff;
+  --prioridade-media: #e3ebfa;
+  --sobre-prioridade-media: #0b2d6b;
+  --perigo-suave: #fdecea;
+  --sucesso-suave: #e6f4ec;
   color-scheme: light;
 }
 
@@ -34,10 +57,29 @@
   --sobre-primaria: #0b2d6b;
   --destaque: #ffd200;
   --sobre-destaque: #0b2d6b;
-  --sucesso: #1fa356;
+  --sucesso: #2bb866;
   --perigo: #f97066;
   --link: #8db4ff;
   --foco: #ffd200;
+  --veu: #000000;
+  --canvas: #081122;
+  --trilho: #111e38;
+  --cartao: #1b2d52;
+  --borda-cartao: #34497a;
+  --sombra-cartao: 0 1px 2px rgb(0 0 0 / 0.45);
+  --sombra-cartao-alta: 0 4px 12px rgb(0 0 0 / 0.55);
+  --estagio-backlog: #5e6f8c;
+  --estagio-a-fazer: #6ea8fe;
+  --estagio-andamento: #ffd200;
+  --estagio-aguardando: #f59e0b;
+  --estagio-revisao: #a5b4fc;
+  --estagio-encerrado: #2bb866;
+  --urgente: #b42318;
+  --sobre-urgente: #ffffff;
+  --prioridade-media: #22396b;
+  --sobre-prioridade-media: #c9d8ff;
+  --perigo-suave: #3a1418;
+  --sucesso-suave: #0e2a1d;
   color-scheme: dark;
 }
 
@@ -54,10 +96,29 @@
     --sobre-primaria: #0b2d6b;
     --destaque: #ffd200;
     --sobre-destaque: #0b2d6b;
-    --sucesso: #1fa356;
+    --sucesso: #2bb866;
     --perigo: #f97066;
     --link: #8db4ff;
     --foco: #ffd200;
+    --veu: #000000;
+    --canvas: #081122;
+    --trilho: #111e38;
+    --cartao: #1b2d52;
+    --borda-cartao: #34497a;
+    --sombra-cartao: 0 1px 2px rgb(0 0 0 / 0.45);
+    --sombra-cartao-alta: 0 4px 12px rgb(0 0 0 / 0.55);
+    --estagio-backlog: #5e6f8c;
+    --estagio-a-fazer: #6ea8fe;
+    --estagio-andamento: #ffd200;
+    --estagio-aguardando: #f59e0b;
+    --estagio-revisao: #a5b4fc;
+    --estagio-encerrado: #2bb866;
+    --urgente: #b42318;
+    --sobre-urgente: #ffffff;
+    --prioridade-media: #22396b;
+    --sobre-prioridade-media: #c9d8ff;
+    --perigo-suave: #3a1418;
+    --sucesso-suave: #0e2a1d;
     color-scheme: dark;
   }
 }
@@ -80,12 +141,32 @@
   --color-perigo: var(--perigo);
   --color-link: var(--link);
   --color-foco: var(--foco);
+  --color-veu: var(--veu);
+  --color-canvas: var(--canvas);
+  --color-trilho: var(--trilho);
+  --color-cartao: var(--cartao);
+  --color-borda-cartao: var(--borda-cartao);
+  --color-estagio-backlog: var(--estagio-backlog);
+  --color-estagio-a-fazer: var(--estagio-a-fazer);
+  --color-estagio-andamento: var(--estagio-andamento);
+  --color-estagio-aguardando: var(--estagio-aguardando);
+  --color-estagio-revisao: var(--estagio-revisao);
+  --color-estagio-encerrado: var(--estagio-encerrado);
+  --color-urgente: var(--urgente);
+  --color-sobre-urgente: var(--sobre-urgente);
+  --color-prioridade-media: var(--prioridade-media);
+  --color-sobre-prioridade-media: var(--sobre-prioridade-media);
+  --color-perigo-suave: var(--perigo-suave);
+  --color-sucesso-suave: var(--sucesso-suave);
   --color-transparent: transparent;
 
   --font-sans: "Manrope Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --radius-campo: 4px;
   --radius-painel: 6px;
   --shadow-*: initial;
+  /* Única sombra do sistema: a do cartão da Mesa (sutil, para separar do trilho), e a do cartão em foco. */
+  --shadow-cartao: var(--sombra-cartao);
+  --shadow-cartao-alta: var(--sombra-cartao-alta);
 }
 
 @layer base {
@@ -133,4 +214,67 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+/* <progress> nativo do checklist, estilizado só por CSS (sem style= inline): trilho e preenchimento por token. */
+@utility progresso {
+  appearance: none;
+  height: 0.5rem;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--trilho);
+  color: var(--estagio-a-fazer);
+
+  &::-webkit-progress-bar {
+    background: var(--trilho);
+  }
+  &::-webkit-progress-value {
+    background: var(--estagio-a-fazer);
+    border-radius: 999px;
+  }
+  &::-moz-progress-bar {
+    background: var(--estagio-a-fazer);
+    border-radius: 999px;
+  }
+  &.completo::-webkit-progress-value {
+    background: var(--sucesso);
+  }
+  &.completo::-moz-progress-bar {
+    background: var(--sucesso);
+  }
+}
+
+/* Abertura do <dialog>: só opacidade e um deslocamento curto, e nada com movimento reduzido. */
+@keyframes surgir {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes velar {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@utility abre-suave {
+  &[open] {
+    animation: surgir 150ms ease-out;
+  }
+  &[open]::backdrop {
+    animation: velar 150ms ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &[open],
+    &[open]::backdrop {
+      animation: none;
+    }
+  }
 }

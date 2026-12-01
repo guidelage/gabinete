@@ -34,13 +34,14 @@ const OCULTA = area({ id: "a0000000-0000-4000-8000-000000000009", codigo: "comun
 
 function colunas(): { titulo: string; contagem: string; cards: string[] }[] {
   return [...tela.caixa.querySelectorAll("section[aria-labelledby^='col-']")].map((s) => ({
-    titulo: s.querySelector("h2")?.firstChild?.textContent ?? "",
+    titulo: s.querySelector("h2 span.flex-1")?.textContent ?? "",
     // O número visível (sem o texto só para leitor de tela).
     contagem: [...(s.querySelector("h2 .etiqueta")?.childNodes ?? [])]
       .filter((no) => no.nodeType === Node.TEXT_NODE)
       .map((no) => no.textContent)
       .join(""),
-    cards: [...s.querySelectorAll("li button")].map((b) => b.querySelector("span")?.textContent ?? ""),
+    // O título do cartão (a primeira linha são as pílulas de prioridade e status).
+    cards: [...s.querySelectorAll("li button")].map((b) => b.querySelector(".font-semibold")?.textContent ?? ""),
   }));
 }
 
@@ -64,7 +65,7 @@ describe("Quadro (por área)", () => {
       "Em andamento",
       "Aguardando terceiro",
       "Em revisão",
-      "Concluído ou cancelado",
+      "Encerrados",
     ]);
     expect(cols[2]).toMatchObject({ contagem: "1", cards: ["Em curso"] });
     expect(tela.caixa.textContent).toContain("Estagiária Atend."); // nome do responsável vem dos membros
@@ -121,10 +122,11 @@ describe("Minha fila", () => {
     await tela.render(<MinhaFila cliente={cliente} usuarioId={EU} />);
     expect(tela.caixa.textContent).toContain("Meu");
     expect(tela.caixa.textContent).toContain("Em andamento");
-    expect(tela.caixa.querySelector("h1 .etiqueta")?.textContent).toBe("1+");
+    expect(tela.caixa.querySelector("h1 .etiqueta")?.firstChild?.textContent).toBe("1");
+    expect(tela.caixa.querySelector("h1 .etiqueta")?.textContent).toContain("+");
     await clicar(botao(tela.caixa, "Carregar mais"));
     expect(tela.caixa.textContent).toContain("Mais um");
-    expect(tela.caixa.querySelector("h1 .etiqueta")?.textContent).toBe("2");
+    expect(tela.caixa.querySelector("h1 .etiqueta")?.textContent).toBe("2 cards");
   });
 
   it("vazia, diz que não há card aberto", async () => {
@@ -253,7 +255,7 @@ describe("Detalhe do card", () => {
     expect(botao(document.body, "Confirmar exceção ao limite (fica registrada)")).toBeUndefined();
   });
 
-  it("limite de WIP coordenando: a exceção repete o movimento com excecao_wip", async () => {
+  it("limite de WIP coordenando: a exceção pede o motivo e repete o movimento com excecao_wip", async () => {
     const c = card({ status: "a_fazer", versao: 3 });
     const pedidos: Record<string, unknown>[] = [];
     const cliente = clienteFalso({
@@ -266,10 +268,14 @@ describe("Detalhe do card", () => {
     tela = montar();
     await tela.render(detalhe(cliente));
     await clicar(botao(document.body, "Iniciar (em andamento)"));
-    await clicar(botao(document.body, "Confirmar exceção ao limite (fica registrada)"));
+    const confirmar = botao(document.body, "Confirmar exceção ao limite (fica registrada)");
+    expect(confirmar?.disabled).toBe(true); // sem motivo, não confirma
+    await digitar(document.getElementById("motivo-excecao"), "mutirão da semana");
+    expect(confirmar?.disabled).toBe(false);
+    await clicar(confirmar);
     expect(pedidos).toEqual([
       { para: "em_andamento", versao: 3 },
-      { para: "em_andamento", versao: 3, excecao_wip: true },
+      { para: "em_andamento", versao: 3, motivo: "mutirão da semana", excecao_wip: true },
     ]);
   });
 
@@ -328,7 +334,8 @@ describe("Detalhe do card", () => {
 
     tela = montar();
     await tela.render(detalhe(cliente, [{ ...ATEND, pode_escrever: false }]));
-    expect(document.querySelector("form")).toBeNull();
+    expect(document.getElementById("ed-titulo")).toBeNull(); // só leitura: nada editável
+    expect(botao(document.body, "Salvar alterações")).toBeUndefined();
     expect(botao(document.body, "Concluir")).toBeUndefined();
     expect(document.querySelector("section[aria-labelledby='t-historico']")).not.toBeNull();
   });
@@ -337,7 +344,8 @@ describe("Detalhe do card", () => {
     const cliente = clienteFalso({ card: async () => ok(card({ status: "concluido" })) });
     tela = montar();
     await tela.render(detalhe(cliente));
-    expect(document.querySelector("section[aria-labelledby='t-status']")).toBeNull();
+    const status = document.querySelector("section[aria-labelledby='t-status']");
+    expect(status?.querySelectorAll("button").length).toBe(0); // mostra o status, sem botões de mudança
   });
 
   it("card que não abre (404) mostra mensagem sem detalhe técnico", async () => {

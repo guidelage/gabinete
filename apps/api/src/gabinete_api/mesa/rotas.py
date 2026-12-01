@@ -20,7 +20,7 @@ import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, datetime
-from typing import Annotated, Any, NoReturn
+from typing import Annotated, Any, NoReturn, get_args
 from uuid import UUID
 
 import psycopg
@@ -30,7 +30,15 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario, registrar_evento_seguranca
-from gabinete_api.mesa.esquemas import ANULAVEIS, CAMPOS_EDITAVEIS, CardEdicao, CardNovo, Movimento, Status
+from gabinete_api.mesa.esquemas import (
+    ANULAVEIS,
+    CAMPOS_EDITAVEIS,
+    CardEdicao,
+    CardNovo,
+    Movimento,
+    Prioridade,
+    Status,
+)
 
 router = APIRouter(prefix="/mesa", tags=["mesa"])
 Ctx = Annotated[Contexto, Depends(contexto_do_usuario)]
@@ -39,12 +47,20 @@ LIMITE_PADRAO = 50
 LIMITE_MAXIMO = 200
 FINAIS = ("concluido", "cancelado")
 
-_COLUNAS = sql.SQL(
-    """t.id, t.titulo, t.descricao, t.area_id, a.codigo AS area_codigo, t.responsavel_id, t.tipo_demanda_id, t.origem,
+# Listagem (quadro e fila): sem descrição nem itens do checklist, que podem ser grandes. No lugar, o que o cartão
+# precisa para os micro-indicadores: total e feitos do checklist e se há descrição.
+_COLUNAS_LISTA = sql.SQL(
+    """t.id, t.titulo, t.area_id, a.codigo AS area_codigo, t.responsavel_id, t.tipo_demanda_id, t.origem,
        t.iniciativa_id, t.demanda_id, t.rotina_descricao, t.rotina_administrativa, t.status, t.prioridade, t.tamanho,
-       t.prazo_interno, t.prazo_externo, t.prazo_externo_base_legal, t.prazo_externo_url, t.checklist_marcado,
-       t.confidencialidade, t.versao, t.criado_por, t.criado_em, t.atualizado_em, t.concluido_em, t.cancelado_motivo"""
+       t.prazo_interno, t.prazo_externo, t.prazo_externo_base_legal, t.prazo_externo_url,
+       t.confidencialidade, t.versao, t.criado_por, t.criado_em, t.atualizado_em, t.concluido_em, t.cancelado_motivo,
+       jsonb_array_length(t.checklist) AS checklist_total,
+       (SELECT count(*)::integer FROM jsonb_array_elements(t.checklist) AS e(item)
+         WHERE e.item -> 'feito' = 'true'::jsonb) AS checklist_feitos,
+       (length(btrim(t.descricao)) > 0) AS tem_descricao"""
 )
+# Detalhe: tudo da listagem, mais a descrição e os checklists.
+_COLUNAS = sql.SQL("{}, t.descricao, t.checklist_marcado, t.checklist").format(_COLUNAS_LISTA)
 _DE = sql.SQL("FROM mesa.tarefa t JOIN core.area a ON a.id = t.area_id")
 
 # Código fixo por regra do banco. Restrição nomeada (CHECK da tabela) ou começo da mensagem dos gatilhos da Mesa.
@@ -55,6 +71,7 @@ _POR_RESTRICAO = {
     "tarefa_prazo_externo_com_base": "prazo_externo_sem_base_legal",
     "tarefa_cancelado_com_motivo": "cancelar_exige_motivo",
     "tarefa_titulo_check": "titulo_invalido",
+    "tarefa_checklist_valido": "checklist_invalido",
 }
 _POR_MENSAGEM = (
     ("Transição de status", "transicao_invalida"),
@@ -143,7 +160,7 @@ def _listar(
         params.extend([criado_em, card_id])
     onde = sql.SQL(" AND ").join(filtros) if filtros else sql.SQL("true")
     consulta = sql.SQL("SELECT {} {} WHERE {} ORDER BY t.criado_em DESC, t.id DESC LIMIT %s").format(
-        _COLUNAS, _DE, onde
+        _COLUNAS_LISTA, _DE, onde
     )
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         cur.execute(consulta, [*params, limite + 1])
@@ -202,28 +219,91 @@ def membros_elegiveis(area_id: UUID, ctx: Ctx) -> list[dict[str, Any]]:
         return [_card(linha) for linha in cur.fetchall()]
 
 
-@router.get("/cards")
-def listar_cards(
-    ctx: Ctx,
-    area_id: UUID | None = None,
-    status: Annotated[list[Status] | None, Query()] = None,
-    responsavel_id: UUID | None = None,
-    limite: Limite = LIMITE_PADRAO,
-    cursor: Cursor = None,
-) -> dict[str, Any]:
-    """Os cards que a RLS deixa a pessoa ver, com filtros opcionais."""
+# --- filtros do quadro -------------------------------------------------------------------------------------------
+Prioridades = Annotated[list[Prioridade] | None, Query()]
+# Um UUID, ou "meus" (a pessoa da sessão) ou "sem_responsavel". Qualquer outra coisa é 422.
+FiltroResponsavel = Annotated[
+    str | None,
+    Query(
+        pattern=r"^(meus|sem_responsavel|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+    ),
+]
+# Busca curta no título. O termo vai como parâmetro (nunca no texto do SQL) e com %, _ e \ escapados para o ILIKE.
+Busca = Annotated[str | None, Query(max_length=80)]
+
+
+def _como_padrao_ilike(termo: str) -> str:
+    """O termo vira literal no ILIKE: a barra, o % e o _ que a pessoa digitou não são curinga."""
+    return "%" + termo.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def _filtros_do_quadro(
+    area_id: UUID | None,
+    prioridade: list[Prioridade] | None,
+    responsavel: str | None,
+    busca: str | None,
+) -> tuple[list[sql.Composable], list[Any]]:
     filtros: list[sql.Composable] = []
     params: list[Any] = []
     if area_id is not None:
         filtros.append(sql.SQL("t.area_id = %s"))
         params.append(area_id)
+    if prioridade:
+        filtros.append(sql.SQL("t.prioridade = ANY (%s)"))
+        params.append(list(dict.fromkeys(prioridade)))
+    if responsavel == "meus":
+        filtros.append(sql.SQL("t.responsavel_id = app.usuario_atual()"))
+    elif responsavel == "sem_responsavel":
+        filtros.append(sql.SQL("t.responsavel_id IS NULL"))
+    elif responsavel is not None:
+        filtros.append(sql.SQL("t.responsavel_id = %s"))
+        params.append(UUID(responsavel))
+    termo = (busca or "").strip()
+    if termo:
+        filtros.append(sql.SQL("t.titulo ILIKE %s ESCAPE '\\'"))
+        params.append(_como_padrao_ilike(termo))
+    return filtros, params
+
+
+@router.get("/cards")
+def listar_cards(
+    ctx: Ctx,
+    area_id: UUID | None = None,
+    status: Annotated[list[Status] | None, Query()] = None,
+    prioridade: Prioridades = None,
+    responsavel_id: FiltroResponsavel = None,
+    busca: Busca = None,
+    limite: Limite = LIMITE_PADRAO,
+    cursor: Cursor = None,
+) -> dict[str, Any]:
+    """Os cards que a RLS deixa a pessoa ver, com filtros opcionais (todos combinados por E)."""
+    filtros, params = _filtros_do_quadro(area_id, prioridade, responsavel_id, busca)
     if status:
         filtros.append(sql.SQL("t.status = ANY (%s)"))
         params.append(list(dict.fromkeys(status)))
-    if responsavel_id is not None:
-        filtros.append(sql.SQL("t.responsavel_id = %s"))
-        params.append(responsavel_id)
     return _listar(ctx, filtros, params, limite, cursor)
+
+
+@router.get("/areas/{area_id}/resumo")
+def resumo_da_area(
+    area_id: UUID,
+    ctx: Ctx,
+    prioridade: Prioridades = None,
+    responsavel_id: FiltroResponsavel = None,
+    busca: Busca = None,
+) -> dict[str, Any]:
+    """Total de cards por status na área, com os mesmos filtros do quadro. Conta sob a RLS: card que a pessoa não vê
+    (restrito, de outra área) não entra, então a contagem não revela que ele existe. Área inexistente: 404."""
+    if ctx.conn.execute("SELECT 1 FROM core.area WHERE id = %s", (area_id,)).fetchone() is None:
+        _nao_encontrado()
+    filtros, params = _filtros_do_quadro(area_id, prioridade, responsavel_id, busca)
+    consulta = sql.SQL("SELECT t.status, count(*) FROM mesa.tarefa t WHERE {} GROUP BY t.status").format(
+        sql.SQL(" AND ").join(filtros)
+    )
+    contagem = {status: 0 for status in get_args(Status)}
+    for status, total in ctx.conn.execute(consulta, params).fetchall():
+        contagem[status] = int(total)
+    return {"area_id": str(area_id), "por_status": contagem, "total": sum(contagem.values())}
 
 
 @router.get("/minha-fila")
@@ -253,6 +333,7 @@ def ver_card(card_id: UUID, ctx: Ctx) -> dict[str, Any]:
 @router.post("/cards", status_code=201)
 def criar_card(novo: CardNovo, ctx: Ctx, response: Response) -> dict[str, Any]:
     dados = novo.model_dump()
+    dados["checklist"] = Jsonb(dados["checklist"])
     dados["criado_por"] = ctx.usuario_id  # da sessão, nunca do corpo
     colunas = list(dados)
     comando = sql.SQL("INSERT INTO mesa.tarefa ({}) VALUES ({}) RETURNING id").format(
@@ -292,6 +373,8 @@ def editar_card(card_id: UUID, edicao: CardEdicao, ctx: Ctx, request: Request) -
         raise HTTPException(status_code=422, detail="campo_nao_anulavel")
     if "checklist_marcado" in valores:
         valores["checklist_marcado"] = Jsonb(valores["checklist_marcado"])
+    if "checklist" in valores:
+        valores["checklist"] = Jsonb([item.model_dump() for item in valores["checklist"]])
 
     _travar_para_escrever(ctx, request, card_id, edicao.versao)
     comando = sql.SQL("UPDATE mesa.tarefa SET {} WHERE id = %s").format(

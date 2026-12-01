@@ -24,6 +24,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg import conninfo, sql
+from psycopg.types.json import Jsonb
 from pydantic import SecretStr
 
 from gabinete_api.auth import sessao
@@ -652,3 +653,219 @@ def test_quem_esta_na_lista_pode_ser_responsavel_e_quem_nao_esta_nao(cliente: Te
     card = _card("atendimento", COORD_ATEND)
     r = cliente.patch(f"/mesa/cards/{card}", json={"versao": 1, "responsavel_id": str(ASSESSOR_FISC)}, headers=h)
     assert str(ASSESSOR_FISC) not in membros and r.json() == {"detail": "responsavel_fora_da_area"}
+
+
+# --- filtros do quadro e resumo (PR #24) ------------------------------------------------------------------------------
+def _marcador() -> str:
+    """Um termo único no título: isola o teste dos cards que outros testes deixaram no banco."""
+    return f"zq{uuid.uuid4().hex[:10]}"
+
+
+def test_filtros_de_prioridade_responsavel_e_busca(cliente: TestClient) -> None:
+    m = _marcador()
+    pessoa = _pessoa_nova("atendimento", "assessor")
+    alta_minha = _card("atendimento", COORD_ATEND, titulo=f"{m} alta minha", prioridade="alta", responsavel_id=pessoa)
+    baixa_sem = _card("atendimento", COORD_ATEND, titulo=f"{m} baixa sem", prioridade="baixa")
+    media_outra = _card("atendimento", COORD_ATEND, titulo=f"{m} media outra", responsavel_id=COORD_ATEND)
+    h = _h(pessoa)
+    base: dict[str, Any] = {"area_id": str(_area("atendimento")), "busca": m, "limite": 200}
+
+    def ids(**extra: Any) -> set[str]:
+        r = cliente.get("/mesa/cards", params={**base, **extra}, headers=h)
+        assert r.status_code == 200, r.text
+        return {i["id"] for i in r.json()["itens"]}
+
+    assert ids() == {str(alta_minha), str(baixa_sem), str(media_outra)}
+    assert ids(prioridade="alta") == {str(alta_minha)}
+    assert ids(prioridade=["alta", "baixa"]) == {str(alta_minha), str(baixa_sem)}
+    assert ids(responsavel_id="meus") == {str(alta_minha)}
+    assert ids(responsavel_id="sem_responsavel") == {str(baixa_sem)}
+    assert ids(responsavel_id=str(COORD_ATEND)) == {str(media_outra)}
+    assert ids(busca=f"{m} BAIXA") == {str(baixa_sem)}  # sem diferenciar maiúscula
+
+
+def test_busca_trata_curinga_como_texto(cliente: TestClient) -> None:
+    m = _marcador()
+    com_curinga = _card("atendimento", COORD_ATEND, titulo=f"{m} 100% pronto_ok")
+    _card("atendimento", COORD_ATEND, titulo=f"{m} 1000 prontoXok")
+    h = _h(COORD_ATEND)
+    r = cliente.get("/mesa/cards", params={"busca": f"{m} 100%", "limite": 200}, headers=h)
+    assert [i["id"] for i in r.json()["itens"]] == [str(com_curinga)]
+    r = cliente.get("/mesa/cards", params={"busca": "pronto_ok", "limite": 200}, headers=h)
+    assert str(com_curinga) in {i["id"] for i in r.json()["itens"]}
+    assert all("pronto_ok" in i["titulo"] for i in r.json()["itens"])
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"prioridade": "critica"},
+        {"responsavel_id": "todos"},
+        {"responsavel_id": "x' OR 1=1 --"},
+        {"busca": "x" * 81},
+    ],
+    ids=["prioridade-fora-da-lista", "responsavel-desconhecido", "responsavel-injecao", "busca-longa"],
+)
+def test_filtros_invalidos_dao_422(cliente: TestClient, params: dict[str, str]) -> None:
+    assert cliente.get("/mesa/cards", params=params, headers=_h(COORD_ATEND)).status_code == 422
+    r = cliente.get(f"/mesa/areas/{_area('atendimento')}/resumo", params=params, headers=_h(COORD_ATEND))
+    assert r.status_code == 422
+
+
+def test_filtro_e_cursor_juntos_continuam_estaveis(cliente: TestClient) -> None:
+    m = _marcador()
+    criados = {str(_card("atendimento", COORD_ATEND, titulo=f"{m} {i}", prioridade="alta")) for i in range(5)}
+    vistos: list[str] = []
+    cursor: str | None = None
+    while True:
+        params: dict[str, Any] = {"busca": m, "prioridade": "alta", "limite": 2}
+        if cursor:
+            params["cursor"] = cursor
+        corpo = cliente.get("/mesa/cards", params=params, headers=_h(COORD_ATEND)).json()
+        vistos += [i["id"] for i in corpo["itens"]]
+        cursor = corpo["proximo_cursor"]
+        if cursor is None:
+            break
+    assert sorted(vistos) == sorted(criados) and len(vistos) == len(set(vistos))
+
+
+def test_resumo_conta_por_status_sob_a_rls(cliente: TestClient) -> None:
+    m = _marcador()
+    _card("atendimento", COORD_ATEND, titulo=f"{m} a", status="a_fazer")
+    _card("atendimento", COORD_ATEND, titulo=f"{m} b", status="em_andamento")
+    _card("atendimento", COORD_ATEND, titulo=f"{m} restrito", status="a_fazer", confidencialidade="restrito")
+    area = _area("atendimento")
+
+    def resumo(quem: UUID, **extra: Any) -> dict[str, Any]:
+        r = cliente.get(f"/mesa/areas/{area}/resumo", params={"busca": m, **extra}, headers=_h(quem))
+        assert r.status_code == 200, r.text
+        corpo: dict[str, Any] = r.json()
+        return corpo
+
+    coord = resumo(COORD_ATEND)
+    assert coord["por_status"]["a_fazer"] == 2 and coord["por_status"]["em_andamento"] == 1 and coord["total"] == 3
+    assert set(coord["por_status"]) == {
+        "backlog",
+        "a_fazer",
+        "em_andamento",
+        "aguardando_terceiro",
+        "em_revisao",
+        "concluido",
+        "cancelado",
+    }
+    # A estagiária da área não vê o restrito: ele não entra na conta (nem como "existe mais um").
+    assert resumo(ESTAGIARIA)["total"] == 2
+    # Outra área não vê nada daqui.
+    assert resumo(ASSESSOR_FISC)["total"] == 0
+    assert resumo(COORD_ATEND, prioridade="alta")["total"] == 0
+
+
+def test_resumo_de_area_inexistente_e_404(cliente: TestClient) -> None:
+    r = cliente.get(f"/mesa/areas/{uuid.uuid4()}/resumo", headers=_h(COORD_ATEND))
+    assert (r.status_code, r.json()) == (404, {"detail": "não encontrado"})
+
+
+def test_resumo_bate_com_a_listagem(cliente: TestClient) -> None:
+    m = _marcador()
+    for status in ("backlog", "a_fazer", "a_fazer", "em_andamento"):
+        _card("atendimento", COORD_ATEND, titulo=f"{m} {status}", status=status)
+    h = _h(ESTAGIARIA)
+    area = str(_area("atendimento"))
+    por_status = cliente.get(f"/mesa/areas/{area}/resumo", params={"busca": m}, headers=h).json()["por_status"]
+    for status, total in por_status.items():
+        r = cliente.get("/mesa/cards", params={"area_id": area, "status": status, "busca": m, "limite": 200}, headers=h)
+        assert len(r.json()["itens"]) == total, status
+
+
+# --- checklist livre (migration 0009) -------------------------------------------------------------------------------
+def test_checklist_criar_ler_e_editar(cliente: TestClient, auditor: psycopg.Connection) -> None:
+    h = _h(COORD_ATEND)
+    itens = [{"texto": "  Ligar para a secretaria ", "feito": False}, {"texto": "Enviar ofício", "feito": True}]
+    corpo = {
+        "titulo": "c",
+        "area_id": str(_area("atendimento")),
+        "origem": "rotina",
+        "rotina_descricao": "r",
+        "checklist": itens,
+    }
+    r = cliente.post("/mesa/cards", json=corpo, headers=h)
+    assert r.status_code == 201
+    card = r.json()
+    assert card["checklist"] == [
+        {"texto": "Ligar para a secretaria", "feito": False},
+        {"texto": "Enviar ofício", "feito": True},
+    ]
+    marca = _marca(auditor)
+    novo = [{"texto": "Ligar para a secretaria", "feito": True}]
+    r = cliente.patch(f"/mesa/cards/{card['id']}", json={"versao": card["versao"], "checklist": novo}, headers=h)
+    assert r.status_code == 200 and r.json()["checklist"] == novo and r.json()["versao"] == card["versao"] + 1
+    assert cliente.get(f"/mesa/cards/{card['id']}", headers=h).json()["checklist"] == novo
+    editar = _eventos(auditor, marca, "tarefa.editar")
+    assert editar[-1]["campos"] == ["checklist"] and "secretaria" not in str(editar)
+    r = cliente.post("/mesa/cards", json={**corpo, "checklist": []}, headers=h)
+    assert r.json()["checklist"] == []
+
+
+@pytest.mark.parametrize(
+    "checklist",
+    [
+        [{"texto": "x", "feito": False, "extra": 1}],
+        [{"texto": "", "feito": False}],
+        [{"texto": "   ", "feito": False}],
+        [{"texto": "x" * 201, "feito": False}],
+        [{"texto": f"i{i}", "feito": False} for i in range(51)],
+        [{"texto": "x", "feito": "talvez"}],
+        "não é lista",
+    ],
+    ids=["chave-extra", "vazio", "so-espacos", "longo", "51-itens", "feito-nao-booleano", "nao-e-lista"],
+)
+def test_checklist_fora_do_formato_e_422(cliente: TestClient, checklist: Any) -> None:
+    card = _card("atendimento", COORD_ATEND)
+    r = cliente.patch(f"/mesa/cards/{card}", json={"versao": 1, "checklist": checklist}, headers=_h(COORD_ATEND))
+    assert r.status_code == 422
+    assert _versao(card) == 1
+
+
+# --- listagem leve e prioridade urgente (PR #24, revisão visual) -----------------------------------------------------
+def test_listagem_traz_contadores_e_nao_traz_descricao_nem_itens(cliente: TestClient) -> None:
+    m = _marcador()
+    itens = [{"texto": "a", "feito": True}, {"texto": "b", "feito": False}, {"texto": "c", "feito": True}]
+    com = _card("atendimento", COORD_ATEND, titulo=f"{m} com", descricao="texto longo", checklist=Jsonb(itens))
+    sem = _card("atendimento", COORD_ATEND, titulo=f"{m} sem", descricao="   ")
+    h = _h(COORD_ATEND)
+    por_id = {i["id"]: i for i in cliente.get("/mesa/cards", params={"busca": m}, headers=h).json()["itens"]}
+    assert (por_id[str(com)]["checklist_total"], por_id[str(com)]["checklist_feitos"]) == (3, 2)
+    assert por_id[str(com)]["tem_descricao"] is True and por_id[str(sem)]["tem_descricao"] is False
+    assert (por_id[str(sem)]["checklist_total"], por_id[str(sem)]["checklist_feitos"]) == (0, 0)
+    for item in por_id.values():
+        assert "descricao" not in item and "checklist" not in item and "checklist_marcado" not in item
+    detalhe = cliente.get(f"/mesa/cards/{com}", headers=h).json()
+    assert detalhe["descricao"] == "texto longo" and len(detalhe["checklist"]) == 3 and detalhe["checklist_feitos"] == 2
+
+
+def test_minha_fila_tambem_e_leve(cliente: TestClient) -> None:
+    pessoa = _pessoa_nova("atendimento", "assessor")
+    _card("atendimento", COORD_ATEND, responsavel_id=pessoa, descricao="d")
+    (item,) = cliente.get("/mesa/minha-fila", headers=_h(pessoa)).json()["itens"]
+    assert item["tem_descricao"] is True and "descricao" not in item
+
+
+def test_prioridade_urgente_no_contrato_e_no_filtro(cliente: TestClient) -> None:
+    m = _marcador()
+    h = _h(COORD_ATEND)
+    corpo = {
+        "titulo": f"{m} urgente",
+        "area_id": str(_area("atendimento")),
+        "origem": "rotina",
+        "rotina_descricao": "r",
+        "prioridade": "urgente",
+    }
+    criado = cliente.post("/mesa/cards", json=corpo, headers=h).json()
+    assert criado["prioridade"] == "urgente"
+    _card("atendimento", COORD_ATEND, titulo=f"{m} alta", prioridade="alta")
+    r = cliente.get("/mesa/cards", params={"busca": m, "prioridade": "urgente"}, headers=h)
+    assert [i["id"] for i in r.json()["itens"]] == [criado["id"]]
+    r = cliente.patch(
+        f"/mesa/cards/{criado['id']}", json={"versao": criado["versao"], "prioridade": "critica"}, headers=h
+    )
+    assert r.status_code == 422

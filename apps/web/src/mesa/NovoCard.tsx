@@ -12,6 +12,8 @@ interface NovoCardProps {
   cliente: ClienteMesa;
   area: Area;
   membros: Membro[];
+  /** Coluna de onde veio o "+ Adicionar card" (Backlog ou A fazer). */
+  statusInicial?: "backlog" | "a_fazer";
   aoFechar: () => void;
   aoCriar: (card: Card) => void;
 }
@@ -21,7 +23,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Erros = Partial<Record<"titulo" | "rotina" | "iniciativa", string>>;
 
 /** Formulário de card novo. A validação aqui só adianta o aviso; quem decide é a API e o banco. */
-export function NovoCard({ cliente, area, membros, aoFechar, aoCriar }: NovoCardProps) {
+export function NovoCard({ cliente, area, membros, statusInicial = "backlog", aoFechar, aoCriar }: NovoCardProps) {
   const [titulo, setTitulo] = useState("");
   const [descricao, setDescricao] = useState("");
   const [origem, setOrigem] = useState<"rotina" | "iniciativa">("rotina");
@@ -31,7 +33,7 @@ export function NovoCard({ cliente, area, membros, aoFechar, aoCriar }: NovoCard
   const [prioridade, setPrioridade] = useState("media");
   const [tamanho, setTamanho] = useState("M");
   const [prazo, setPrazo] = useState("");
-  const [status, setStatus] = useState("backlog");
+  const [status, setStatus] = useState<string>(statusInicial);
   const [confidencialidade, setConfidencialidade] = useState("interno");
   const [erros, setErros] = useState<Erros>({});
   const [falha, setFalha] = useState<Falha | null>(null);
@@ -150,6 +152,7 @@ export function NovoCard({ cliente, area, membros, aoFechar, aoCriar }: NovoCard
               <option value="baixa">Baixa</option>
               <option value="media">Média</option>
               <option value="alta">Alta</option>
+              <option value="urgente">Urgente</option>
             </Select>
           </Campo>
           <Campo id="nc-tamanho" rotulo="Tamanho">

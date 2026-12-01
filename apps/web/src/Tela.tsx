@@ -1,12 +1,12 @@
-import { LogIn, LogOut } from "lucide-react";
+import { LogIn } from "lucide-react";
 
 import type { Aviso, Estado } from "./api";
 import { Badge } from "./components/ui/badge";
-import { Button, ButtonLink } from "./components/ui/button";
+import { ButtonLink } from "./components/ui/button";
 import { Card } from "./components/ui/card";
 import { Separator } from "./components/ui/separator";
 
-const NOME_AREA: Record<string, string> = {
+export const NOME_AREA: Record<string, string> = {
   chefia: "Chefia",
   legislativo: "Legislativo",
   fiscalizacao: "Fiscalização",
@@ -17,7 +17,7 @@ const NOME_AREA: Record<string, string> = {
   administrativo: "Administrativo",
 };
 
-const NOME_PAPEL: Record<string, string> = {
+export const NOME_PAPEL: Record<string, string> = {
   deputado: "Deputado",
   chefia: "Chefia",
   auditor: "Auditor",
@@ -54,12 +54,13 @@ const TEXTO_AVISO: Record<Exclude<Aviso, null>, string> = {
 interface Props {
   estado: Estado;
   aviso?: Aviso;
-  aoSair?: () => void;
-  saindo?: boolean;
 }
 
-/** Conteúdo da página por estado da sessão. A casca (cabeçalho e tema) é o Shell, montado em main.tsx. */
-export function Tela({ estado, aviso = null, aoSair, saindo = false }: Props) {
+/**
+ * Conteúdo da página por estado da sessão. A casca (cabeçalho, tema e o menu da conta, onde fica o único "Sair") é o
+ * Shell, montado em main.tsx.
+ */
+export function Tela({ estado, aviso = null }: Props) {
   switch (estado.tipo) {
     case "carregando":
       return (
@@ -74,12 +75,6 @@ export function Tela({ estado, aviso = null, aoSair, saindo = false }: Props) {
           className="max-w-xl"
           sobretitulo="Sessão"
           titulo="Quem sou eu"
-          acoes={
-            <Button variante="secundaria" tamanho="compacto" onClick={aoSair} disabled={saindo || aoSair === undefined}>
-              <LogOut aria-hidden="true" focusable="false" size={16} />
-              {saindo ? "Saindo…" : "Sair"}
-            </Button>
-          }
         >
           <p className="m-0 text-xl font-semibold">{usuario.nome}</p>
           <Separator decorativo />

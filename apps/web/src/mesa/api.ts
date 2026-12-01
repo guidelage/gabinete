@@ -3,7 +3,7 @@
 
 export const STATUS = ["backlog", "a_fazer", "em_andamento", "aguardando_terceiro", "em_revisao", "concluido", "cancelado"] as const;
 export type Status = (typeof STATUS)[number];
-export type Prioridade = "baixa" | "media" | "alta";
+export type Prioridade = "baixa" | "media" | "alta" | "urgente";
 export type Tamanho = "P" | "M" | "G";
 export type Confidencialidade = "interno" | "restrito";
 
@@ -26,6 +26,26 @@ export interface Membro {
   chefia: boolean;
 }
 
+/** Item do checklist livre do card (migration 0009). */
+export interface ItemChecklist {
+  texto: string;
+  feito: boolean;
+}
+
+/** Filtros do quadro, aplicados no servidor (GET /mesa/cards e o resumo da área). */
+export interface FiltrosQuadro {
+  prioridade?: Prioridade | null;
+  /** "meus", "sem_responsavel" ou nenhum (todos). */
+  responsavel?: "meus" | "sem_responsavel" | null;
+  busca?: string;
+}
+
+export interface Resumo {
+  area_id: string;
+  por_status: Record<Status, number>;
+  total: number;
+}
+
 export interface Evento {
   de: Status | null;
   para: Status;
@@ -34,10 +54,10 @@ export interface Evento {
   motivo: string | null;
 }
 
-export interface Card {
+/** O cartão como vem na listagem (quadro e fila): leve, com contadores no lugar da descrição e do checklist. */
+export interface CardLista {
   id: string;
   titulo: string;
-  descricao: string;
   area_id: string;
   area_codigo: string;
   responsavel_id: string | null;
@@ -52,11 +72,20 @@ export interface Card {
   criado_por: string;
   criado_em: string;
   cancelado_motivo: string | null;
+  checklist_total: number;
+  checklist_feitos: number;
+  tem_descricao: boolean;
+}
+
+/** O card no detalhe: tudo da listagem, mais a descrição, o checklist e o histórico. */
+export interface Card extends CardLista {
+  descricao: string;
+  checklist: ItemChecklist[];
   historico?: Evento[];
 }
 
 export interface Pagina {
-  itens: Card[];
+  itens: CardLista[];
   proximo_cursor: string | null;
 }
 
@@ -90,7 +119,7 @@ export function ehMembro(v: unknown): v is Membro {
   return ehObjeto(v) && ehTexto(v.id) && ehTexto(v.nome) && ehTextoOuNulo(v.papel_na_area) && typeof v.chefia === "boolean";
 }
 
-export function ehCard(v: unknown): v is Card {
+export function ehCardLista(v: unknown): v is CardLista {
   return (
     ehObjeto(v) &&
     ehTexto(v.id) &&
@@ -99,12 +128,45 @@ export function ehCard(v: unknown): v is Card {
     ehTextoOuNulo(v.responsavel_id) &&
     ehStatus(v.status) &&
     typeof v.versao === "number" &&
+    typeof v.checklist_total === "number" &&
+    typeof v.checklist_feitos === "number" &&
+    typeof v.tem_descricao === "boolean"
+  );
+}
+
+export function ehCard(v: unknown): v is Card {
+  return (
+    ehCardLista(v) &&
+    ehTexto((v as unknown as Record<string, unknown>).descricao) &&
+    ehObjeto(v) &&
+    Array.isArray(v.checklist) &&
+    v.checklist.every((i) => ehObjeto(i) && ehTexto(i.texto) && typeof i.feito === "boolean") &&
     (v.historico === undefined || Array.isArray(v.historico))
   );
 }
 
+function ehResumo(v: unknown): v is Resumo {
+  return (
+    ehObjeto(v) &&
+    ehTexto(v.area_id) &&
+    typeof v.total === "number" &&
+    ehObjeto(v.por_status) &&
+    STATUS.every((s) => typeof (v.por_status as Record<string, unknown>)[s] === "number")
+  );
+}
+
+/** Os filtros na query string, só os que estão em uso. A busca vai aparada; vazia não vai. */
+export function parametrosDosFiltros(f: FiltrosQuadro): Record<string, string> {
+  const q: Record<string, string> = {};
+  if (f.prioridade) q.prioridade = f.prioridade;
+  if (f.responsavel) q.responsavel_id = f.responsavel;
+  const busca = (f.busca ?? "").trim().slice(0, 80);
+  if (busca) q.busca = busca;
+  return q;
+}
+
 function ehPagina(v: unknown): v is Pagina {
-  return ehObjeto(v) && Array.isArray(v.itens) && v.itens.every(ehCard) && ehTextoOuNulo(v.proximo_cursor);
+  return ehObjeto(v) && Array.isArray(v.itens) && v.itens.every(ehCardLista) && ehTextoOuNulo(v.proximo_cursor);
 }
 
 // --- transporte ---------------------------------------------------------------------------------------------------
@@ -153,10 +215,21 @@ export function criarCliente(buscar: Buscar = fetch) {
   return {
     areas: () => pedir(buscar, "/mesa/areas", listaDe(ehArea)),
     membros: (areaId: string) => pedir(buscar, `/mesa/areas/${seg(areaId)}/membros`, listaDe(ehMembro)),
-    cards: (filtro: { areaId: string; status: Status; limite?: number; cursor?: string | null }) => {
-      const q = new URLSearchParams({ area_id: filtro.areaId, status: filtro.status, limite: String(filtro.limite ?? 20) });
+    cards: (
+      filtro: { areaId: string; status: Status; limite?: number; cursor?: string | null } & { filtros?: FiltrosQuadro },
+    ) => {
+      const q = new URLSearchParams({
+        area_id: filtro.areaId,
+        status: filtro.status,
+        limite: String(filtro.limite ?? 20),
+        ...parametrosDosFiltros(filtro.filtros ?? {}),
+      });
       if (filtro.cursor) q.set("cursor", filtro.cursor);
       return pedir(buscar, `/mesa/cards?${q.toString()}`, ehPagina);
+    },
+    resumo: (areaId: string, filtros: FiltrosQuadro = {}) => {
+      const q = new URLSearchParams(parametrosDosFiltros(filtros)).toString();
+      return pedir(buscar, `/mesa/areas/${seg(areaId)}/resumo${q ? `?${q}` : ""}`, ehResumo);
     },
     minhaFila: (cursor?: string | null) =>
       pedir(buscar, `/mesa/minha-fila?${new URLSearchParams(cursor ? { limite: "50", cursor } : { limite: "50" }).toString()}`, ehPagina),

@@ -22,8 +22,10 @@ Regras para todos:
 | `Label` | `label.tsx` | — | `<label htmlFor>` nativo. Clicar foca o campo |
 | `Separator` | `separator.tsx` | `horizontal`, `vertical` | `<hr>` (horizontal) ou `role="separator"` com `aria-orientation` (vertical). Decorativo com `decorativo` (`role="none"`) |
 | `ThemeToggle` | `theme-toggle.tsx` | — | Um `<button type="button">` só com ícone, discreto (borda neutra, sem fundo): Sol no tema escuro, Lua no claro. `aria-label` e `title` dizem a ação ("Alternar para tema claro" / "Alternar para tema escuro"); o ícone é `aria-hidden`. Tab chega nele; Enter e Espaço alternam; foco com o anel de `--foco` |
-| `Shell` | `shell.tsx` | `navegacao` opcional | Cabeçalho institucional (`<header>`, nome do sistema, navegação e o `ThemeToggle`), link "Pular para o conteúdo" como primeiro foco e `<main id="conteudo">`. A navegação é `<nav aria-label="Principal">` com links comuns; a página atual leva `aria-current="page"` |
-| `Dialog` | `dialog.tsx` | props `titulo`, `sobretitulo` | `<dialog>` nativo com `showModal()`: o navegador prende o foco dentro e deixa o resto inerte. O título nomeia o diálogo (`aria-labelledby`). Esc e o botão "Fechar" chamam `aoFechar` (o React é dono do aberto). Ao fechar, inclusive desmontando, o foco volta para quem abriu. Fundo por `backdrop:` (classe), sem estilo inline nem `<style>` |
+| `Shell` | `shell.tsx` | `navegacao`, `acoes` (o `MenuConta`), `largura` (`padrao` ou `larga`, até 1600px, para o quadro) | Cabeçalho institucional (`<header>`, nome do sistema, navegação e o `ThemeToggle`), link "Pular para o conteúdo" como primeiro foco e `<main id="conteudo">`. A navegação é `<nav aria-label="Principal">` com links comuns; a página atual leva `aria-current="page"` |
+| `Dialog` | `dialog.tsx` | props `titulo`, `sobretitulo`, `rodape`; `tamanho` `normal` ou `largo` (duas colunas) | `<dialog>` nativo com `showModal()`: o navegador prende o foco dentro e deixa o resto inerte. O título nomeia o diálogo (`aria-labelledby`). Esc e o botão "Fechar" chamam `aoFechar` (o React é dono do aberto). Ao fechar, inclusive desmontando, o foco volta para quem abriu. Fundo por `backdrop:` com o token `--veu` (escuro nos dois temas, para separar do quadro no claro), sem estilo inline nem `<style>`. Cabeçalho e `rodape` ficam parados e só o miolo rola: o rodapé nunca cobre o conteúdo (um envio ali aponta para o formulário pelo atributo `form`). Abre com `abre-suave` (150ms, desligado com movimento reduzido) |
+| `Avatar` | `avatar.tsx` | `pequeno`, `medio`; `decorativo` | Círculo com as iniciais (primeiro e último nome) e `title` com o nome; o nome vai para o leitor de tela em `sr-only`, a não ser que seja `decorativo` (o nome já está escrito ao lado). Sem nome: ícone neutro tracejado com "Sem responsável" |
+| `MenuConta` | `menu-conta.tsx` | props `nome`, `areas`, `papeis`, `aoSair`, `saindo` | Padrão *disclosure*: botão de avatar com `aria-label` "Conta de {nome}", `aria-expanded` e `aria-controls`. O painel (posicionado por classes, sem `style=`) mostra nome, áreas e papéis em badges, o link "Quem sou eu" (`#/eu`) e o único "Sair" da interface. Esc fecha e devolve o foco ao botão; clique fora fecha |
 | `Select` | `campos.tsx` | — | `<select>` nativo com `--borda-campo`; teclado e leitor de tela são os do navegador |
 | `Textarea` | `campos.tsx` | — | `<textarea>` nativo, redimensionável só na vertical |
 | `Campo` | `campos.tsx` | props `rotulo`, `dica`, `erro` | Rótulo, controle, dica e erro em ordem. Ids `${id}-dica` e `${id}-erro`; `descritoPor()` monta o `aria-describedby`, e quem usa põe `aria-invalid`. Ao enviar com erro, o foco vai ao primeiro campo inválido |
@@ -36,4 +38,38 @@ Regras para todos:
   mas algumas dependências (trava de rolagem do Dialog, por exemplo) podem injetar um `<style>` na página, que a
   `style-src 'self'` bloqueia. A regra é a mesma para todas: nada de `'unsafe-inline'`; se a primitiva exigir, ela
   não entra.
-- Arrastar e soltar no quadro: a mudança de status é por botões nesta versão.
+- Biblioteca de arrastar e soltar (dnd-kit, react-beautiful-dnd e afins): elas posicionam o item arrastado com
+  `style=` inline, que a CSP bloqueia. O quadro usa o arrastar e soltar **nativo do HTML5**, só com classes.
+
+## Padrões das telas da Mesa
+
+- **Quadro:** uma barra compacta `role="search"` numa faixa só: nome da área (com várias áreas, o seletor é o
+  título), busca no título (espera de 300 ms), prioridade, responsável em botões `aria-pressed`, total e "Novo card".
+  Abaixo, o `--canvas` com 6 colunas em `--trilho`: filete de 2px e ponto na cor do estágio, contador em pílula
+  com o total real do resumo, rolagem por coluna e estado vazio discreto. Backlog e A fazer têm "+ Adicionar card"
+  no rodapé (abre o Novo card já naquela coluna). A página nunca rola na horizontal; em tela estreita, só o quadro rola.
+- **Arrastar e soltar (HTML5 nativo):** só é arrastável o card que a pessoa pode mover (escreve na área e o card
+  não está encerrado). Durante o arrasto, só as colunas com transição válida (o espelho de `mesa.transicao_permitida`,
+  e concluir só com `pode_concluir`) aceitam o drop: ficam tracejadas, e a do cursor ganha borda `--foco`. Soltar em
+  Encerrados pergunta: Concluir vai direto; Cancelar abre o detalhe pedindo o motivo. Se o movimento direto falhar
+  (limite de WIP, versão, regra), o detalhe abre seguindo o mesmo movimento, com a saída certa (exceção com motivo
+  para quem coordena). O resultado é anunciado numa região `aria-live`. O `dataTransfer` leva só o id. **Teclado e
+  leitor de tela** continuam com os botões de status do detalhe, que fazem tudo o que o arrasto faz.
+- **Cartão (`ItemCard`):** `--cartao` com `--borda-cartao`, `--sombra-cartao` e subida de 1px no hover. Topo:
+  pílula de prioridade colorida (e status e Restrito, quando cabem). Rodapé: prazo com cor semântica, checklist
+  feitos/total (verde quando completo), ícone de descrição e o `Avatar` do responsável. Cada sinal de cor tem texto
+  (visível ou `sr-only`: "vencido", "itens do checklist feitos").
+- **Detalhe do card:** `<dialog>` largo em duas colunas (empilhadas no celular). Principal: título como cabeçalho
+  editável limpo (borda só no hover e no foco, rótulo `sr-only`), descrição, checklist e o histórico como linha do
+  tempo (avatar de quem fez, linha vertical, data em `tabular-nums`). Lateral num painel `--trilho`: status e botões
+  de mudança e as propriedades. "Salvar alterações" fica no `rodape` do `Dialog`, fora da área que rola.
+  O motivo da mudança fica recolhido ("Adicionar motivo"); cancelar e confirmar exceção de WIP pedem o motivo.
+- **Checklist (`ChecklistCard`):** cada item é uma caixa nativa com `<label>`; marcar, adicionar (Enter ou botão) e
+  remover (botão com `aria-label` "Remover item: …") gravam na hora, com a versão. Quem só lê vê as caixas desligadas.
+  O progresso é um `<progress>` **nativo** (o leitor de tela anuncia o valor) estilizado só por CSS (utilitário
+  `progresso`, com `::-webkit-progress-value` e `::-moz-progress-bar`; verde com `completo`), com o percentual ao lado.
+  Item marcado fica riscado e esmaecido. "Ocultar itens marcados" é um botão `aria-pressed`.
+- **Minha fila:** lista operacional, uma linha por card (a linha inteira é um botão que abre o detalhe): título,
+  área, status, prioridade em cor, alerta de prazo e checklist. No celular, prazo e checklist descem para uma
+  segunda linha.
+- **Texto padrão:** card sem responsável é sempre "Sem responsável".

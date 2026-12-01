@@ -1,14 +1,19 @@
+import { MessageSquarePlus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Alert } from "../components/ui/alert";
+import { Avatar } from "../components/ui/avatar";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Campo, Select, Textarea, descritoPor } from "../components/ui/campos";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Separator } from "../components/ui/separator";
-import type { Area, Card, ClienteMesa, Falha, Membro, Prioridade, Status, Tamanho } from "./api";
+import { cn } from "../lib/cn";
+import type { Area, Card, ClienteMesa, Falha, ItemChecklist, Membro, Prioridade, Status, Tamanho } from "./api";
+import { ChecklistCard } from "./ChecklistCard";
 import {
+  CLASSE_PRIORIDADE,
   ROTULO_ACAO,
   ROTULO_PRIORIDADE,
   ROTULO_STATUS,
@@ -23,6 +28,11 @@ interface DetalheCardProps {
   cardId: string;
   areas: Area[];
   usuarioId: string;
+  /**
+   * O card foi solto numa coluna e o movimento direto não passou (WIP, versão, regra) ou pede motivo (cancelar):
+   * o detalhe abre já seguindo esse movimento, com a saída certa para cada caso.
+   */
+  intencao?: Status;
   aoFechar: () => void;
   /** Chamado depois de editar ou mover, para a lista de trás se atualizar. */
   aoMudar: () => void;
@@ -78,11 +88,14 @@ type Pendente = { tipo: "editar"; dados: Record<string, unknown> } | { tipo: "mo
 type Erro = Falha & { pendente?: Pendente };
 
 /**
- * Detalhe do card num <dialog> nativo: dados, histórico, edição dos campos permitidos e mudança de status por botões.
+ * Detalhe do card num <dialog> nativo largo, em duas colunas (empilhadas no celular):
+ * - principal: título, descrição, checklist e histórico;
+ * - lateral (painel com fundo próprio): status, mudança de status por botões e as propriedades;
+ * - rodapé fixo do diálogo, fora da área que rola: "Salvar alterações" (nunca cobre o conteúdo).
  * Erros de domínio têm saída explícita: versão desatualizada recarrega sem perder o rascunho; limite de WIP oferece
- * a exceção só a quem coordena a área (o banco confere e audita de novo).
+ * a exceção só a quem coordena a área, com o motivo obrigatório (o banco confere e audita de novo).
  */
-export function DetalheCard({ cliente, cardId, areas, usuarioId, aoFechar, aoMudar }: DetalheCardProps) {
+export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFechar, aoMudar }: DetalheCardProps) {
   const [card, setCard] = useState<Card | null>(null);
   const [falhaCarga, setFalhaCarga] = useState<Falha | null>(null);
   const [membros, setMembros] = useState<Membro[]>([]);
@@ -90,14 +103,17 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, aoFechar, aoMud
   const [erro, setErro] = useState<Erro | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const [comMotivo, setComMotivo] = useState(false);
   const [motivo, setMotivo] = useState("");
   const [cancelando, setCancelando] = useState(false);
   const [motivoCancelamento, setMotivoCancelamento] = useState("");
+  const [motivoExcecao, setMotivoExcecao] = useState("");
   const [erroTitulo, setErroTitulo] = useState<string | undefined>(undefined);
   const cardAtual = useRef<Card | null>(null);
+  const intencaoFeita = useRef(false);
   const retorno = useRef<HTMLDivElement>(null);
 
-  // O aviso fica no topo do painel; quem clicou lá embaixo (status, salvar) precisa vê-lo. Rola até ele e, se for
+  // O aviso fica no alto do painel; quem clicou lá embaixo (status, salvar) precisa vê-lo. Rola até ele e, se for
   // erro, leva o foco junto (o leitor de tela já anuncia pelo role, mas o teclado continua de onde o erro está).
   useEffect(() => {
     const el = retorno.current;
@@ -109,6 +125,17 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, aoFechar, aoMud
   const area = card ? areas.find((a) => a.id === card.area_id) : undefined;
   const podeEscrever = area?.pode_escrever ?? false;
   const encerrado = card !== null && TRANSICOES[card.status].length === 0;
+  const editavel = podeEscrever && !encerrado;
+
+  /** Troca a versão do card na tela e mantém o que a pessoa alterou no formulário e ainda não salvou. */
+  const aplicarVersaoNova = useCallback((novo: Card, manterRascunho: boolean) => {
+    const anterior = cardAtual.current;
+    cardAtual.current = novo;
+    setCard(novo);
+    setRascunho((atual) =>
+      manterRascunho && atual && anterior ? mesclarRascunho(anterior, atual, novo) : rascunhoDe(novo),
+    );
+  }, []);
 
   /** Recarrega o card. Com `manterRascunho`, guarda o que a pessoa alterou e pega o resto da versão nova. */
   const carregar = useCallback(
@@ -119,14 +146,9 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, aoFechar, aoMud
         return;
       }
       setFalhaCarga(null);
-      const anterior = cardAtual.current;
-      cardAtual.current = r.dados;
-      setCard(r.dados);
-      setRascunho((atual) =>
-        manterRascunho && atual && anterior ? mesclarRascunho(anterior, atual, r.dados) : rascunhoDe(r.dados),
-      );
+      aplicarVersaoNova(r.dados, manterRascunho);
     },
-    [cliente, cardId],
+    [cliente, cardId, aplicarVersaoNova],
   );
 
   useEffect(() => {
@@ -144,14 +166,26 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, aoFechar, aoMud
     };
   }, [cliente, card?.area_id]); // busca de novo só quando a área do card muda
 
+  /** Para o avatar: as iniciais são as do nome de verdade, mesmo quando o texto diz "Você". */
+  const nomeCompleto = (id: string) => membros.find((m) => m.id === id)?.nome ?? nome(id);
+
   const nome = (id: string | null) => {
-    if (id === null) return "Ninguém";
+    if (id === null) return "Sem responsável";
     if (id === usuarioId) return "Você";
     return membros.find((m) => m.id === id)?.nome ?? "Pessoa da equipe";
   };
 
-  async function salvar(dados: Record<string, unknown>, excecaoWip = false) {
-    if (!card) return;
+  // Segue o movimento que veio do arrastar e soltar, uma vez só, quando o card carrega.
+  useEffect(() => {
+    if (!card || !intencao || intencaoFeita.current) return;
+    intencaoFeita.current = true;
+    if (intencao === "cancelado") setCancelando(true);
+    else if (intencao !== card.status) void mover(intencao);
+    // `mover` muda a cada render e fica de fora das dependências de propósito: o ref garante uma execução só.
+  }, [card, intencao]);
+
+  async function salvar(dados: Record<string, unknown>, excecaoWip = false): Promise<boolean> {
+    if (!card) return false;
     setOcupado(true);
     setErro(null);
     setAviso(null);
@@ -159,13 +193,13 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, aoFechar, aoMud
     setOcupado(false);
     if (!r.ok) {
       setErro({ ...r, pendente: { tipo: "editar", dados } });
-      return;
+      return false;
     }
-    cardAtual.current = r.dados;
-    setCard(r.dados);
-    setRascunho(rascunhoDe(r.dados));
+    // Só os campos enviados viraram base nova; o resto do que a pessoa digitou continua no formulário.
+    aplicarVersaoNova(r.dados, true);
     setAviso("Alterações salvas.");
     aoMudar();
+    return true;
   }
 
   async function mover(para: Status, excecaoWip = false) {
@@ -173,10 +207,11 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, aoFechar, aoMud
     setOcupado(true);
     setErro(null);
     setAviso(null);
+    const motivoFinal = (excecaoWip ? motivoExcecao : motivo).trim();
     const r = await cliente.mover(card.id, {
       para,
       versao: card.versao,
-      ...(motivo.trim() ? { motivo: motivo.trim() } : {}),
+      ...(motivoFinal ? { motivo: motivoFinal } : {}),
       ...(para === "cancelado" ? { cancelado_motivo: motivoCancelamento.trim() } : {}),
       ...(excecaoWip ? { excecao_wip: true } : {}),
     });
@@ -185,10 +220,12 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, aoFechar, aoMud
       setErro({ ...r, pendente: { tipo: "mover", para } });
       return;
     }
-    await carregar();
+    await carregar(true);
     setMotivo("");
+    setComMotivo(false);
     setCancelando(false);
     setMotivoCancelamento("");
+    setMotivoExcecao("");
     setAviso(`Status: ${ROTULO_STATUS[r.dados.status]}.`);
     aoMudar();
   }
@@ -211,12 +248,16 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, aoFechar, aoMud
     void salvar(dados);
   }
 
+  const salvarChecklist = (itens: ItemChecklist[]) => salvar({ checklist: itens });
+
   function repetirComExcecao() {
     const p = erro?.pendente;
     if (!p) return;
     if (p.tipo === "editar") void salvar(p.dados, true);
     else void mover(p.para, true);
   }
+
+  const excecaoPorMovimento = erro?.codigo === "limite_wip" && erro.pendente?.tipo === "mover";
 
   const acoesDoErro = () => {
     if (!erro) return undefined;
@@ -229,9 +270,31 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, aoFechar, aoMud
     }
     if (erro.codigo === "limite_wip" && area?.coordena) {
       return (
-        <Button tamanho="compacto" variante="primaria" onClick={repetirComExcecao} disabled={ocupado}>
-          Confirmar exceção ao limite (fica registrada)
-        </Button>
+        // Painel neutro dentro do aviso amarelo: o rótulo e o campo ficam sobre --superficie (contraste medido), e o
+        // amarelo carrega só texto azul-marinho.
+        <div className="w-full rounded-campo border border-borda bg-superficie p-3 text-texto">
+          {excecaoPorMovimento && (
+            // A exceção ao limite pede a justificativa: ela vai para o histórico do card, junto com a auditoria.
+            <Campo id="motivo-excecao" rotulo="Motivo da exceção (obrigatório)">
+              <Textarea
+                id="motivo-excecao"
+                rows={2}
+                value={motivoExcecao}
+                maxLength={500}
+                required
+                onChange={(e) => setMotivoExcecao(e.target.value)}
+              />
+            </Campo>
+          )}
+          <Button
+            tamanho="compacto"
+            variante="primaria"
+            onClick={repetirComExcecao}
+            disabled={ocupado || (excecaoPorMovimento && motivoExcecao.trim().length === 0)}
+          >
+            Confirmar exceção ao limite (fica registrada)
+          </Button>
+        </div>
       );
     }
     return undefined;
@@ -252,7 +315,25 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, aoFechar, aoMud
   const titulo = card?.titulo ?? (falhaCarga ? "Card" : "Carregando…");
 
   return (
-    <Dialog aberto aoFechar={aoFechar} sobretitulo={card ? ROTULO_STATUS[card.status] : "Card"} titulo={titulo}>
+    <Dialog
+      aberto
+      tamanho="largo"
+      aoFechar={aoFechar}
+      sobretitulo={card ? `${area?.nome ?? card.area_codigo} · ${ROTULO_STATUS[card.status]}` : "Card"}
+      titulo={titulo}
+      // Editando, o título aparece uma vez só: no cabeçalho editável da coluna principal.
+      tituloVisivel={!(card && rascunho && editavel)}
+      rodape={
+        card && rascunho && editavel ? (
+          <>
+            <Button onClick={aoFechar}>Fechar</Button>
+            <Button type="submit" form="form-card" variante="primaria" disabled={ocupado}>
+              Salvar alterações
+            </Button>
+          </>
+        ) : undefined
+      }
+    >
       {falhaCarga && <Alert variante="perigo">{mensagemDeErro(falhaCarga)}</Alert>}
       {!card && !falhaCarga && (
         <p aria-busy="true" className="m-0 text-texto-fraco">
@@ -260,7 +341,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, aoFechar, aoMud
         </p>
       )}
       {card && rascunho && (
-        <>
+        <form id="form-card" onSubmit={aoSalvar} noValidate aria-label="Card">
           <div ref={retorno} tabIndex={-1} className="outline-none">
             {erro && (
               <Alert variante={erro.codigo === "limite_wip" ? "atencao" : "perigo"} acoes={acoesDoErro()}>
@@ -270,196 +351,278 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, aoFechar, aoMud
             {aviso && <Alert variante="sucesso">{aviso}</Alert>}
           </div>
 
-          <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-            <dt className="text-texto-fraco">Área</dt>
-            <dd className="m-0">{area?.nome ?? card.area_codigo}</dd>
-            <dt className="text-texto-fraco">Responsável</dt>
-            <dd className="m-0">{nome(card.responsavel_id)}</dd>
-            <dt className="text-texto-fraco">Prioridade</dt>
-            <dd className="m-0">{ROTULO_PRIORIDADE[card.prioridade]}</dd>
-            <dt className="text-texto-fraco">Prazo interno</dt>
-            <dd className="m-0 tabular-nums">{card.prazo_interno ? dataCurta(card.prazo_interno) : "Sem prazo"}</dd>
-            <dt className="text-texto-fraco">Confidencialidade</dt>
-            <dd className="m-0">
-              <Badge>{card.confidencialidade === "restrito" ? "Restrito" : "Interno"}</Badge>
-            </dd>
-            <dt className="text-texto-fraco">Versão</dt>
-            <dd className="m-0 tabular-nums">{card.versao}</dd>
-          </dl>
-          {card.status === "cancelado" && card.cancelado_motivo && (
-            <p className="mt-3 mb-0 text-sm">Motivo do cancelamento: {card.cancelado_motivo}</p>
-          )}
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
+            {/* Coluna principal */}
+            <div className="min-w-0">
+              {editavel ? (
+                <>
+                  {/* Título como cabeçalho limpo: a borda só aparece no hover e no foco (o rótulo fica para o leitor). */}
+                  <div className="mb-4">
+                    <label htmlFor="ed-titulo" className="sr-only">
+                      Título
+                    </label>
+                    <Input
+                      id="ed-titulo"
+                      value={rascunho.titulo}
+                      maxLength={200}
+                      className="-mx-2 h-auto w-[calc(100%+1rem)] border-transparent bg-transparent px-2 py-1 text-xl font-bold hover:border-borda-campo focus:border-foco"
+                      aria-invalid={erroTitulo !== undefined}
+                      aria-describedby={descritoPor("ed-titulo", erroTitulo)}
+                      onChange={(e) => setRascunho({ ...rascunho, titulo: e.target.value })}
+                    />
+                    {erroTitulo && (
+                      <p id="ed-titulo-erro" className="mt-1 mb-0 text-sm text-perigo">
+                        {erroTitulo}
+                      </p>
+                    )}
+                  </div>
+                  <Campo id="ed-descricao" rotulo="Descrição">
+                    <Textarea
+                      id="ed-descricao"
+                      rows={5}
+                      value={rascunho.descricao}
+                      maxLength={10000}
+                      onChange={(e) => setRascunho({ ...rascunho, descricao: e.target.value })}
+                    />
+                  </Campo>
+                </>
+              ) : (
+                <div className="mb-4">
+                  <p className="etiqueta m-0 mb-1 text-texto-fraco">Descrição</p>
+                  <p className="m-0 whitespace-pre-wrap">{card.descricao || "Sem descrição."}</p>
+                </div>
+              )}
 
-          {podeEscrever && !encerrado && (
-            <>
+              <ChecklistCard
+                itens={card.checklist}
+                somenteLeitura={!editavel}
+                ocupado={ocupado}
+                aoSalvar={salvarChecklist}
+              />
+
               <Separator />
-              <section aria-labelledby="t-status">
-                <h3 id="t-status" className="etiqueta m-0 mb-2 text-texto-fraco">
-                  Mudar status
+              <section aria-labelledby="t-historico">
+                <h3 id="t-historico" className="etiqueta m-0 mb-2 text-texto-fraco">
+                  Histórico
                 </h3>
-                <Campo id="motivo" rotulo="Motivo da mudança (opcional)">
-                  <Input id="motivo" value={motivo} maxLength={500} onChange={(e) => setMotivo(e.target.value)} />
-                </Campo>
-                <div className="flex flex-wrap gap-2">
-                  {TRANSICOES[card.status]
-                    .filter((s) => s !== "concluido" || area?.pode_concluir)
-                    .map((s) =>
-                      s === "cancelado" ? (
+                {/* Linha do tempo: um ponto com as iniciais de quem fez, ligado ao próximo por uma linha vertical. */}
+                <ol className="m-0 list-none p-0 text-sm">
+                  {(card.historico ?? []).map((ev, i, todos) => (
+                    <li key={`${ev.quando}-${i}`} className="relative flex gap-3 pb-4 last:pb-0">
+                      {i < todos.length - 1 && (
+                        <span aria-hidden="true" className="absolute top-7 bottom-0 left-3 w-px -translate-x-1/2 bg-borda" />
+                      )}
+                      <Avatar nome={ev.quem === null ? null : nomeCompleto(ev.quem)} decorativo className="relative" />
+                      <div className="min-w-0 pt-0.5">
+                        <p className="m-0">
+                          {ev.de === null ? "Criado em " : `${ROTULO_STATUS[ev.de]} → `}
+                          <strong className="font-semibold">{ROTULO_STATUS[ev.para]}</strong>, por {nome(ev.quem)}
+                        </p>
+                        <p className="m-0 text-xs text-texto-fraco tabular-nums">{dataHora(ev.quando)}</p>
+                        {ev.motivo && <p className="m-0 mt-1 text-texto-fraco">Motivo: {ev.motivo}</p>}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            </div>
+
+            {/* Coluna lateral */}
+            <aside
+              aria-label="Status e propriedades"
+              className="min-w-0 self-start rounded-painel border border-borda bg-trilho p-4"
+            >
+              <section aria-labelledby="t-status" className="mb-4">
+                <h3 id="t-status" className="etiqueta m-0 mb-2 text-texto-fraco">
+                  Status
+                </h3>
+                <p className="m-0 mb-3">
+                  <Badge variante={card.status === "concluido" ? "sucesso" : "neutro"}>{ROTULO_STATUS[card.status]}</Badge>
+                </p>
+                {card.status === "cancelado" && card.cancelado_motivo && (
+                  <p className="m-0 mb-3 text-sm">Motivo do cancelamento: {card.cancelado_motivo}</p>
+                )}
+                {editavel && (
+                  <>
+                    <div className="flex flex-col gap-2">
+                      {TRANSICOES[card.status]
+                        .filter((s) => s !== "concluido" || area?.pode_concluir)
+                        .map((s) =>
+                          s === "cancelado" ? (
+                            <Button
+                              key={s}
+                              variante="perigo"
+                              tamanho="compacto"
+                              className="justify-start"
+                              aria-expanded={cancelando}
+                              onClick={() => setCancelando((v) => !v)}
+                              disabled={ocupado}
+                            >
+                              {ROTULO_ACAO[s]}
+                            </Button>
+                          ) : (
+                            <Button
+                              key={s}
+                              tamanho="compacto"
+                              className="justify-start"
+                              onClick={() => void mover(s)}
+                              disabled={ocupado}
+                            >
+                              {ROTULO_ACAO[s]}
+                            </Button>
+                          ),
+                        )}
+                    </div>
+                    {cancelando ? (
+                      <div className="mt-3 rounded-campo border border-borda p-3">
+                        <Campo id="motivo-cancelamento" rotulo="Motivo do cancelamento">
+                          <Textarea
+                            id="motivo-cancelamento"
+                            value={motivoCancelamento}
+                            maxLength={500}
+                            required
+                            onChange={(e) => setMotivoCancelamento(e.target.value)}
+                          />
+                        </Campo>
                         <Button
-                          key={s}
                           variante="perigo"
                           tamanho="compacto"
-                          aria-expanded={cancelando}
-                          onClick={() => setCancelando((v) => !v)}
-                          disabled={ocupado}
+                          disabled={ocupado || motivoCancelamento.trim().length === 0}
+                          onClick={() => void mover("cancelado")}
                         >
-                          {ROTULO_ACAO[s]}
+                          Confirmar cancelamento
                         </Button>
-                      ) : (
-                        <Button key={s} tamanho="compacto" onClick={() => void mover(s)} disabled={ocupado}>
-                          {ROTULO_ACAO[s]}
-                        </Button>
-                      ),
+                      </div>
+                    ) : comMotivo ? (
+                      <div className="mt-3">
+                        <Campo id="motivo" rotulo="Motivo da próxima mudança (opcional)">
+                          <Input id="motivo" value={motivo} maxLength={500} onChange={(e) => setMotivo(e.target.value)} />
+                        </Campo>
+                      </div>
+                    ) : (
+                      <Button variante="fantasma" tamanho="compacto" className="mt-2" onClick={() => setComMotivo(true)}>
+                        <MessageSquarePlus aria-hidden="true" focusable="false" size={16} />
+                        Adicionar motivo
+                      </Button>
                     )}
-                </div>
-                {cancelando && (
-                  <div className="mt-3 rounded-campo border border-borda p-3">
-                    <Campo id="motivo-cancelamento" rotulo="Motivo do cancelamento">
-                      <Textarea
-                        id="motivo-cancelamento"
-                        value={motivoCancelamento}
-                        maxLength={500}
-                        required
-                        onChange={(e) => setMotivoCancelamento(e.target.value)}
-                      />
-                    </Campo>
-                    <Button
-                      variante="perigo"
-                      tamanho="compacto"
-                      disabled={ocupado || motivoCancelamento.trim().length === 0}
-                      onClick={() => void mover("cancelado")}
-                    >
-                      Confirmar cancelamento
-                    </Button>
-                  </div>
+                  </>
                 )}
               </section>
 
               <Separator />
-              <form aria-labelledby="t-editar" onSubmit={aoSalvar} noValidate>
-                <h3 id="t-editar" className="etiqueta m-0 mb-2 text-texto-fraco">
-                  Editar
+              <section aria-labelledby="t-propriedades">
+                <h3 id="t-propriedades" className="etiqueta m-0 mb-2 text-texto-fraco">
+                  Propriedades
                 </h3>
-                <Campo id="ed-titulo" rotulo="Título" erro={erroTitulo}>
-                  <Input
-                    id="ed-titulo"
-                    value={rascunho.titulo}
-                    maxLength={200}
-                    aria-invalid={erroTitulo !== undefined}
-                    aria-describedby={descritoPor("ed-titulo", erroTitulo)}
-                    onChange={(e) => setRascunho({ ...rascunho, titulo: e.target.value })}
-                  />
-                </Campo>
-                <Campo id="ed-descricao" rotulo="Descrição">
-                  <Textarea
-                    id="ed-descricao"
-                    value={rascunho.descricao}
-                    maxLength={10000}
-                    onChange={(e) => setRascunho({ ...rascunho, descricao: e.target.value })}
-                  />
-                </Campo>
-                <div className="grid gap-x-4 sm:grid-cols-2">
-                  <Campo id="ed-responsavel" rotulo="Responsável">
-                    <Select
-                      id="ed-responsavel"
-                      value={rascunho.responsavel_id}
-                      onChange={(e) => setRascunho({ ...rascunho, responsavel_id: e.target.value })}
-                    >
-                      <option value="">Sem responsável</option>
-                      {card.responsavel_id !== null && !membros.some((m) => m.id === card.responsavel_id) && (
-                        <option value={card.responsavel_id}>{nome(card.responsavel_id)}</option>
-                      )}
-                      {membros.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.nome}
-                        </option>
-                      ))}
-                    </Select>
-                  </Campo>
-                  <Campo id="ed-prazo" rotulo="Prazo interno">
-                    <Input
-                      id="ed-prazo"
-                      type="date"
-                      value={rascunho.prazo_interno}
-                      onChange={(e) => setRascunho({ ...rascunho, prazo_interno: e.target.value })}
-                    />
-                  </Campo>
-                  <Campo id="ed-prioridade" rotulo="Prioridade">
-                    <Select
-                      id="ed-prioridade"
-                      value={rascunho.prioridade}
-                      onChange={(e) => setRascunho({ ...rascunho, prioridade: e.target.value as Prioridade })}
-                    >
-                      <option value="baixa">Baixa</option>
-                      <option value="media">Média</option>
-                      <option value="alta">Alta</option>
-                    </Select>
-                  </Campo>
-                  <Campo id="ed-tamanho" rotulo="Tamanho">
-                    <Select
-                      id="ed-tamanho"
-                      value={rascunho.tamanho}
-                      onChange={(e) => setRascunho({ ...rascunho, tamanho: e.target.value as Tamanho })}
-                    >
-                      <option value="P">P</option>
-                      <option value="M">M</option>
-                      <option value="G">G</option>
-                    </Select>
-                  </Campo>
-                </div>
-                {area?.coordena && (
-                  <Campo
-                    id="ed-confidencialidade"
-                    rotulo="Confidencialidade"
-                    dica="Só a coordenação da área muda. Restrito sai das áreas com quem o card foi compartilhado e dos estagiários."
-                  >
-                    <Select
-                      id="ed-confidencialidade"
-                      value={rascunho.confidencialidade}
-                      aria-describedby="ed-confidencialidade-dica"
-                      onChange={(e) =>
-                        setRascunho({ ...rascunho, confidencialidade: e.target.value as Card["confidencialidade"] })
-                      }
-                    >
-                      <option value="interno">Interno</option>
-                      <option value="restrito">Restrito</option>
-                    </Select>
-                  </Campo>
+                {editavel ? (
+                  <>
+                    <Campo id="ed-responsavel" rotulo="Responsável">
+                      <Select
+                        id="ed-responsavel"
+                        value={rascunho.responsavel_id}
+                        onChange={(e) => setRascunho({ ...rascunho, responsavel_id: e.target.value })}
+                      >
+                        <option value="">Sem responsável</option>
+                        {card.responsavel_id !== null && !membros.some((m) => m.id === card.responsavel_id) && (
+                          <option value={card.responsavel_id}>{nome(card.responsavel_id)}</option>
+                        )}
+                        {membros.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.nome}
+                          </option>
+                        ))}
+                      </Select>
+                    </Campo>
+                    <div className="grid grid-cols-2 gap-x-3">
+                      <Campo id="ed-prioridade" rotulo="Prioridade">
+                        <Select
+                          id="ed-prioridade"
+                          value={rascunho.prioridade}
+                          onChange={(e) => setRascunho({ ...rascunho, prioridade: e.target.value as Prioridade })}
+                        >
+                          <option value="baixa">Baixa</option>
+                          <option value="media">Média</option>
+                          <option value="alta">Alta</option>
+                          <option value="urgente">Urgente</option>
+                        </Select>
+                      </Campo>
+                      <Campo id="ed-tamanho" rotulo="Tamanho">
+                        <Select
+                          id="ed-tamanho"
+                          value={rascunho.tamanho}
+                          onChange={(e) => setRascunho({ ...rascunho, tamanho: e.target.value as Tamanho })}
+                        >
+                          <option value="P">P</option>
+                          <option value="M">M</option>
+                          <option value="G">G</option>
+                        </Select>
+                      </Campo>
+                    </div>
+                    <Campo id="ed-prazo" rotulo="Prazo interno">
+                      <Input
+                        id="ed-prazo"
+                        type="date"
+                        value={rascunho.prazo_interno}
+                        onChange={(e) => setRascunho({ ...rascunho, prazo_interno: e.target.value })}
+                      />
+                    </Campo>
+                    {area?.coordena && (
+                      <Campo
+                        id="ed-confidencialidade"
+                        rotulo="Confidencialidade"
+                        dica="Só a coordenação da área muda. Restrito sai das áreas com quem o card foi compartilhado e dos estagiários."
+                      >
+                        <Select
+                          id="ed-confidencialidade"
+                          value={rascunho.confidencialidade}
+                          aria-describedby="ed-confidencialidade-dica"
+                          onChange={(e) =>
+                            setRascunho({ ...rascunho, confidencialidade: e.target.value as Card["confidencialidade"] })
+                          }
+                        >
+                          <option value="interno">Interno</option>
+                          <option value="restrito">Restrito</option>
+                        </Select>
+                      </Campo>
+                    )}
+                  </>
+                ) : (
+                  <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                    <dt className="text-texto-fraco">Responsável</dt>
+                    <dd className="m-0">{nome(card.responsavel_id)}</dd>
+                    <dt className="text-texto-fraco">Prioridade</dt>
+                    <dd className="m-0">
+                      <span
+                        className={cn("etiqueta inline-flex rounded-full border px-2 py-0", CLASSE_PRIORIDADE[card.prioridade])}
+                      >
+                        {ROTULO_PRIORIDADE[card.prioridade]}
+                      </span>
+                    </dd>
+                    <dt className="text-texto-fraco">Tamanho</dt>
+                    <dd className="m-0">{card.tamanho}</dd>
+                    <dt className="text-texto-fraco">Prazo interno</dt>
+                    <dd className="m-0 tabular-nums">{card.prazo_interno ? dataCurta(card.prazo_interno) : "Sem prazo"}</dd>
+                  </dl>
                 )}
-                <Button type="submit" variante="primaria" disabled={ocupado}>
-                  Salvar alterações
-                </Button>
-              </form>
-            </>
-          )}
+                <dl className="m-0 mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                  <dt className="text-texto-fraco">Área</dt>
+                  <dd className="m-0">{area?.nome ?? card.area_codigo}</dd>
+                  {!area?.coordena && (
+                    <>
+                      <dt className="text-texto-fraco">Confidencialidade</dt>
+                      <dd className="m-0">
+                        <Badge>{card.confidencialidade === "restrito" ? "Restrito" : "Interno"}</Badge>
+                      </dd>
+                    </>
+                  )}
+                  <dt className="text-texto-fraco">Versão</dt>
+                  <dd className="m-0 tabular-nums">{card.versao}</dd>
+                </dl>
+              </section>
 
-          <Separator />
-          <section aria-labelledby="t-historico">
-            <h3 id="t-historico" className="etiqueta m-0 mb-2 text-texto-fraco">
-              Histórico
-            </h3>
-            <ol className="m-0 list-none p-0 text-sm">
-              {(card.historico ?? []).map((ev, i) => (
-                <li key={`${ev.quando}-${i}`} className="border-b border-borda py-2 last:border-b-0">
-                  <span className="tabular-nums text-texto-fraco">{dataHora(ev.quando)}</span>{" "}
-                  {ev.de === null ? "Criado em " : `${ROTULO_STATUS[ev.de]} → `}
-                  <strong className="font-semibold">{ROTULO_STATUS[ev.para]}</strong>, por {nome(ev.quem)}
-                  {ev.motivo && <span className="block text-texto-fraco">Motivo: {ev.motivo}</span>}
-                </li>
-              ))}
-            </ol>
-          </section>
-        </>
+            </aside>
+          </div>
+        </form>
       )}
     </Dialog>
   );

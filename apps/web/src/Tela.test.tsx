@@ -64,19 +64,9 @@ describe("Tela", () => {
     expect(fora).toContain("O provedor de identidade não respondeu.");
   });
 
-  it("autenticado tem o botão Sair, que chama aoSair", () => {
-    let chamou = 0;
-    const b = botao(Tela({ estado: CHEFIA, aoSair: () => (chamou += 1) }));
-    expect(b).not.toBeNull();
-    expect(b?.props.disabled).toBe(false);
-    b?.props.onClick?.();
-    expect(chamou).toBe(1);
-    expect(renderToString(<Tela estado={CHEFIA} aoSair={() => undefined} />)).toMatch(/<button[^>]*>(<svg[^>]*>.*?<\/svg>)?Sair<\/button>/);
-  });
-
-  it("enquanto sai, o botão fica desligado e diz Saindo…", () => {
-    const html = renderToString(<Tela estado={CHEFIA} aoSair={() => undefined} saindo />);
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>(<svg[^>]*>.*?<\/svg>)?Saindo…<\/button>/);
+  it("autenticado não repete o Sair: ele fica só no menu da conta, no cabeçalho", () => {
+    expect(botao(Tela({ estado: CHEFIA }))).toBeNull();
+    expect(renderToString(<Tela estado={CHEFIA} />)).not.toContain("Sair");
   });
 
   it("nada é renderizado com style inline (a CSP bloquearia)", () => {

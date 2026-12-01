@@ -28,6 +28,10 @@ const CARD = {
   responsavel_id: null,
   status: "a_fazer",
   versao: 1,
+  checklist: [],
+  checklist_total: 0,
+  checklist_feitos: 0,
+  tem_descricao: false,
 };
 
 describe("cliente da Mesa", () => {

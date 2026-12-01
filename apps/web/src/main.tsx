@@ -4,12 +4,13 @@ import { StrictMode, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { avisoDoLogin, buscarUsuario, sair, type Estado } from "./api";
+import { MenuConta } from "./components/ui/menu-conta";
 import { Shell, type ItemNavegacao } from "./components/ui/shell";
 import { criarCliente } from "./mesa/api";
 import { MinhaFila } from "./mesa/MinhaFila";
 import { Quadro } from "./mesa/Quadro";
 import { useRota, type Rota } from "./rota";
-import { Tela } from "./Tela";
+import { NOME_AREA, NOME_PAPEL, Tela } from "./Tela";
 import { useTema } from "./useTema";
 
 // O aviso do callback (?login=...) é lido uma vez e tirado da barra de endereço.
@@ -19,7 +20,6 @@ if (window.location.search) window.history.replaceState(null, "", "/");
 const PAGINAS: { rota: Rota; rotulo: string }[] = [
   { rota: "mesa", rotulo: "Mesa" },
   { rota: "fila", rotulo: "Minha fila" },
-  { rota: "eu", rotulo: "Quem sou eu" },
 ];
 
 function App() {
@@ -56,12 +56,30 @@ function App() {
     ? PAGINAS.map((p) => ({ rotulo: p.rotulo, href: `#/${p.rota}`, atual: p.rota === rota }))
     : undefined;
 
-  let conteudo = <Tela estado={estado} aviso={aviso} aoSair={() => void aoSair()} saindo={saindo} />;
+  let conteudo = <Tela estado={estado} aviso={aviso} />;
   if (estado.tipo === "autenticado" && rota === "mesa") conteudo = <Quadro cliente={cliente} usuarioId={estado.usuario.id} />;
   if (estado.tipo === "autenticado" && rota === "fila") conteudo = <MinhaFila cliente={cliente} usuarioId={estado.usuario.id} />;
 
   return (
-    <Shell temaEfetivo={efetivo} aoAlternarTema={alternarTema} {...(navegacao ? { navegacao } : {})}>
+    <Shell
+      temaEfetivo={efetivo}
+      aoAlternarTema={alternarTema}
+      largura={autenticado && rota === "mesa" ? "larga" : "padrao"}
+      {...(navegacao ? { navegacao } : {})}
+      {...(estado.tipo === "autenticado"
+        ? {
+            acoes: (
+              <MenuConta
+                nome={estado.usuario.nome}
+                areas={estado.usuario.areas.map((a) => NOME_AREA[a] ?? a)}
+                papeis={estado.usuario.papeis.map((p) => NOME_PAPEL[p] ?? p)}
+                aoSair={() => void aoSair()}
+                saindo={saindo}
+              />
+            ),
+          }
+        : {})}
+    >
       {conteudo}
     </Shell>
   );

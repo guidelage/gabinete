@@ -1,0 +1,81 @@
+# Inventário de logs
+
+Controle ASVS 5.0.0 V16.1.1: cada fonte de log, o que ela grava, para quê e a garantia de que **nenhum dado pessoal ou
+segredo** vai para o log. Mudou um evento ou um campo? Atualize esta página no mesmo PR.
+
+Regra geral, que vale para todas as fontes: log não leva título ou descrição de card, relato ou contato de cidadão,
+nome, e-mail, telefone, CPF, `sub` do IdP, cookie, token, `code`, `state`, query string nem o texto de exceção do banco.
+Quem precisa saber **quem fez o quê** consulta a trilha de auditoria (`auditoria.evento`), que é imutável e encadeada
+(ADR 0004). O log serve para operar e para correlacionar com ela, pelo `request_id`.
+
+## 1. Fontes
+
+| Fonte | Onde sai | Formato | Garantia de ausência de dado pessoal |
+| --- | --- | --- | --- |
+| API (`gabinete_api.*`) | stderr do container `api` | JSON, uma linha por evento (`logs.py`) | Campos de lista fechada; nome do evento fixo (regra do Semgrep `gabinete-log-evento-fixo`); argumentos de interpolação descartados; exceção sem texto em toda a cadeia |
+| Uvicorn (`uvicorn`, `uvicorn.error`) | stderr do container `api` | JSON, pelo mesmo formatador | Só o modelo da mensagem, sem argumentos; exceção sem texto |
+| Log de acesso do uvicorn (`uvicorn.access`) | **desligado** (`--no-access-log` no `Dockerfile.dev`) | — | Substituído por `http.requisicao`. Se alguém religar, o filtro do PR #19 tira a query e o formatador JSON tira os argumentos |
+| Outras bibliotecas (psycopg, httpx, asyncio) | stderr do container `api`, a partir de WARNING | JSON, pelo handler do logger raiz | Sem o handler no raiz, elas cairiam no `logging.lastResort` e imprimiriam o texto da exceção |
+| Postgres | stderr do container `db` | texto do Postgres | `log_error_verbosity = terse`: sem `DETAIL`, `HINT`, `QUERY` e `CONTEXT`, então a linha recusada por um `CHECK` ("Failing row contains") não vai para o log (achado A6). `log_min_error_statement = panic`: sem a linha `STATEMENT` do comando que falhou, que gravaria inteiro um SQL avulso com literal (o app manda os valores como parâmetro). Conferido no compose com um sentinela: só a mensagem de erro fica no log |
+| Dex (IdP de dev) | stderr do container `dex` | texto do Dex | Só em dev, com contas fictícias. Em homologação o IdP é o Zitadel Cloud (ADR 0002), com log próprio fora do gabinete |
+| Trilha de auditoria (`auditoria.evento`) | banco, imutável | linha por evento, encadeada por hash | `registrar()` recusa e-mail, telefone e chave de telefone antes do `INSERT` (0003); leva `request_id` desde a 0012 |
+
+## 2. Campos de uma linha da API
+
+| Campo | Sempre? | O que é |
+| --- | --- | --- |
+| `ts` | sim | Instante em UTC, ISO 8601 com milissegundos (`2026-12-01T22:31:05.123Z`) |
+| `nivel` | sim | `info`, `warning`, `error` ou `critical` |
+| `logger` | sim | Nome do logger (`gabinete_api.http`, `uvicorn.error`...) |
+| `evento` | sim | Nome fixo do evento (tabela abaixo). Nome fora do padrão vira `evento_invalido`; logger de terceiros vira `terceiro.<logger>` |
+| `mensagem` | só terceiros | O modelo da mensagem, sem os argumentos (`Started server process [%d]`) |
+| `request_id` | quando há requisição | UUID gerado no servidor a cada requisição, devolvido em `X-Request-ID` e gravado na auditoria. O `X-Request-ID` que vier do cliente é ignorado |
+| `metodo`, `rota`, `status`, `duracao_ms` | em `http.requisicao` | `rota` é o **modelo** da rota (`/mesa/cards/{card_id}`); sem rota casada, `nao_roteada`. Nunca o caminho real nem a query |
+| `usuario_id` | em `http.requisicao`, com sessão | O UUID técnico do usuário. Nunca nome, e-mail ou `sub` |
+| `tipo_erro`, `status_idp`, `sqlstate`, `motivo`, `acao` | por evento | Códigos técnicos fixos |
+| `erro` | quando há exceção | Lista da cadeia (`__cause__` e `__context__`), cada elo com `tipo`, `sqlstate` (se for do psycopg) e `frames` (`arquivo:linha:função`). **Nunca o texto da exceção**, em nenhum elo |
+
+Todo valor de texto é cortado em 200 caracteres. O JSON escapa a quebra de linha, então ninguém injeta uma linha falsa.
+
+## 3. Eventos da API
+
+| Evento | Nível | Quando | Campos além dos fixos | Finalidade |
+| --- | --- | --- | --- | --- |
+| `http.requisicao` | info | Toda resposta, inclusive 404, 422 e 500 | `metodo`, `rota`, `status`, `duracao_ms`, `usuario_id` | Operação, latência e correlação com a auditoria |
+| `http.erro_nao_tratado` | error | Exceção que nenhuma rota tratou; o middleware responde 500 genérico | `erro` | Diagnóstico sem expor dado |
+| `readyz.banco_indisponivel` | warning | `/readyz` não fala com o banco | `erro` | Saúde do serviço |
+| `app.tela_sem_index` | warning | `GABINETE_WEB_DIST` sem `index.html` | — | Configuração |
+| `auth.idp_inacessivel` | warning | Discovery ou JWKS sem resposta do IdP | `tipo_erro` | Saúde do login |
+| `auth.idp_resposta_invalida` | warning | IdP respondeu com status inesperado | `status_idp` | Saúde do login (sem a URL) |
+| `auth.discovery_emissor_diferente` | error | O `issuer` do discovery não é o configurado | — | Segurança do login |
+| `auth.idp_inacessivel_na_troca` | warning | Troca do `code` sem resposta do IdP | `tipo_erro` | Saúde do login |
+| `auth.idp_recusou_a_troca` | warning | IdP recusou a troca do `code` | `status_idp` | Login, sem o corpo, que ecoaria o `code` |
+| `auth.login_pendente_falhou` | error | Não deu para guardar o login pendente | `erro` | Diagnóstico |
+| `auth.callback_consumo_falhou` | error | Não deu para consumir o login pendente | `erro` | Diagnóstico |
+| `auth.sessao_criacao_falhou` | error | Não deu para criar a sessão | `erro` | Diagnóstico |
+| `auth.logout_revogacao_falhou` | error | Não deu para revogar a sessão no logout (o cookie é apagado mesmo assim) | `erro` | Diagnóstico |
+| `auditoria.registro_falhou` | error | O BFF não conseguiu gravar um evento de segurança | `acao`, `erro` | A trilha não pode falhar calada |
+
+## 4. Como isso é verificado
+
+- `tests/unit/test_logs.py`, com valores-sentinela de e-mail, telefone, CPF, cookie, token, `code`, `state`, `DETAIL`
+  do banco e mensagens de uma cadeia de exceções: nenhum aparece em nenhuma linha emitida. Toda linha é JSON válido,
+  com os campos obrigatórios e só os da lista. Cobre 200, 401, 404, 422 e 500 não tratado, o `uvicorn.error` com
+  exceção e as bibliotecas que caem no logger raiz.
+- `tests/integration/test_logs_banco.py`, contra o Postgres real:
+  - o `request_id` do cabeçalho é o mesmo do log, da auditoria do BFF e da auditoria gravada pelo gatilho do card;
+  - um título de card com dado pessoal não aparece no log;
+  - um erro de verdade do banco, com o `DETAIL` embrulhado por outra exceção, também não.
+- `tests/unit/test_log_acesso.py` (PR #19): o uvicorn real não grava a query. Subindo por fábrica, os handlers do
+  uvicorn ficam em JSON.
+- `db/tests/test_request_id_auditoria.py`: `app.request_id` ausente, vazio ou fora do formato vira `NULL`, sem erro, em
+  migration, seed, `app_migrator` e worker.
+- Semgrep `gabinete-log-evento-fixo` (fixtures em `.semgrep/testes`): barra f-string, `.format()`, `%`, `+`, variável e
+  argumento posicional extra em chamadas de log.
+
+## 5. Pendências
+
+- **S4:** envio ao Log Analytics, retenção e acesso restrito aos logs; `log_error_verbosity = terse` e `log_min_error_statement = panic`
+  como parâmetros do Postgres gerenciado; logs do Zitadel no runbook.
+- **S5:** imutabilidade (Blob) junto com a âncora da auditoria; logs do worker no mesmo formato.
+- Traces (OpenTelemetry) ficam para depois da Onda 0.

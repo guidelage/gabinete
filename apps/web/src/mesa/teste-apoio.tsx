@@ -3,7 +3,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
 
-import type { Area, Card, ClienteMesa, Falha, FiltrosQuadro, Membro, Pagina, Resultado, Resumo, Status } from "./api";
+import type { Area, Card, ClienteMesa, Falha, FiltrosQuadro, Membro, Pagina, Resultado, Resumo, Status, TipoCard } from "./api";
 
 declare global {
   // Avisa o React 19 de que act() roda num ambiente de teste.
@@ -43,6 +43,10 @@ export function card(parcial: Partial<Card> = {}): Card {
     criado_em: `2026-11-29T10:00:${String(n % 60).padStart(2, "0")}+00:00`,
     cancelado_motivo: null,
     checklist: [],
+    sla_vence_em: null,
+    sla_primeira_acao_vence_em: null,
+    sla_situacao: null,
+    sla_relogio: null,
     ...parcial,
     checklist_total: parcial.checklist_total ?? parcial.checklist?.length ?? 0,
     checklist_feitos: parcial.checklist_feitos ?? parcial.checklist?.filter((i) => i.feito).length ?? 0,
@@ -66,6 +70,7 @@ export function clienteFalso(sobrescrever: Partial<Record<keyof ClienteMesa, unk
   const base = {
     areas: vi.fn(async () => ok<Area[]>([])),
     membros: vi.fn(async () => ok<Membro[]>(MEMBROS)),
+    tipos: vi.fn(async (_area: string) => ok<TipoCard[]>([])),
     cards: vi.fn(
       async (_f: { areaId: string; status: Status; cursor?: string | null; filtros?: FiltrosQuadro }) => pagina([]),
     ),

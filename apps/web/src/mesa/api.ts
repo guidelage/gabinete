@@ -26,6 +26,22 @@ export interface Membro {
   chefia: boolean;
 }
 
+/** Tipo de card da área e a política de SLA (números internos, a calibrar; prazo legal não mora aqui). */
+export interface TipoCard {
+  id: string;
+  nome: string;
+  exige_revisao: boolean;
+  primeira_acao_du: number | null;
+  conclusao_du: number | null;
+  sla_observacao: string | null;
+}
+
+/** Situação do relógio que vale agora, calculada no banco (migration 0011). Encerrado ou sem SLA: null. */
+export const SITUACOES_SLA = ["no_prazo", "atencao", "estourado", "pausado"] as const;
+export type SituacaoSla = (typeof SITUACOES_SLA)[number];
+export type RelogioSla = "primeira_acao" | "conclusao";
+export type ResultadoSla = "no_prazo" | "estourado" | "cancelado";
+
 /** Item do checklist livre do card (migration 0009). */
 export interface ItemChecklist {
   texto: string;
@@ -75,6 +91,11 @@ export interface CardLista {
   checklist_total: number;
   checklist_feitos: number;
   tem_descricao: boolean;
+  /** SLA: só o que o selo do cartão usa. Tudo calculado no banco; a tela nunca faz conta de dia útil. */
+  sla_vence_em: string | null;
+  sla_primeira_acao_vence_em: string | null;
+  sla_situacao: SituacaoSla | null;
+  sla_relogio: RelogioSla | null;
 }
 
 /** O card no detalhe: tudo da listagem, mais a descrição, o checklist e o histórico. */
@@ -82,6 +103,19 @@ export interface Card extends CardLista {
   descricao: string;
   checklist: ItemChecklist[];
   historico?: Evento[];
+  prazo_externo?: string | null;
+  prazo_externo_base_legal?: string | null;
+  prazo_externo_url?: string | null;
+  sla_politica?: string | null;
+  sla_observacao?: string | null;
+  sla_conclusao_du?: number | null;
+  sla_primeira_acao_du?: number | null;
+  sla_primeira_acao_em?: string | null;
+  sla_primeira_acao_resultado?: ResultadoSla | null;
+  sla_pausado_du?: number;
+  sla_resultado?: ResultadoSla | null;
+  /** false quando o vencimento cai num ano sem calendário oficial carregado. */
+  sla_calendario_confirmado?: boolean;
 }
 
 export interface Pagina {
@@ -104,6 +138,21 @@ const ehObjeto = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const ehTexto = (v: unknown): v is string => typeof v === "string";
 const ehTextoOuNulo = (v: unknown): v is string | null => v === null || typeof v === "string";
 const ehStatus = (v: unknown): v is Status => typeof v === "string" && (STATUS as readonly string[]).includes(v);
+const ehSituacaoOuNula = (v: unknown): boolean =>
+  v === undefined || v === null || (typeof v === "string" && (SITUACOES_SLA as readonly string[]).includes(v));
+const ehNumeroOuNulo = (v: unknown): v is number | null => v === null || typeof v === "number";
+
+export function ehTipoCard(v: unknown): v is TipoCard {
+  return (
+    ehObjeto(v) &&
+    ehTexto(v.id) &&
+    ehTexto(v.nome) &&
+    typeof v.exige_revisao === "boolean" &&
+    ehNumeroOuNulo(v.primeira_acao_du) &&
+    ehNumeroOuNulo(v.conclusao_du) &&
+    ehTextoOuNulo(v.sla_observacao)
+  );
+}
 
 export function ehArea(v: unknown): v is Area {
   return (
@@ -130,7 +179,8 @@ export function ehCardLista(v: unknown): v is CardLista {
     typeof v.versao === "number" &&
     typeof v.checklist_total === "number" &&
     typeof v.checklist_feitos === "number" &&
-    typeof v.tem_descricao === "boolean"
+    typeof v.tem_descricao === "boolean" &&
+    ehSituacaoOuNula(v.sla_situacao)
   );
 }
 
@@ -215,6 +265,7 @@ export function criarCliente(buscar: Buscar = fetch) {
   return {
     areas: () => pedir(buscar, "/mesa/areas", listaDe(ehArea)),
     membros: (areaId: string) => pedir(buscar, `/mesa/areas/${seg(areaId)}/membros`, listaDe(ehMembro)),
+    tipos: (areaId: string) => pedir(buscar, `/mesa/areas/${seg(areaId)}/tipos`, listaDe(ehTipoCard)),
     cards: (
       filtro: { areaId: string; status: Status; limite?: number; cursor?: string | null } & { filtros?: FiltrosQuadro },
     ) => {

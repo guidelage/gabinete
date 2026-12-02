@@ -169,6 +169,7 @@ describe("Novo card", () => {
     await clicar(botao(document.body, "Criar card"));
     expect(cliente.criar).toHaveBeenCalledWith({
       titulo: "Ligar para a secretaria",
+      tipo_demanda_id: null,
       descricao: "",
       area_id: AREA_ATEND,
       origem: "rotina",

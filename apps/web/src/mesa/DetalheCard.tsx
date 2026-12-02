@@ -12,6 +12,7 @@ import { Separator } from "../components/ui/separator";
 import { cn } from "../lib/cn";
 import type { Area, Card, ClienteMesa, Falha, ItemChecklist, Membro, Prioridade, Status, Tamanho } from "./api";
 import { ChecklistCard } from "./ChecklistCard";
+import { PrazosCard } from "./PrazosCard";
 import {
   CLASSE_PRIORIDADE,
   ROTULO_ACAO,
@@ -416,7 +417,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
                       <div className="min-w-0 pt-0.5">
                         <p className="m-0">
                           {ev.de === null ? "Criado em " : `${ROTULO_STATUS[ev.de]} → `}
-                          <strong className="font-semibold">{ROTULO_STATUS[ev.para]}</strong>, por {nome(ev.quem)}
+                          <strong className="font-semibold">{ROTULO_STATUS[ev.para]}</strong>, {ev.quem === null ? "pelo sistema" : `por ${nome(ev.quem)}`}
                         </p>
                         <p className="m-0 text-xs text-texto-fraco tabular-nums">{dataHora(ev.quando)}</p>
                         {ev.motivo && <p className="m-0 mt-1 text-texto-fraco">Motivo: {ev.motivo}</p>}
@@ -507,6 +508,14 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
                     )}
                   </>
                 )}
+              </section>
+
+              <Separator />
+              <section aria-labelledby="t-prazos" className="mb-4">
+                <h3 id="t-prazos" className="etiqueta m-0 mb-2 text-texto-fraco">
+                  Prazos
+                </h3>
+                <PrazosCard card={card} />
               </section>
 
               <Separator />

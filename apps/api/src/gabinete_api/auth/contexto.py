@@ -43,6 +43,14 @@ def _conectar(cfg: Settings) -> psycopg.Connection:
     return psycopg.connect(cfg.database_url.get_secret_value(), connect_timeout=cfg.db_connect_timeout_s)
 
 
+def _gravar_request_id(conn: psycopg.Connection, request: Request) -> None:
+    """O request_id que o middleware gerou (logs.py) vai para a transação: registrar() o põe no evento de auditoria,
+    também nos gatilhos do banco (migration 0012). Só local à transação, como o app.usuario_id."""
+    rid = getattr(request.state, "request_id", None)
+    if isinstance(rid, str):
+        conn.execute("SELECT set_config('app.request_id', %s, true)", (rid,))
+
+
 def _rota(request: Request) -> str:
     """Modelo da rota (ex.: /me), nunca a URL com query string, que pode trazer dado do usuário."""
     rota = request.scope.get("route")
@@ -57,13 +65,14 @@ def registrar_evento_seguranca(
     detalhe: dict[str, Any] = {"metodo": request.method, "rota": _rota(request), "motivo": motivo}
     try:
         with _conectar(cfg) as conn:
+            _gravar_request_id(conn, request)
             if usuario_id is not None:
                 conn.execute("SELECT set_config('app.usuario_id', %s, true)", (str(usuario_id),))
             conn.execute(
                 "SELECT auditoria.registrar(%s, 'http', %s, %s::jsonb)", (acao, detalhe["rota"], json.dumps(detalhe))
             )
     except psycopg.Error:
-        log.exception("falha ao registrar evento de segurança %s", acao)
+        log.error("auditoria.registro_falhou", exc_info=True, extra={"acao": acao})
 
 
 def contexto_do_usuario(request: Request) -> Iterator[Contexto]:
@@ -80,6 +89,7 @@ def contexto_do_usuario(request: Request) -> Iterator[Contexto]:
         request.state.usuario_id = usuario
         with conn.transaction():
             conn.execute("SELECT set_config('app.usuario_id', %s, true)", (str(usuario),))
+            _gravar_request_id(conn, request)
             yield Contexto(conn=conn, usuario_id=usuario)
 
 

@@ -67,3 +67,31 @@ rules:
       - pattern: $X.sessionStorage
       - pattern: indexedDB
       - pattern: $X.indexedDB
+
+  - id: gabinete-log-evento-fixo
+    message: >-
+      Chamada de log com mensagem montada. O primeiro argumento é o nome fixo do evento (string literal, ex.:
+      "auth.idp_inacessivel") e os dados vão em extra={...}, com os campos da lista fechada de logs.py. f-string,
+      .format(), %, + ou argumento posicional extra podem levar dado pessoal, token ou o texto de uma exceção para o
+      log (ASVS V16; docs/seguranca/inventario-de-logs.md).
+    severity: ERROR
+    languages: [python]
+    paths:
+      include: ["/apps/*/src/**", "/packages/**"]
+    patterns:
+      - pattern-either:
+          - pattern: $LOG.$M(f"...", ...)
+          - pattern: $LOG.$M($FMT.format(...), ...)
+          - pattern: $LOG.$M($A % $B, ...)
+          - pattern: $LOG.$M($A + $B, ...)
+          - pattern: $LOG.$M("...", $ARG, ...)
+          - patterns:
+              - pattern: $LOG.$M($X, ...)
+              - pattern-not: $LOG.$M("...", ...)
+      - pattern-not: $LOG.$M("...", $K=$V, ...)
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(debug|info|warning|warn|error|exception|critical|fatal)$
+      - metavariable-regex:
+          metavariable: $LOG
+          regex: ^(log|_log|logger|_logger|logging|LOG)$

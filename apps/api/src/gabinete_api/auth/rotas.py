@@ -74,7 +74,7 @@ def login(request: Request) -> Response:
         registrar_evento_seguranca(cfg, request, "auth.login_falha", falha.motivo)
         return RedirectResponse("/?login=indisponivel", status_code=303)
     except psycopg.Error:
-        log.exception("login: não foi possível guardar o login pendente")
+        log.error("auth.login_pendente_falhou", exc_info=True)
         registrar_evento_seguranca(cfg, request, "auth.login_falha", "pendente_recusado")
         return RedirectResponse("/?login=indisponivel", status_code=303)
     resposta = RedirectResponse(destino, status_code=303)
@@ -121,7 +121,7 @@ def _concluir(
         with _conectar(cfg) as conn:
             linha = conn.execute("SELECT nonce, code_verifier FROM core.login_consumir(%s)", (_hash(state),)).fetchone()
     except psycopg.Error:
-        log.exception("callback: falha ao consumir o login pendente")
+        log.error("auth.callback_consumo_falhou", exc_info=True)
         raise FalhaLogin("pendente_indisponivel") from None
     if linha is None:
         raise FalhaLogin("state_vencido_ou_reusado")
@@ -146,7 +146,7 @@ def _concluir(
             usuario = UUID(str(achado[0]))
             token = sessao.criar(conn, usuario, request.cookies.get(sessao.COOKIE))
     except psycopg.Error:
-        log.exception("callback: falha ao criar a sessão")
+        log.error("auth.sessao_criacao_falhou", exc_info=True)
         raise FalhaLogin("sessao_recusada") from None
     return usuario, token
 
@@ -162,7 +162,7 @@ def logout(request: Request) -> Response:
             usuario = sessao.validar(conn, token)
             sessao.revogar(conn, token)
     except psycopg.Error:
-        log.exception("logout: falha ao revogar a sessão")  # o cookie é apagado mesmo assim
+        log.error("auth.logout_revogacao_falhou", exc_info=True)  # o cookie é apagado mesmo assim
     if usuario is not None:
         registrar_evento_seguranca(cfg, request, "auth.logout", "usuario", usuario)
     destino = _cliente(request).url_logout() if usuario is not None else None

@@ -16,7 +16,7 @@ import uvicorn
 from pydantic import SecretStr
 from uvicorn.logging import AccessFormatter
 
-from gabinete_api import log_acesso
+from gabinete_api import log_acesso, logs
 from gabinete_api.config import Settings
 from gabinete_api.main import criar_app
 from tests.idp_falso import CLIENT_ID, EMISSOR, INTERNA, SEGREDO, IdPFalso
@@ -115,6 +115,12 @@ def test_uvicorn_real_nao_grava_query_no_log_de_acesso(http: str, fabrica: bool)
             while not servidor.started:
                 assert time.monotonic() < limite, "o uvicorn não subiu"
                 time.sleep(0.02)
+            if fabrica:
+                # Como no Dockerfile.dev: o app nasce depois do log_config do uvicorn e põe o JSON nos handlers dele
+                # (uvicorn.error propaga para "uvicorn"), então nem o log de erro do servidor sai em texto puro.
+                for nome in ("uvicorn", "uvicorn.access"):
+                    handlers = logging.getLogger(nome).handlers
+                    assert handlers and all(isinstance(h.formatter, logs.FormatadorJSON) for h in handlers), nome
             logging.getLogger(log_acesso.LOGGER_DE_ACESSO).addHandler(handler)
             with httpx2.Client(base_url=f"http://127.0.0.1:{porta}", follow_redirects=False) as cliente:
                 r = cliente.get("/auth/callback", params={"code": CODE, "state": STATE})

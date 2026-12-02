@@ -13,12 +13,13 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from gabinete_api import __version__, log_acesso
+from gabinete_api import __version__, log_acesso, logs
 from gabinete_api.auth import contexto, rotas
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.auth.csrf import guarda_csrf
 from gabinete_api.auth.oidc import ClienteOIDC
 from gabinete_api.config import Settings, get_settings
+from gabinete_api.logs import MiddlewareDeRequisicao
 from gabinete_api.mesa import rotas as mesa_rotas
 
 log = logging.getLogger("gabinete_api")
@@ -46,7 +47,9 @@ _CABECALHOS_TELA = {"Content-Security-Policy": CSP_TELA, "Cross-Origin-Opener-Po
 def criar_app(settings: Settings | None = None, transporte_oidc: httpx2.BaseTransport | None = None) -> FastAPI:
     """`transporte_oidc` só existe para os testes simularem o IdP; em execução é o transporte HTTP padrão."""
     cfg = settings or get_settings()
-    # Antes de tudo: nenhuma requisição deste app grava query string no log de acesso (code e state do OIDC).
+    # Antes de tudo: logs em JSON com campos fechados (logs.py) e, se alguém religar o log de acesso do uvicorn,
+    # sem query string (code e state do OIDC).
+    logs.configurar()
     log_acesso.instalar()
     app = FastAPI(
         title="Gabinete API",
@@ -70,6 +73,10 @@ def criar_app(settings: Settings | None = None, transporte_oidc: httpx2.BaseTran
             resposta.headers.setdefault(nome, valor)
         return resposta
 
+    # O mais de fora (registrado por último): request_id, X-Request-ID e http.requisicao em toda resposta, e o 500 não
+    # tratado respondido aqui mesmo, com os cabeçalhos de segurança e sem o texto da exceção.
+    app.add_middleware(MiddlewareDeRequisicao, cabecalhos_do_erro=_CABECALHOS)
+
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict[str, str]:
         """Liveness: o processo responde. Não toca no banco."""
@@ -82,7 +89,7 @@ def criar_app(settings: Settings | None = None, transporte_oidc: httpx2.BaseTran
             with psycopg.connect(cfg.database_url.get_secret_value(), connect_timeout=cfg.db_connect_timeout_s) as conn:
                 conn.execute("SELECT 1")
         except psycopg.Error:
-            log.exception("readyz: banco indisponível")
+            log.warning("readyz.banco_indisponivel", exc_info=True)
             return JSONResponse({"status": "indisponivel"}, status_code=503)
         return JSONResponse({"status": "pronto"})
 
@@ -119,7 +126,7 @@ def _servir_tela(app: FastAPI, cfg: Settings) -> None:
         return
     indice = cfg.web_dist / "index.html"
     if not indice.is_file():
-        log.warning("GABINETE_WEB_DIST sem index.html: a tela não será servida")
+        log.warning("app.tela_sem_index")  # GABINETE_WEB_DIST sem index.html: a tela não é servida
         return
     app.mount("/assets", StaticFiles(directory=cfg.web_dist / "assets"), name="assets")
 

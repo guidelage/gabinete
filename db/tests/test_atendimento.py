@@ -41,8 +41,12 @@ def _promover(db: psycopg.Connection, eid: str, protocolo: str) -> str:
         )
     )
     db.execute(
-        """INSERT INTO atendimento.contato (demanda_id, nome_cifrado, telefone_cifrado, telefone_idx, chave_versao)
-           VALUES (%s, '\\x00ff', '\\x00ee', sha256('idx'::bytea), 1)""",
+        # Blobs no formato da 0013 (0x01 + 29 bytes ou mais) e DEK do tamanho de um embrulho RSA-3072. O conteúdo é
+        # fictício; a cifra de verdade é testada em test_contato_cifrado.py e nos testes da API.
+        """INSERT INTO atendimento.contato (demanda_id, nome_cifrado, telefone_cifrado, telefone_idx, chave_versao,
+                                           dek_cifrada, indice_versao)
+           VALUES (%s, decode('01' || repeat('ab', 40), 'hex'), decode('01' || repeat('cd', 40), 'hex'),
+                   sha256('idx'::bytea), 1, decode(repeat('00', 384), 'hex'), 1)""",
         (did,),
     )
     db.execute("UPDATE atendimento.entrada SET status = 'promovida', processada_em = now() WHERE id = %s", (eid,))

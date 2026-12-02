@@ -54,6 +54,7 @@ Todo valor de texto é cortado em 200 caracteres. O JSON escapa a quebra de linh
 | `auth.callback_consumo_falhou` | error | Não deu para consumir o login pendente | `erro` | Diagnóstico |
 | `auth.sessao_criacao_falhou` | error | Não deu para criar a sessão | `erro` | Diagnóstico |
 | `auth.logout_revogacao_falhou` | error | Não deu para revogar a sessão no logout (o cookie é apagado mesmo assim) | `erro` | Diagnóstico |
+| `contato.decifrar_falhou` | error | A API não conseguiu decifrar um contato (chave errada, blob adulterado); `ler_contato()` levanta `CifraInvalida` | `tipo_erro` | Integridade da cifra (ADR 0005), sem o contato nem a chave |
 | `auditoria.registro_falhou` | error | O BFF não conseguiu gravar um evento de segurança | `acao`, `erro` | A trilha não pode falhar calada |
 
 ## 4. Como isso é verificado

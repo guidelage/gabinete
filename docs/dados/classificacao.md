@@ -39,7 +39,8 @@ linhas 41–47). "gabinete" é o nome do **banco**, não de um esquema. O `acerv
 passa, mas o dono nunca é papel de login da aplicação); **sem** = sem RLS de propósito, e o teste
 `test_todas_as_tabelas_tem_rls_exceto_a_lista_esperada` trava a lista.
 
-Atenção: o `app_worker` tem política `USING (true)` em quase todas as tabelas com RLS, inclusive `atendimento.contato`.
+Atenção: o `app_worker` tem política `USING (true)` em quase todas as tabelas com RLS, inclusive `atendimento.contato`
+(onde, desde o PR #28, ele só lê texto cifrado e não tem a chave para abri-lo; ADR 0005).
 As regras de "quem lê" abaixo valem para o `app_api`, isto é, para as pessoas. O worker é um serviço interno que passa
 por elas (risco registrado no [modelo de ameaças](../seguranca/ameacas-stride.md)).
 
@@ -100,7 +101,7 @@ testada pela matriz de autorização (`db/tests/test_matriz_autorizacao.py`).
 | --- | --- | --- | --- |
 | `entrada` | Restrito | Formulário em quarentena: `payload` **em claro** (até 16 KiB), `ip_hash`, `codigo_consulta_hash` | **FORCE**. `app_intake` só insere (status `nova`) e não lê de volta; `app_worker` lê e promove |
 | `demanda` | Restrito | Relato, município, bairro, tema, protocolo, status público | **FORCE**. Leem atendimento, chefia e deputado; o `app_worker` lê tudo |
-| `contato` | Restrito | Nome, telefone e e-mail **cifrados**; índices cegos de telefone e e-mail | **FORCE**. `app_api` não tem `SELECT`: só `atendimento.ver_contato()`, que exige área ou motivo e audita cada leitura. O `app_worker` lê e insere |
+| `contato` | Restrito | Nome, telefone e e-mail **cifrados** (AES-256-GCM por campo, DEK por contato embrulhada em RSA-OAEP-256, ADR 0005); índices cegos HMAC-SHA-256 de telefone e e-mail; versões das chaves | **FORCE**. `app_api` não tem `SELECT`: só `atendimento.ver_contato()`, que exige área ou motivo e audita cada leitura, e a API decifra depois (`ler_contato()`). O `app_worker` lê e insere, mas só tem a chave pública: não decifra. A `0013` confere o formato do envelope |
 
 O cidadão só consulta o `status_publico`, por `atendimento.consultar(protocolo, hash do código)`.
 

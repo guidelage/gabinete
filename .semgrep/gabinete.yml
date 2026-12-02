@@ -95,3 +95,19 @@ rules:
       - metavariable-regex:
           metavariable: $LOG
           regex: ^(log|_log|logger|_logger|logging|LOG)$
+
+  - id: gabinete-cripto-so-no-modulo
+    message: >-
+      cryptography fora de gabinete_api/seguranca/. A cifra do contato (AES-256-GCM, RSA-OAEP-256, HMAC do índice cego)
+      e a carga de chave ficam num lugar só, revisado contra o ADR 0005: chave privada, DEK ou texto claro não circulam
+      pelo resto do código.
+    severity: ERROR
+    languages: [python]
+    paths:
+      include: ["/apps/*/src/**", "/packages/**"]
+      exclude: ["/apps/api/src/gabinete_api/seguranca/**"]
+    pattern-either:
+      - pattern: import cryptography
+      - pattern: import cryptography.$X
+      - pattern: from cryptography import $X
+      - pattern: from cryptography.$X import $Y

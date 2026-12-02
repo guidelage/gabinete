@@ -15,6 +15,9 @@ dependencies = [
   # OIDC no BFF: Authlib (PKCE e montagem do pedido de autorização) e joserfc (JWS/JWT do ID token e JWKS).
   "authlib==1.9.10",
   "joserfc==1.8.0",
+  # Cifra do contato do cidadão (ADR 0005): AES-256-GCM nos campos e RSA-OAEP-256 na chave de cada contato. Já vinha
+  # no lock pelo Authlib e pelo joserfc; agora é dependência direta, na mesma versão.
+  "cryptography==50.0.2",
   # Cliente HTTP do BFF para o IdP (discovery, token, JWKS). O mesmo que o starlette.testclient já usa.
   "httpx2==2.16.2",
 ]

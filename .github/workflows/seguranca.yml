@@ -83,8 +83,11 @@ jobs:
             > "$RUNNER_TEMP/semgrep-testes.json"
           obtido=$(jq -r '[.results[] | (.check_id | split(".") | last) + " " + .path] | sort | join("\n")' \
             "$RUNNER_TEMP/semgrep-testes.json")
+          # gabinete-cripto-so-no-modulo: os 3 imports de rotas/cripto_fora.py (nenhum de seguranca/cifra_ok.py).
           # gabinete-log-evento-fixo: as 10 chamadas de logs_ruins.py (nenhuma de logs_bons.py).
-          esperado=$( { for _ in $(seq 10); do
+          esperado=$( { for _ in $(seq 3); do
+              echo "gabinete-cripto-so-no-modulo apps/api/src/gabinete_api/rotas/cripto_fora.py"; done
+            for _ in $(seq 10); do
               echo "gabinete-log-evento-fixo apps/api/src/gabinete_api/logs_ruins.py"; done
             echo "gabinete-storage-so-tema apps/web/src/guarda_token.ts"
             printf '%s' "gabinete-usuario-id-so-no-contexto apps/api/src/gabinete_api/rotas/forjar.py"; } )

@@ -59,7 +59,8 @@ Só funções auxiliares das políticas de RLS (`usuario_atual`, `minhas_areas`,
 | `sessao` | Interno | Hash SHA-256 do token (o token em si é **Segredo** e vive só no cookie), dono, horários de atividade e revogação | **FORCE**. Nenhum papel de aplicação acessa a tabela; o `app_api` só usa as funções `core.sessao_*` (migration `0004`) |
 | `login_pendente` | **Segredo** enquanto dura (10 min) | Hash do `state`, `nonce` e `code_verifier` do PKCE de um login em andamento. Nada da pessoa | **FORCE**. Nenhum papel de aplicação acessa a tabela; o `app_api` só usa `core.login_iniciar()` e `core.login_consumir()`, que apaga a linha ao ler (migration `0006`) |
 | `area` | Interno | As 8 áreas (referência) | sem. Só leitura para a aplicação |
-| `calendario` | Interno (conteúdo público) | Feriados, sempre com fonte | sem. Só leitura para a aplicação |
+| `calendario` | Interno (conteúdo público) | Feriados e pontos facultativos, sempre com a norma e o link (`0011`) | sem. Só leitura para a aplicação; toda mudança é auditada e recalcula o SLA dos cards abertos |
+| `calendario_ano` | Interno (conteúdo público) | Anos com o calendário carregado e as fontes | sem. Só leitura para a aplicação |
 
 O plano classifica `core` como Interno, e isso foi mantido. Mesmo assim, nome, e-mail e `sub` são dado pessoal da
 equipe: por isso `auditoria.registrar()` e o `CHECK detalhe_sem_dado_pessoal` (migration `0003`) impedem e-mail e

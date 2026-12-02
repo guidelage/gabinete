@@ -64,6 +64,13 @@ Regras para todos:
   tempo (avatar de quem fez, linha vertical, data em `tabular-nums`). Lateral num painel `--trilho`: status e botões
   de mudança e as propriedades. "Salvar alterações" fica no `rodape` do `Dialog`, fora da área que rola.
   O motivo da mudança fica recolhido ("Adicionar motivo"); cancelar e confirmar exceção de WIP pedem o motivo.
+- **SLA (`SeloSla`, `PrazosCard`):** a situação vem pronta do banco (regras em
+  [calendario-e-sla.md](../dados/calendario-e-sla.md)). O selo do cartão e da Minha fila só aparece em atenção
+  (amarelo com texto azul), estourado (`--perigo-suave`) ou pausado (neutro, ícone de pausa); no prazo não desenha
+  nada. Rótulo curto ("1ª ação · Estourado", "SLA · Atenção") e a frase completa no `title` e em `sr-only`. O bloco
+  "Prazos" do detalhe mostra os dois relógios, os dias de pausa, o resultado e o prazo externo; o link da base legal
+  passa por `urlSegura()` (só `https`) e abre com `target="_blank" rel="noopener noreferrer"`.
+- **Novo card:** campo "Tipo" (`<select>` nativo, "Sem tipo (sem SLA)" por padrão) com a dica do SLA do tipo.
 - **Checklist (`ChecklistCard`):** cada item é uma caixa nativa com `<label>`; marcar, adicionar (Enter ou botão) e
   remover (botão com `aria-label` "Remover item: …") gravam na hora, com a versão. Quem só lê vê as caixas desligadas.
   O progresso é um `<progress>` **nativo** (o leitor de tela anuncia o valor) estilizado só por CSS (utilitário

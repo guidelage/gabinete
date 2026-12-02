@@ -1,2 +1,6 @@
 # Os fixtures imitam o código da API (apps/api/src), então seguem as mesmas regras de lint.
 extend = "../../apps/api/pyproject.toml"
+
+[lint.per-file-ignores]
+# O fixture da regra gabinete-log-evento-fixo usa .format() e % de propósito: são os casos que a regra precisa acusar.
+"apps/api/src/gabinete_api/logs_ruins.py" = ["UP031", "UP032"]

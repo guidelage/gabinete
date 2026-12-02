@@ -20,6 +20,13 @@ services:
   db:
     image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     restart: unless-stopped
+    # O log do servidor não leva dado de cidadão (inventário: docs/seguranca/inventario-de-logs.md):
+    # - log_error_verbosity=terse: sem DETAIL, HINT, QUERY e CONTEXT. O DETAIL de uma violação traz a linha inteira
+    #   ("Failing row contains (...)"), com o dado que a regra queria barrar (achado A6);
+    # - log_min_error_statement=panic: sem a linha STATEMENT do comando que falhou. O app manda valores como parâmetro,
+    #   mas SQL avulso com literal (operador no psql, script) gravaria o valor inteiro.
+    # Em produção, os mesmos parâmetros no servidor gerenciado (S4).
+    command: ["postgres", "-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic"]
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD em infra/.env}

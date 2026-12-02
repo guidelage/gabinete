@@ -56,4 +56,4 @@ COPY --from=web --chown=app /home/node/web/dist /app/apps/web/dist
 ENV GABINETE_WEB_DIST=/app/apps/web/dist
 
 EXPOSE 8000
-CMD ["uvicorn", "gabinete_api.main:app_padrao", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--reload", "--reload-dir", "/app/apps/api/src"]
+CMD ["uvicorn", "gabinete_api.main:app_padrao", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-access-log", "--log-config", "/app/apps/api/src/gabinete_api/log_config.json", "--reload", "--reload-dir", "/app/apps/api/src"]

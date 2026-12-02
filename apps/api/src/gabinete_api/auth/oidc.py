@@ -83,10 +83,10 @@ class ClienteOIDC:
         try:
             r = self._http.get(url, headers={"Accept": "application/json"})
         except httpx2.HTTPError as e:
-            log.warning("IdP inacessível: %s", type(e).__name__)
+            log.warning("auth.idp_inacessivel", extra={"tipo_erro": type(e).__name__})
             raise FalhaLogin("idp_indisponivel") from None
         if r.status_code != 200:
-            log.warning("IdP respondeu %s em %s", r.status_code, url)
+            log.warning("auth.idp_resposta_invalida", extra={"status_idp": r.status_code})
             raise FalhaLogin("idp_indisponivel")
         try:
             corpo = r.json()
@@ -103,7 +103,7 @@ class ClienteOIDC:
         doc = self._get_json(self._no_servidor(self.emissor) + "/.well-known/openid-configuration")
         # OIDC Discovery 1.0, seção 4.3: o issuer do documento tem que ser exatamente o esperado.
         if doc.get("issuer") != self.emissor:
-            log.error("discovery com issuer diferente do configurado")
+            log.error("auth.discovery_emissor_diferente")
             raise FalhaLogin("idp_emissor_divergente")
         metodos = doc.get("code_challenge_methods_supported")
         if isinstance(metodos, list) and "S256" not in metodos:  # Entra ID não anuncia o campo; quem anuncia, tem S256
@@ -155,10 +155,10 @@ class ClienteOIDC:
                 headers={"Accept": "application/json"},
             )
         except httpx2.HTTPError as e:
-            log.warning("IdP inacessível na troca do code: %s", type(e).__name__)
+            log.warning("auth.idp_inacessivel_na_troca", extra={"tipo_erro": type(e).__name__})
             raise FalhaLogin("idp_indisponivel") from None
         if r.status_code != 200:
-            log.warning("IdP recusou a troca do code (HTTP %s)", r.status_code)  # sem o corpo: pode ecoar o code
+            log.warning("auth.idp_recusou_a_troca", extra={"status_idp": r.status_code})  # sem o corpo: ecoaria o code
             raise FalhaLogin("code_recusado")
         try:
             corpo = r.json()

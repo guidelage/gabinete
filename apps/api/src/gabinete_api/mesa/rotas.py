@@ -57,10 +57,22 @@ _COLUNAS_LISTA = sql.SQL(
        jsonb_array_length(t.checklist) AS checklist_total,
        (SELECT count(*)::integer FROM jsonb_array_elements(t.checklist) AS e(item)
          WHERE e.item -> 'feito' = 'true'::jsonb) AS checklist_feitos,
-       (length(btrim(t.descricao)) > 0) AS tem_descricao"""
+       (length(btrim(t.descricao)) > 0) AS tem_descricao,
+       t.sla_vence_em, t.sla_primeira_acao_vence_em,
+       mesa.sla_situacao(t) AS sla_situacao, mesa.sla_relogio(t) AS sla_relogio"""
 )
-# Detalhe: tudo da listagem, mais a descrição e os checklists.
-_COLUNAS = sql.SQL("{}, t.descricao, t.checklist_marcado, t.checklist").format(_COLUNAS_LISTA)
+# Detalhe: tudo da listagem, mais a descrição, os checklists e o relógio do SLA por inteiro (calculado no banco,
+# migration 0011: a API só lê). calendario_confirmado = falso quando o vencimento cai num ano sem calendário carregado.
+_COLUNAS = sql.SQL(
+    """{}, t.descricao, t.checklist_marcado, t.checklist,
+       t.sla_iniciado_em, t.sla_conclusao_du, t.sla_primeira_acao_du, t.sla_alerta_pct, t.sla_primeira_acao_em,
+       t.sla_primeira_acao_resultado, t.sla_pausado_du, t.sla_pausado_desde, t.sla_resultado,
+       (SELECT p.nome FROM mesa.politica_sla p WHERE p.id = t.sla_politica_id) AS sla_politica,
+       (SELECT p.observacao FROM mesa.politica_sla p WHERE p.id = t.sla_politica_id) AS sla_observacao,
+       core.calendario_confirmado(
+         core.data_local(t.sla_iniciado_em), greatest(t.sla_vence_em, t.sla_primeira_acao_vence_em)
+       ) AS sla_calendario_confirmado"""
+).format(_COLUNAS_LISTA)
 _DE = sql.SQL("FROM mesa.tarefa t JOIN core.area a ON a.id = t.area_id")
 
 # Código fixo por regra do banco. Restrição nomeada (CHECK da tabela) ou começo da mensagem dos gatilhos da Mesa.
@@ -72,6 +84,7 @@ _POR_RESTRICAO = {
     "tarefa_cancelado_com_motivo": "cancelar_exige_motivo",
     "tarefa_titulo_check": "titulo_invalido",
     "tarefa_checklist_valido": "checklist_invalido",
+    "tarefa_tipo_da_area": "tipo_de_outra_area",
 }
 _POR_MENSAGEM = (
     ("Transição de status", "transicao_invalida"),
@@ -215,6 +228,29 @@ def membros_elegiveis(area_id: UUID, ctx: Ctx) -> list[dict[str, Any]]:
                 WHERE mesa.pode_ser_responsavel(u.id, %(area)s)
                 ORDER BY u.nome, u.id""",
             {"area": area_id},
+        )
+        return [_card(linha) for linha in cur.fetchall()]
+
+
+@router.get("/areas/{area_id}/tipos")
+def tipos_da_area(area_id: UUID, ctx: Ctx) -> list[dict[str, Any]]:
+    """Tipos de card da área e a política de SLA de cada um (catálogo, mesmo para quem só lê). Área inexistente: 404.
+
+    Os números são propostas internas a calibrar (plano da Onda 0); prazo legal não mora aqui.
+    """
+    if ctx.conn.execute("SELECT 1 FROM core.area WHERE id = %s", (area_id,)).fetchone() is None:
+        _nao_encontrado()
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """SELECT td.id, td.nome, td.exige_revisao,
+                      CASE WHEN p.id IS NOT NULL AND p.ativa THEN p.primeira_acao_du END AS primeira_acao_du,
+                      CASE WHEN p.id IS NOT NULL AND p.ativa THEN p.conclusao_du END AS conclusao_du,
+                      CASE WHEN p.id IS NOT NULL AND p.ativa THEN p.observacao END AS sla_observacao
+                 FROM mesa.tipo_demanda td
+                 LEFT JOIN mesa.politica_sla p ON p.id = td.politica_sla_id
+                WHERE td.area_id = %s
+                ORDER BY td.nome, td.id""",
+            (area_id,),
         )
         return [_card(linha) for linha in cur.fetchall()]
 

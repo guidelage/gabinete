@@ -1,0 +1,91 @@
+"""Envelope do contato (ADR 0005): uma DEK aleatória por contato cifra os campos em AES-256-GCM, e a DEK vai
+embrulhada com a chave pública RSA-3072 (RSA-OAEP-256).
+
+Formato de cada campo cifrado: `0x01` (versão do formato) + nonce de 12 bytes + texto cifrado + tag de 16 bytes. O
+texto vazio é recusado antes de cifrar, então todo campo gravado tem 30 bytes ou mais (o CHECK da 0013 confere).
+
+AAD (dados associados, autenticados mas não cifrados): `gabinete:atendimento.contato:v1` seguido de `contato_id`,
+`demanda_id` e o nome da coluna, cada parte com o tamanho em 4 bytes na frente (sem ambiguidade de delimitador). Um
+campo não pode ser trocado de coluna, de linha nem religado a outra demanda.
+
+`chave_versao` NÃO entra no AAD dos campos, de propósito: a rotação da chave do embrulho só reembrulha a DEK (a DEK e os
+campos ficam iguais), e a linha passa da versão 1 para a 2 sem recifrar nada. A versão já está amarrada ao embrulho:
+uma DEK embrulhada para a versão 1 só abre com a privada da versão 1.
+
+Toda falha de decifragem vira `CifraInvalida`, com mensagem fixa: nenhuma pista para quem testa blobs adulterados.
+"""
+
+from __future__ import annotations
+
+import os
+import struct
+from uuid import UUID
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from gabinete_api.seguranca.chaves import TAMANHO_DEK, ProvedorDeChaves, SemPermissaoParaDecifrar, oaep
+
+VERSAO_FORMATO = 1
+TAMANHO_NONCE = 12
+TAMANHO_TAG = 16
+TAMANHO_MINIMO = 1 + TAMANHO_NONCE + TAMANHO_TAG + 1  # 30: um byte de texto, no mínimo
+_PREFIXO_AAD = b"gabinete:atendimento.contato:v1"
+COLUNAS = ("nome_cifrado", "telefone_cifrado", "email_cifrado")
+
+
+class CifraInvalida(Exception):
+    """Não deu para decifrar. Sempre a mesma mensagem, sem detalhe."""
+
+    def __init__(self) -> None:
+        super().__init__("cifra inválida")
+
+
+def aad(contato_id: UUID, demanda_id: UUID, coluna: str) -> bytes:
+    if coluna not in COLUNAS:
+        raise ValueError("coluna desconhecida")
+    partes = (contato_id.bytes, demanda_id.bytes, coluna.encode())
+    return _PREFIXO_AAD + b"".join(struct.pack(">I", len(p)) + p for p in partes)
+
+
+def nova_dek() -> bytes:
+    return os.urandom(TAMANHO_DEK)
+
+
+def embrulhar(provedor: ProvedorDeChaves, dek: bytes) -> tuple[int, bytes]:
+    """Sempre na versão atual. Devolve (chave_versao, dek_cifrada)."""
+    versao = provedor.versao_chave_atual
+    return versao, provedor.chave_publica(versao).encrypt(dek, oaep())
+
+
+def desembrulhar(provedor: ProvedorDeChaves, versao: int, dek_cifrada: bytes) -> bytes:
+    try:
+        return provedor.desembrulhar(versao, dek_cifrada)
+    except SemPermissaoParaDecifrar:
+        raise
+    except Exception:
+        raise CifraInvalida() from None
+
+
+def cifrar_campo(dek: bytes, texto: str, contato_id: UUID, demanda_id: UUID, coluna: str) -> bytes:
+    if not texto or not texto.strip():
+        raise ValueError("campo vazio não é cifrado")
+    nonce = os.urandom(TAMANHO_NONCE)
+    cifrado = AESGCM(dek).encrypt(nonce, texto.encode("utf-8"), aad(contato_id, demanda_id, coluna))
+    return bytes([VERSAO_FORMATO]) + nonce + cifrado
+
+
+def decifrar_campo(dek: bytes, blob: bytes, contato_id: UUID, demanda_id: UUID, coluna: str) -> str:
+    if len(blob) < TAMANHO_MINIMO or blob[0] != VERSAO_FORMATO or len(dek) != TAMANHO_DEK:
+        raise CifraInvalida()
+    nonce, cifrado = blob[1 : 1 + TAMANHO_NONCE], blob[1 + TAMANHO_NONCE :]
+    try:
+        claro = AESGCM(dek).decrypt(nonce, cifrado, aad(contato_id, demanda_id, coluna))
+        return claro.decode("utf-8")
+    except InvalidTag, UnicodeDecodeError, ValueError:
+        raise CifraInvalida() from None
+
+
+def reembrulhar(provedor: ProvedorDeChaves, versao_antiga: int, dek_cifrada: bytes) -> tuple[int, bytes]:
+    """Rotação da chave do embrulho: abre com a privada antiga, embrulha com a pública atual. Os campos não mudam."""
+    return embrulhar(provedor, desembrulhar(provedor, versao_antiga, dek_cifrada))

@@ -4,6 +4,7 @@ import type { DragEvent } from "react";
 import { Avatar } from "../components/ui/avatar";
 import { cn } from "../lib/cn";
 import type { CardLista } from "./api";
+import { SeloSla } from "./SeloSla";
 import {
   CLASSE_PRAZO,
   CLASSE_PRIORIDADE,
@@ -87,6 +88,7 @@ export function ItemCard({
               {ROTULO_PRAZO[prazo] && <span className="sr-only"> ({ROTULO_PRAZO[prazo]})</span>}
             </span>
           )}
+          <SeloSla {...card} />
           {card.checklist_total > 0 && (
             <span
               className={cn(

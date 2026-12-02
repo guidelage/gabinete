@@ -256,12 +256,22 @@ def test_calendario_de_dias_uteis(db: psycopg.Connection) -> None:
     assert str(um(db, "SELECT core.somar_dias_uteis('2027-02-05'::date, 1)")) == "2027-02-08"  # sexta -> segunda
     assert str(um(db, "SELECT core.somar_dias_uteis('2027-02-05'::date, 0)")) == "2027-02-05"
     como(db, "app_migrator")
-    db.execute("INSERT INTO core.calendario (data, util, descricao) VALUES ('2027-02-08', false, 'feriado de teste')")
+    db.execute(
+        "INSERT INTO core.calendario (data, util, natureza, abrangencia, descricao, fonte, fonte_url)"
+        " VALUES ('2027-02-08', false, 'ponto_facultativo', 'alerj', 'feriado de teste', 'Ato de teste 3/2027',"
+        " 'https://exemplo.invalid/ato')"
+    )
     como(db, "app_api", CHEFIA)
-    assert str(um(db, "SELECT core.somar_dias_uteis('2027-02-05'::date, 1)")) == "2027-02-09"
+    # 08/02 virou feriado de teste e 09/02/2027 é a terça de Carnaval (seed 0004): o próximo útil é 10/02
+    assert str(um(db, "SELECT core.somar_dias_uteis('2027-02-05'::date, 1)")) == "2027-02-10"
     recusa(db, "SELECT core.somar_dias_uteis('2027-02-05'::date, -1)", erro=psycopg.errors.RaiseException)
     # só o dono (seed) mexe no calendário
-    recusa(db, "INSERT INTO core.calendario VALUES ('2027-12-25', false, 'x')", erro=IP)
+    recusa(
+        db,
+        "INSERT INTO core.calendario (data, util, natureza, abrangencia, descricao, fonte, fonte_url)"
+        " VALUES ('2027-12-26', false, 'feriado', 'nacional', 'x', 'Lei 1/2000', 'https://a.b')",
+        erro=IP,
+    )
 
 
 def test_email_de_usuario_deve_ser_minusculo_e_unico(db: psycopg.Connection) -> None:

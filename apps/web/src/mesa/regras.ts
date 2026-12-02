@@ -1,4 +1,4 @@
-import type { CardLista, Falha, Prioridade, Status, Tamanho } from "./api";
+import type { CardLista, Falha, Prioridade, RelogioSla, ResultadoSla, SituacaoSla, Status, Tamanho } from "./api";
 
 export const ROTULO_STATUS: Record<Status, string> = {
   backlog: "Backlog",
@@ -128,6 +128,49 @@ export const ROTULO_PRAZO: Record<EstadoPrazo, string> = {
   normal: "",
 };
 
+// --- SLA (migration 0011): a situação vem pronta do banco; aqui só rótulo e cor ----------------------------------------
+/** O selo só aparece quando pede atenção: "no prazo" não desenha nada, para o cartão continuar limpo. */
+export const SITUACOES_COM_SELO = ["atencao", "estourado", "pausado"] as const satisfies readonly SituacaoSla[];
+
+export const ROTULO_SITUACAO_SLA: Record<SituacaoSla, string> = {
+  no_prazo: "No prazo",
+  atencao: "Atenção",
+  estourado: "Estourado",
+  pausado: "Pausado",
+};
+
+export const CLASSE_SITUACAO_SLA: Record<SituacaoSla, string> = {
+  no_prazo: "border-sucesso bg-sucesso-suave text-sucesso",
+  atencao: "border-destaque bg-destaque text-sobre-destaque",
+  estourado: "border-perigo bg-perigo-suave text-perigo",
+  pausado: "border-borda-cartao bg-transparent text-texto-fraco",
+};
+
+export const ROTULO_RELOGIO_SLA: Record<RelogioSla, string> = {
+  primeira_acao: "1ª ação",
+  conclusao: "Conclusão",
+};
+
+export const ROTULO_RESULTADO_SLA: Record<ResultadoSla, string> = {
+  no_prazo: "cumprida no prazo",
+  estourado: "cumprida com atraso",
+  cancelado: "encerrada pelo cancelamento",
+};
+
+/**
+ * O link da base legal só vira <a> se for https de verdade (o banco já exige, a tela confere de novo). Qualquer outra
+ * coisa (javascript:, data:, http:, texto solto) volta null e a tela mostra só o texto.
+ */
+export function urlSegura(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && u.hostname !== "" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Iniciais para o avatar: primeira letra do primeiro e do último nome ("Chefia Teste" -> "CT"). */
 export function iniciais(nome: string): string {
   const partes = nome.trim().split(/\s+/).filter(Boolean);
@@ -170,6 +213,7 @@ const MENSAGEM: Record<string, string> = {
   nada_a_alterar: "Nenhuma alteração para salvar.",
   campo_nao_anulavel: "Um campo obrigatório ficou vazio.",
   checklist_invalido: "Cada item do checklist precisa ter de 1 a 200 caracteres, e o checklist, no máximo 50 itens.",
+  tipo_de_outra_area: "Esse tipo de card é de outra área. Escolha um tipo da área do card.",
   dados_invalidos: "Confira os campos do formulário.",
   http_401: "Sua sessão terminou. Entre de novo para continuar.",
   http_403: "Você não tem permissão para esta ação.",

@@ -86,7 +86,8 @@ def banco() -> Iterator[None]:
     os.environ["DATABASE_URL_MIGRATOR"] = _url_migrator()
     command.upgrade(Config(str(RAIZ / "db/alembic.ini")), "head")
     with psycopg.connect(_dsn(dbname=DB, user="app_migrator", password=SENHA_DEV_MIGRATOR), autocommit=True) as mig:
-        for seed in ("0000_referencia.sql", "0001_sintetico.sql"):
+        seeds = ("0000_referencia.sql", "0003_calendario_2026.sql", "0004_calendario_2027.sql", "0001_sintetico.sql")
+        for seed in seeds:
             mig.execute((RAIZ / "db/seeds" / seed).read_text(encoding="utf-8"))
     yield
 

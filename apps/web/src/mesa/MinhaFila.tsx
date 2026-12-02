@@ -5,6 +5,7 @@ import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { cn } from "../lib/cn";
 import type { Area, CardLista, ClienteMesa, Falha } from "./api";
+import { SeloSla } from "./SeloSla";
 import { DetalheCard } from "./DetalheCard";
 import {
   CLASSE_PRAZO,
@@ -135,6 +136,7 @@ export function MinhaFila({ cliente, usuarioId }: MinhaFilaProps) {
                     )}
                   </span>
                   <span className="flex items-center gap-2">
+                    <SeloSla {...c} />
                     <span className={cn(PILULA, "etiqueta py-0", CLASSE_PRIORIDADE[c.prioridade])}>
                       {ROTULO_PRIORIDADE[c.prioridade]}
                     </span>

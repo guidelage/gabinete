@@ -1,11 +1,11 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Campo, Select, Textarea, descritoPor } from "../components/ui/campos";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
-import type { Area, Card, ClienteMesa, Falha, Membro } from "./api";
+import type { Area, Card, ClienteMesa, Falha, Membro, TipoCard } from "./api";
 import { mensagemDeErro } from "./regras";
 
 interface NovoCardProps {
@@ -35,9 +35,33 @@ export function NovoCard({ cliente, area, membros, statusInicial = "backlog", ao
   const [prazo, setPrazo] = useState("");
   const [status, setStatus] = useState<string>(statusInicial);
   const [confidencialidade, setConfidencialidade] = useState("interno");
+  const [tipos, setTipos] = useState<TipoCard[]>([]);
+  const [tipo, setTipo] = useState("");
   const [erros, setErros] = useState<Erros>({});
   const [falha, setFalha] = useState<Falha | null>(null);
   const [ocupado, setOcupado] = useState(false);
+
+  // Tipos da área (catálogo). Sem tipo, o card não tem SLA; a política vem do banco, nunca da tela.
+  useEffect(() => {
+    let vivo = true;
+    void cliente.tipos(area.id).then((r) => {
+      if (vivo) setTipos(r.ok ? r.dados : []);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [cliente, area.id]);
+  const escolhido = tipos.find((t) => t.id === tipo);
+  const dicaTipo = !escolhido
+    ? "Sem tipo, o card não tem SLA."
+    : escolhido.primeira_acao_du === null && escolhido.conclusao_du === null
+      ? "Este tipo não tem SLA definido."
+      : `SLA em dias úteis: ${[
+          escolhido.primeira_acao_du !== null ? `1ª ação em ${escolhido.primeira_acao_du}` : null,
+          escolhido.conclusao_du !== null ? `conclusão em ${escolhido.conclusao_du}` : null,
+        ]
+          .filter(Boolean)
+          .join(", ")}. Conta pelo calendário oficial; "aguardando terceiro" pausa.`;
 
   function validar(): Erros {
     const e: Erros = {};
@@ -67,6 +91,7 @@ export function NovoCard({ cliente, area, membros, statusInicial = "backlog", ao
       area_id: area.id,
       origem,
       ...(origem === "rotina" ? { rotina_descricao: rotina.trim() } : { iniciativa_id: iniciativa.trim() }),
+      tipo_demanda_id: tipo || null,
       responsavel_id: responsavel || null,
       prioridade,
       tamanho,
@@ -101,6 +126,18 @@ export function NovoCard({ cliente, area, membros, statusInicial = "backlog", ao
           <Textarea id="nc-descricao" value={descricao} maxLength={10000} onChange={(e) => setDescricao(e.target.value)} />
         </Campo>
         <div className="grid gap-x-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <Campo id="nc-tipo" rotulo="Tipo" dica={dicaTipo}>
+              <Select id="nc-tipo" value={tipo} aria-describedby="nc-tipo-dica" onChange={(e) => setTipo(e.target.value)}>
+                <option value="">Sem tipo (sem SLA)</option>
+                {tipos.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.nome}
+                  </option>
+                ))}
+              </Select>
+            </Campo>
+          </div>
           <Campo id="nc-origem" rotulo="Origem">
             <Select id="nc-origem" value={origem} onChange={(e) => setOrigem(e.target.value as "rotina" | "iniciativa")}>
               <option value="rotina">Rotina</option>

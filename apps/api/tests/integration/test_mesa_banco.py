@@ -869,3 +869,87 @@ def test_prioridade_urgente_no_contrato_e_no_filtro(cliente: TestClient) -> None
         f"/mesa/cards/{criado['id']}", json={"versao": criado["versao"], "prioridade": "critica"}, headers=h
     )
     assert r.status_code == 422
+
+
+# --- motor de SLA (migration 0011) ----------------------------------------------------------------------------------
+def _tipo(nome: str) -> UUID:
+    with _su() as su:
+        linha = su.execute("SELECT id FROM mesa.tipo_demanda WHERE nome = %s", (nome,)).fetchone()
+    assert linha
+    return UUID(str(linha[0]))
+
+
+def test_tipos_da_area_com_a_politica_de_sla(cliente: TestClient) -> None:
+    r = cliente.get(f"/mesa/areas/{_area('atendimento')}/tipos", headers=_h(ESTAGIARIA))
+    assert r.status_code == 200
+    (demanda,) = [t for t in r.json() if t["nome"] == "Demanda de cidadão"]
+    assert set(demanda) == {"id", "nome", "exige_revisao", "primeira_acao_du", "conclusao_du", "sla_observacao"}
+    assert (demanda["primeira_acao_du"], demanda["conclusao_du"], demanda["exige_revisao"]) == (2, 10, True)
+    sem_sla = cliente.get(f"/mesa/areas/{_area('mobilizacao')}/tipos", headers=_h(CHEFIA)).json()
+    assert sem_sla and all(t["conclusao_du"] is None and t["primeira_acao_du"] is None for t in sem_sla)
+    assert cliente.get(f"/mesa/areas/{uuid.uuid4()}/tipos", headers=_h(CHEFIA)).status_code == 404
+
+
+def test_card_com_tipo_traz_o_sla_calculado_pelo_banco(cliente: TestClient) -> None:
+    m = _marcador()
+    h = _h(COORD_ATEND)
+    corpo = {
+        "titulo": f"{m} com SLA",
+        "area_id": str(_area("atendimento")),
+        "origem": "rotina",
+        "rotina_descricao": "r",
+        "tipo_demanda_id": str(_tipo("Demanda de cidadão")),
+        "status": "a_fazer",
+    }
+    r = cliente.post("/mesa/cards", json=corpo, headers=h)
+    assert r.status_code == 201
+    criado = r.json()
+    assert criado["sla_vence_em"] and criado["sla_primeira_acao_vence_em"]
+    assert criado["sla_vence_em"] > criado["sla_primeira_acao_vence_em"]
+    assert criado["sla_relogio"] == "primeira_acao"
+    assert criado["sla_situacao"] in ("no_prazo", "atencao")
+    assert criado["sla_politica"] == "atendimento_demanda" and criado["sla_conclusao_du"] == 10
+    assert criado["sla_pausado_du"] == 0 and criado["sla_resultado"] is None
+    assert isinstance(criado["sla_calendario_confirmado"], bool)
+    (item,) = cliente.get("/mesa/cards", params={"busca": m}, headers=h).json()["itens"]
+    assert {k: item[k] for k in ("sla_vence_em", "sla_situacao", "sla_relogio")} == {
+        k: criado[k] for k in ("sla_vence_em", "sla_situacao", "sla_relogio")
+    }
+    assert "sla_politica" not in item and "sla_pausado_du" not in item  # a listagem só leva o que o selo usa
+    # primeira ação: entrar em andamento troca o relógio do selo para a conclusão
+    mov = cliente.post(f"/mesa/cards/{criado['id']}/mover", json={"para": "em_andamento", "versao": 1}, headers=h)
+    assert mov.status_code == 200
+    depois = cliente.get(f"/mesa/cards/{criado['id']}", headers=h).json()
+    assert depois["sla_relogio"] == "conclusao" and depois["sla_primeira_acao_resultado"] == "no_prazo"
+    # pausar: a situação é "pausado"
+    cliente.post(f"/mesa/cards/{criado['id']}/mover", json={"para": "aguardando_terceiro", "versao": 2}, headers=h)
+    assert cliente.get(f"/mesa/cards/{criado['id']}", headers=h).json()["sla_situacao"] == "pausado"
+
+
+def test_card_sem_tipo_nao_tem_sla(cliente: TestClient) -> None:
+    card = _card("atendimento", COORD_ATEND)
+    detalhe = cliente.get(f"/mesa/cards/{card}", headers=_h(COORD_ATEND)).json()
+    assert detalhe["sla_vence_em"] is None and detalhe["sla_situacao"] is None and detalhe["sla_relogio"] is None
+    assert detalhe["sla_politica"] is None and detalhe["sla_calendario_confirmado"] is True
+
+
+def test_tipo_de_outra_area_e_422_com_codigo_fixo(cliente: TestClient) -> None:
+    corpo = {
+        "titulo": "tipo errado",
+        "area_id": str(_area("atendimento")),
+        "origem": "rotina",
+        "rotina_descricao": "r",
+        "tipo_demanda_id": str(_tipo("Pedido de informação")),
+    }
+    r = cliente.post("/mesa/cards", json=corpo, headers=_h(COORD_ATEND))
+    assert (r.status_code, r.json()["detail"]) == (422, "tipo_de_outra_area")
+
+
+@pytest.mark.parametrize("campo", ["sla_vence_em", "sla_resultado", "sla_pausado_du", "sla_situacao"])
+def test_sla_nao_entra_pela_api(cliente: TestClient, campo: str) -> None:
+    card = _card("atendimento", COORD_ATEND)
+    h = _h(COORD_ATEND)
+    r = cliente.patch(f"/mesa/cards/{card}", json={"versao": 1, campo: "2030-01-01"}, headers=h)
+    assert r.status_code == 422
+    corpo = {"titulo": "x", "area_id": str(_area("atendimento")), "origem": "rotina", "rotina_descricao": "r"}
+    assert cliente.post("/mesa/cards", json={**corpo, campo: "2030-01-01"}, headers=h).status_code == 422

@@ -100,7 +100,7 @@ controle falhe antes; **Baixo** tem dano limitado ou só existe em dev.
 
 | ID | Ameaça | Controle implementado (evidência) | Pendente | Residual |
 | --- | --- | --- | --- | --- |
-| I1 | Ler contato de cidadão sem precisar | `app_api` sem `SELECT` na tabela (`test_aplicacao_nao_le_contato_direto`); só `ver_contato()`, que exige área ou motivo e audita (`test_ver_contato_recusa_quem_nao_e_do_atendimento_e_exige_motivo_da_chefia`); `FORCE` RLS (`test_dados_sensiveis_com_force_rls`); regra do Semgrep `gabinete-contato-so-por-ver-contato` | S3: cifra AES-256-GCM no app com chave no Key Vault (as colunas já são `bytea`). **O `app_worker` lê a tabela inteira** (achado A3): se o worker tiver a chave, comprometer o worker expõe todos os contatos. Avaliar na S3 um worker que só cifra | **Alto** até a S3 |
+| I1 | Ler contato de cidadão sem precisar | `app_api` sem `SELECT` na tabela (`test_aplicacao_nao_le_contato_direto`); só `ver_contato()`, que exige área ou motivo e audita (`test_ver_contato_recusa_quem_nao_e_do_atendimento_e_exige_motivo_da_chefia`); `FORCE` RLS (`test_dados_sensiveis_com_force_rls`); regra do Semgrep `gabinete-contato-so-por-ver-contato`. Desde o PR #28 ([ADR 0005](../adr/0005-politica-de-chaves-e-cifra-do-contato.md)): contato cifrado no app, AES-256-GCM por campo com DEK por contato embrulhada em RSA-OAEP-256 (RSA-3072), AAD amarrando linha, demanda e coluna; o worker só tem a chave pública e não decifra nada (`test_worker_nao_decifra_o_que_esta_no_banco`); a API decifra só depois de `ver_contato()` (`ler_contato()`, `test_atendimento_le_e_decifra_com_auditoria`); a migration `0013` confere o formato; regra do Semgrep `gabinete-cripto-so-no-modulo` | S4: provedor do Key Vault (`unwrapKey`, a privada não sai do cofre). Índice cego: quem tiver a chave do índice e o banco confirma se um telefone está cadastrado (ADR 0005) | Médio (índice cego) |
 | I2 | O formulário fica em claro na quarentena | `app_intake` só insere e não lê de volta (`test_intake_so_insere_e_nao_le_de_volta`); `FORCE` RLS | S5: o worker apaga ou minimiza o `payload` depois de cifrar o contato; `ip_hash` como HMAC com chave, não hash simples | Médio |
 | I3 | Dado pessoal vazando para a trilha de auditoria ou para o log do banco | Desde a migration `0003`, `registrar()` recusa e-mail, telefone brasileiro e chave de telefone **antes** do `INSERT`, com mensagem fixa que não repete o valor (`test_detalhe_recusa_telefone_sem_ecoar_o_numero`, `test_detalhe_nao_aceita_texto_com_cara_de_email`); o `CHECK detalhe_sem_dado_pessoal` é a segunda linha de defesa (`test_check_da_tabela_barra_mesmo_sem_passar_por_registrar`); id, data, hash e protocolo passam (`test_detalhe_aceita_id_data_hash_e_protocolo`); eventos guardam `ator_id`, não nome. Eram os achados A5 e A6 | Nome e endereço em texto livre (o `motivo` de `ver_contato()`) não são detectáveis por regex: orientar na interface. Formatos de telefone que a regex deixa passar de propósito: ADR 0004 | Médio (nome e endereço) |
 | I4 | Enumerar protocolos ou descobrir o status de outra pessoa | Protocolo sequencial, mas a consulta exige o hash do código e devolve só `status_publico` (`test_consulta_publica_por_protocolo_e_codigo`) | S5: código com entropia suficiente, ALTCHA e rate limit; consulta por POST (ASVS 14.2.1) | Baixo |
@@ -143,14 +143,14 @@ Cada sonda passava **porque a fraqueza existia**.
 | --- | --- | --- | --- |
 | A1 | Com usuário na sessão, `registrar(..., p_ator_tipo => 'servico')` gravava o evento com `ator_id` nulo. **Corrigido** pela migration `0002` (29/11/2026): agora é recusado | `app_api` com usuário: `SELECT auditoria.registrar('x', 'teste', 'x', '{}', 'servico')` | R2 |
 | A2 | A API troca `app.usuario_id` no meio da transação e passa a ver o que a chefia vê. **Mitigado** no PR #13: ponto único em `auth/contexto.py`, valor só de `core.sessao_validar()`, regra do Semgrep para o resto do código. O banco continua confiando no processo da API (ver S1) | `app_api` como estagiária: `SELECT set_config('app.usuario_id', '<id da chefia>', true)` | S1 |
-| A3 | O `app_worker` tem `SELECT` em `atendimento.contato` e política `USING (true)` | `SELECT * FROM atendimento.contato` como `app_worker` | I1, E5 |
+| A3 | O `app_worker` tem `SELECT` em `atendimento.contato` e política `USING (true)`. **Fechado** no PR #28: o worker lê só texto cifrado e não tem a chave privada (ADR 0005) | `SELECT * FROM atendimento.contato` como `app_worker` | I1, E5 |
 | A4 | O dono das tabelas desliga o gatilho de imutabilidade | `ALTER TABLE auditoria.evento DISABLE TRIGGER evento_imutavel` como `app_migrator` | T1 |
 | A5 | Telefone passava no `CHECK` do `detalhe`. **Corrigido** pela migration `0003` (29/11/2026) | `registrar(..., '{"motivo": "ligar 21 99999-0000"}')` | I3 |
 | A6 | Quando um `CHECK` falha, o Postgres devolve a linha inteira no `DETAIL` do erro e grava no log do servidor ("Failing row contains (...)"), com o dado que se queria barrar. Achado durante a correção do A5; **corrigido** na mesma `0003`: `registrar()` recusa antes do `INSERT`, sem `DETAIL` | `registrar(..., '{"quem": "fulano@exemplo.invalid"}')` na `0001`: o e-mail aparece no `DETAIL` e no log | I3 |
 
 A1 era falha de código e foi corrigida na migration `0002`; A5 e A6 foram corrigidos na `0003`. A2 foi mitigado no
-PR #13 (ponto único e regra do Semgrep). A3 e A4 são limites conhecidos do desenho, e o que os fecha são os controles
-pendentes acima: cifra com Key Vault e âncora imutável.
+PR #13 (ponto único e regra do Semgrep). A3 foi fechado no PR #28 pelo envelope assimétrico (ADR 0005): o worker cifra,
+mas não decifra. A4 é limite conhecido do desenho, e o que o fecha é a âncora imutável (S5).
 
 ## Pendências, por semana
 
@@ -163,8 +163,8 @@ pendentes acima: cifra com Key Vault e âncora imutável.
 - **Quando houver o domínio do mandato:** spike do Google Workspace (logout local, `hd`, ausência de `amr`/`acr`),
   saída dos vínculos antigos e revínculo antes da entrada da equipe completa (S3 e ADR 0002). A auditoria do vínculo
   entrou na migration `0008` (PR #21).
-- **S3:** cifra do contato com Key Vault e decisão sobre a chave no worker (I1), no PR #28 com o ADR 0005; logs
-  estruturados e inventário (R1, I10) entraram no PR #27;
+- **S3:** cifra do contato com envelope assimétrico e worker que só cifra (I1, A3) entrou no PR #28, com o ADR 0005;
+  logs estruturados e inventário (R1, I10) entraram no PR #27;
   política de chaves.
 - **S4:** Key Vault, TLS e `verify-full`, papéis pelo Terraform, deploy por OIDC (S4, I6, I8, E4, E7);
   `log_error_verbosity = terse` e `log_min_error_statement = panic` no Azure Postgres, logs no Log Analytics com

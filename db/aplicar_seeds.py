@@ -23,7 +23,8 @@ def main(argv: list[str]) -> int:
     if not url:
         print("Defina DATABASE_URL_MIGRATOR (papel app_migrator).", file=sys.stderr)
         return 2
-    arquivos = ["0000_referencia.sql"]
+    # Referência: tipos e SLA, e o calendário oficial (cada data com a norma citada). Vale em todo ambiente.
+    arquivos = ["0000_referencia.sql", "0003_calendario_2026.sql", "0004_calendario_2027.sql"]
     if "--sintetico" in argv:
         if os.environ.get("GABINETE_ENVIRONMENT", "dev") != "dev":
             print("Seed sintético só roda com GABINETE_ENVIRONMENT=dev.", file=sys.stderr)

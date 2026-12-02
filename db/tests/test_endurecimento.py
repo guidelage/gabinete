@@ -17,6 +17,7 @@ SEM_RLS_ESPERADO = {
     "auditoria.evento",
     "core.area",
     "core.calendario",
+    "core.calendario_ano",
     "mesa.tipo_demanda",
     "mesa.transicao_permitida",
 }

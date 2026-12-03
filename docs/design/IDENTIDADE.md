@@ -75,6 +75,25 @@ degrau de cor, da borda do cartão e da sombra curta; o texto passa de AA nas tr
 | `--perigo-suave` | `#FDECEA` | `#3A1418` | Fundo da pílula de prazo vencido (texto `--perigo`) |
 | `--sucesso-suave` | `#E6F4EC` | `#0E2A1D` | Fundo das pílulas de concluído e checklist completo (texto `--sucesso`) |
 
+#### Etiquetas da Mesa
+
+Oito pares de fundo e texto, um por cor que a coordenação escolhe ao criar a etiqueta. O nome está **sempre** escrito
+sobre a cor: a cor ajuda a achar, nunca é o único sinal. A borda da pílula é o próprio texto a 40% (`/40`, que o
+Tailwind compila para `color-mix`), decorativa. O canto é o do campo (4px), para não confundir com as pílulas redondas
+de prioridade e prazo. No claro, o amarelo usa o mesmo azul-marinho do `--sobre-destaque` (texto amarelo sobre fundo
+claro é proibido).
+
+| Cor | Claro (`--etiqueta-*` / `--sobre-etiqueta-*`) | Escuro |
+| --- | --- | --- |
+| `cinza` | `#E8ECF2` / `#3B475C` | `#2A3550` / `#D5DCE8` |
+| `azul` | `#DCE8FB` / `#0B3F8C` | `#173A73` / `#C9DCFF` |
+| `ciano` | `#D5F0EE` / `#0B5852` | `#0E4744` / `#B5EDE7` |
+| `verde` | `#DDF2E4` / `#0A5A2B` | `#12432A` / `#B8EBC9` |
+| `amarelo` | `#FFF1B3` / `#0B2D6B` | `#4A3D00` / `#FFE580` |
+| `laranja` | `#FDE4CF` / `#8A3B05` | `#4D2A0D` / `#FFD0A8` |
+| `vermelho` | `#FBDDDA` / `#9B1C12` | `#4F1A17` / `#FFC9C3` |
+| `roxo` | `#EAE2FB` / `#4C2A9E` | `#33245F` / `#DCCFFF` |
+
 Prioridade: **Urgente** vermelho cheio, **Alta** amarelo (`--destaque` com `--sobre-destaque`), **Média** azul suave,
 **Baixa** neutra (só borda). Prazo: vencido em `--perigo`, de hoje a 2 dias em amarelo, concluído em verde, o resto
 neutro. Filetes de estágio, pontos e bordas são sinal secundário: a coluna sempre tem o nome escrito.
@@ -107,6 +126,14 @@ neutro. Filetes de estágio, pontos e bordas são sinal secundário: a coluna se
 | `--perigo` sobre `--perigo-suave` | 5,8:1 | 5,8:1 |
 | `--sucesso` sobre `--sucesso-suave` | 5,9:1 | 6,0:1 |
 | `--foco` sobre `--canvas` / `--cartao` (não texto) | 9,7:1 / 13,1:1 | 13,0:1 / 9,4:1 |
+| `--sobre-etiqueta-cinza` sobre `--etiqueta-cinza` | 7,9:1 | 8,8:1 |
+| `--sobre-etiqueta-azul` sobre `--etiqueta-azul` | 8,1:1 | 8,0:1 |
+| `--sobre-etiqueta-ciano` sobre `--etiqueta-ciano` | 6,9:1 | 8,1:1 |
+| `--sobre-etiqueta-verde` sobre `--etiqueta-verde` | 7,1:1 | 8,5:1 |
+| `--sobre-etiqueta-amarelo` sobre `--etiqueta-amarelo` | 11,5:1 | 8,6:1 |
+| `--sobre-etiqueta-laranja` sobre `--etiqueta-laranja` | 6,3:1 | 9,0:1 |
+| `--sobre-etiqueta-vermelho` sobre `--etiqueta-vermelho` | 6,4:1 | 9,6:1 |
+| `--sobre-etiqueta-roxo` sobre `--etiqueta-roxo` | 7,9:1 | 9,2:1 |
 
 Item marcado do checklist: `--texto` com `opacity-60` e riscado dá 4,6:1 no claro (sobre `--superficie`); não
 use `--texto-fraco` com opacidade, que cai abaixo de AA.

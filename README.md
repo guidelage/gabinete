@@ -22,12 +22,13 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
   migrations/sql/0012_request_id_na_auditoria.sql  request_id da requisição HTTP no evento de auditoria, também nos gatilhos
   migrations/sql/0013_contato_cifrado.sql     formato do envelope do contato (DEK embrulhada, versão do índice, CHECKs)
   migrations/sql/0014_mesa_fluxo_comentarios_links.sql  backlog -> em_andamento, comentário com teto e auditoria, links do card
+  migrations/sql/0015_mesa_etiquetas_filtros.sql  etiquetas da área e do gabinete, etiquetas do card, situação de prazo
   seeds/0000_referencia.sql        SLA e tipos de card (propostas internas, a calibrar)
   seeds/0003_calendario_2026.sql   calendário oficial de 2026 (cada data com a norma e o link)
   seeds/0004_calendario_2027.sql   calendário oficial de 2027
   seeds/0001_sintetico.sql         usuários e ciclo FICTÍCIOS (só dev/teste)
   seeds/0002_mesa_sintetico.sql    cards FICTÍCIOS da Mesa (só dev; fora do banco dos testes)
-  tests/                           861 testes de segurança e regras do banco (441 da matriz de autorização)
+  tests/                           915 testes de segurança e regras do banco (441 da matriz de autorização)
   ruff.toml                        herda as regras do ruff da API
 apps/api/         FastAPI (BFF): /healthz, /readyz, /me (sessão sob RLS), login e logout OIDC (/auth/*), API de cards da Mesa (/mesa/*), cabeçalhos de segurança e guarda de CSRF
   src/gabinete_api/auth/          sessao.py (sessão e cookie __Host-), contexto.py (único ponto de app.usuario_id e eventos de segurança), csrf.py, oidc.py (cliente OIDC agnóstico ao IdP), rotas.py (/auth/login, /auth/callback, /auth/logout); log_acesso.py (log de acesso do uvicorn sem query string)
@@ -50,7 +51,7 @@ SECURITY.md       como reportar falha, prazos de correção e regras de supply c
 
 ## CI
 
-- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 861 testes de banco e os 604 da API contra um Postgres 18 com o mesmo digest do compose. No `apps/web`, no mesmo Node (tag e digest lidos do `Dockerfile.dev`): `pnpm install --frozen-lockfile`, `tsc --noEmit`, os 140 testes do Vitest e o build de produção. Mudança só em Markdown, `docs/` ou `plano/` não roda.
+- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 915 testes de banco e os 639 da API contra um Postgres 18 com o mesmo digest do compose. No `apps/web`, no mesmo Node (tag e digest lidos do `Dockerfile.dev`): `pnpm install --frozen-lockfile`, `tsc --noEmit`, os 156 testes do Vitest e o build de produção. Mudança só em Markdown, `docs/` ou `plano/` não roda.
 - `seguranca.yml`, em todo PR, push na `main` e toda segunda às 06:00: gitleaks no histórico inteiro, Semgrep (registry com Python, Dockerfile, Actions, TypeScript e React, mais `.semgrep/`), **proveniência da imagem do `uv`** (`gh attestation verify` do digest fixado no `Dockerfile.dev`: workflow oficial do `astral-sh/uv`, runner do GitHub, commit da tag da versão), Trivy em `uv.lock` e `pnpm-lock.yaml` (inclusive dependências de desenvolvimento e build), no `Dockerfile.dev` e na imagem da API, e dois SBOMs CycloneDX do Syft (imagem e dependências do `apps/web`) anexados como artefato (`sbom-cyclonedx`).
 - Actions fixadas por SHA de commit e scanners por digest. Para atualizar, troque SHA e comentário de versão juntos.
 - Dependências de build: o pacote da API usa o backend do próprio uv (`uv_build`), que o uv 0.13.10 executa por "direct build", sem baixar nada do PyPI. O CI e o `Dockerfile.dev` rodam o `uv sync` com `--require-build-hashes`: se algo precisar de dependência de build sem hash, falha.
@@ -126,6 +127,13 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - PR #3: `ruff` e `mypy --strict` limpos também em `db/` (testes, seeds e migrations), e os 63 testes de banco e os 9 da API verdes depois das correções.
 - Migration 0002 (achado A1): os 65 testes de banco verdes num PostgreSQL 18.7 novo e o upgrade 0001 → 0002 num banco que já estava na 0001, com seed e eventos. A cadeia continua íntegra, o ACL e o `SECURITY DEFINER` da função se mantêm e a tentativa de evento sem autor passa a ser recusada.
 - Migration 0003 (achados A5 e A6): os 110 testes de banco verdes num PostgreSQL 18.7 novo (20 formatos de telefone e 6 casos de chave ou número aninhado recusados sem ecoar o dado; 18 detalhes legítimos aceitos) e o upgrade 0001 → 0002 → 0003 em dois bancos existentes, um deles já com um telefone gravado antes da correção. A cadeia fecha em todas as etapas; a constraint fica validada no banco limpo e `NOT VALID` no outro, como previsto; o número recusado não aparece no log do Postgres.
+- PR #30, Mesa v1 parte 2: etiquetas, filtros e tabela (migration 0015):
+  - **Etiquetas:** tabelas `mesa.etiqueta` (da área, ou do gabinete com `area_id` nulo) e `mesa.tarefa_etiqueta`. A coordenação cria e desativa as da área; a chefia, as do gabinete. Nome de 1 a 40 caracteres, NFC, único sem diferença de maiúscula (índice `NULLS NOT DISTINCT` sobre `lower(btrim(nome))` com a collation `pg_c_utf8`, que também iguala "AÇÃO" e "ação"). Desativar não apaga: some das novas marcações e fica nos cards. Quem escreve na área aplica e remove; só etiqueta da mesma área ou do gabinete, até 10 por card. Auditoria só com ids. 8 pares de cor nos dois temas, todos AA.
+  - **Filtros:** a barra ficou com área, busca, "Filtrar" (popover no padrão do `MenuConta`, com contador), "Limpar", "Quadro | Tabela" e "Novo card". No painel: responsável, prioridade (várias), etiquetas (qualquer uma) e prazo (Atrasado, Atenção, Sem prazo). `GET /mesa/cards` e o resumo da área aplicam os mesmos filtros sob a RLS. Filtro só na memória da tela, nunca na URL nem no navegador.
+  - **Situação de prazo** (`mesa.situacao_prazo`, no banco): Atrasado é SLA estourado ou prazo antes de hoje; Atenção, SLA em atenção ou prazo de hoje a 2 dias; Sem prazo, sem prazo e sem SLA; card encerrado fica fora. O prazo é o mais cedo entre o interno e o externo, para um card só com prazo legal não aparecer como "Sem prazo".
+  - **Tabela:** mesma área e filtros do quadro, "Carregar mais" pelo cursor, encerrados escondidos até "Mostrar encerrados", linha que abre o detalhe e rolagem horizontal só dentro da tabela.
+  - **Testes:** 54 novos de banco, 35 da API e 16 do Vitest.
+  - **Navegador, no compose (chefia pelo Dex, dados fictícios):** etiquetas "Ofício" (área) e "Imprensa" (gabinete) criadas pela gestão, aplicadas no detalhe e vistas no cartão; filtro Imprensa + Atrasado no quadro e na tabela, preservado na troca de visão, com a URL e o armazenamento limpos; "Mostrar encerrados" (14 → 15 linhas); linha abrindo o detalhe; 375px sem rolagem horizontal da página. Nenhum texto abaixo de AA no quadro, no filtro, na gestão, no detalhe e na tabela, nos dois temas; nenhuma violação de CSP.
 - PR #29, Mesa v1 parte 1: fluxo e colaboração (migration 0014):
   - **Fluxo:** card vai direto do Backlog para Em andamento (botão e arrasto), com o limite de WIP, a exceção auditada e a 1ª ação do SLA valendo igual.
   - **Interface:** seletor de área na mesma altura e corpo de texto da barra; "Tamanho" virou "Esforço" (`P · Rápido`, `M · Moderado`, `G · Complexo`) no Novo card e no detalhe, fora da face do cartão.

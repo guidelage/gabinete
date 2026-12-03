@@ -33,8 +33,9 @@ Regras para todos:
 
 ## O que ainda não entra
 
-- **Popover, Tooltip, Combobox e Dropdown** (Radix ou outra): entram só quando uma tela precisar, cada um
-  validado no navegador contra a CSP. Dialog e Select já existem, nativos (`<dialog>` e `<select>`), sem dependência. Primitivas posicionadas mexem em `element.style` pelo CSSOM, que a CSP permite,
+- **Tooltip, Combobox e Dropdown** (Radix ou outra): entram só quando uma tela precisar, cada um
+  validado no navegador contra a CSP. O primeiro popover (`FiltrosMesa`, abaixo) é próprio, no padrão do `MenuConta`,
+  sem dependência. Dialog e Select já existem, nativos (`<dialog>` e `<select>`), sem dependência. Primitivas posicionadas mexem em `element.style` pelo CSSOM, que a CSP permite,
   mas algumas dependências (trava de rolagem do Dialog, por exemplo) podem injetar um `<style>` na página, que a
   `style-src 'self'` bloqueia. A regra é a mesma para todas: nada de `'unsafe-inline'`; se a primitiva exigir, ela
   não entra.
@@ -44,8 +45,9 @@ Regras para todos:
 ## Padrões das telas da Mesa
 
 - **Quadro:** uma barra compacta `role="search"` numa faixa só: nome da área (com várias áreas, o seletor é o
-  título), busca no título (espera de 300 ms), prioridade, responsável em botões `aria-pressed`, total e "Novo card".
-  Abaixo, o `--canvas` com 6 colunas em `--trilho`: filete de 2px e ponto na cor do estágio, contador em pílula
+  título), busca no título (espera de 300 ms), o botão "Filtrar" (com o contador de filtros ativos) e "Limpar" quando
+  há filtro; à direita, o total, o alternador "Quadro | Tabela" (dois botões `aria-pressed` num grupo "Visão") e
+  "Novo card". Prioridade, responsável, etiquetas e prazo ficam no painel do "Filtrar", nunca na barra. Abaixo, o `--canvas` com 6 colunas em `--trilho`: filete de 2px e ponto na cor do estágio, contador em pílula
   com o total real do resumo, rolagem por coluna e estado vazio discreto. Backlog e A fazer têm "+ Adicionar card"
   no rodapé (abre o Novo card já naquela coluna). A página nunca rola na horizontal; em tela estreita, só o quadro rola.
 - **Arrastar e soltar (HTML5 nativo):** só é arrastável o card que a pessoa pode mover (escreve na área e o card
@@ -92,4 +94,29 @@ Regras para todos:
 - **Minha fila:** lista operacional, uma linha por card (a linha inteira é um botão que abre o detalhe): título,
   área, status, prioridade em cor, alerta de prazo e checklist. No celular, prazo e checklist descem para uma
   segunda linha.
+- **Filtros (`FiltrosMesa`):** popover próprio no padrão *disclosure* do `MenuConta`: botão "Filtrar" com
+  `aria-expanded` e `aria-controls`, contador em pílula e "N filtros ativos" em `sr-only`; Esc fecha e devolve o foco;
+  clique fora fecha; posição só por classes. Painel `role="group"` com controles nativos: responsável (`<select>`:
+  Todos, Meus cards, Sem responsável ou uma pessoa da área), prioridade (caixas, várias), etiquetas (caixas, vale
+  **qualquer uma**; as desativadas no fim, marcadas "desativada") e "Prazo e SLA" (Atrasado, Atenção, Sem prazo,
+  calculados no banco). Rodapé: "Limpar estes filtros" e, para quem gere etiquetas, "Gerenciar etiquetas". Os filtros
+  vivem só na memória da tela, valem para o quadro e a tabela e nunca vão para a URL nem para o navegador.
+- **Etiqueta (`EtiquetaPilula`):** `<span>` com o nome sempre escrito sobre o par de cor `--etiqueta-*` (ver
+  [IDENTIDADE.md](IDENTIDADE.md)), canto de 4px e borda do texto a 40%. Compacta no cartão; normal no detalhe, no
+  filtro e na gestão. Desativada: a mesma cor, com "(desativada)" no `title` e em `sr-only`. No cartão, até 3
+  etiquetas e "+N" (o nome de todas no `title` e no leitor de tela).
+- **Etiquetas do card (`EtiquetasCard`, detalhe):** as pílulas com o botão "×" (`aria-label` "Remover etiqueta: …")
+  e um `<select>` nativo "Adicionar etiqueta…" com as ativas da área e do gabinete que o card ainda não tem (as do
+  gabinete com "(gabinete)"). Escolher aplica na hora. Só quem escreve na área aplica e remove; até 10 por card. Não
+  recarrega o card: o rascunho do formulário fica intacto. Uma etiqueta desativada continua no card e pode ser removida.
+- **Gerenciar etiquetas (`GerirEtiquetas`):** `Dialog` aberto pelo painel de filtros, só para quem coordena a área
+  (etiquetas da área) ou é da chefia (etiquetas do gabinete). Criar: nome de 1 a 40 caracteres com a dica "Nunca dado
+  de cidadão", cor em botões de rádio com a pílula de amostra e "Vale para" (só quando a pessoa pode as duas). Lista
+  "Do gabinete" e "Da área", com "em N cards" e Desativar ou Reativar (`aria-label` com o nome). Desativar não apaga.
+  Nome repetido (sem diferença de maiúscula e acento composto) mostra o erro no próprio campo.
+- **Tabela (`Tabela`):** a mesma área e os mesmos filtros do quadro, por `GET /mesa/cards`, na ordem do servidor e
+  com "Carregar mais" pelo cursor (50 por vez). Encerrados ficam fora até marcar "Mostrar encerrados". Colunas: título,
+  status, prioridade, responsável, prazo e SLA (a situação em pílula), etiquetas, checklist e esforço (este só em tela
+  larga). `<caption>` em `sr-only`; cabeçalhos com `scope="col"`. A linha inteira abre o detalhe e, para o teclado, o
+  título é um botão. Só o contêiner da tabela rola na horizontal, nunca a página.
 - **Texto padrão:** card sem responsável é sempre "Sem responsável".

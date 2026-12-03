@@ -33,10 +33,12 @@ from gabinete_api.auth.contexto import Contexto, contexto_do_usuario, registrar_
 from gabinete_api.mesa.esquemas import (
     ANULAVEIS,
     CAMPOS_EDITAVEIS,
+    MAXIMO_ETIQUETAS_NO_FILTRO,
     CardEdicao,
     CardNovo,
     Movimento,
     Prioridade,
+    SituacaoPrazo,
     Status,
 )
 
@@ -61,7 +63,12 @@ _COLUNAS_LISTA = sql.SQL(
        (SELECT count(*)::integer FROM mesa.comentario c WHERE c.tarefa_id = t.id) AS comentarios_total,
        (SELECT count(*)::integer FROM mesa.link_tarefa l WHERE l.tarefa_id = t.id) AS links_total,
        t.sla_vence_em, t.sla_primeira_acao_vence_em,
-       mesa.sla_situacao(t) AS sla_situacao, mesa.sla_relogio(t) AS sla_relogio"""
+       mesa.sla_situacao(t) AS sla_situacao, mesa.sla_relogio(t) AS sla_relogio,
+       mesa.situacao_prazo(t) AS situacao_prazo,
+       (SELECT coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'area_id', e.area_id, 'nome', e.nome, 'cor', e.cor,
+                                                     'ativa', e.ativa) ORDER BY lower(e.nome), e.id), '[]'::jsonb)
+          FROM mesa.tarefa_etiqueta te JOIN mesa.etiqueta e ON e.id = te.etiqueta_id
+         WHERE te.tarefa_id = t.id) AS etiquetas"""
 )
 # Detalhe: tudo da listagem, mais a descrição, os checklists e o relógio do SLA por inteiro (calculado no banco,
 # migration 0011: a API só lê). calendario_confirmado = falso quando o vencimento cai num ano sem calendário carregado.
@@ -93,6 +100,16 @@ _POR_RESTRICAO = {
     "link_url_valida": "url_invalida",
     "link_tarefa_titulo_check": "titulo_invalido",
     "link_teto_por_card": "limite_de_links",
+    "etiqueta_nome_valido": "nome_invalido",
+    "etiqueta_cor_valida": "cor_invalida",
+    "tarefa_etiqueta_ativa": "etiqueta_inativa",
+    "tarefa_etiqueta_mesma_area": "etiqueta_de_outra_area",
+    "tarefa_etiqueta_teto": "limite_de_etiquetas",
+}
+# Unicidade violada: 409 com código fixo.
+_POR_UNICIDADE = {
+    "etiqueta_nome_unico": "etiqueta_duplicada",
+    "tarefa_etiqueta_pkey": "etiqueta_ja_aplicada",
 }
 _POR_MENSAGEM = (
     ("Transição de status", "transicao_invalida"),
@@ -123,6 +140,9 @@ def _erros_do_banco() -> Iterator[None]:
         raise HTTPException(status_code=422, detail=_codigo_da_regra(erro)) from None
     except psycopg.errors.ForeignKeyViolation:
         raise HTTPException(status_code=422, detail="referencia_invalida") from None
+    except psycopg.errors.UniqueViolation as erro:
+        codigo = _POR_UNICIDADE.get(erro.diag.constraint_name or "", "duplicado")
+        raise HTTPException(status_code=409, detail=codigo) from None
     except psycopg.Error as erro:
         if erro.sqlstate == "GBV01":
             raise HTTPException(status_code=409, detail="versao_desatualizada") from None
@@ -197,7 +217,10 @@ Cursor = Annotated[str | None, Query(max_length=200)]
 # --- rotas ------------------------------------------------------------------------------------------------------------
 @router.get("/areas")
 def areas(ctx: Ctx) -> list[dict[str, Any]]:
-    """Todas as áreas e o que a pessoa da sessão pode fazer em cada uma (o banco calcula; a tela só mostra)."""
+    """Todas as áreas e o que a pessoa da sessão pode fazer em cada uma (o banco calcula; a tela só mostra).
+
+    `gere_etiquetas`: cria e desativa as etiquetas da área; `gere_etiquetas_gabinete`: as do gabinete (só a chefia).
+    """
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """SELECT a.id, a.codigo, a.nome,
@@ -206,7 +229,9 @@ def areas(ctx: Ctx) -> list[dict[str, Any]]:
                       a.id = ANY (app.minhas_areas()) AS membro,
                       app.pode_escrever_area(a.id) AS pode_escrever,
                       app.pode_concluir_area(a.id) AS pode_concluir,
-                      app.coordena_area(a.id) AS coordena
+                      app.coordena_area(a.id) AS coordena,
+                      mesa.pode_gerir_etiqueta(a.id) AS gere_etiquetas,
+                      mesa.pode_gerir_etiqueta(NULL) AS gere_etiquetas_gabinete
                  FROM core.area a ORDER BY a.nome, a.id"""
         )
         return [_card(linha) for linha in cur.fetchall()]
@@ -274,6 +299,9 @@ FiltroResponsavel = Annotated[
 ]
 # Busca curta no título. O termo vai como parâmetro (nunca no texto do SQL) e com %, _ e \ escapados para o ILIKE.
 Busca = Annotated[str | None, Query(max_length=80)]
+# Etiquetas: OU (card com qualquer uma). Situação de prazo: OU, calculada no banco (mesa.situacao_prazo, 0015).
+Etiquetas = Annotated[list[UUID] | None, Query(max_length=MAXIMO_ETIQUETAS_NO_FILTRO)]
+Prazos = Annotated[list[SituacaoPrazo] | None, Query()]
 
 
 def _como_padrao_ilike(termo: str) -> str:
@@ -286,7 +314,10 @@ def _filtros_do_quadro(
     prioridade: list[Prioridade] | None,
     responsavel: str | None,
     busca: str | None,
+    etiqueta: list[UUID] | None = None,
+    prazo: list[SituacaoPrazo] | None = None,
 ) -> tuple[list[sql.Composable], list[Any]]:
+    """Os filtros da listagem e do resumo: UMA função para os dois, então o total de cada coluna é o da lista."""
     filtros: list[sql.Composable] = []
     params: list[Any] = []
     if area_id is not None:
@@ -306,6 +337,16 @@ def _filtros_do_quadro(
     if termo:
         filtros.append(sql.SQL("t.titulo ILIKE %s ESCAPE '\\'"))
         params.append(_como_padrao_ilike(termo))
+    if etiqueta:
+        filtros.append(
+            sql.SQL(
+                "EXISTS (SELECT 1 FROM mesa.tarefa_etiqueta te WHERE te.tarefa_id = t.id AND te.etiqueta_id = ANY (%s))"
+            )
+        )
+        params.append(list(dict.fromkeys(etiqueta)))
+    if prazo:
+        filtros.append(sql.SQL("mesa.situacao_prazo(t) = ANY (%s)"))
+        params.append(list(dict.fromkeys(prazo)))
     return filtros, params
 
 
@@ -317,11 +358,14 @@ def listar_cards(
     prioridade: Prioridades = None,
     responsavel_id: FiltroResponsavel = None,
     busca: Busca = None,
+    etiqueta: Etiquetas = None,
+    prazo: Prazos = None,
     limite: Limite = LIMITE_PADRAO,
     cursor: Cursor = None,
 ) -> dict[str, Any]:
-    """Os cards que a RLS deixa a pessoa ver, com filtros opcionais (todos combinados por E)."""
-    filtros, params = _filtros_do_quadro(area_id, prioridade, responsavel_id, busca)
+    """Os cards que a RLS deixa a pessoa ver, com filtros opcionais: entre filtros, E; dentro de prioridade, etiqueta
+    e prazo, OU."""
+    filtros, params = _filtros_do_quadro(area_id, prioridade, responsavel_id, busca, etiqueta, prazo)
     if status:
         filtros.append(sql.SQL("t.status = ANY (%s)"))
         params.append(list(dict.fromkeys(status)))
@@ -335,12 +379,14 @@ def resumo_da_area(
     prioridade: Prioridades = None,
     responsavel_id: FiltroResponsavel = None,
     busca: Busca = None,
+    etiqueta: Etiquetas = None,
+    prazo: Prazos = None,
 ) -> dict[str, Any]:
     """Total de cards por status na área, com os mesmos filtros do quadro. Conta sob a RLS: card que a pessoa não vê
     (restrito, de outra área) não entra, então a contagem não revela que ele existe. Área inexistente: 404."""
     if ctx.conn.execute("SELECT 1 FROM core.area WHERE id = %s", (area_id,)).fetchone() is None:
         _nao_encontrado()
-    filtros, params = _filtros_do_quadro(area_id, prioridade, responsavel_id, busca)
+    filtros, params = _filtros_do_quadro(area_id, prioridade, responsavel_id, busca, etiqueta, prazo)
     consulta = sql.SQL("SELECT t.status, count(*) FROM mesa.tarefa t WHERE {} GROUP BY t.status").format(
         sql.SQL(" AND ").join(filtros)
     )

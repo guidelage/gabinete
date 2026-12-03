@@ -21,6 +21,7 @@ from gabinete_api.auth.oidc import ClienteOIDC
 from gabinete_api.config import Settings, get_settings
 from gabinete_api.logs import MiddlewareDeRequisicao
 from gabinete_api.mesa import colaboracao as mesa_colaboracao
+from gabinete_api.mesa import etiquetas as mesa_etiquetas
 from gabinete_api.mesa import rotas as mesa_rotas
 
 log = logging.getLogger("gabinete_api")
@@ -111,6 +112,7 @@ def criar_app(settings: Settings | None = None, transporte_oidc: httpx2.BaseTran
 
     app.include_router(mesa_rotas.router)
     app.include_router(mesa_colaboracao.router)
+    app.include_router(mesa_etiquetas.router)
 
     if cfg.oidc_habilitado:
         # Sem seguir redirect: discovery, token e JWKS respondem direto; um redirect do IdP é tratado como falha.

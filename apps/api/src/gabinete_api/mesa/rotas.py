@@ -58,6 +58,8 @@ _COLUNAS_LISTA = sql.SQL(
        (SELECT count(*)::integer FROM jsonb_array_elements(t.checklist) AS e(item)
          WHERE e.item -> 'feito' = 'true'::jsonb) AS checklist_feitos,
        (length(btrim(t.descricao)) > 0) AS tem_descricao,
+       (SELECT count(*)::integer FROM mesa.comentario c WHERE c.tarefa_id = t.id) AS comentarios_total,
+       (SELECT count(*)::integer FROM mesa.link_tarefa l WHERE l.tarefa_id = t.id) AS links_total,
        t.sla_vence_em, t.sla_primeira_acao_vence_em,
        mesa.sla_situacao(t) AS sla_situacao, mesa.sla_relogio(t) AS sla_relogio"""
 )
@@ -85,6 +87,12 @@ _POR_RESTRICAO = {
     "tarefa_titulo_check": "titulo_invalido",
     "tarefa_checklist_valido": "checklist_invalido",
     "tarefa_tipo_da_area": "tipo_de_outra_area",
+    "comentario_texto_check": "comentario_invalido",
+    "comentario_texto_tamanho": "comentario_invalido",
+    "comentario_texto_nao_branco": "comentario_invalido",
+    "link_url_valida": "url_invalida",
+    "link_tarefa_titulo_check": "titulo_invalido",
+    "link_teto_por_card": "limite_de_links",
 }
 _POR_MENSAGEM = (
     ("Transição de status", "transicao_invalida"),

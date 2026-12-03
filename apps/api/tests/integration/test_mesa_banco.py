@@ -593,6 +593,8 @@ def test_areas_dizem_o_que_a_pessoa_pode(cliente: TestClient) -> None:
         "pode_escrever": True,
         "pode_concluir": False,
         "coordena": False,
+        "gere_etiquetas": False,
+        "gere_etiquetas_gabinete": False,
     }
     assert not por_codigo["fiscalizacao"]["pode_escrever"] and not por_codigo["fiscalizacao"]["ve_cards"]
     chefia = cliente.get("/mesa/areas", headers=_h(CHEFIA)).json()
@@ -601,6 +603,10 @@ def test_areas_dizem_o_que_a_pessoa_pode(cliente: TestClient) -> None:
     assert not any(a["ve_cards"] for a in cliente.get("/mesa/areas", headers=_h(AUDITOR)).json())
     coord = {a["codigo"]: a for a in cliente.get("/mesa/areas", headers=_h(COORD_ATEND)).json()}
     assert coord["atendimento"]["coordena"] is True and coord["atendimento"]["pode_concluir"] is True
+    # Etiquetas (0015): a coordenação gere as da área; as do gabinete, só a chefia.
+    assert coord["atendimento"]["gere_etiquetas"] is True and coord["fiscalizacao"]["gere_etiquetas"] is False
+    assert not any(a["gere_etiquetas_gabinete"] for a in coord.values())
+    assert all(a["gere_etiquetas"] and a["gere_etiquetas_gabinete"] for a in chefia)
 
 
 # --- membros elegíveis (responsável) --------------------------------------------------------------------------------

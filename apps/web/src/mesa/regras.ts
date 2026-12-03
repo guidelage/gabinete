@@ -1,4 +1,15 @@
-import type { CardLista, Falha, Prioridade, RelogioSla, ResultadoSla, SituacaoSla, Status, Tamanho } from "./api";
+import type {
+  CardLista,
+  CorEtiqueta,
+  Falha,
+  Prioridade,
+  RelogioSla,
+  ResultadoSla,
+  SituacaoPrazo,
+  SituacaoSla,
+  Status,
+  Tamanho,
+} from "./api";
 
 export const ROTULO_STATUS: Record<Status, string> = {
   backlog: "Backlog",
@@ -186,6 +197,48 @@ export function iniciais(nome: string): string {
  */
 export const ROTULO_ESFORCO: Record<Tamanho, string> = { P: "P · Rápido", M: "M · Moderado", G: "G · Complexo" };
 
+// --- etiquetas e situação de prazo (migration 0015) ----------------------------------------------------------------
+/**
+ * Par fundo + texto de cada cor (tokens --etiqueta-* e --sobre-etiqueta-*, AA conferido no identidade.test.ts). A borda é
+ * o próprio texto a 40%: o fundo suave fica perto do cartão, e a borda desenha a pílula. O nome vai sempre escrito.
+ */
+export const CLASSE_ETIQUETA: Record<CorEtiqueta, string> = {
+  cinza: "border-sobre-etiqueta-cinza/40 bg-etiqueta-cinza text-sobre-etiqueta-cinza",
+  azul: "border-sobre-etiqueta-azul/40 bg-etiqueta-azul text-sobre-etiqueta-azul",
+  ciano: "border-sobre-etiqueta-ciano/40 bg-etiqueta-ciano text-sobre-etiqueta-ciano",
+  verde: "border-sobre-etiqueta-verde/40 bg-etiqueta-verde text-sobre-etiqueta-verde",
+  amarelo: "border-sobre-etiqueta-amarelo/40 bg-etiqueta-amarelo text-sobre-etiqueta-amarelo",
+  laranja: "border-sobre-etiqueta-laranja/40 bg-etiqueta-laranja text-sobre-etiqueta-laranja",
+  vermelho: "border-sobre-etiqueta-vermelho/40 bg-etiqueta-vermelho text-sobre-etiqueta-vermelho",
+  roxo: "border-sobre-etiqueta-roxo/40 bg-etiqueta-roxo text-sobre-etiqueta-roxo",
+};
+
+export const ROTULO_COR: Record<CorEtiqueta, string> = {
+  cinza: "Cinza",
+  azul: "Azul",
+  ciano: "Ciano",
+  verde: "Verde",
+  amarelo: "Amarelo",
+  laranja: "Laranja",
+  vermelho: "Vermelho",
+  roxo: "Roxo",
+};
+
+export const ROTULO_SITUACAO_PRAZO: Record<SituacaoPrazo, string> = {
+  atrasado: "Atrasado",
+  atencao: "Atenção",
+  sem_prazo: "Sem prazo",
+  em_dia: "Em dia",
+};
+
+/** Mesmas cores do prazo do cartão: atrasado vermelho suave, atenção amarelo com texto azul, o resto neutro. */
+export const CLASSE_SITUACAO_PRAZO: Record<SituacaoPrazo, string> = {
+  atrasado: "border-perigo bg-perigo-suave text-perigo",
+  atencao: "border-destaque bg-destaque text-sobre-destaque",
+  sem_prazo: "border-borda-cartao bg-transparent text-texto-fraco",
+  em_dia: "border-borda-cartao bg-transparent text-texto-fraco",
+};
+
 /** "2027-03-01" -> "01/03/2027". Só a data, sem fuso (o prazo interno é uma data). */
 export function dataCurta(iso: string | null): string {
   if (!iso) return "";
@@ -222,6 +275,13 @@ const MENSAGEM: Record<string, string> = {
   comentario_invalido: "O comentário precisa ter texto, com até 2000 caracteres.",
   url_invalida: "O link precisa começar com https://, ter um endereço e não ter usuário, senha nem espaços.",
   limite_de_links: "Este card já tem 50 links, o máximo.",
+  nome_invalido: "O nome da etiqueta precisa ter de 1 a 40 caracteres, sem caracteres de controle.",
+  cor_invalida: "Escolha uma das 8 cores da lista.",
+  etiqueta_duplicada: "Já existe uma etiqueta com esse nome aqui (maiúsculas e minúsculas contam como iguais).",
+  etiqueta_inativa: "Essa etiqueta foi desativada e não marca cards novos.",
+  etiqueta_de_outra_area: "Essa etiqueta é de outra área. Use uma da área do card ou do gabinete.",
+  limite_de_etiquetas: "Este card já tem 10 etiquetas, o máximo.",
+  etiqueta_ja_aplicada: "O card já tem essa etiqueta.",
   dados_invalidos: "Confira os campos do formulário.",
   http_401: "Sua sessão terminou. Entre de novo para continuar.",
   http_403: "Você não tem permissão para esta ação.",

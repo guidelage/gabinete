@@ -162,3 +162,43 @@ class LinkNovo(_Entrada):
         if "@" in partes.netloc or partes.username is not None or partes.password is not None:
             raise ValueError("a URL não pode ter usuário ou senha")
         return valor
+
+
+# --- etiquetas e filtros (migration 0015) ----------------------------------------------------------------------------
+TAMANHO_MAXIMO_NOME_ETIQUETA = 40
+MAXIMO_ETIQUETAS_NO_FILTRO = 20
+# A lista fechada do CHECK etiqueta_cor_valida; cada cor é um par de tokens da IDENTIDADE.
+CorEtiqueta = Literal["cinza", "azul", "ciano", "verde", "amarelo", "laranja", "vermelho", "roxo"]
+# Situação de prazo do filtro (mesa.situacao_prazo, calculada no banco). "em_dia" não é filtro.
+SituacaoPrazo = Literal["atrasado", "atencao", "sem_prazo"]
+
+
+class EtiquetaNova(_Entrada):
+    """Etiqueta da área (`area_id`) ou do gabinete inteiro (`area_id` nulo). Quem pode criar, o banco decide."""
+
+    area_id: UUID | None
+    nome: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TAMANHO_MAXIMO_NOME_ETIQUETA)
+    ]
+    cor: CorEtiqueta
+
+    @field_validator("nome", mode="after")
+    @classmethod
+    def _nome_limpo(cls, valor: str) -> str:
+        # NFC antes de tudo: o banco só aceita NFC, e "Ação" composto ou decomposto é o mesmo nome para o índice único.
+        valor = unicodedata.normalize("NFC", valor)
+        if _tem_controle(valor):
+            raise ValueError("nome com caractere de controle")
+        if not 1 <= len(valor) <= TAMANHO_MAXIMO_NOME_ETIQUETA:
+            raise ValueError("nome com tamanho inválido")
+        return valor
+
+
+class EtiquetaMudanca(_Entrada):
+    """Só ativar e desativar: etiqueta não se renomeia nem se apaga (as marcações nos cards ficam)."""
+
+    ativa: bool
+
+
+class EtiquetaNoCard(_Entrada):
+    etiqueta_id: UUID

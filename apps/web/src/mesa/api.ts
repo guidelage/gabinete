@@ -17,6 +17,10 @@ export interface Area {
   pode_escrever: boolean;
   pode_concluir: boolean;
   coordena: boolean;
+  /** Cria e desativa as etiquetas da área (coordenação ou chefia; migration 0015). */
+  gere_etiquetas: boolean;
+  /** Cria e desativa as etiquetas do gabinete inteiro (só a chefia). */
+  gere_etiquetas_gabinete: boolean;
 }
 
 export interface Membro {
@@ -48,12 +52,43 @@ export interface ItemChecklist {
   feito: boolean;
 }
 
-/** Filtros do quadro, aplicados no servidor (GET /mesa/cards e o resumo da área). */
+/** As 8 cores de etiqueta (CHECK etiqueta_cor_valida da 0015); cada uma é um par de tokens da IDENTIDADE. */
+export const CORES_ETIQUETA = ["cinza", "azul", "ciano", "verde", "amarelo", "laranja", "vermelho", "roxo"] as const;
+export type CorEtiqueta = (typeof CORES_ETIQUETA)[number];
+
+/** A etiqueta como vem no card: da área ou do gabinete (area_id nulo); desativada continua no card que já a tem. */
+export interface EtiquetaCard {
+  id: string;
+  area_id: string | null;
+  nome: string;
+  cor: CorEtiqueta;
+  ativa: boolean;
+}
+
+/** A etiqueta no catálogo da área: quem gere (o banco calcula) e em quantos cards visíveis ela está. */
+export interface Etiqueta extends EtiquetaCard {
+  pode_gerir: boolean;
+  em_uso: number;
+}
+
+/** Situação de prazo, calculada no banco (mesa.situacao_prazo, 0015). Encerrado: null. */
+export const SITUACOES_PRAZO = ["atrasado", "atencao", "sem_prazo", "em_dia"] as const;
+export type SituacaoPrazo = (typeof SITUACOES_PRAZO)[number];
+/** O que o filtro aceita ("em dia" não é filtro). */
+export type FiltroPrazo = Exclude<SituacaoPrazo, "em_dia">;
+
+/**
+ * Filtros do quadro e da tabela, aplicados no servidor (GET /mesa/cards e o resumo da área, com a mesma regra).
+ * Ficam só em memória: nunca na URL (a busca pode ter nome de cidadão, ASVS 14.2.1) nem no armazenamento do navegador.
+ * Entre filtros vale E; dentro de prioridade, etiqueta e prazo, OU.
+ */
 export interface FiltrosQuadro {
-  prioridade?: Prioridade | null;
-  /** "meus", "sem_responsavel" ou nenhum (todos). */
-  responsavel?: "meus" | "sem_responsavel" | null;
   busca?: string;
+  prioridades?: Prioridade[];
+  /** "meus", "sem_responsavel", o id de um membro da área, ou nenhum (todos). */
+  responsavel?: string | null;
+  etiquetas?: string[];
+  prazos?: FiltroPrazo[];
 }
 
 export interface Resumo {
@@ -99,6 +134,9 @@ export interface CardLista {
   /** Contadores sutis do cartão (migration 0014): o texto e as URLs vêm só no detalhe. */
   comentarios_total: number;
   links_total: number;
+  /** Situação de prazo (0015), a mesma regra do filtro. */
+  situacao_prazo: SituacaoPrazo | null;
+  etiquetas: EtiquetaCard[];
 }
 
 /** Comentário do card (mesa.comentario): imutável; comenta quem vê o card, também encerrado. */
@@ -165,6 +203,24 @@ const ehStatus = (v: unknown): v is Status => typeof v === "string" && (STATUS a
 const ehSituacaoOuNula = (v: unknown): boolean =>
   v === undefined || v === null || (typeof v === "string" && (SITUACOES_SLA as readonly string[]).includes(v));
 const ehNumeroOuNulo = (v: unknown): v is number | null => v === null || typeof v === "number";
+const ehSituacaoPrazoOuNula = (v: unknown): boolean =>
+  v === null || (typeof v === "string" && (SITUACOES_PRAZO as readonly string[]).includes(v));
+
+export function ehEtiquetaCard(v: unknown): v is EtiquetaCard {
+  return (
+    ehObjeto(v) &&
+    ehTexto(v.id) &&
+    ehTextoOuNulo(v.area_id) &&
+    ehTexto(v.nome) &&
+    typeof v.cor === "string" &&
+    (CORES_ETIQUETA as readonly string[]).includes(v.cor) &&
+    typeof v.ativa === "boolean"
+  );
+}
+
+export function ehEtiqueta(v: unknown): v is Etiqueta {
+  return ehEtiquetaCard(v) && ehObjeto(v) && typeof v.pode_gerir === "boolean" && typeof v.em_uso === "number";
+}
 
 export function ehComentario(v: unknown): v is Comentario {
   return (
@@ -209,7 +265,9 @@ export function ehArea(v: unknown): v is Area {
     ehTexto(v.id) &&
     ehTexto(v.codigo) &&
     ehTexto(v.nome) &&
-    [v.ve_cards, v.membro, v.pode_escrever, v.pode_concluir, v.coordena].every((b) => typeof b === "boolean")
+    [v.ve_cards, v.membro, v.pode_escrever, v.pode_concluir, v.coordena, v.gere_etiquetas, v.gere_etiquetas_gabinete].every(
+      (b) => typeof b === "boolean",
+    )
   );
 }
 
@@ -231,7 +289,10 @@ export function ehCardLista(v: unknown): v is CardLista {
     typeof v.tem_descricao === "boolean" &&
     ehSituacaoOuNula(v.sla_situacao) &&
     typeof v.comentarios_total === "number" &&
-    typeof v.links_total === "number"
+    typeof v.links_total === "number" &&
+    ehSituacaoPrazoOuNula(v.situacao_prazo) &&
+    Array.isArray(v.etiquetas) &&
+    v.etiquetas.every(ehEtiquetaCard)
   );
 }
 
@@ -256,14 +317,23 @@ function ehResumo(v: unknown): v is Resumo {
   );
 }
 
-/** Os filtros na query string, só os que estão em uso. A busca vai aparada; vazia não vai. */
-export function parametrosDosFiltros(f: FiltrosQuadro): Record<string, string> {
-  const q: Record<string, string> = {};
-  if (f.prioridade) q.prioridade = f.prioridade;
-  if (f.responsavel) q.responsavel_id = f.responsavel;
+/** Os filtros na query string, só os que estão em uso (listas repetem a chave). A busca vai aparada; vazia não vai. */
+export function parametrosDosFiltros(f: FiltrosQuadro): [string, string][] {
+  const q: [string, string][] = [];
+  for (const p of new Set(f.prioridades ?? [])) q.push(["prioridade", p]);
+  if (f.responsavel) q.push(["responsavel_id", f.responsavel]);
   const busca = (f.busca ?? "").trim().slice(0, 80);
-  if (busca) q.busca = busca;
+  if (busca) q.push(["busca", busca]);
+  for (const e of new Set(f.etiquetas ?? [])) q.push(["etiqueta", e]);
+  for (const p of new Set(f.prazos ?? [])) q.push(["prazo", p]);
   return q;
+}
+
+/** Quantos filtros do painel "Filtrar" estão ligados (a busca rápida fica de fora: ela está à vista na barra). */
+export function contarFiltros(f: FiltrosQuadro): number {
+  return (
+    (f.prioridades?.length ?? 0) + (f.etiquetas?.length ?? 0) + (f.prazos?.length ?? 0) + (f.responsavel ? 1 : 0)
+  );
 }
 
 function ehPagina(v: unknown): v is Pagina {
@@ -328,17 +398,34 @@ export function criarCliente(buscar: Buscar = fetch) {
         metodo: "DELETE",
       }),
     cards: (
-      filtro: { areaId: string; status: Status; limite?: number; cursor?: string | null } & { filtros?: FiltrosQuadro },
+      filtro: { areaId: string; status: Status | readonly Status[]; limite?: number; cursor?: string | null } & {
+        filtros?: FiltrosQuadro;
+      },
     ) => {
-      const q = new URLSearchParams({
-        area_id: filtro.areaId,
-        status: filtro.status,
-        limite: String(filtro.limite ?? 20),
-        ...parametrosDosFiltros(filtro.filtros ?? {}),
-      });
+      const q = new URLSearchParams({ area_id: filtro.areaId });
+      for (const s of typeof filtro.status === "string" ? [filtro.status] : filtro.status) q.append("status", s);
+      q.set("limite", String(filtro.limite ?? 20));
+      for (const [k, v] of parametrosDosFiltros(filtro.filtros ?? {})) q.append(k, v);
       if (filtro.cursor) q.set("cursor", filtro.cursor);
       return pedir(buscar, `/mesa/cards?${q.toString()}`, ehPagina);
     },
+    etiquetas: (areaId: string, inativas = false) =>
+      pedir(buscar, `/mesa/areas/${seg(areaId)}/etiquetas${inativas ? "?inativas=true" : ""}`, listaDe(ehEtiqueta)),
+    criarEtiqueta: (nova: { area_id: string | null; nome: string; cor: CorEtiqueta }) =>
+      pedir(buscar, "/mesa/etiquetas", ehEtiqueta, { metodo: "POST", corpo: nova }),
+    mudarEtiqueta: (id: string, ativa: boolean) =>
+      pedir(buscar, `/mesa/etiquetas/${seg(id)}`, ehEtiqueta, { metodo: "PATCH", corpo: { ativa } }),
+    etiquetasDoCard: (cardId: string) =>
+      pedir(buscar, `/mesa/cards/${seg(cardId)}/etiquetas`, listaDe(ehEtiquetaCard)),
+    aplicarEtiqueta: (cardId: string, etiquetaId: string) =>
+      pedir(buscar, `/mesa/cards/${seg(cardId)}/etiquetas`, listaDe(ehEtiquetaCard), {
+        metodo: "POST",
+        corpo: { etiqueta_id: etiquetaId },
+      }),
+    removerEtiqueta: (cardId: string, etiquetaId: string) =>
+      pedir(buscar, `/mesa/cards/${seg(cardId)}/etiquetas/${seg(etiquetaId)}`, (v: unknown): v is null => v === null, {
+        metodo: "DELETE",
+      }),
     resumo: (areaId: string, filtros: FiltrosQuadro = {}) => {
       const q = new URLSearchParams(parametrosDosFiltros(filtros)).toString();
       return pedir(buscar, `/mesa/areas/${seg(areaId)}/resumo${q ? `?${q}` : ""}`, ehResumo);

@@ -99,29 +99,29 @@ describe("Quadro: cabeçalho, filtros e contagem real", () => {
     });
     tela = montar();
     await tela.render(<Quadro cliente={cliente} usuarioId={EU} />);
-    expect(pedidosCards.at(-1)).toEqual({ busca: "", prioridade: null, responsavel: null });
+    const vazio = { busca: "", prioridades: [], responsavel: null, etiquetas: [], prazos: [] };
+    expect(pedidosCards.at(-1)).toEqual(vazio);
 
     await digitar(document.getElementById("busca"), "ofício");
     expect(pedidosCards.at(-1)?.busca).toBe(""); // ainda esperando a pessoa parar de digitar
     await passar(ESPERA_BUSCA_MS + 50);
     await esperar();
-    expect(pedidosCards.at(-1)).toEqual({ busca: "ofício", prioridade: null, responsavel: null });
+    expect(pedidosCards.at(-1)).toEqual({ ...vazio, busca: "ofício" });
 
-    await digitar(document.getElementById("filtro-prioridade"), "alta");
-    const meus = botao(tela.caixa, "Meus cards");
-    await clicar(meus);
-    expect(meus?.getAttribute("aria-pressed")).toBe("true");
-    expect(botao(tela.caixa, "Todos")?.getAttribute("aria-pressed")).toBe("false");
-    const esperado = { busca: "ofício", prioridade: "alta", responsavel: "meus" };
+    await clicar(botao(tela.caixa, "Filtrar"));
+    await clicar(caixaDe("Alta"));
+    await digitar(document.querySelector("select[id$='-resp']"), "meus");
+    const esperado = { ...vazio, busca: "ofício", prioridades: ["alta"], responsavel: "meus" };
     expect(pedidosCards.at(-1)).toEqual(esperado);
     expect(pedidosResumo.at(-1)).toEqual(esperado);
     expect(tela.caixa.textContent).toContain("com estes filtros");
+    expect(botao(tela.caixa, "Filtrar2 filtros ativos")).toBeDefined(); // o contador conta 2 (a busca fica de fora)
 
-    await clicar(botao(tela.caixa, "Limpar filtros"));
+    await clicar(botao(tela.caixa, "Limpar"));
     await passar(ESPERA_BUSCA_MS + 50);
     await esperar();
-    expect(pedidosCards.at(-1)).toEqual({ busca: "", prioridade: null, responsavel: null });
-    expect(botao(tela.caixa, "Limpar filtros")).toBeUndefined();
+    expect(pedidosCards.at(-1)).toEqual(vazio);
+    expect(botao(tela.caixa, "Limpar")).toBeUndefined();
   });
 
   it("Sem responsável no filtro manda sem_responsavel", async () => {
@@ -135,10 +135,17 @@ describe("Quadro: cabeçalho, filtros e contagem real", () => {
     });
     tela = montar();
     await tela.render(<Quadro cliente={cliente} usuarioId={EU} />);
-    await clicar(botao(tela.caixa, "Sem responsável"));
+    await clicar(botao(tela.caixa, "Filtrar"));
+    await digitar(document.querySelector("select[id$='-resp']"), "sem_responsavel");
     expect(pedidos.at(-1)?.responsavel).toBe("sem_responsavel");
   });
 });
+
+/** A caixa de seleção cujo rótulo tem este texto (dentro do painel de filtros). */
+function caixaDe(texto: string): HTMLInputElement | null {
+  const rotulo = [...document.querySelectorAll("label")].find((l) => l.textContent?.trim() === texto);
+  return rotulo?.querySelector("input") ?? null;
+}
 
 describe("Shell: Sair no cabeçalho", () => {
   it("as ações ficam no cabeçalho, depois do tema", () => {

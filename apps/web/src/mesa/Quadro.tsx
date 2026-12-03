@@ -252,9 +252,10 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
       {/* Barra única: área, filtros e ação principal na mesma faixa (quebra em telas estreitas). */}
       <div role="search" aria-label="Quadro e filtros" className="mb-3 flex flex-wrap items-end gap-x-3 gap-y-2">
         <div className="mr-2 min-w-0">
-          <p className="etiqueta m-0 text-texto-fraco">Mesa</p>
+          <p className="etiqueta m-0 mb-1 text-texto-fraco">Mesa · área</p>
+          {/* Mesma altura (h-9) e corpo de texto dos outros controles da barra; o peso semibold marca a área. */}
           {umaArea ? (
-            <h1 id="t-quadro" className="m-0 text-2xl leading-10 font-bold">
+            <h1 id="t-quadro" className="m-0 flex h-9 items-center text-base font-semibold">
               {area?.nome}
             </h1>
           ) : (
@@ -270,7 +271,7 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
                 id="area"
                 value={areaId}
                 onChange={(e) => setAreaId(e.target.value)}
-                className="h-10 w-auto min-w-48 border-transparent bg-transparent px-1 text-2xl font-bold hover:border-borda-campo"
+                className="h-9 w-auto min-w-44 text-sm font-semibold"
               >
                 {visiveis.map((a) => (
                   <option key={a.id} value={a.id}>

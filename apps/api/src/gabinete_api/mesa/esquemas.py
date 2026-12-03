@@ -7,11 +7,13 @@ O banco recusa as mesmas colunas pelo GRANT da 0007, então um esquema errado aq
 
 from __future__ import annotations
 
+import unicodedata
 from datetime import date
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 Status = Literal["backlog", "a_fazer", "em_andamento", "aguardando_terceiro", "em_revisao", "concluido", "cancelado"]
 # "urgente" desde a migration 0010.
@@ -112,3 +114,51 @@ class Movimento(_Entrada):
     motivo: TextoCurto | None = None
     cancelado_motivo: TextoCurto | None = None
     excecao_wip: bool = False
+
+
+# --- comentários e links (migration 0014) ----------------------------------------------------------------------------
+TAMANHO_MAXIMO_COMENTARIO = 2_000
+TAMANHO_MAXIMO_TITULO_LINK = 120
+TAMANHO_MAXIMO_URL = 2_000
+
+# strip_whitespace tira também \n e \t: um comentário só de brancos vira "" e cai no min_length (o banco recusa igual).
+TextoComentario = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TAMANHO_MAXIMO_COMENTARIO)
+]
+TituloLink = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TAMANHO_MAXIMO_TITULO_LINK)
+]
+
+
+def _tem_controle(texto: str) -> bool:
+    return any(unicodedata.category(c) == "Cc" for c in texto)
+
+
+class ComentarioNovo(_Entrada):
+    texto: TextoComentario
+
+
+class LinkNovo(_Entrada):
+    """Link do card. A URL passa pelo parser: https, host presente, sem credenciais, sem branco nem controle."""
+
+    titulo: TituloLink
+    url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=TAMANHO_MAXIMO_URL)]
+
+    @field_validator("titulo")
+    @classmethod
+    def _titulo_sem_controle(cls, valor: str) -> str:
+        if _tem_controle(valor):
+            raise ValueError("título com caractere de controle")
+        return valor
+
+    @field_validator("url")
+    @classmethod
+    def _url_segura(cls, valor: str) -> str:
+        if not valor.startswith("https://") or _tem_controle(valor) or any(c.isspace() or c == "\\" for c in valor):
+            raise ValueError("a URL precisa começar com https:// e não ter espaço nem caractere de controle")
+        partes = urlsplit(valor)
+        if partes.scheme != "https" or not partes.netloc or not partes.hostname:
+            raise ValueError("a URL precisa ter um host")
+        if "@" in partes.netloc or partes.username is not None or partes.password is not None:
+            raise ValueError("a URL não pode ter usuário ou senha")
+        return valor

@@ -20,6 +20,7 @@ from gabinete_api.auth.csrf import guarda_csrf
 from gabinete_api.auth.oidc import ClienteOIDC
 from gabinete_api.config import Settings, get_settings
 from gabinete_api.logs import MiddlewareDeRequisicao
+from gabinete_api.mesa import colaboracao as mesa_colaboracao
 from gabinete_api.mesa import rotas as mesa_rotas
 
 log = logging.getLogger("gabinete_api")
@@ -109,6 +110,7 @@ def criar_app(settings: Settings | None = None, transporte_oidc: httpx2.BaseTran
         return {"id": linha[0], "nome": linha[1], "areas": list(linha[2]), "papeis": list(linha[3])}
 
     app.include_router(mesa_rotas.router)
+    app.include_router(mesa_colaboracao.router)
 
     if cfg.oidc_habilitado:
         # Sem seguir redirect: discovery, token e JWKS respondem direto; um redirect do IdP é tratado como falha.

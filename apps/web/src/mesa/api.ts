@@ -96,6 +96,30 @@ export interface CardLista {
   sla_primeira_acao_vence_em: string | null;
   sla_situacao: SituacaoSla | null;
   sla_relogio: RelogioSla | null;
+  /** Contadores sutis do cartão (migration 0014): o texto e as URLs vêm só no detalhe. */
+  comentarios_total: number;
+  links_total: number;
+}
+
+/** Comentário do card (mesa.comentario): imutável; comenta quem vê o card, também encerrado. */
+export interface Comentario {
+  id: string;
+  tarefa_id: string;
+  autor_id: string;
+  autor_nome: string;
+  texto: string;
+  criado_em: string;
+}
+
+/** Link do card (mesa.link_tarefa): só https, sem credenciais; o domínio vem calculado pelo banco. */
+export interface LinkCard {
+  id: string;
+  tarefa_id: string;
+  titulo: string;
+  url: string;
+  dominio: string;
+  criado_por: string;
+  criado_em: string;
 }
 
 /** O card no detalhe: tudo da listagem, mais a descrição, o checklist e o histórico. */
@@ -142,6 +166,31 @@ const ehSituacaoOuNula = (v: unknown): boolean =>
   v === undefined || v === null || (typeof v === "string" && (SITUACOES_SLA as readonly string[]).includes(v));
 const ehNumeroOuNulo = (v: unknown): v is number | null => v === null || typeof v === "number";
 
+export function ehComentario(v: unknown): v is Comentario {
+  return (
+    ehObjeto(v) &&
+    ehTexto(v.id) &&
+    ehTexto(v.tarefa_id) &&
+    ehTexto(v.autor_id) &&
+    ehTexto(v.autor_nome) &&
+    ehTexto(v.texto) &&
+    ehTexto(v.criado_em)
+  );
+}
+
+export function ehLinkCard(v: unknown): v is LinkCard {
+  return (
+    ehObjeto(v) &&
+    ehTexto(v.id) &&
+    ehTexto(v.tarefa_id) &&
+    ehTexto(v.titulo) &&
+    ehTexto(v.url) &&
+    ehTexto(v.dominio) &&
+    ehTexto(v.criado_por) &&
+    ehTexto(v.criado_em)
+  );
+}
+
 export function ehTipoCard(v: unknown): v is TipoCard {
   return (
     ehObjeto(v) &&
@@ -180,7 +229,9 @@ export function ehCardLista(v: unknown): v is CardLista {
     typeof v.checklist_total === "number" &&
     typeof v.checklist_feitos === "number" &&
     typeof v.tem_descricao === "boolean" &&
-    ehSituacaoOuNula(v.sla_situacao)
+    ehSituacaoOuNula(v.sla_situacao) &&
+    typeof v.comentarios_total === "number" &&
+    typeof v.links_total === "number"
   );
 }
 
@@ -233,7 +284,7 @@ async function pedir<T>(
   buscar: Buscar,
   caminho: string,
   ehValido: (v: unknown) => v is T,
-  init: { metodo?: "GET" | "POST" | "PATCH"; corpo?: unknown } = {},
+  init: { metodo?: "GET" | "POST" | "PATCH" | "DELETE"; corpo?: unknown } = {},
 ): Promise<Resultado<T>> {
   try {
     const r = await buscar(caminho, {
@@ -266,6 +317,16 @@ export function criarCliente(buscar: Buscar = fetch) {
     areas: () => pedir(buscar, "/mesa/areas", listaDe(ehArea)),
     membros: (areaId: string) => pedir(buscar, `/mesa/areas/${seg(areaId)}/membros`, listaDe(ehMembro)),
     tipos: (areaId: string) => pedir(buscar, `/mesa/areas/${seg(areaId)}/tipos`, listaDe(ehTipoCard)),
+    comentarios: (cardId: string) => pedir(buscar, `/mesa/cards/${seg(cardId)}/comentarios`, listaDe(ehComentario)),
+    comentar: (cardId: string, texto: string) =>
+      pedir(buscar, `/mesa/cards/${seg(cardId)}/comentarios`, ehComentario, { metodo: "POST", corpo: { texto } }),
+    links: (cardId: string) => pedir(buscar, `/mesa/cards/${seg(cardId)}/links`, listaDe(ehLinkCard)),
+    incluirLink: (cardId: string, link: { titulo: string; url: string }) =>
+      pedir(buscar, `/mesa/cards/${seg(cardId)}/links`, ehLinkCard, { metodo: "POST", corpo: link }),
+    removerLink: (cardId: string, linkId: string) =>
+      pedir(buscar, `/mesa/cards/${seg(cardId)}/links/${seg(linkId)}`, (v: unknown): v is null => v === null, {
+        metodo: "DELETE",
+      }),
     cards: (
       filtro: { areaId: string; status: Status; limite?: number; cursor?: string | null } & { filtros?: FiltrosQuadro },
     ) => {

@@ -70,7 +70,20 @@ Regras para todos:
   nada. Rótulo curto ("1ª ação · Estourado", "SLA · Atenção") e a frase completa no `title` e em `sr-only`. O bloco
   "Prazos" do detalhe mostra os dois relógios, os dias de pausa, o resultado e o prazo externo; o link da base legal
   passa por `urlSegura()` (só `https`) e abre com `target="_blank" rel="noopener noreferrer"`.
-- **Novo card:** campo "Tipo" (`<select>` nativo, "Sem tipo (sem SLA)" por padrão) com a dica do SLA do tipo.
+- **Novo card:** campo "Tipo" (`<select>` nativo, "Sem tipo (sem SLA)" por padrão) com a dica do SLA do tipo, e
+  "Esforço" (`P · Rápido`, `M · Moderado`, `G · Complexo`): estimativa de trabalho, que soma pontos no GIP. O esforço
+  aparece no Novo card e no detalhe, **nunca na face do cartão do quadro**.
+- **Seletor de área (Quadro):** a etiqueta "Mesa · área" em cima e o controle com a mesma altura (`h-9`) e o mesmo
+  corpo (`text-sm`) dos outros controles da barra, em `font-semibold`. Com uma área só, o nome no mesmo alinhamento.
+- **Contadores do cartão:** comentários e links como ícone + número em `text-texto-fraco`, sem pílula, só quando há
+  algum; o número tem o rótulo em `sr-only` ("3 comentários").
+- **Links (`LinksCard`, detalhe):** título com o domínio ao lado (a pessoa vê para onde vai), `target="_blank"` e
+  `rel="noopener noreferrer"`. A URL passa por `urlSegura()` (só https, sem credenciais) antes de virar `<a>`. Incluir e
+  remover (botão com `aria-label` "Remover link: …") só para quem escreve na área; Enter inclui sem enviar o
+  formulário do card.
+- **Comentários (`ComentariosCard`, detalhe):** lista do mais antigo ao mais novo, com avatar, nome e data; `Textarea`
+  com rótulo em `sr-only`, envio pelo botão "Comentar" ou por Ctrl+Enter (Enter sozinho quebra a linha). Comenta quem vê
+  o card, também encerrado. Comentar e mexer em link não recarregam o card: o rascunho do formulário fica intacto.
 - **Checklist (`ChecklistCard`):** cada item é uma caixa nativa com `<label>`; marcar, adicionar (Enter ou botão) e
   remover (botão com `aria-label` "Remover item: …") gravam na hora, com a versão. Quem só lê vê as caixas desligadas.
   O progresso é um `<progress>` **nativo** (o leitor de tela anuncia o valor) estilizado só por CSS (utilitário

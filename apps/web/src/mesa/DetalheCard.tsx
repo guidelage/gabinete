@@ -12,9 +12,12 @@ import { Separator } from "../components/ui/separator";
 import { cn } from "../lib/cn";
 import type { Area, Card, ClienteMesa, Falha, ItemChecklist, Membro, Prioridade, Status, Tamanho } from "./api";
 import { ChecklistCard } from "./ChecklistCard";
+import { ComentariosCard } from "./ComentariosCard";
+import { LinksCard } from "./LinksCard";
 import { PrazosCard } from "./PrazosCard";
 import {
   CLASSE_PRIORIDADE,
+  ROTULO_ESFORCO,
   ROTULO_ACAO,
   ROTULO_PRIORIDADE,
   ROTULO_STATUS,
@@ -401,6 +404,13 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
                 aoSalvar={salvarChecklist}
               />
 
+              {/* Links e comentários gravam em tabelas próprias: não recarregam o card nem tocam no rascunho. Valem
+                  também em card encerrado (registro pós-entrega). */}
+              <Separator />
+              <LinksCard cliente={cliente} cardId={card.id} podeEditar={podeEscrever} aoMudar={aoMudar} />
+              <Separator />
+              <ComentariosCard cliente={cliente} cardId={card.id} aoMudar={aoMudar} />
+
               <Separator />
               <section aria-labelledby="t-historico">
                 <h3 id="t-historico" className="etiqueta m-0 mb-2 text-texto-fraco">
@@ -555,15 +565,17 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
                           <option value="urgente">Urgente</option>
                         </Select>
                       </Campo>
-                      <Campo id="ed-tamanho" rotulo="Tamanho">
+                      <Campo id="ed-tamanho" rotulo="Esforço">
                         <Select
                           id="ed-tamanho"
                           value={rascunho.tamanho}
                           onChange={(e) => setRascunho({ ...rascunho, tamanho: e.target.value as Tamanho })}
                         >
-                          <option value="P">P</option>
-                          <option value="M">M</option>
-                          <option value="G">G</option>
+                          {(["P", "M", "G"] as const).map((t) => (
+                            <option key={t} value={t}>
+                              {ROTULO_ESFORCO[t]}
+                            </option>
+                          ))}
                         </Select>
                       </Campo>
                     </div>
@@ -607,8 +619,8 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
                         {ROTULO_PRIORIDADE[card.prioridade]}
                       </span>
                     </dd>
-                    <dt className="text-texto-fraco">Tamanho</dt>
-                    <dd className="m-0">{card.tamanho}</dd>
+                    <dt className="text-texto-fraco">Esforço</dt>
+                    <dd className="m-0">{ROTULO_ESFORCO[card.tamanho]}</dd>
                     <dt className="text-texto-fraco">Prazo interno</dt>
                     <dd className="m-0 tabular-nums">{card.prazo_interno ? dataCurta(card.prazo_interno) : "Sem prazo"}</dd>
                   </dl>

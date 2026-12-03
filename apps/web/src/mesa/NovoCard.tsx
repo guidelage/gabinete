@@ -6,7 +6,7 @@ import { Campo, Select, Textarea, descritoPor } from "../components/ui/campos";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import type { Area, Card, ClienteMesa, Falha, Membro, TipoCard } from "./api";
-import { mensagemDeErro } from "./regras";
+import { ROTULO_ESFORCO, mensagemDeErro } from "./regras";
 
 interface NovoCardProps {
   cliente: ClienteMesa;
@@ -192,11 +192,18 @@ export function NovoCard({ cliente, area, membros, statusInicial = "backlog", ao
               <option value="urgente">Urgente</option>
             </Select>
           </Campo>
-          <Campo id="nc-tamanho" rotulo="Tamanho">
-            <Select id="nc-tamanho" value={tamanho} onChange={(e) => setTamanho(e.target.value)}>
-              <option value="P">P</option>
-              <option value="M">M</option>
-              <option value="G">G</option>
+          <Campo id="nc-tamanho" rotulo="Esforço" dica="Estimativa de trabalho, não o tamanho do card na tela.">
+            <Select
+              id="nc-tamanho"
+              value={tamanho}
+              aria-describedby="nc-tamanho-dica"
+              onChange={(e) => setTamanho(e.target.value)}
+            >
+              {(["P", "M", "G"] as const).map((t) => (
+                <option key={t} value={t}>
+                  {ROTULO_ESFORCO[t]}
+                </option>
+              ))}
             </Select>
           </Campo>
           <Campo id="nc-status" rotulo="Começa em">

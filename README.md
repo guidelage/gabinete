@@ -21,12 +21,13 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
   migrations/sql/0011_motor_sla_calendario.sql  calendário com fonte por linha e motor de SLA no banco (pausa, 1ª ação, recálculo)
   migrations/sql/0012_request_id_na_auditoria.sql  request_id da requisição HTTP no evento de auditoria, também nos gatilhos
   migrations/sql/0013_contato_cifrado.sql     formato do envelope do contato (DEK embrulhada, versão do índice, CHECKs)
+  migrations/sql/0014_mesa_fluxo_comentarios_links.sql  backlog -> em_andamento, comentário com teto e auditoria, links do card
   seeds/0000_referencia.sql        SLA e tipos de card (propostas internas, a calibrar)
   seeds/0003_calendario_2026.sql   calendário oficial de 2026 (cada data com a norma e o link)
   seeds/0004_calendario_2027.sql   calendário oficial de 2027
   seeds/0001_sintetico.sql         usuários e ciclo FICTÍCIOS (só dev/teste)
   seeds/0002_mesa_sintetico.sql    cards FICTÍCIOS da Mesa (só dev; fora do banco dos testes)
-  tests/                           824 testes de segurança e regras do banco (441 da matriz de autorização)
+  tests/                           861 testes de segurança e regras do banco (441 da matriz de autorização)
   ruff.toml                        herda as regras do ruff da API
 apps/api/         FastAPI (BFF): /healthz, /readyz, /me (sessão sob RLS), login e logout OIDC (/auth/*), API de cards da Mesa (/mesa/*), cabeçalhos de segurança e guarda de CSRF
   src/gabinete_api/auth/          sessao.py (sessão e cookie __Host-), contexto.py (único ponto de app.usuario_id e eventos de segurança), csrf.py, oidc.py (cliente OIDC agnóstico ao IdP), rotas.py (/auth/login, /auth/callback, /auth/logout); log_acesso.py (log de acesso do uvicorn sem query string)
@@ -49,7 +50,7 @@ SECURITY.md       como reportar falha, prazos de correção e regras de supply c
 
 ## CI
 
-- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 824 testes de banco e os 578 da API contra um Postgres 18 com o mesmo digest do compose. No `apps/web`, no mesmo Node (tag e digest lidos do `Dockerfile.dev`): `pnpm install --frozen-lockfile`, `tsc --noEmit`, os 123 testes do Vitest e o build de produção. Mudança só em Markdown, `docs/` ou `plano/` não roda.
+- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 861 testes de banco e os 604 da API contra um Postgres 18 com o mesmo digest do compose. No `apps/web`, no mesmo Node (tag e digest lidos do `Dockerfile.dev`): `pnpm install --frozen-lockfile`, `tsc --noEmit`, os 140 testes do Vitest e o build de produção. Mudança só em Markdown, `docs/` ou `plano/` não roda.
 - `seguranca.yml`, em todo PR, push na `main` e toda segunda às 06:00: gitleaks no histórico inteiro, Semgrep (registry com Python, Dockerfile, Actions, TypeScript e React, mais `.semgrep/`), **proveniência da imagem do `uv`** (`gh attestation verify` do digest fixado no `Dockerfile.dev`: workflow oficial do `astral-sh/uv`, runner do GitHub, commit da tag da versão), Trivy em `uv.lock` e `pnpm-lock.yaml` (inclusive dependências de desenvolvimento e build), no `Dockerfile.dev` e na imagem da API, e dois SBOMs CycloneDX do Syft (imagem e dependências do `apps/web`) anexados como artefato (`sbom-cyclonedx`).
 - Actions fixadas por SHA de commit e scanners por digest. Para atualizar, troque SHA e comentário de versão juntos.
 - Dependências de build: o pacote da API usa o backend do próprio uv (`uv_build`), que o uv 0.13.10 executa por "direct build", sem baixar nada do PyPI. O CI e o `Dockerfile.dev` rodam o `uv sync` com `--require-build-hashes`: se algo precisar de dependência de build sem hash, falha.
@@ -125,6 +126,13 @@ uv run --project apps/api python db/aplicar_seeds.py --sintetico
 - PR #3: `ruff` e `mypy --strict` limpos também em `db/` (testes, seeds e migrations), e os 63 testes de banco e os 9 da API verdes depois das correções.
 - Migration 0002 (achado A1): os 65 testes de banco verdes num PostgreSQL 18.7 novo e o upgrade 0001 → 0002 num banco que já estava na 0001, com seed e eventos. A cadeia continua íntegra, o ACL e o `SECURITY DEFINER` da função se mantêm e a tentativa de evento sem autor passa a ser recusada.
 - Migration 0003 (achados A5 e A6): os 110 testes de banco verdes num PostgreSQL 18.7 novo (20 formatos de telefone e 6 casos de chave ou número aninhado recusados sem ecoar o dado; 18 detalhes legítimos aceitos) e o upgrade 0001 → 0002 → 0003 em dois bancos existentes, um deles já com um telefone gravado antes da correção. A cadeia fecha em todas as etapas; a constraint fica validada no banco limpo e `NOT VALID` no outro, como previsto; o número recusado não aparece no log do Postgres.
+- PR #29, Mesa v1 parte 1: fluxo e colaboração (migration 0014):
+  - **Fluxo:** card vai direto do Backlog para Em andamento (botão e arrasto), com o limite de WIP, a exceção auditada e a 1ª ação do SLA valendo igual.
+  - **Interface:** seletor de área na mesma altura e corpo de texto da barra; "Tamanho" virou "Esforço" (`P · Rápido`, `M · Moderado`, `G · Complexo`) no Novo card e no detalhe, fora da face do cartão.
+  - **Comentários:** rotas `GET` e `POST /mesa/cards/{id}/comentarios`; comenta quem vê o card, também encerrado; teto de 2000 caracteres e recusa de texto só com brancos (o `btrim` do Postgres não tirava `\n` e `\t`); auditoria `tarefa.comentar` sem o texto. No detalhe, envio pelo botão ou Ctrl+Enter, e a contagem no cartão.
+  - **Links:** tabela `mesa.link_tarefa` e rotas `GET`, `POST` e `DELETE`. Só https, sem credenciais, sem branco nem controle, até 50 por card (banco, API com `urlsplit` e tela); domínio ao lado do título; `rel="noopener noreferrer"`; auditoria só com o domínio. Comentar e mexer em link não apagam o rascunho do card.
+  - **Testes:** 37 novos de banco, 26 da API e 17 do Vitest.
+  - **Navegador, no compose (chefia pelo Dex, dados fictícios):** arrasto do Backlog para Em andamento caindo no limite de WIP e confirmado com a exceção e o motivo no histórico; arrasto de uma "Demanda de cidadão" registrando a 1ª ação do SLA; link incluído com Enter e comentário com Ctrl+Enter sem perder o título editado e não salvo; auditoria com ids, domínio e `request_id`, sem texto nem URL. Contraste mínimo de 5,75:1 no claro e 5,83:1 no escuro, nenhuma violação de CSP.
 - PR #28, cifra do contato do cidadão e política de chaves (migration 0013, [ADR 0005](docs/adr/0005-politica-de-chaves-e-cifra-do-contato.md)):
   - **Envelope assimétrico:** DEK aleatória por contato cifra cada campo em AES-256-GCM (formato `0x01` + nonce + texto + tag, 30 bytes ou mais); a DEK vai embrulhada com a chave pública RSA-3072 (RSA-OAEP-256, o mesmo do `unwrapKey` do Key Vault). O AAD amarra `contato_id`, `demanda_id` e a coluna, com tamanho na frente de cada parte; `chave_versao` fica fora dele para a rotação reembrulhar só a DEK.
   - **Fecha o A3:** o worker (S5) só tem a chave pública e a do índice, e não decifra nada; a API decifra só depois de `ver_contato()` (`ler_contato()`), que confere a área ou o motivo e audita.

@@ -3,7 +3,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
 
-import type { Area, Card, ClienteMesa, Falha, FiltrosQuadro, Membro, Pagina, Resultado, Resumo, Status, TipoCard } from "./api";
+import type { Area, Card, ClienteMesa, Falha, FiltrosQuadro, Membro, Pagina, Resultado, Resumo, Status, TipoCard, Comentario, LinkCard } from "./api";
 
 declare global {
   // Avisa o React 19 de que act() roda num ambiente de teste.
@@ -47,6 +47,8 @@ export function card(parcial: Partial<Card> = {}): Card {
     sla_primeira_acao_vence_em: null,
     sla_situacao: null,
     sla_relogio: null,
+    comentarios_total: 0,
+    links_total: 0,
     ...parcial,
     checklist_total: parcial.checklist_total ?? parcial.checklist?.length ?? 0,
     checklist_feitos: parcial.checklist_feitos ?? parcial.checklist?.filter((i) => i.feito).length ?? 0,
@@ -71,6 +73,13 @@ export function clienteFalso(sobrescrever: Partial<Record<keyof ClienteMesa, unk
     areas: vi.fn(async () => ok<Area[]>([])),
     membros: vi.fn(async () => ok<Membro[]>(MEMBROS)),
     tipos: vi.fn(async (_area: string) => ok<TipoCard[]>([])),
+    comentarios: vi.fn(async (_card: string) => ok<Comentario[]>([])),
+    comentar: vi.fn(async (_card: string, _texto: string): Promise<Resultado<Comentario>> => falha(500, "http_500")),
+    links: vi.fn(async (_card: string) => ok<LinkCard[]>([])),
+    incluirLink: vi.fn(
+      async (_card: string, _l: { titulo: string; url: string }): Promise<Resultado<LinkCard>> => falha(500, "http_500"),
+    ),
+    removerLink: vi.fn(async (_card: string, _link: string): Promise<Resultado<null>> => ok(null)),
     cards: vi.fn(
       async (_f: { areaId: string; status: Status; cursor?: string | null; filtros?: FiltrosQuadro }) => pagina([]),
     ),

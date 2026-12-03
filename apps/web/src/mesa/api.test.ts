@@ -32,6 +32,8 @@ const CARD = {
   checklist_total: 0,
   checklist_feitos: 0,
   tem_descricao: false,
+  comentarios_total: 0,
+  links_total: 0,
 };
 
 describe("cliente da Mesa", () => {

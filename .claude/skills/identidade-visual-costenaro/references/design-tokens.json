@@ -1,0 +1,135 @@
+{
+  "brand": {
+    "name": "Costenaro",
+    "archetype": "Swiss Editorial Civic-Tech",
+    "color_ratio": {
+      "neutrals": "65%",
+      "navy": "20%",
+      "green": "10%",
+      "gold": "5%"
+    }
+  },
+  "colors": {
+    "brand": {
+      "navy": "#133A68",
+      "navy_dark": "#0C2645",
+      "navy_soft": "#E6EEF7",
+      "green": "#0A6230",
+      "green_dark": "#064722",
+      "green_soft": "#E8F4ED",
+      "gold": "#FFD000",
+      "gold_hover": "#E6BC00",
+      "gold_accessible_text": "#9A7B00",
+      "gold_soft": "#FFF9DB"
+    },
+    "neutral": {
+      "canvas": "#F8F9FA",
+      "surface": "#FFFFFF",
+      "surface_subtle": "#F1F5F9",
+      "border": "#E2E8F0",
+      "border_strong": "#CBD5E1",
+      "text_primary": "#0F172A",
+      "text_secondary": "#334155",
+      "text_muted": "#475569",
+      "text_subtle": "#64748B",
+      "text_inverse": "#FFFFFF"
+    },
+    "semantic": {
+      "success": "#0A6230",
+      "success_surface": "#E8F4ED",
+      "warning": "#FFD000",
+      "warning_text": "#133A68",
+      "warning_surface": "#FFF9DB",
+      "danger": "#B91C1C",
+      "danger_surface": "#FEF2F2",
+      "info": "#133A68",
+      "info_surface": "#E6EEF7"
+    },
+    "charts": {
+      "categorical": [
+        "#133A68",
+        "#0A6230",
+        "#FFD000",
+        "#2563EB",
+        "#64748B",
+        "#B91C1C"
+      ],
+      "gridline": "#E2E8F0",
+      "axis_text": "#475569"
+    }
+  },
+  "typography": {
+    "font_families": {
+      "display": "'Plus Jakarta Sans', 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif",
+      "body": "'Inter', 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif",
+      "mono": "'JetBrains Mono', 'Fira Code', monospace"
+    },
+    "scale": {
+      "kpi_hero": {
+        "size": "36px",
+        "weight": 800,
+        "line_height": 1.1,
+        "letter_spacing": "-0.02em",
+        "font_variant_numeric": "tabular-nums"
+      },
+      "h1_page": {
+        "size": "28px",
+        "weight": 800,
+        "line_height": 1.2,
+        "letter_spacing": "-0.01em",
+        "text_transform": "uppercase"
+      },
+      "h2_section": {
+        "size": "16px",
+        "weight": 700,
+        "line_height": 1.3,
+        "letter_spacing": "0.04em",
+        "text_transform": "uppercase"
+      },
+      "h3_callout": {
+        "size": "13px",
+        "weight": 700,
+        "line_height": 1.35,
+        "letter_spacing": "0.06em",
+        "text_transform": "uppercase"
+      },
+      "label_meta": {
+        "size": "11px",
+        "weight": 700,
+        "line_height": 1.3,
+        "letter_spacing": "0.08em",
+        "text_transform": "uppercase"
+      },
+      "body": {
+        "size": "14px",
+        "weight": 400,
+        "line_height": 1.6
+      },
+      "table_cell": {
+        "size": "13px",
+        "weight": 400,
+        "line_height": 1.5,
+        "font_variant_numeric": "tabular-nums"
+      }
+    }
+  },
+  "geometry": {
+    "radius": {
+      "badge": "4px",
+      "button": "4px",
+      "input": "6px",
+      "card": "8px"
+    },
+    "borders": {
+      "hairline": "1px solid #E2E8F0",
+      "strong": "1px solid #CBD5E1",
+      "accent_bar": "4px",
+      "kpi_top_bar": "3px"
+    },
+    "shadows": {
+      "card": "0 1px 2px rgba(15, 23, 42, 0.04)",
+      "dropdown": "0 4px 12px rgba(15, 23, 42, 0.08)"
+    },
+    "spacing_base": "4px"
+  }
+}

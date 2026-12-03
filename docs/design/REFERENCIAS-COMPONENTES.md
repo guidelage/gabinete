@@ -1,0 +1,102 @@
+# Playbook de acabamento, movimento e backlog de produto
+
+Guia permanente do `apps/web` para o que **não** é cor nem token (isso está em [IDENTIDADE.md](IDENTIDADE.md)) nem
+contrato de componente (isso está em [COMPONENTES.md](COMPONENTES.md)): o movimento, as receitas de acabamento, as
+proibições que tiram a "cara de IA" e o backlog de produto dos próximos PRs. Tudo aqui é CSS puro por classe, dentro da
+CSP estrita do BFF: zero `style=`, zero `<style>` injetado, nenhuma biblioteca de animação ou de posicionamento. Os
+padrões e as referências visuais estão em [REFERENCIAS.md](REFERENCIAS.md).
+
+## 1. Sistema de movimento
+
+Inspirado em [transitions.dev](https://transitions.dev). Curvas nomeadas e durações fixas, em `apps/web/src/estilo.css`.
+
+| Curva | Valor | Para quê |
+| --- | --- | --- |
+| `--ease-suave` (`ease-suave`) | `cubic-bezier(0.22, 1, 0.36, 1)` | Padrão: cor, borda, opacidade, deslocamento curto |
+| `--ease-out-expo` (`ease-out-expo`) | `cubic-bezier(0.16, 1, 0.3, 1)` | O que surge de fora: gaveta, popover |
+| `--ease-snappy` (`ease-snappy`) | `cubic-bezier(0.2, 0.9, 0.3, 1)` | Resposta tátil: card, caixa de seleção |
+
+| Situação | Duração | Como |
+| --- | --- | --- |
+| Hover, foco, press | **120ms** | utilitário `transicao`; card com `-translate-y-px` no hover e `active:scale-[0.99]` |
+| Popover (Filtrar, módulos, conta, seletores, calendário) | **180ms** | utilitário `surge-popover`: `opacity` 0 → 1 e `scale` 0,97 → 1, com a origem da escala em `origin-top`, `origin-top-right` ou `origin-bottom` conforme o lado em que abre |
+| Gaveta (detalhe do card, menu no celular) | **240ms** | utilitários `gaveta` e `gaveta-esquerda`, com `@starting-style` e `transition-behavior: allow-discrete` no `<dialog>` |
+| Aviso (toast) | 220ms | `aviso-animado` |
+| Troca Quadro ↔ Tabela, de tema e de paleta | 180ms | View Transitions API, via `comTransicao()` (`lib/transicao.ts`) |
+
+Regras:
+
+- **`prefers-reduced-motion: reduce` desliga tudo**: transições, `surge-popover`, gaveta, aviso, esqueleto e a View
+  Transition. O estado final é o mesmo; só a animação some.
+- Só `opacity`, `translate`, `scale`, cor e sombra se animam (nada que force reflow, como `width` e `height`, exceto o
+  menu lateral, que anima a largura de propósito).
+- Nada de mola, parallax, brilho que corre nem animação que não seja resposta a uma ação.
+
+## 2. Receitas de acabamento
+
+- **Barras de rolagem finas (6px).** Em `@layer base` do `estilo.css`: `::-webkit-scrollbar` de 6px, trilho
+  transparente, polegar `--borda-campo` que vai para `--texto-fraco` no hover; no Firefox (`@supports not selector`),
+  `scrollbar-width: thin` e `scrollbar-color`. Vale para colunas do quadro, página, menu lateral e gaveta. Nunca deixe
+  a barra nativa grossa do Windows aparecer num contêiner que rola.
+- **Card tátil (`ItemCard`).** Repouso com `--sombra-cartao`; hover sobe 1px, a borda fica `--texto-fraco` e a sombra
+  vai para `--sombra-cartao-alta`; press (`active`) volta a 0 com `scale(0.99)`; arrastando, `scale(0.97)`, `opacity-50`
+  e sem sombra (o "fantasma"); a coluna que aceita o drop fica tracejada e a do cursor ganha borda `--foco` e fundo
+  `--cartao`.
+- **Caixa de seleção (`caixa-marca`).** `<input type="checkbox">` nativo com `appearance: none`; a marca é um `::after`
+  feito de borda (a CSP não aceita `data:` URI) que entra girando e crescendo em 120ms. Teclado, rótulo e leitor de
+  tela continuam os do navegador.
+- **Item do menu lateral.** Filete de 4px na cor `--acento` e fundo `--menu-ativo` no item ativo; os outros ganham um
+  fundo suave no hover. A largura do menu anima em 240ms.
+- **Esqueleto (`Esqueleto`).** Bloco que pulsa suave (`esqueleto-pulsa`), `aria-hidden`; o envelope `Carregando` fala
+  "Carregando…" por `role="status"`. Sem brilho que atravessa: o pulso é de opacidade.
+- **Aviso (toast).** Entra subindo 8px com opacidade e sai esmaecendo; some em 4 segundos; no máximo 4; anunciado em
+  região `aria-live="polite"`.
+- **Estado vazio.** Uma frase curta e uma ação, sem ilustração: "Nenhum card", "Nada encontrado.". Coluna que aceita
+  o arrasto diz "Solte aqui".
+
+## 3. Checklist "anti-cara de IA" (proibições)
+
+Antes de abrir o PR de interface, confira cada item. Qualquer "sim" reprova.
+
+- [ ] Alguma coluna, gaveta ou lista com **barra de rolagem nativa grossa**?
+- [ ] O mesmo controle aparece **duas vezes** (sidebar e barra da página): alternador Quadro | Tabela, seletor de área,
+      "Gerenciar etiquetas", "Quem sou eu"?
+- [ ] A navegação principal tem **item morto** ("Em breve", link sem destino)? Módulos futuros ficam só no seletor de
+      módulos (App Switcher), nunca no menu de trabalho.
+- [ ] O **amarelo `#FFD000` estoura os 5%** do modo escuro: avatar, aba secundária, selo fora de alerta? Reservado a:
+      o botão principal "Novo card", o filete de 4px do item ativo e alertas reais (atenção, prioridade Alta).
+- [ ] Gradiente, brilho, vidro fosco, sombra difusa, emoji ou ilustração genérica?
+- [ ] Algum hex em componente (`#133A68` etc.)? Só tokens.
+- [ ] Algum `style=`, `<style>` injetado, fonte de fora ou biblioteca de animação?
+- [ ] Texto fino em amarelo sobre fundo claro?
+- [ ] A cor é o único sinal de algo (status, erro, módulo)? Sempre há texto ou ícone com nome.
+- [ ] Tela conferida só em um tema, ou só em uma paleta? São 4 paletas × 2 modos.
+
+## 4. Backlog vivo: paridade com o Trello e integrações
+
+Ordem de intenção, não promessa de escopo. **Anexos de arquivo e WhatsApp contrariam a regra 6 do `CLAUDE.md`
+("Escopo Onda 0: sem IA, sem upload de arquivos, sem Instagram/WhatsApp/CRM")**: nenhum dos dois entra em código antes
+de uma revisão explícita dessa regra, com o modelo de ameaças (STRIDE) e a revisão de segurança no mesmo PR.
+
+- **PR #32: Anexos seguros e Perfil.**
+  - Upload de PNG, JPG e PDF e `Ctrl+V` para colar um print no detalhe do card.
+  - Armazenamento: MinIO local e uma interface própria para o Azure Blob.
+  - Validação **real** do tipo (MIME e *magic bytes*, nunca só a extensão), limite de tamanho, remoção de EXIF,
+    antivírus se a política pedir, download sob RLS (quem não vê o card não baixa o anexo).
+  - Perfil: editar o nome, a foto de avatar e o atalho para trocar a senha ou a passkey no IdP (a autorização
+    continua no PostgreSQL, nunca em claim).
+- **PR #33: Central de notificações.**
+  - Sininho na barra superior, com contagem e lista.
+  - `@menções` nos comentários e "Seguir card" (observadores).
+  - Filtro por atividade recente e por inatividade (cards parados).
+- **PR #34: Worker e integrações.**
+  - Aviso no WhatsApp pessoal **sem expor conteúdo `Restrito` nem dado de cidadão**.
+  - Resumo diário por e-mail.
+  - Sincronização seletiva de prazos e audiências com o Google Calendar.
+- **PR #35 em diante.**
+  - Visão Cronograma e Calendário (estilo Planejador).
+  - Vários checklists nomeados por card.
+  - Exportação e impressão.
+
+Regra para qualquer item: nada de dado real em dev, nenhuma chave no repositório, o que sai do gabinete passa por
+revisão de segurança e a interface continua dentro da CSP.

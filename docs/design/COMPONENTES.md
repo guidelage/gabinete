@@ -22,32 +22,42 @@ Regras para todos:
 | `Label` | `label.tsx` | — | `<label htmlFor>` nativo. Clicar foca o campo |
 | `Separator` | `separator.tsx` | `horizontal`, `vertical` | `<hr>` (horizontal) ou `role="separator"` com `aria-orientation` (vertical). Decorativo com `decorativo` (`role="none"`) |
 | `ThemeToggle` | `theme-toggle.tsx` | — | Um `<button type="button">` só com ícone, discreto (borda neutra, sem fundo): Sol no tema escuro, Lua no claro. `aria-label` e `title` dizem a ação ("Alternar para tema claro" / "Alternar para tema escuro"); o ícone é `aria-hidden`. Tab chega nele; Enter e Espaço alternam; foco com o anel de `--foco` |
-| `Shell` | `shell.tsx` | `navegacao`, `acoes` (o `MenuConta`), `largura` (`padrao` ou `larga`, até 1600px, para o quadro) | Cabeçalho institucional (`<header>`, nome do sistema, navegação e o `ThemeToggle`), link "Pular para o conteúdo" como primeiro foco e `<main id="conteudo">`. A navegação é `<nav aria-label="Principal">` com links comuns; a página atual leva `aria-current="page"` |
-| `Dialog` | `dialog.tsx` | props `titulo`, `sobretitulo`, `rodape`; `tamanho` `normal` ou `largo` (duas colunas) | `<dialog>` nativo com `showModal()`: o navegador prende o foco dentro e deixa o resto inerte. O título nomeia o diálogo (`aria-labelledby`). Esc e o botão "Fechar" chamam `aoFechar` (o React é dono do aberto). Ao fechar, inclusive desmontando, o foco volta para quem abriu. Fundo por `backdrop:` com o token `--veu` (escuro nos dois temas, para separar do quadro no claro), sem estilo inline nem `<style>`. Cabeçalho e `rodape` ficam parados e só o miolo rola: o rodapé nunca cobre o conteúdo (um envio ali aponta para o formulário pelo atributo `form`). Abre com `abre-suave` (150ms, desligado com movimento reduzido) |
-| `Avatar` | `avatar.tsx` | `pequeno`, `medio`; `decorativo` | Círculo com as iniciais (primeiro e último nome) e `title` com o nome; o nome vai para o leitor de tela em `sr-only`, a não ser que seja `decorativo` (o nome já está escrito ao lado). Sem nome: ícone neutro tracejado com "Sem responsável" |
-| `MenuConta` | `menu-conta.tsx` | props `nome`, `areas`, `papeis`, `aoSair`, `saindo` | Padrão *disclosure*: botão de avatar com `aria-label` "Conta de {nome}", `aria-expanded` e `aria-controls`. O painel (posicionado por classes, sem `style=`) mostra nome, áreas e papéis em badges, o link "Quem sou eu" (`#/eu`) e o único "Sair" da interface. Esc fecha e devolve o foco ao botão; clique fora fecha |
+| `MarcaBase30` | `marca-base30.tsx` | `completa` (ícone e nome), `compacta` (só o ícone); `sobreMarca` | SVG geométrico: monograma **B** de traço único (haste dourada, dois bojos brancos) sobre um bloco azul-marinho de canto firme. Lê como "B" também em 16px (`public/assets/favicon.svg`). Cores fixas da marca (`--marca-*`). A compacta é `role="img"` com `aria-label="Base30"`. O "30" vai em `JetBrains Mono`: ouro sobre o azul-marinho, verde sobre o claro |
+| `AppSwitcher` | `app-switcher.tsx` | `className`, `painelClassName`, `aoEscolher` | Botão de grade 3×3 ao lado do logotipo, padrão *disclosure* (`aria-expanded`, `aria-controls`). O painel (`surge-popover`) lista o **Flow30** (link, `aria-current`) e os módulos planejados Atende30, Fiscal30, Radar30 e Eixo30 como `<span aria-disabled="true">` com "Em breve": sem link e sem foco, nenhuma rota quebrada. Esc fecha e devolve o foco; clique fora fecha. No menu lateral o painel ocupa a largura do cabeçalho (o menu corta o que passa da borda) |
+| `Shell` | `shell.tsx` | `itensFlow` (visões), `areas`, `configuracoes` (`ItemAcao`), `trilha`, `acoes`, `largura`, `temaEfetivo`, `aoAlternarTema` | Menu lateral `<aside>` com `<nav aria-label="Principal">`, só do Flow30: **Visões** (links; a atual leva `aria-current="page"`), **Áreas** (botões; a ativa leva `aria-current="true"` e o filete) e, no rodapé, **Configurações do quadro** (Etiquetas, Temas), também botões. Sem item "Em breve" e sem "Quem sou eu". Recolhe de 232px para 64px pelo botão ou `Ctrl+B` (ignorado enquanto se digita); recolhido, o nome continua em `sr-only` e no `title`, e as áreas viram as iniciais. Abaixo de 1024px o menu é uma gaveta `<dialog>` ("Abrir o menu"), que fecha ao navegar. Barra superior de 52px com a trilha (`<nav aria-label="Trilha">`), o botão "Buscar" (`Ctrl K`), o `ThemeToggle` e as `acoes`. "Pular para o conteúdo" é o primeiro foco e `<main id="conteudo">` recebe a página |
+| `PainelTemas` | `painel-temas.tsx` | props `escolha`, `paleta`, `aoMudarEscolha`, `aoMudarPaleta` | `Dialog` com dois grupos de botões de rádio nativos (`<fieldset>` com `<legend>`): **Modo** (Claro, Escuro, Sistema) e **Paleta do Flow30** (Costenaro Marinho, Costenaro Floresta, Grafite, Terracota, cada uma com a amostra de duas cores). Setas movem e escolhem; vale na hora, com View Transition. Abre pela sidebar, pelo menu da conta e por `Ctrl+K` |
+| `Dialog` | `dialog.tsx` | props `titulo`, `sobretitulo`, `rodape`; `tamanho` `normal` ou `largo`; `variante` `centro` ou `gaveta` | `<dialog>` nativo com `showModal()`: o navegador prende o foco dentro e deixa o resto inerte. O título nomeia o diálogo (`aria-labelledby`). Esc e o botão "Fechar" chamam `aoFechar` (o React é dono do aberto). Ao fechar, inclusive desmontando, o foco volta para quem abriu. Fundo por `backdrop:` com o token `--veu` (escuro nos dois temas, para separar do quadro no claro), sem estilo inline nem `<style>`. Cabeçalho e `rodape` ficam parados e só o miolo rola: o rodapé nunca cobre o conteúdo (um envio ali aponta para o formulário pelo atributo `form`). `centro` abre com `abre-suave`. `gaveta` encosta na direita (`h-dvh`, até 64rem), desliza com `@starting-style`, e fecha também ao clicar no véu. Ambas desligam a animação com movimento reduzido |
+| `Avatar` | `avatar.tsx` | `pequeno`, `medio`; `decorativo` | Círculo com as iniciais, nas cores `--avatar` e `--sobre-avatar` (no escuro, azul elevado: nunca o amarelo) (primeiro e último nome) e `title` com o nome; o nome vai para o leitor de tela em `sr-only`, a não ser que seja `decorativo` (o nome já está escrito ao lado). Sem nome: ícone neutro tracejado com "Sem responsável" |
+| `MenuConta` | `menu-conta.tsx` | props `nome`, `areas`, `papeis`, `aoSair`, `saindo`, `aoAbrirTemas` | Padrão *disclosure*: botão de avatar com `aria-label` "Conta de {nome}", `aria-expanded` e `aria-controls`. O painel (posicionado por classes, sem `style=`) mostra nome, áreas e papéis em badges, o link "Quem sou eu" (`#/eu`), o botão "Temas" (abre o `PainelTemas`) e o único "Sair" da interface. Esc fecha e devolve o foco ao botão; clique fora fecha |
 | `Select` | `campos.tsx` | — | `<select>` nativo com `--borda-campo`; teclado e leitor de tela são os do navegador |
 | `Textarea` | `campos.tsx` | — | `<textarea>` nativo, redimensionável só na vertical |
 | `Campo` | `campos.tsx` | props `rotulo`, `dica`, `erro` | Rótulo, controle, dica e erro em ordem. Ids `${id}-dica` e `${id}-erro`; `descritoPor()` monta o `aria-describedby`, e quem usa põe `aria-invalid`. Ao enviar com erro, o foco vai ao primeiro campo inválido |
 | `Alert` | `alert.tsx` | `perigo`, `atencao`, `sucesso`, `neutro`; `acoes` | Erro e atenção são `role="alert"` (anunciados na hora); sucesso e neutro, `role="status"`. Atenção é amarelo com texto azul-marinho. Ações (botões) ficam dentro do aviso |
+| `Combobox` | `combobox.tsx` | props `valor`, `opcoes` (`valor`, `rotulo`, `avatar?`, `palavras?`), `aoMudar`, `emLinha` | Botão `role="combobox"` (`aria-expanded`, `aria-controls`) que abre um painel com busca (`role="searchbox"`) e `role="listbox"`. Seta para baixo ou Enter abre e leva o foco à busca; setas, Home e End movem a opção ativa (`aria-activedescendant`); Enter escolhe; Esc fecha só o painel e devolve o foco ao botão; clique fora fecha. A busca ignora acento e maiúscula. Sem resultado: "Nada encontrado." O avatar vem de `Avatar` |
+| `DatePicker` | `date-picker.tsx` | props `valor` (`AAAA-MM-DD` ou vazio), `aoMudar`, `hoje` (injeção para teste) | Botão que abre um calendário mensal em português (`role="dialog"`, grade com `role="grid"`). Setas movem ±1 dia e ±7; PageUp e PageDown, o mês; Home e End, a semana; Esc fecha só o calendário. Hoje é marcado (`aria-current="date"`), o escolhido tem `aria-selected`. Botões "Limpar" e "Hoje". Sem `<input type=date>`: o valor é sempre `AAAA-MM-DD` |
+| `ProvedorAvisos`, `useAvisos` | `toast.tsx` | `avisar(texto, tipo?)` com `sucesso`, `erro` ou `neutro` | Avisos no canto inferior direito, até 4, por 4 segundos, num `popover` manual (fica acima dos diálogos modais). Uma região `sr-only` `role="status"` `aria-live="polite"` anuncia o texto. Sem o provedor, `avisar` não faz nada |
+| `Esqueleto`, `Carregando`, `EsqueletoTexto` | `esqueleto.tsx` | — | Bloco que pulsa por classe (`esqueleto`), `aria-hidden`. `Carregando` envolve com `role="status"`, `aria-busy="true"` e "Carregando…" em `sr-only`. Substitui o texto "Carregando…" solto |
+| `ProvedorShell`, `useRegistrarComandos`, `useTrecho` | `comandos.tsx` | `Comando` (`id`, `rotulo`, `grupo`, `palavras?`, `atalho?`, `executar`) | Contexto do shell: cada tela registra seus comandos por chave e o trecho da trilha. A lista passada precisa ser estável (`useMemo`), senão registra de novo a cada desenho. `Ctrl+K` e `Cmd+K` alternam a paleta |
+| `PaletaComandos` | `paleta-comandos.tsx` | — | `<dialog>` nativo com busca (`role="combobox"`) e lista agrupada. A busca exige todas as palavras, sem acento. Setas, Home, End e Enter; Esc fecha; clicar executa. Comandos: ir para áreas e visões, Novo card, alternar tema, abrir cards carregados |
 
 ## O que ainda não entra
 
-- **Tooltip, Combobox e Dropdown** (Radix ou outra): entram só quando uma tela precisar, cada um
-  validado no navegador contra a CSP. O primeiro popover (`FiltrosMesa`, abaixo) é próprio, no padrão do `MenuConta`,
-  sem dependência. Dialog e Select já existem, nativos (`<dialog>` e `<select>`), sem dependência. Primitivas posicionadas mexem em `element.style` pelo CSSOM, que a CSP permite,
-  mas algumas dependências (trava de rolagem do Dialog, por exemplo) podem injetar um `<style>` na página, que a
-  `style-src 'self'` bloqueia. A regra é a mesma para todas: nada de `'unsafe-inline'`; se a primitiva exigir, ela
-  não entra.
+- **Tooltip e Dropdown** (Radix ou outra): entram só quando uma tela precisar, cada um validado no navegador contra a
+  CSP. Combobox, DatePicker, gaveta, avisos e paleta de comandos já existem, próprios, sem dependência, só com classes.
+  Primitivas posicionadas mexem em `element.style` pelo CSSOM, que a CSP permite, mas algumas dependências (trava de
+  rolagem do Dialog, por exemplo) injetam um `<style>` na página, que a `style-src 'self'` bloqueia. A regra é a mesma
+  para todas: nada de `'unsafe-inline'`; se a primitiva exigir, ela não entra.
 - Biblioteca de arrastar e soltar (dnd-kit, react-beautiful-dnd e afins): elas posicionam o item arrastado com
   `style=` inline, que a CSP bloqueia. O quadro usa o arrastar e soltar **nativo do HTML5**, só com classes.
 
-## Padrões das telas da Mesa
+## Padrões das telas do Flow30
 
-- **Quadro:** uma barra compacta `role="search"` numa faixa só: nome da área (com várias áreas, o seletor é o
-  título), busca no título (espera de 300 ms), o botão "Filtrar" (com o contador de filtros ativos) e "Limpar" quando
-  há filtro; à direita, o total, o alternador "Quadro | Tabela" (dois botões `aria-pressed` num grupo "Visão") e
-  "Novo card". Prioridade, responsável, etiquetas e prazo ficam no painel do "Filtrar", nunca na barra. Abaixo, o `--canvas` com 6 colunas em `--trilho`: filete de 2px e ponto na cor do estágio, contador em pílula
+- **Quadro:** uma barra compacta `role="search"` numa faixa só: busca no título (espera de 300 ms), o botão "Filtrar"
+  (com o contador de filtros ativos) e "Limpar" quando há filtro; à direita, o total e "Novo card". Dentro do shell, as
+  **áreas, as visões (Quadro | Tabela) e as etiquetas moram no menu lateral**: a barra não repete nenhuma delas (o `Quadro`
+  recebe `areas`, `areaId`, `modo` e `gerindo` por props). Só no celular, com o menu fechado, o seletor compacto de área
+  aparece na barra. Fora do shell (nos testes), o `Quadro` carrega as áreas e mostra o seletor e o alternador "Quadro |
+  Tabela" (dois botões `aria-pressed` num grupo "Visão") como antes. Prioridade, responsável, etiquetas e prazo ficam no painel do "Filtrar", nunca na barra. Abaixo, o `--canvas` com 6 colunas em `--trilho`: filete de 2px e ponto na cor do estágio, contador em pílula
   com o total real do resumo, rolagem por coluna e estado vazio discreto. Backlog e A fazer têm "+ Adicionar card"
   no rodapé (abre o Novo card já naquela coluna). A página nunca rola na horizontal; em tela estreita, só o quadro rola.
 - **Arrastar e soltar (HTML5 nativo):** só é arrastável o card que a pessoa pode mover (escreve na área e o card
@@ -61,7 +71,7 @@ Regras para todos:
   pílula de prioridade colorida (e status e Restrito, quando cabem). Rodapé: prazo com cor semântica, checklist
   feitos/total (verde quando completo), ícone de descrição e o `Avatar` do responsável. Cada sinal de cor tem texto
   (visível ou `sr-only`: "vencido", "itens do checklist feitos").
-- **Detalhe do card:** `<dialog>` largo em duas colunas (empilhadas no celular). Principal: título como cabeçalho
+- **Detalhe do card:** `Dialog` `variante="gaveta"` (painel à direita) em duas colunas (empilhadas no celular). Responsável é `Combobox` e prazo interno é `DatePicker`. Principal: título como cabeçalho
   editável limpo (borda só no hover e no foco, rótulo `sr-only`), descrição, checklist e o histórico como linha do
   tempo (avatar de quem fez, linha vertical, data em `tabular-nums`). Lateral num painel `--trilho`: status e botões
   de mudança e as propriedades. "Salvar alterações" fica no `rodape` do `Dialog`, fora da área que rola.
@@ -75,7 +85,7 @@ Regras para todos:
 - **Novo card:** campo "Tipo" (`<select>` nativo, "Sem tipo (sem SLA)" por padrão) com a dica do SLA do tipo, e
   "Esforço" (`P · Rápido`, `M · Moderado`, `G · Complexo`): estimativa de trabalho, que soma pontos no GIP. O esforço
   aparece no Novo card e no detalhe, **nunca na face do cartão do quadro**.
-- **Seletor de área (Quadro):** a etiqueta "Mesa · área" em cima e o controle com a mesma altura (`h-9`) e o mesmo
+- **Seletor de área (Quadro):** é um `Combobox` ("Buscar área…"). o micro-rótulo "Flow30 · área" em cima e o controle com a mesma altura (`h-9`) e o mesmo
   corpo (`text-sm`) dos outros controles da barra, em `font-semibold`. Com uma área só, o nome no mesmo alinhamento.
 - **Contadores do cartão:** comentários e links como ícone + número em `text-texto-fraco`, sem pílula, só quando há
   algum; o número tem o rótulo em `sr-only` ("3 comentários").
@@ -96,10 +106,10 @@ Regras para todos:
   segunda linha.
 - **Filtros (`FiltrosMesa`):** popover próprio no padrão *disclosure* do `MenuConta`: botão "Filtrar" com
   `aria-expanded` e `aria-controls`, contador em pílula e "N filtros ativos" em `sr-only`; Esc fecha e devolve o foco;
-  clique fora fecha; posição só por classes. Painel `role="group"` com controles nativos: responsável (`<select>`:
+  clique fora fecha; posição só por classes. Painel `role="group"` com controles nativos: responsável (`Combobox`:
   Todos, Meus cards, Sem responsável ou uma pessoa da área), prioridade (caixas, várias), etiquetas (caixas, vale
   **qualquer uma**; as desativadas no fim, marcadas "desativada") e "Prazo e SLA" (Atrasado, Atenção, Sem prazo,
-  calculados no banco). Rodapé: "Limpar estes filtros" e, para quem gere etiquetas, "Gerenciar etiquetas". Os filtros
+  calculados no banco). Rodapé: "Limpar estes filtros" e, fora do shell e para quem gere etiquetas, "Gerenciar etiquetas" (dentro do shell, o item Etiquetas do menu lateral). Os filtros
   vivem só na memória da tela, valem para o quadro e a tabela e nunca vão para a URL nem para o navegador.
 - **Etiqueta (`EtiquetaPilula`):** `<span>` com o nome sempre escrito sobre o par de cor `--etiqueta-*` (ver
   [IDENTIDADE.md](IDENTIDADE.md)), canto de 4px e borda do texto a 40%. Compacta no cartão; normal no detalhe, no
@@ -120,3 +130,13 @@ Regras para todos:
   larga). `<caption>` em `sr-only`; cabeçalhos com `scope="col"`. A linha inteira abre o detalhe e, para o teclado, o
   título é um botão. Só o contêiner da tabela rola na horizontal, nunca a página.
 - **Texto padrão:** card sem responsável é sempre "Sem responsável".
+- **Transição Quadro e Tabela:** `comTransicao()` (`lib/transicao.ts`) usa a View Transitions API (`flushSync` dentro de
+  `document.startViewTransition`) e cai para a troca direta, sem erro, quando a API não existe ou o movimento é
+  reduzido.
+- **Avisos:** mover card ("Card movido para X"), concluir, criar, salvar e comentar mostram um aviso curto; o erro
+  continua no `Alert` dentro do diálogo.
+- **Entrada (`Tela`):** painel editorial dividido, com o bloco azul-marinho (marca, malha geométrica em CSS e a lista
+  numerada dos módulos) e o cartão de acesso branco com filete de 4px em ouro. Com sessão, a mesma `Tela` mostra "Quem
+  sou eu".
+- **Acabamento e movimento:** `surge-popover` nos painéis, `caixa-marca` nas caixas de seleção, scrollbars finas de 6px
+  e o card tátil estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md).

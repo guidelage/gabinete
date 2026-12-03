@@ -28,7 +28,7 @@
 
 7\. \*\*Jurídico/Legislativo:\*\* Não inventar artigos regimentais, prazos legais ou textos das 15 afirmações GIP. Art. 101 da CE-RJ está fora do sistema (ADI 4.700).
 
-8\. \*\*Interface (`apps/web`):\*\* toda tela ou componente obedece `docs/design/IDENTIDADE.md`, `docs/design/COMPONENTES.md` e a CSP estrita do BFF (sem script ou estilo inline, fonte só auto-hospedada, sem `'unsafe-inline'`). Use a skill `mandato-ui` (`.claude/skills/mandato-ui/SKILL.md`) antes de mexer na interface.
+8\. \*\*Interface (`apps/web`):\*\* a marca e os tokens vêm da skill `identidade-visual-costenaro` (`.claude/skills/identidade-visual-costenaro/SKILL.md`); o registro da aplicação está em `docs/design/IDENTIDADE.md` e `docs/design/COMPONENTES.md`, e o playbook de movimento, acabamento e backlog em `docs/design/REFERENCIAS-COMPONENTES.md`. A engenharia vence o estilo: CSP estrita do BFF (sem script ou estilo inline, zero `style=`, fonte só auto-hospedada, sem `'unsafe-inline'`), tema claro e escuro sem piscar e contraste WCAG AA ou melhor. Marca: Base30 (hub) e Flow30 (gestão de demandas); só a interface muda de nome, o banco e as rotas `/mesa/*` ficam. Use a skill `mandato-ui` (`.claude/skills/mandato-ui/SKILL.md`) antes de mexer na interface.
 
 
 

@@ -1,95 +1,138 @@
-# Identidade visual da interface (Mandato OS)
+# Identidade visual da interface (Base30)
 
 Constituição visual do `apps/web`. Vale para toda tela e todo componente, junto com
-[COMPONENTES.md](COMPONENTES.md) e a CSP estrita do BFF. Inspirada na identidade da campanha. Quando sair o manual
-final da marca, mudam os **valores** dos tokens em `apps/web/src/estilo.css`; os componentes não mudam.
+[COMPONENTES.md](COMPONENTES.md), o playbook de movimento e acabamento em
+[REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md) e a CSP estrita do BFF. A fonte primária da marca é a skill
+[`identidade-visual-costenaro`](../../.claude/skills/identidade-visual-costenaro/SKILL.md) (paleta, tipografia,
+geometria e tokens); este documento registra como ela foi aplicada ao `apps/web` e as regras de engenharia que
+vencem qualquer decisão de estilo: CSP sem `'unsafe-inline'`, zero `style=`, tema claro e escuro sem piscar, WCAG AA ou
+melhor. Os valores dos tokens ficam em `apps/web/src/estilo.css`; os componentes só usam os tokens.
 
 ## 1. Princípio
 
-Ferramenta de trabalho pesado, não vitrine. A pessoa passa o dia na Mesa: a interface tem que ser densa, legível,
-previsível e calma. Nada de "cara de IA":
+Ferramenta de trabalho pesado, não vitrine. A pessoa passa o dia no Flow30: a interface tem que ser densa, legível,
+previsível e calma, no estilo editorial suíço legislativo. Nada de "cara de IA":
 
 - sem gradiente decorativo, sem brilho, sem vidro fosco;
-- sem sombra difusa: superfícies se separam por **borda de 1px** e por degrau de cor. A única sombra é a do
-  **cartão do quadro** (`--sombra-cartao`, 1–2px, e `--sombra-cartao-alta` no hover) e a do painel flutuante do
-  menu da conta, que precisam se destacar do que está atrás;
-- cantos contidos: **4px** (campos, badges, botões) e **6px** (cards, painéis);
-- sem emoji na interface (texto, botão, aviso, título). Ícone só de `lucide-react`, sempre com rótulo ou
-  `aria-label`;
-- sem ilustração genérica, mascote ou "hero" de marketing.
+- sem sombra difusa: superfícies se separam por **borda nítida de 1px** e por degrau de cor. Só existem duas sombras,
+  ultra sutis: a do cartão (`--sombra-cartao`, no hover `--sombra-cartao-alta`) e a do que flutua (menu, popover);
+- cantos firmes: **4px** (botão e badge), **6px** (campo de texto) e **8px** (cartão, painel, diálogo). Nunca acima
+  de 12px;
+- sem emoji na interface. Ícone só de `lucide-react`, sempre com rótulo ou `aria-label`;
+- sem ilustração genérica, mascote ou "hero" de marketing. A única malha gráfica é a geométrica, em CSS puro, da
+  tela de entrada.
 
-## 2. Paleta da campanha
+## 2. Arquitetura da marca
+
+| Nível | Nome | Papel |
+| --- | --- | --- |
+| Marca-mãe (hub) | **Base30** | O sistema como um todo. Substitui "Mandato OS" na interface, no `<title>` e nos metadados |
+| Módulo ativo | **Flow30** | Gestão de demandas: Quadro, Tabela e Minha fila (a antiga "Mesa") |
+| Módulos futuros | **Atende30** (Atendimento), **Fiscal30** (Fiscalização), **Radar30** (Legislativo), **Eixo30** (Iniciativas) | Aparecem só no seletor de módulos (App Switcher), desativados e com o selo "Em breve". Nunca no menu de trabalho; sem link e sem rota quebrada |
+| Utilitários | Minha fila, Conta (Quem sou eu) | Sem "30" no nome |
+
+O "30" é discreto: numeral tabular em cor secundária, destacado só no item ativo. A marca (`MarcaBase30`) é um SVG
+geométrico puro, em duas versões (completa, com ícone e nome; compacta, só o ícone) e também em
+`public/assets/favicon.svg`.
+
+Fica fora desta mudança: o nome do schema `mesa` no banco, as rotas `/mesa/*` da API e o hash `#/mesa`. A renomeação
+é só de interface e de documentação.
+
+## 3. Paleta oficial
 
 | Nome | Hex | Uso |
 | --- | --- | --- |
-| Azul-marinho | `#0B2D6B` | Marca, ação primária no claro, texto sobre amarelo |
-| Verde escuro | `#0A6A33` | Sucesso e confirmação no claro |
-| Verde (escuro) | `#2BB866` | Sucesso no tema escuro |
-| Amarelo | `#FFD200` | Destaque e foco no escuro; ação primária no escuro. **Nunca texto sobre claro** |
-| Off-white | `#F5F7FA` | Fundo do tema claro; texto do tema escuro |
+| Azul-marinho | `#133A68` | Estrutura, menu lateral, ação primária no claro, cartão no escuro |
+| Azul-marinho escuro | `#0C2645` | Item ativo do menu, superfícies do tema escuro |
+| Azul-marinho suave | `#E6EEF7` | Prioridade Média, etiqueta azul, seleção |
+| Verde floresta | `#0A6230` | Sucesso e confirmação no claro, o "30" da marca sobre fundo claro |
+| Verde escuro | `#064722` | Reforço de contraste e hover de ação secundária |
+| Verde suave | `#E8F4ED` | Etiqueta verde, fundo de concluído |
+| Amarelo ouro | `#FFD000` | Filete de 4px, selo, foco no escuro, ação primária no escuro. **Nunca texto sobre claro** (1,47:1) |
+| Ouro de texto | `#9A7B00` | Só ícone e micro-rótulo sobre branco (4,0:1: não serve para texto corrido) |
+| Ouro suave | `#FFF9DB` | Referência da skill; a interface usa `--etiqueta-amarelo` |
+| Canvas | `#F8F9FA` | Fundo do tema claro |
+| Superfície | `#FFFFFF` | Cartão, painel, campo |
 | Azul-noite | `#081122` | Fundo do tema escuro |
 
-## 3. Tokens semânticos
+Proporção de referência (regra 65-20-10-5): 65% neutros, 20% azul-marinho, 10% verde, 5% amarelo.
 
-Componentes usam **só** os tokens (classes do Tailwind ligadas a eles: `bg-fundo`, `text-texto`, `border-borda`…),
-nunca o hex direto. Os valores ficam em `apps/web/src/estilo.css`, em `:root` (claro) e `[data-tema="escuro"]`.
+## 4. Tokens semânticos
 
-| Token | Claro | Escuro | Para quê |
-| --- | --- | --- | --- |
-| `--fundo` | `#F5F7FA` | `#081122` | Fundo da página |
-| `--superficie` | `#FFFFFF` | `#0F1B33` | Cards, painéis, campos |
-| `--texto` | `#0E1A2E` | `#F5F7FA` | Texto principal |
-| `--texto-fraco` | `#4A5872` | `#A9B4C6` | Texto secundário, rótulos |
-| `--borda` | `#D5DBE5` | `#26344F` | Borda decorativa (card, separador) |
-| `--borda-campo` | `#7A879C` | `#5E6F8C` | Borda de campo e controle (precisa de 3:1) |
-| `--primaria` | `#0B2D6B` | `#FFD200` | Fundo da ação primária |
-| `--sobre-primaria` | `#FFFFFF` | `#0B2D6B` | Texto sobre `--primaria` |
-| `--destaque` | `#FFD200` | `#FFD200` | Faixa ou badge de destaque |
-| `--sobre-destaque` | `#0B2D6B` | `#0B2D6B` | Texto sobre `--destaque` |
-| `--sucesso` | `#0A6A33` | `#2BB866` | Texto e borda de sucesso (no escuro, mais claro para passar de AA também sobre o cartão) |
-| `--perigo` | `#B42318` | `#F97066` | Erro e ação destrutiva |
-| `--link` | `#0B2D6B` | `#8DB4FF` | Link (sempre sublinhado) |
-| `--foco` | `#0B2D6B` | `#FFD200` | Anel de foco |
-| `--veu` | `#081122` | `#000000` | Véu atrás do `<dialog>` (usado a 60%): escuro nos dois temas, para separar o diálogo da tela |
-
-#### Camadas e sinais da Mesa
-
-O quadro tem três camadas reais: **canvas** (fundo do quadro) < **trilho** (coluna) < **cartão**. A separação vem do
-degrau de cor, da borda do cartão e da sombra curta; o texto passa de AA nas três.
+Componentes usam **só** os tokens (classes do Tailwind ligadas a eles: `bg-fundo`, `text-texto`,
+`border-borda`…), nunca o hex direto. Os valores ficam em `apps/web/src/estilo.css`, em `:root` (claro) e
+`[data-tema="escuro"]`.
 
 | Token | Claro | Escuro | Para quê |
 | --- | --- | --- | --- |
-| `--canvas` | `#D6DEE9` | `#081122` | Fundo do quadro, atrás das colunas |
-| `--trilho` | `#EDF1F6` | `#111E38` | Coluna do quadro; painel lateral do detalhe; trilho do `<progress>` |
-| `--cartao` | `#FFFFFF` | `#1B2D52` | Cartão do quadro, lista de Minha fila |
-| `--borda-cartao` | `#B9C3D2` | `#34497A` | Borda do cartão e das pílulas neutras (decorativa) |
-| `--sombra-cartao`, `--sombra-cartao-alta` | azul-marinho a 10% e 14% | preto a 45% e 55% | Sombra do cartão (repouso e hover). Só no cartão e no menu da conta |
-| `--estagio-backlog` | `#6B7890` | `#5E6F8C` | Filete e ponto da coluna Backlog (neutro) |
-| `--estagio-a-fazer` | `#2563B0` | `#6EA8FE` | A fazer (azul); preenchimento do `<progress>` |
-| `--estagio-andamento` | `#A37B00` | `#FFD200` | Em andamento (amarelo) |
+| `--fundo` | `#F8F9FA` | `#081122` | Fundo da página |
+| `--superficie` | `#FFFFFF` | `#0C2645` | Painéis, campos, diálogos |
+| `--texto` | `#0F172A` | `#F8FAFC` | Texto principal |
+| `--texto-fraco` | `#475569` | `#B6C2D6` | Texto secundário, rótulos |
+| `--borda` | `#E2E8F0` | `#1F3A63` | Borda decorativa (separador) |
+| `--borda-campo` | `#64748B` | `#7C8DAA` | Borda de campo e controle (precisa de 3:1) |
+| `--primaria` | `#133A68` | `#FFD000` | Fundo da ação primária (o "Novo card"; no escuro, o amarelo reservado a ele) |
+| `--sobre-primaria` | `#FFFFFF` | `#133A68` | Texto sobre `--primaria` |
+| `--destaque` | `#FFD000` | `#FFD000` | Atenção: prioridade Alta, SLA em atenção, botão `destaque`. Não muda com a paleta |
+| `--sobre-destaque` | `#133A68` | `#133A68` | Texto sobre `--destaque` (sempre em negrito no botão) |
+| `--sucesso` | `#0A6230` | `#4ADE80` | Texto e borda de sucesso |
+| `--perigo` | `#B91C1C` | `#FF8A80` | Erro e ação destrutiva |
+| `--link` | `#133A68` | `#9DBFFF` | Link (sempre sublinhado) |
+| `--foco` | `#133A68` | `#FFD000` | Anel de foco |
+| `--veu` | `#081122` | `#000000` | Véu atrás do `<dialog>` (a 60%) |
+| `--marca-azul`, `--marca-ouro`, `--marca-verde` | `#133A68`, `#FFD000`, `#0A6230` | iguais | Cores fixas da marca (a `MarcaBase30` e as amostras do painel Temas); não mudam com o tema nem com a paleta |
+| `--marca-grafite`, `--marca-terracota`, `--marca-indigo`, `--marca-areia` | `#18181B`, `#9A3412`, `#818CF8`, `#FDBA74` | iguais | Só as amostras de cor do painel Temas |
+| `--acento` / `--sobre-acento` | `#FFD000` / `#133A68` | `#FFD000` / `#133A68` | O acento da paleta: filete de 4px do item ativo do menu, o "30" do item ativo, foco do menu. **Muda com a paleta** (o amarelo de atenção, `--destaque`, é outro token e não muda) |
+| `--avatar` / `--sobre-avatar` | `#133A68` / `#FFFFFF` | `#2C5088` / `#FFFFFF` | Fundo do avatar com iniciais. No escuro é azul elevado, nunca o amarelo |
+
+#### Menu lateral
+
+| Token | Claro | Escuro | Para quê |
+| --- | --- | --- | --- |
+| `--menu` | `#133A68` | `#0C2645` | Fundo do menu lateral e do painel de entrada |
+| `--menu-ativo` | `#0C2645` | `#081122` | Item ativo (com filete de 4px em `--marca-ouro`) |
+| `--sobre-menu` | `#FFFFFF` | `#FFFFFF` | Texto do menu |
+| `--sobre-menu-fraco` | `#C9D4E3` | `#B6C2D6` | Item inativo e texto secundário do menu |
+
+#### Camadas e sinais do Flow30
+
+O quadro tem três camadas reais: **canvas** (fundo do quadro) < **trilho** (coluna) < **cartão**. No claro o degrau
+de cor é curto de propósito (editorial plano): quem separa é a borda nítida de 1px. No escuro as três camadas são bem
+marcadas (`#081122`, `#0C2645`, `#133A68`).
+
+| Token | Claro | Escuro | Para quê |
+| --- | --- | --- | --- |
+| `--canvas` | `#F8F9FA` | `#081122` | Fundo do quadro, atrás das colunas |
+| `--trilho` | `#F1F5F9` | `#0C2645` | Coluna do quadro; painel lateral do detalhe; trilho do `<progress>` |
+| `--cartao` | `#FFFFFF` | `#133A68` | Cartão do quadro, lista de Minha fila |
+| `--borda-cartao` | `#CBD5E1` | `#2C5088` | Borda do cartão e das pílulas neutras (decorativa) |
+| `--sombra-cartao`, `--sombra-cartao-alta` | azul-noite a 4% e 8% | preto a 45% e 55% | Sombra do cartão (repouso e hover) |
+| `--estagio-backlog` | `#64748B` | `#7C8DAA` | Filete e ponto da coluna Backlog (neutro) |
+| `--estagio-a-fazer` | `#2563EB` | `#6EA8FE` | A fazer (azul); preenchimento do `<progress>` |
+| `--estagio-andamento` | `#9A7B00` | `#FFD000` | Em andamento (ouro) |
 | `--estagio-aguardando` | `#B45309` | `#F59E0B` | Aguardando terceiro (âmbar) |
 | `--estagio-revisao` | `#4338CA` | `#A5B4FC` | Em revisão (azul royal) |
-| `--estagio-encerrado` | `#0A6A33` | `#2BB866` | Encerrados (verde) |
-| `--urgente` / `--sobre-urgente` | `#B42318` / `#FFFFFF` | `#B42318` / `#FFFFFF` | Pílula de prioridade Urgente |
-| `--prioridade-media` / `--sobre-prioridade-media` | `#E3EBFA` / `#0B2D6B` | `#22396B` / `#C9D8FF` | Pílula de prioridade Média (azul suave) |
-| `--perigo-suave` | `#FDECEA` | `#3A1418` | Fundo da pílula de prazo vencido (texto `--perigo`) |
-| `--sucesso-suave` | `#E6F4EC` | `#0E2A1D` | Fundo das pílulas de concluído e checklist completo (texto `--sucesso`) |
+| `--estagio-encerrado` | `#0A6230` | `#4ADE80` | Encerrados (verde) |
+| `--urgente` / `--sobre-urgente` | `#B91C1C` / `#FFFFFF` | `#B91C1C` / `#FFFFFF` | Pílula de prioridade Urgente |
+| `--prioridade-media` / `--sobre-prioridade-media` | `#E6EEF7` / `#133A68` | `#22396B` / `#C9D8FF` | Pílula de prioridade Média |
+| `--perigo-suave` | `#FEF2F2` | `#3A1418` | Fundo da pílula de prazo vencido (texto `--perigo`) |
+| `--sucesso-suave` | `#E8F4ED` | `#0E2A1D` | Fundo das pílulas de concluído e checklist completo (texto `--sucesso`) |
 
-#### Etiquetas da Mesa
+#### Etiquetas
 
 Oito pares de fundo e texto, um por cor que a coordenação escolhe ao criar a etiqueta. O nome está **sempre** escrito
-sobre a cor: a cor ajuda a achar, nunca é o único sinal. A borda da pílula é o próprio texto a 40% (`/40`, que o
-Tailwind compila para `color-mix`), decorativa. O canto é o do campo (4px), para não confundir com as pílulas redondas
-de prioridade e prazo. No claro, o amarelo usa o mesmo azul-marinho do `--sobre-destaque` (texto amarelo sobre fundo
-claro é proibido).
+sobre a cor: a cor ajuda a achar, nunca é o único sinal. A borda da pílula é o próprio texto a 40%, decorativa. O
+canto é o do campo (4px), para não confundir com as pílulas redondas de prioridade e prazo. No claro, o amarelo usa o
+mesmo azul-marinho do `--sobre-destaque` (texto amarelo sobre fundo claro é proibido); azul e verde seguem a paleta da
+marca.
 
 | Cor | Claro (`--etiqueta-*` / `--sobre-etiqueta-*`) | Escuro |
 | --- | --- | --- |
 | `cinza` | `#E8ECF2` / `#3B475C` | `#2A3550` / `#D5DCE8` |
-| `azul` | `#DCE8FB` / `#0B3F8C` | `#173A73` / `#C9DCFF` |
+| `azul` | `#E6EEF7` / `#133A68` | `#173A73` / `#C9DCFF` |
 | `ciano` | `#D5F0EE` / `#0B5852` | `#0E4744` / `#B5EDE7` |
-| `verde` | `#DDF2E4` / `#0A5A2B` | `#12432A` / `#B8EBC9` |
-| `amarelo` | `#FFF1B3` / `#0B2D6B` | `#4A3D00` / `#FFE580` |
+| `verde` | `#E8F4ED` / `#0A6230` | `#12432A` / `#B8EBC9` |
+| `amarelo` | `#FFF1B3` / `#133A68` | `#4A3D00` / `#FFE580` |
 | `laranja` | `#FDE4CF` / `#8A3B05` | `#4D2A0D` / `#FFD0A8` |
 | `vermelho` | `#FBDDDA` / `#9B1C12` | `#4F1A17` / `#FFC9C3` |
 | `roxo` | `#EAE2FB` / `#4C2A9E` | `#33245F` / `#DCCFFF` |
@@ -98,82 +141,147 @@ Prioridade: **Urgente** vermelho cheio, **Alta** amarelo (`--destaque` com `--so
 **Baixa** neutra (só borda). Prazo: vencido em `--perigo`, de hoje a 2 dias em amarelo, concluído em verde, o resto
 neutro. Filetes de estágio, pontos e bordas são sinal secundário: a coluna sempre tem o nome escrito.
 
+#### Paletas do Flow30
+
+Quatro paletas, escolhidas em **Temas** (sidebar ou menu da conta), cada uma nos dois modos. O atributo `data-paleta`
+no `<html>` vem de `/assets/tema-inicial.js` (sem piscar) e a escolha fica em `gabinete.paleta`, só com um dos quatro
+valores (ver [`tema.ts`](../../apps/web/src/tema.ts) e a regra do Semgrep `gabinete-storage-so-tema`). A `marinho` é a
+base descrita acima e não tem bloco; as outras sobrescrevem só o que muda, em `estilo.css`.
+
+| Paleta | Modo | Menu e primária | Fundo e superfície | Acento |
+| --- | --- | --- | --- | --- |
+| **Costenaro Marinho** (padrão) | claro / escuro | `#133A68` / `#0C2645` (primária no escuro: ouro) | `#F8F9FA` e `#FFFFFF` / `#081122` e `#0C2645` | `#FFD000` |
+| **Costenaro Floresta** | claro / escuro | `#0A6230` / `#0D2418` (primária no escuro: ouro) | `#F8F9FA` e `#FFFFFF` / `#07140D` e `#0D2418` | `#FFD000` |
+| **Grafite** | claro / escuro | `#18181B` / `#131316` (primária no escuro: índigo claro) | `#F4F4F5` e `#FFFFFF` / `#0B0B0D` e `#131316` | `#818CF8` / `#A5B4FC` |
+| **Terracota** | claro / escuro | `#7C2D12` / `#1F1611` (primária: `#9A3412` / `#FDBA74`) | `#FAF7F4` e `#FFFFFF` / `#140E0A` e `#1F1611` | `#FDBA74` |
+
+O teste `identidade.test.ts` roda **todos os pares de contraste** (texto, links, foco, menu, avatar, acento, SLA e as 8
+etiquetas) nas **4 paletas × 2 modos**: 8 combinações, todas em AA ou melhor. Etiquetas, estágios e SLA usam os mesmos
+valores em todas as paletas (o significado não muda com a paleta).
+
 ### Contraste (WCAG 2.2 AA ou melhor), medido
+
+A tabela abaixo é a da paleta Marinho. O `apps/web/src/identidade.test.ts` refaz a conta de todos os pares nas 4 paletas e nos dois temas e reprova abaixo do mínimo.
 
 | Par | Claro | Escuro |
 | --- | --- | --- |
-| `--texto` sobre `--superficie` | 17,4:1 | 16,0:1 |
-| `--texto` sobre `--fundo` | 16,2:1 | 17,6:1 |
-| `--texto-fraco` sobre `--superficie` | 7,2:1 | 8,2:1 |
-| `--sobre-primaria` sobre `--primaria` | 13,1:1 | 9,0:1 |
-| `--sobre-destaque` sobre `--destaque` | 9,0:1 | 9,0:1 |
-| `--sucesso` sobre `--superficie` | 6,7:1 | 6,7:1 |
-| `--perigo` sobre `--superficie` | 6,6:1 | 6,2:1 |
-| `--link` sobre `--superficie` | 13,1:1 | 8,3:1 |
-| `--borda-campo` sobre `--superficie` (não texto, mínimo 3:1) | 3,6:1 | 3,4:1 |
-| `--foco` sobre `--fundo` (não texto, mínimo 3:1) | 12,2:1 | 13,0:1 |
-| `--texto` sobre `--canvas` | 12,8:1 | 17,6:1 |
-| `--texto-fraco` sobre `--canvas` | 5,3:1 | 9,0:1 |
-| `--texto` sobre `--trilho` | 15,4:1 | 15,5:1 |
-| `--texto-fraco` sobre `--trilho` | 6,3:1 | 7,9:1 |
-| `--texto` sobre `--cartao` | 17,4:1 | 12,7:1 |
-| `--texto-fraco` sobre `--cartao` | 7,2:1 | 6,5:1 |
-| `--link` sobre `--cartao` | 13,1:1 | 6,6:1 |
-| `--sucesso` sobre `--cartao` | 6,7:1 | 5,3:1 |
-| `--perigo` sobre `--cartao` | 6,6:1 | 4,9:1 |
-| `--sobre-urgente` sobre `--urgente` | 6,6:1 | 6,6:1 |
-| `--sobre-prioridade-media` sobre `--prioridade-media` | 10,9:1 | 7,9:1 |
-| `--perigo` sobre `--perigo-suave` | 5,8:1 | 5,8:1 |
-| `--sucesso` sobre `--sucesso-suave` | 5,9:1 | 6,0:1 |
-| `--foco` sobre `--canvas` / `--cartao` (não texto) | 9,7:1 / 13,1:1 | 13,0:1 / 9,4:1 |
+| `--texto` sobre `--superficie` | 17,9:1 | 14,6:1 |
+| `--texto` sobre `--fundo` | 16,9:1 | 18,0:1 |
+| `--texto-fraco` sobre `--superficie` | 7,6:1 | 8,5:1 |
+| `--texto-fraco` sobre `--fundo` | 7,2:1 | 10,5:1 |
+| `--sobre-primaria` sobre `--primaria` | 11,5:1 | 7,8:1 |
+| `--sobre-destaque` sobre `--destaque` | 7,8:1 | 7,8:1 |
+| `--sucesso` sobre `--superficie` | 7,5:1 | 8,7:1 |
+| `--perigo` sobre `--superficie` | 6,5:1 | 6,7:1 |
+| `--link` sobre `--superficie` | 11,5:1 | 8,2:1 |
+| `--borda-campo` sobre `--superficie` (não texto, mínimo 3:1) | 4,8:1 | 4,5:1 |
+| `--foco` sobre `--fundo` (não texto, mínimo 3:1) | 10,9:1 | 12,8:1 |
+| `--texto` sobre `--canvas` | 16,9:1 | 18,0:1 |
+| `--texto-fraco` sobre `--canvas` | 7,2:1 | 10,5:1 |
+| `--texto` sobre `--trilho` | 16,3:1 | 14,6:1 |
+| `--texto-fraco` sobre `--trilho` | 6,9:1 | 8,5:1 |
+| `--texto` sobre `--cartao` | 17,9:1 | 11,0:1 |
+| `--texto-fraco` sobre `--cartao` | 7,6:1 | 6,4:1 |
+| `--link` sobre `--cartao` | 11,5:1 | 6,2:1 |
+| `--sucesso` sobre `--cartao` | 7,5:1 | 6,6:1 |
+| `--perigo` sobre `--cartao` | 6,5:1 | 5,0:1 |
+| `--sobre-urgente` sobre `--urgente` | 6,5:1 | 6,5:1 |
+| `--sobre-prioridade-media` sobre `--prioridade-media` | 9,8:1 | 7,9:1 |
+| `--perigo` sobre `--perigo-suave` | 5,9:1 | 7,1:1 |
+| `--sucesso` sobre `--sucesso-suave` | 6,6:1 | 8,8:1 |
+| `--foco` sobre `--canvas` / `--cartao` (não texto) | 10,9:1 / 11,5:1 | 12,8:1 / 7,8:1 |
+| `--borda-campo` sobre `--cartao` / `--trilho` (não texto) | 4,8:1 / 4,3:1 | 3,4:1 / 4,5:1 |
+| `--sobre-menu` sobre `--menu` / `--menu-ativo` | 11,5:1 / 15,2:1 | 15,2:1 / 18,9:1 |
+| `--sobre-menu-fraco` sobre `--menu` / `--menu-ativo` | 7,6:1 / 10,2:1 | 8,5:1 / 10,5:1 |
+| `--acento` sobre `--menu` / `--menu-ativo` (filete, não texto) | 7,8:1 / 10,4:1 | 10,4:1 / 12,8:1 |
+| `--sobre-avatar` sobre `--avatar` | 11,5:1 | 8,0:1 |
 | `--sobre-etiqueta-cinza` sobre `--etiqueta-cinza` | 7,9:1 | 8,8:1 |
-| `--sobre-etiqueta-azul` sobre `--etiqueta-azul` | 8,1:1 | 8,0:1 |
+| `--sobre-etiqueta-azul` sobre `--etiqueta-azul` | 9,8:1 | 8,0:1 |
 | `--sobre-etiqueta-ciano` sobre `--etiqueta-ciano` | 6,9:1 | 8,1:1 |
-| `--sobre-etiqueta-verde` sobre `--etiqueta-verde` | 7,1:1 | 8,5:1 |
-| `--sobre-etiqueta-amarelo` sobre `--etiqueta-amarelo` | 11,5:1 | 8,6:1 |
+| `--sobre-etiqueta-verde` sobre `--etiqueta-verde` | 6,6:1 | 8,5:1 |
+| `--sobre-etiqueta-amarelo` sobre `--etiqueta-amarelo` | 10,1:1 | 8,6:1 |
 | `--sobre-etiqueta-laranja` sobre `--etiqueta-laranja` | 6,3:1 | 9,0:1 |
 | `--sobre-etiqueta-vermelho` sobre `--etiqueta-vermelho` | 6,4:1 | 9,6:1 |
 | `--sobre-etiqueta-roxo` sobre `--etiqueta-roxo` | 7,9:1 | 9,2:1 |
 
-Item marcado do checklist: `--texto` com `opacity-60` e riscado dá 4,6:1 no claro (sobre `--superficie`); não
-use `--texto-fraco` com opacidade, que cai abaixo de AA.
+Item marcado do checklist: `--texto` com `opacity-60` e riscado; não use `--texto-fraco` com opacidade, que cai
+abaixo de AA.
 
 Regras rígidas:
 
-- **Proibido texto amarelo sobre fundo claro** (`#FFD200` sobre branco dá 1,45:1).
-- **Bloco amarelo sempre com texto azul-marinho** (`--sobre-destaque`, 9,0:1). Verde escuro sobre amarelo dá 4,6:1:
-  só para texto de 18px ou mais, ou em negrito a partir de 14px.
+- **Proibido texto amarelo sobre fundo claro** (`#FFD000` sobre branco dá 1,47:1). O ouro de texto (`#9A7B00`, 4,0:1)
+  serve só para ícone e micro-rótulo grande.
+- **Bloco amarelo sempre com texto azul-marinho** (`--sobre-destaque`, 7,8:1) ou verde floresta em negrito (5,1:1,
+  só a partir de 14px em negrito).
 - A borda decorativa (`--borda`) não passa de 3:1 e por isso **nunca** é o único limite de um campo ou controle:
   campo usa `--borda-campo`.
-- Cor nunca é o único sinal: erro tem texto, status tem rótulo.
-- Trocou um valor de token? O `apps/web/src/identidade.test.ts` refaz a conta e reprova abaixo do mínimo; atualize
-  a tabela acima no mesmo PR.
+- Cor nunca é o único sinal: erro tem texto, status tem rótulo, módulo futuro tem "Em breve".
+- Trocou um valor de token? Atualize a tabela acima no mesmo PR; o teste reprova se o par cair abaixo do mínimo.
 
-## 4. Tipografia
+## 5. Tipografia
 
-- **Manrope** (variável, 200–800), auto-hospedada por `@fontsource-variable/manrope`. A CSP só aceita fonte da mesma
-  origem (`font-src 'self'`): nada de Google Fonts nem CDN.
-- Tamanho-base 16px, altura de linha 1,5. Títulos em 600–700, sem caixa alta.
-- **Etiquetas** (rótulo de seção, cabeçalho de coluna, badge): caixa alta, 12px, peso 600, `tracking` de `0.06em`.
-- **Números** (prazos, contagens, versões, protocolos): `tabular-nums`, para alinhar em coluna.
+Três famílias variáveis, **auto-hospedadas** (pacotes `@fontsource-variable/*`, versão exata, só o subset `latin`,
+que cobre o português). A CSP só aceita fonte da mesma origem (`font-src 'self'`): nada de Google Fonts nem CDN.
 
-## 5. Movimento
+- **Plus Jakarta Sans** (`--font-display`): títulos e manchetes, pesos 700 e 800.
+- **Inter** (`--font-sans`): corpo e interface, 400 a 600, `tabular-nums` em tabelas.
+- **JetBrains Mono** (`--font-mono`): números de protocolo, códigos e o "30" da marca.
+- Corpo em 14px com altura de linha 1,6. Títulos sem caixa alta, tracking levemente fechado.
+- **Micro-rótulos** (seção, cabeçalho de coluna, badge): caixa alta, 11px, peso 700, `tracking` de `0.08em`
+  (utilitário `etiqueta`).
+- **Números** (prazos, contagens, versões): `tabular-nums`, para alinhar em coluna.
 
-- Só transição CSS de **120–150ms** em cor, borda, opacidade e sombra. Sem mola, sem parallax.
-- Duas exceções contidas: o cartão do quadro sobe **1px** no hover (com a sombra alta), e o `<dialog>` abre em
-  150ms (opacidade e 6px de deslocamento, utilitário `abre-suave` com `@keyframes` no `estilo.css`).
-- `prefers-reduced-motion: reduce` desliga as transições, o deslocamento do hover e a abertura do diálogo.
-- Fora do projeto: Framer Motion, `animate-ui`, `reactbits` e qualquer biblioteca de animação.
+## 6. Movimento
 
-## 6. Tema claro e escuro
+O sistema completo (curvas `--ease-suave`, `--ease-out-expo` e `--ease-snappy`, e as durações de 120ms, 180ms e 240ms) e
+as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md). Em resumo:
+
+- Tudo é CSS por classe: transição de 120ms em hover e press, popover de 180ms (`scale` 0,97 → 1 com opacidade), gaveta
+  de 240ms (`@starting-style`), View Transitions na troca Quadro ↔ Tabela, de tema e de paleta. Sem mola, sem parallax,
+  sem biblioteca de animação ou de posicionamento (elas injetam `style=`, que a CSP bloqueia).
+- `prefers-reduced-motion: reduce` desliga tudo.
+
+## 7. Tema claro e escuro
 
 - Os dois temas são obrigatórios e de primeira classe: toda tela é conferida nos dois.
 - Sem escolha salva (primeiro acesso, ou depois do logout), o tema segue `prefers-color-scheme` e acompanha a mudança
-  do sistema. O botão do cabeçalho (ícone de Sol ou Lua, discreto, para não competir com a ação primária) alterna
-  direto entre **claro** e **escuro** e grava a escolha; a partir daí o sistema não muda mais o tema.
+  do sistema. O botão discreto da barra superior (Sol ou Lua) alterna direto entre **claro** e **escuro** e grava a
+  escolha; a partir daí o sistema não muda mais o tema. A paleta de comandos (`Ctrl+K`) também alterna.
 - Sem piscar no reload: `/assets/tema-inicial.js`, um arquivo estático da mesma origem, aplica o tema antes do
   primeiro desenho. Não há script inline.
-- A escolha fica no `localStorage`, na chave `gabinete.tema`: o botão grava `claro` ou `escuro` (a leitura também
-  aceita `sistema`; qualquer outro valor é ignorado). É a única
-  exceção de armazenamento no navegador (ver STRIDE T7 e a regra do Semgrep `gabinete-storage-so-tema`). O logout
-  manda `Clear-Site-Data: "storage"` e apaga a escolha: depois de sair, volta a seguir o sistema.
+- A escolha fica no `localStorage`, na chave `gabinete.tema`: o botão grava `claro` ou `escuro` e o painel **Temas** também
+  grava `sistema` (qualquer outro valor é ignorado). A paleta fica em `gabinete.paleta`, só com `marinho`, `floresta`,
+  `grafite` ou `terracota`. É a única exceção de armazenamento no navegador (ver STRIDE T7
+  e a regra do Semgrep `gabinete-storage-so-tema`). O logout manda `Clear-Site-Data: "storage"` e apaga a escolha.
+
+## 8. Estrutura da tela
+
+- **Menu lateral fixo** (232px, recolhe para 64px com o botão ou `Ctrl+B`, com transição), focado só no Flow30:
+  - no topo, o logotipo (monograma **B**) e, ao lado, o **seletor de módulos** (grade 3×3), que abre um painel com o
+    Flow30 em uso e os módulos planejados (Atende30, Fiscal30, Radar30, Eixo30), desativados e com "Em breve";
+  - **Visões:** Quadro, Tabela e Minha fila;
+  - **Áreas:** as áreas que a pessoa vê, em lista; um clique troca de área e a ativa leva o filete;
+  - no rodapé, **Configurações do quadro:** Etiquetas (só para quem gere etiquetas) e Temas.
+  O item ativo tem filete de 4px em `--acento` e fundo `--menu-ativo`. Abaixo de 1024px o menu vira gaveta acessível
+  (`<dialog>`), e é nela que ficam as visões e as áreas no celular. "Quem sou eu" fica só no menu do avatar.
+- **Barra superior** de 52px: trilha (`Flow30 / Área`), botão "Buscar" com `Ctrl K`, alternador de tema e o menu da
+  conta no avatar (com o acesso a Temas).
+- **Barra do quadro**, enxuta: busca no título, "Filtrar" (com contador), "Limpar" (quando há filtro), o total de
+  cards e o botão principal "Novo card". O alternador Quadro | Tabela e o seletor de área ficam só no menu lateral; no
+  celular, onde o menu está fechado, o seletor compacto de área aparece na barra.
+- **Entrada:** tela dividida editorial, bloco azul-marinho com a marca e a malha geométrica em CSS e SVG, e o cartão
+  de acesso branco com filete de 4px em ouro.
+
+## 9. Roteiro
+
+| PR | Escopo |
+| --- | --- |
+| #31 | Identidade Base30, tokens, 4 paletas, fontes, menu lateral, seletor de módulos, Combobox, DatePicker, gaveta, avisos, esqueletos, paleta de comandos |
+| #32 | Anexos seguros com `Ctrl+V` e Perfil |
+| #33 | Central de notificações, `@menções` e "Seguir card" |
+| #34 | Worker, WhatsApp, resumo por e-mail e Google Calendar |
+| #35+ | Cronograma e calendário, vários checklists, exportação e impressão |
+
+O detalhe de cada um (e as exigências de segurança) está em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md).
+Atenção: anexos de arquivo e WhatsApp (#32 e #34) estão fora da Onda 0 pela regra 6 do `CLAUDE.md`. Entram só depois
+de a regra ser revisada por decisão explícita, com o modelo de ameaças (STRIDE) e a revisão de segurança no mesmo PR.

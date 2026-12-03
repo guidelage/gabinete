@@ -20,3 +20,7 @@ data/
 # Frontend
 node_modules/
 apps/web/dist/
+
+# cache do pnpm e build incremental do tsc (gerados nos scripts de teste em container)
+.pnpm-store/
+*.tsbuildinfo

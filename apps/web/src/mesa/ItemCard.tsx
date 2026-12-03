@@ -4,6 +4,7 @@ import type { DragEvent } from "react";
 import { Avatar } from "../components/ui/avatar";
 import { cn } from "../lib/cn";
 import type { CardLista } from "./api";
+import { EtiquetaPilula } from "./EtiquetaPilula";
 import { SeloSla } from "./SeloSla";
 import {
   CLASSE_PRAZO,
@@ -29,6 +30,8 @@ interface ItemCardProps {
 }
 
 const PILULA = "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums";
+/** No cartão, até 3 etiquetas; o resto vira "+N" (o nome de todas no title e para o leitor de tela). */
+const ETIQUETAS_NO_CARTAO = 3;
 
 /**
  * Cartão do quadro: título, prioridade com peso de cor, e um rodapé de micro-indicadores (prazo com cor semântica,
@@ -79,6 +82,30 @@ export function ItemCard({
         )}
       </span>
       <span className="block text-sm font-semibold leading-snug">{card.titulo}</span>
+      {card.etiquetas.length > 0 && (
+        <span className="mt-2 flex flex-wrap items-center gap-1">
+          <span className="sr-only">Etiquetas: </span>
+          {card.etiquetas.slice(0, ETIQUETAS_NO_CARTAO).map((e) => (
+            <EtiquetaPilula key={e.id} etiqueta={e} compacta className="max-w-36" />
+          ))}
+          {card.etiquetas.length > ETIQUETAS_NO_CARTAO && (
+            <span
+              className="text-xs text-texto-fraco tabular-nums"
+              title={card.etiquetas.map((e) => e.nome).join(", ")}
+            >
+              +{card.etiquetas.length - ETIQUETAS_NO_CARTAO}
+              <span className="sr-only">
+                {" "}
+                {card.etiquetas.length - ETIQUETAS_NO_CARTAO === 1 ? "etiqueta" : "etiquetas"}:{" "}
+                {card.etiquetas
+                  .slice(ETIQUETAS_NO_CARTAO)
+                  .map((e) => e.nome)
+                  .join(", ")}
+              </span>
+            </span>
+          )}
+        </span>
+      )}
       <span className="mt-3 flex items-center justify-between gap-2">
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
           {prazo !== null && (

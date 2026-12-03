@@ -1,4 +1,4 @@
-import { Plus, Search } from "lucide-react";
+import { Columns3, Plus, Search, Table2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -8,11 +8,14 @@ import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { cn } from "../lib/cn";
-import type { Area, CardLista, ClienteMesa, Falha, FiltrosQuadro, Membro, Prioridade, Resumo, Status } from "./api";
-import { STATUS } from "./api";
+import type { Area, CardLista, ClienteMesa, Etiqueta, Falha, FiltrosQuadro, Membro, Resumo, Status } from "./api";
+import { STATUS, contarFiltros } from "./api";
 import { DetalheCard } from "./DetalheCard";
+import { FiltrosMesa } from "./FiltrosMesa";
+import { GerirEtiquetas } from "./GerirEtiquetas";
 import { ItemCard } from "./ItemCard";
 import { NovoCard } from "./NovoCard";
+import { Tabela } from "./Tabela";
 import { COLUNAS, ROTULO_STATUS, TRANSICOES, mensagemDeErro, type Coluna } from "./regras";
 
 const POR_PAGINA = 20;
@@ -39,12 +42,13 @@ function vazio(): Record<Status, EstadoStatus> {
   };
 }
 
-type FiltroResponsavel = "todos" | "meus" | "sem_responsavel";
-const OPCOES_RESPONSAVEL: { valor: FiltroResponsavel; rotulo: string }[] = [
-  { valor: "todos", rotulo: "Todos" },
-  { valor: "meus", rotulo: "Meus cards" },
-  { valor: "sem_responsavel", rotulo: "Sem responsável" },
+export type Modo = "quadro" | "tabela";
+const MODOS: { valor: Modo; rotulo: string; Icone: typeof Columns3 }[] = [
+  { valor: "quadro", rotulo: "Quadro", Icone: Columns3 },
+  { valor: "tabela", rotulo: "Tabela", Icone: Table2 },
 ];
+/** Os filtros do painel "Filtrar" (a busca fica na barra). Só em memória: nunca na URL nem no navegador. */
+const SEM_FILTROS: FiltrosQuadro = { prioridades: [], responsavel: null, etiquetas: [], prazos: [] };
 
 /** Card novo só nasce em Backlog ou A fazer: o "+ Adicionar card" aparece só nessas colunas. */
 const NASCE_EM: Partial<Record<string, "backlog" | "a_fazer">> = { backlog: "backlog", a_fazer: "a_fazer" };
@@ -61,9 +65,11 @@ interface Abertura {
 }
 
 /**
- * Visão "Por área": barra compacta (área, busca, prioridade, responsável, novo card), 6 colunas com o total real
- * (resumo da área, sob a RLS) e "Carregar mais" pelo cursor. Os cartões movem por arrastar e soltar nativo (HTML5,
- * só classes) quando a pessoa pode movê-los; o teclado continua com os botões do detalhe.
+ * Visão "Por área": barra compacta (área, busca, "Filtrar", alternador Quadro | Tabela, novo card). No quadro, 6
+ * colunas com o total real (resumo da área, sob a RLS, com os mesmos filtros) e "Carregar mais" pelo cursor; os cartões
+ * movem por arrastar e soltar nativo (HTML5, só classes) quando a pessoa pode movê-los, e o teclado continua com os
+ * botões do detalhe. Na tabela, a mesma área e os mesmos filtros. Os filtros ficam só em memória, compartilhados entre
+ * as duas visões: nunca na URL (a busca pode ter nome de cidadão, ASVS 14.2.1) nem no armazenamento do navegador.
  */
 export function Quadro({ cliente, usuarioId }: QuadroProps) {
   const [areas, setAreas] = useState<Area[] | null>(null);
@@ -76,8 +82,12 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
   const [criando, setCriando] = useState<"backlog" | "a_fazer" | null>(null);
   const [busca, setBusca] = useState("");
   const [buscaAplicada, setBuscaAplicada] = useState("");
-  const [prioridade, setPrioridade] = useState<Prioridade | "">("");
-  const [responsavel, setResponsavel] = useState<FiltroResponsavel>("todos");
+  const [painel, setPainel] = useState<FiltrosQuadro>(SEM_FILTROS);
+  const [modo, setModo] = useState<Modo>("quadro");
+  const [etiquetas, setEtiquetas] = useState<Etiqueta[]>([]);
+  const [versaoEtiquetas, setVersaoEtiquetas] = useState(0);
+  const [gerindo, setGerindo] = useState(false);
+  const [recarga, setRecarga] = useState(0);
   const [arrastando, setArrastando] = useState<CardLista | null>(null);
   const [alvo, setAlvo] = useState<string | null>(null);
   const [encerrar, setEncerrar] = useState<CardLista | null>(null);
@@ -103,15 +113,24 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
     return () => window.clearTimeout(t);
   }, [busca]);
 
-  const filtros = useMemo<FiltrosQuadro>(
-    () => ({
-      busca: buscaAplicada,
-      prioridade: prioridade || null,
-      responsavel: responsavel === "todos" ? null : responsavel,
-    }),
-    [buscaAplicada, prioridade, responsavel],
-  );
-  const filtrando = Boolean(buscaAplicada.trim() || prioridade || responsavel !== "todos");
+  const filtros = useMemo<FiltrosQuadro>(() => ({ ...painel, busca: buscaAplicada }), [painel, buscaAplicada]);
+  const filtrando = Boolean(buscaAplicada.trim()) || contarFiltros(painel) > 0;
+
+  /** Troca de área: etiqueta e pessoa da área anterior não valem na nova (o resto dos filtros continua). */
+  function trocarArea(id: string) {
+    setAreaId(id);
+    setPainel((f) => ({
+      ...f,
+      etiquetas: [],
+      responsavel: f.responsavel === "meus" || f.responsavel === "sem_responsavel" ? f.responsavel : null,
+    }));
+  }
+
+  function limparTudo() {
+    setBusca("");
+    setBuscaAplicada("");
+    setPainel(SEM_FILTROS);
+  }
 
   const visiveis = (areas ?? []).filter((a) => a.ve_cards);
   const area = visiveis.find((a) => a.id === areaId);
@@ -138,18 +157,38 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
     [cliente, areaId, filtros],
   );
 
-  const recarregar = useCallback(() => {
+  /** Pede a visão atual: na tabela, as colunas do quadro não vêm; o resumo (total da barra) vale para as duas. */
+  const carregarVisao = useCallback(() => {
     if (!areaId) return;
-    for (const s of STATUS) void carregarStatus(s, null);
+    if (modo === "quadro") for (const s of STATUS) void carregarStatus(s, null);
     void cliente.resumo(areaId, filtros).then((r) => setResumo(r.ok ? r.dados : null));
-  }, [carregarStatus, cliente, areaId, filtros]);
+  }, [carregarStatus, cliente, areaId, filtros, modo]);
 
+  /** Algo foi salvo (detalhe, novo card, arrasto, etiqueta): relê o quadro e avisa a tabela. */
+  const recarregar = useCallback(() => {
+    carregarVisao();
+    setRecarga((n) => n + 1);
+  }, [carregarVisao]);
+
+  // Área, filtros ou visão mudaram: a tabela relê sozinha (as mesmas dependências); aqui, o quadro e o resumo.
   useEffect(() => {
     if (!areaId) return;
     setPorStatus(vazio());
     setResumo(null);
-    recarregar();
-  }, [areaId, recarregar]);
+    carregarVisao();
+  }, [areaId, carregarVisao]);
+
+  // Catálogo de etiquetas da área (ativas e desativadas: o filtro também acha card antigo com a desativada).
+  useEffect(() => {
+    if (!areaId) return;
+    let vivo = true;
+    void cliente.etiquetas(areaId, true).then((r) => {
+      if (vivo) setEtiquetas(r.ok ? r.dados : []);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [areaId, cliente, versaoEtiquetas]);
 
   useEffect(() => {
     if (!areaId) return;
@@ -249,7 +288,7 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
         {anuncio}
       </p>
 
-      {/* Barra única: área, filtros e ação principal na mesma faixa (quebra em telas estreitas). */}
+      {/* Barra única: área, busca, filtros, visão e ação principal na mesma faixa (quebra em telas estreitas). */}
       <div role="search" aria-label="Quadro e filtros" className="mb-3 flex flex-wrap items-end gap-x-3 gap-y-2">
         <div className="mr-2 min-w-0">
           <p className="etiqueta m-0 mb-1 text-texto-fraco">Mesa · área</p>
@@ -270,7 +309,7 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
               <Select
                 id="area"
                 value={areaId}
-                onChange={(e) => setAreaId(e.target.value)}
+                onChange={(e) => trocarArea(e.target.value)}
                 className="h-9 w-auto min-w-44 text-sm font-semibold"
               >
                 {visiveis.map((a) => (
@@ -305,65 +344,48 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
             />
           </div>
         </div>
-        <div>
-          <Label htmlFor="filtro-prioridade" className="sr-only">
-            Prioridade
-          </Label>
-          <Select
-            id="filtro-prioridade"
-            value={prioridade}
-            className="h-9 w-40 text-sm"
-            onChange={(e) => setPrioridade(e.target.value as Prioridade | "")}
-          >
-            <option value="">Toda prioridade</option>
-            <option value="urgente">Urgente</option>
-            <option value="alta">Alta</option>
-            <option value="media">Média</option>
-            <option value="baixa">Baixa</option>
-          </Select>
-        </div>
-        <fieldset className="m-0 border-0 p-0">
-          <legend className="sr-only">Responsável</legend>
-          <div className="inline-flex h-9 items-center rounded-campo border border-borda-campo bg-superficie p-0.5">
-            {OPCOES_RESPONSAVEL.map((o) => (
-              <button
-                key={o.valor}
-                type="button"
-                aria-pressed={responsavel === o.valor}
-                onClick={() => setResponsavel(o.valor)}
-                className={cn(
-                  "h-7 cursor-pointer rounded-campo border px-2.5 text-sm font-medium transicao",
-                  responsavel === o.valor
-                    ? "border-primaria bg-primaria text-sobre-primaria"
-                    : "border-transparent bg-transparent text-texto-fraco hover:text-texto",
-                )}
-              >
-                {o.rotulo}
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        <FiltrosMesa
+          filtros={painel}
+          aoMudar={(f) => setPainel(f)}
+          membros={membros}
+          etiquetas={etiquetas}
+          aoGerirEtiquetas={area?.gere_etiquetas || area?.gere_etiquetas_gabinete ? () => setGerindo(true) : undefined}
+        />
         {filtrando && (
-          <Button
-            variante="fantasma"
-            tamanho="compacto"
-            onClick={() => {
-              setBusca("");
-              setBuscaAplicada("");
-              setPrioridade("");
-              setResponsavel("todos");
-            }}
-          >
-            Limpar filtros
+          <Button variante="fantasma" tamanho="compacto" className="h-9" onClick={limparTudo}>
+            Limpar
           </Button>
         )}
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex flex-wrap items-center gap-3">
           {resumo && (
             <p className="m-0 text-sm text-texto-fraco tabular-nums" aria-live="polite">
               {resumo.total} {resumo.total === 1 ? "card" : "cards"}
               {filtrando ? " com estes filtros" : " na área"}
             </p>
           )}
+          <div
+            role="group"
+            aria-label="Visão"
+            className="inline-flex h-9 items-center rounded-campo border border-borda-campo bg-superficie p-0.5"
+          >
+            {MODOS.map(({ valor, rotulo, Icone }) => (
+              <button
+                key={valor}
+                type="button"
+                aria-pressed={modo === valor}
+                onClick={() => setModo(valor)}
+                className={cn(
+                  "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-campo border px-2.5 text-sm font-medium transicao",
+                  modo === valor
+                    ? "border-primaria bg-primaria text-sobre-primaria"
+                    : "border-transparent bg-transparent text-texto-fraco hover:text-texto",
+                )}
+              >
+                <Icone aria-hidden="true" focusable="false" size={14} />
+                {rotulo}
+              </button>
+            ))}
+          </div>
           {area?.pode_escrever && (
             <Button variante="primaria" tamanho="compacto" className="h-9" onClick={() => setCriando("backlog")}>
               <Plus aria-hidden="true" focusable="false" size={16} />
@@ -373,7 +395,19 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
         </div>
       </div>
 
+      {modo === "tabela" && (
+        <Tabela
+          cliente={cliente}
+          areaId={areaId}
+          filtros={filtros}
+          nomeDe={nomeDe}
+          aoAbrir={(id) => setAberto({ id })}
+          recarga={recarga}
+        />
+      )}
+
       {/* Canvas do quadro. Rolagem horizontal só aqui dentro, e só em tela estreita: na página, nunca. */}
+      {modo === "quadro" && (
       <div className="min-w-0 overflow-x-auto rounded-painel bg-canvas p-2">
         <div className="grid h-[calc(100dvh-13.5rem)] min-h-96 grid-cols-[repeat(6,minmax(12.5rem,1fr))] gap-2">
           {COLUNAS.map((col) => {
@@ -482,6 +516,19 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
           })}
         </div>
       </div>
+      )}
+
+      {gerindo && area && (
+        <GerirEtiquetas
+          cliente={cliente}
+          area={area}
+          aoFechar={() => setGerindo(false)}
+          aoMudar={() => {
+            setVersaoEtiquetas((n) => n + 1);
+            recarregar();
+          }}
+        />
+      )}
 
       {encerrar && (
         <Dialog aberto aoFechar={() => setEncerrar(null)} sobretitulo="Encerrar card" titulo={encerrar.titulo}>

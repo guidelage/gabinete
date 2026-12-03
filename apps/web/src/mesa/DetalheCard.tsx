@@ -13,6 +13,7 @@ import { cn } from "../lib/cn";
 import type { Area, Card, ClienteMesa, Falha, ItemChecklist, Membro, Prioridade, Status, Tamanho } from "./api";
 import { ChecklistCard } from "./ChecklistCard";
 import { ComentariosCard } from "./ComentariosCard";
+import { EtiquetasCard } from "./EtiquetasCard";
 import { LinksCard } from "./LinksCard";
 import { PrazosCard } from "./PrazosCard";
 import {
@@ -404,8 +405,17 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
                 aoSalvar={salvarChecklist}
               />
 
-              {/* Links e comentários gravam em tabelas próprias: não recarregam o card nem tocam no rascunho. Valem
+              {/* Etiquetas, links e comentários gravam em tabelas próprias: não recarregam o card nem tocam no rascunho. Valem
                   também em card encerrado (registro pós-entrega). */}
+              <Separator />
+              <EtiquetasCard
+                cliente={cliente}
+                cardId={card.id}
+                areaId={card.area_id}
+                iniciais={card.etiquetas}
+                podeEditar={podeEscrever}
+                aoMudar={aoMudar}
+              />
               <Separator />
               <LinksCard cliente={cliente} cardId={card.id} podeEditar={podeEscrever} aoMudar={aoMudar} />
               <Separator />

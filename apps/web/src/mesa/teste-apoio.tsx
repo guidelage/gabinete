@@ -3,7 +3,24 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
 
-import type { Area, Card, ClienteMesa, Falha, FiltrosQuadro, Membro, Pagina, Resultado, Resumo, Status, TipoCard, Comentario, LinkCard } from "./api";
+import type {
+  Area,
+  Card,
+  ClienteMesa,
+  Comentario,
+  CorEtiqueta,
+  Etiqueta,
+  EtiquetaCard,
+  Falha,
+  FiltrosQuadro,
+  LinkCard,
+  Membro,
+  Pagina,
+  Resultado,
+  Resumo,
+  Status,
+  TipoCard,
+} from "./api";
 
 declare global {
   // Avisa o React 19 de que act() roda num ambiente de teste.
@@ -18,8 +35,35 @@ export const AREA_ATEND = "a0000000-0000-4000-8000-000000000001";
 export const AREA_FISC = "a0000000-0000-4000-8000-000000000002";
 
 export function area(parcial: Partial<Area> & Pick<Area, "id" | "codigo" | "nome">): Area {
-  return { ve_cards: true, membro: false, pode_escrever: true, pode_concluir: true, coordena: false, ...parcial };
+  return {
+    ve_cards: true,
+    membro: false,
+    pode_escrever: true,
+    pode_concluir: true,
+    coordena: false,
+    gere_etiquetas: false,
+    gere_etiquetas_gabinete: false,
+    ...parcial,
+  };
 }
+
+let ne = 0;
+/** Etiqueta do catálogo para os testes (da área de Atendimento por padrão). */
+export function etiqueta(parcial: Partial<Etiqueta> = {}): Etiqueta {
+  ne += 1;
+  return {
+    id: `e1000000-0000-4000-8000-${String(ne).padStart(12, "0")}`,
+    area_id: AREA_ATEND,
+    nome: `Etiqueta ${ne}`,
+    cor: "azul" as CorEtiqueta,
+    ativa: true,
+    pode_gerir: false,
+    em_uso: 0,
+    ...parcial,
+  };
+}
+
+export const noCard = ({ id, area_id, nome, cor, ativa }: Etiqueta): EtiquetaCard => ({ id, area_id, nome, cor, ativa });
 
 let n = 0;
 export function card(parcial: Partial<Card> = {}): Card {
@@ -49,6 +93,8 @@ export function card(parcial: Partial<Card> = {}): Card {
     sla_relogio: null,
     comentarios_total: 0,
     links_total: 0,
+    situacao_prazo: null,
+    etiquetas: [],
     ...parcial,
     checklist_total: parcial.checklist_total ?? parcial.checklist?.length ?? 0,
     checklist_feitos: parcial.checklist_feitos ?? parcial.checklist?.filter((i) => i.feito).length ?? 0,
@@ -80,8 +126,20 @@ export function clienteFalso(sobrescrever: Partial<Record<keyof ClienteMesa, unk
       async (_card: string, _l: { titulo: string; url: string }): Promise<Resultado<LinkCard>> => falha(500, "http_500"),
     ),
     removerLink: vi.fn(async (_card: string, _link: string): Promise<Resultado<null>> => ok(null)),
+    etiquetas: vi.fn(async (_area: string, _inativas?: boolean) => ok<Etiqueta[]>([])),
+    criarEtiqueta: vi.fn(
+      async (_n: { area_id: string | null; nome: string; cor: CorEtiqueta }): Promise<Resultado<Etiqueta>> =>
+        falha(500, "http_500"),
+    ),
+    mudarEtiqueta: vi.fn(async (_id: string, _ativa: boolean): Promise<Resultado<Etiqueta>> => falha(500, "http_500")),
+    etiquetasDoCard: vi.fn(async (_card: string) => ok<EtiquetaCard[]>([])),
+    aplicarEtiqueta: vi.fn(
+      async (_card: string, _e: string): Promise<Resultado<EtiquetaCard[]>> => falha(500, "http_500"),
+    ),
+    removerEtiqueta: vi.fn(async (_card: string, _e: string): Promise<Resultado<null>> => ok(null)),
     cards: vi.fn(
-      async (_f: { areaId: string; status: Status; cursor?: string | null; filtros?: FiltrosQuadro }) => pagina([]),
+      async (_f: { areaId: string; status: Status | readonly Status[]; cursor?: string | null; filtros?: FiltrosQuadro }) =>
+        pagina([]),
     ),
     // Sem resumo por padrão: a coluna cai para a contagem do que carregou (com "+").
     resumo: vi.fn(async (_area: string, _f?: FiltrosQuadro): Promise<Resultado<Resumo>> => falha(404, "http_404")),

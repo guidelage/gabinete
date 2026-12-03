@@ -64,6 +64,15 @@ const PARES: [string, string, number][] = [
   ["--sobre-prioridade-media", "--prioridade-media", 4.5],
   ["--perigo", "--perigo-suave", 4.5],
   ["--sucesso", "--sucesso-suave", 4.5],
+  // Etiquetas (0015): os 8 pares de cor, nome escrito sobre o fundo da própria etiqueta.
+  ["--sobre-etiqueta-cinza", "--etiqueta-cinza", 4.5],
+  ["--sobre-etiqueta-azul", "--etiqueta-azul", 4.5],
+  ["--sobre-etiqueta-ciano", "--etiqueta-ciano", 4.5],
+  ["--sobre-etiqueta-verde", "--etiqueta-verde", 4.5],
+  ["--sobre-etiqueta-amarelo", "--etiqueta-amarelo", 4.5],
+  ["--sobre-etiqueta-laranja", "--etiqueta-laranja", 4.5],
+  ["--sobre-etiqueta-vermelho", "--etiqueta-vermelho", 4.5],
+  ["--sobre-etiqueta-roxo", "--etiqueta-roxo", 4.5],
 ];
 
 describe("tokens e contraste", () => {
@@ -89,6 +98,16 @@ describe("tokens e contraste", () => {
       }
     });
   }
+
+  it("as 8 cores de etiqueta existem nos dois temas e o amarelo claro leva texto azul-marinho", () => {
+    for (const cor of ["cinza", "azul", "ciano", "verde", "amarelo", "laranja", "vermelho", "roxo"]) {
+      for (const tokens of [claro, escuro]) {
+        expect(tokens[`--etiqueta-${cor}`], cor).toMatch(/^#[0-9a-f]{6}$/);
+        expect(tokens[`--sobre-etiqueta-${cor}`], cor).toMatch(/^#[0-9a-f]{6}$/);
+      }
+    }
+    expect(claro["--sobre-etiqueta-amarelo"]).toBe(claro["--sobre-destaque"]);
+  });
 
   it("amarelo sobre fundo claro reprova (por isso é proibido como texto)", () => {
     expect(contraste(claro["--destaque"] ?? "", claro["--superficie"] ?? "")).toBeLessThan(3);

@@ -43,6 +43,23 @@
   --sobre-prioridade-media: #0b2d6b;
   --perigo-suave: #fdecea;
   --sucesso-suave: #e6f4ec;
+  /* Etiquetas (0015): 8 pares fundo + texto. O nome sempre vai escrito: a cor só reforça. */
+  --etiqueta-cinza: #e8ecf2;
+  --sobre-etiqueta-cinza: #3b475c;
+  --etiqueta-azul: #dce8fb;
+  --sobre-etiqueta-azul: #0b3f8c;
+  --etiqueta-ciano: #d5f0ee;
+  --sobre-etiqueta-ciano: #0b5852;
+  --etiqueta-verde: #ddf2e4;
+  --sobre-etiqueta-verde: #0a5a2b;
+  --etiqueta-amarelo: #fff1b3;
+  --sobre-etiqueta-amarelo: #0b2d6b;
+  --etiqueta-laranja: #fde4cf;
+  --sobre-etiqueta-laranja: #8a3b05;
+  --etiqueta-vermelho: #fbddda;
+  --sobre-etiqueta-vermelho: #9b1c12;
+  --etiqueta-roxo: #eae2fb;
+  --sobre-etiqueta-roxo: #4c2a9e;
   color-scheme: light;
 }
 
@@ -80,6 +97,23 @@
   --sobre-prioridade-media: #c9d8ff;
   --perigo-suave: #3a1418;
   --sucesso-suave: #0e2a1d;
+  /* Etiquetas (0015): 8 pares fundo + texto. O nome sempre vai escrito: a cor só reforça. */
+  --etiqueta-cinza: #2a3550;
+  --sobre-etiqueta-cinza: #d5dce8;
+  --etiqueta-azul: #173a73;
+  --sobre-etiqueta-azul: #c9dcff;
+  --etiqueta-ciano: #0e4744;
+  --sobre-etiqueta-ciano: #b5ede7;
+  --etiqueta-verde: #12432a;
+  --sobre-etiqueta-verde: #b8ebc9;
+  --etiqueta-amarelo: #4a3d00;
+  --sobre-etiqueta-amarelo: #ffe580;
+  --etiqueta-laranja: #4d2a0d;
+  --sobre-etiqueta-laranja: #ffd0a8;
+  --etiqueta-vermelho: #4f1a17;
+  --sobre-etiqueta-vermelho: #ffc9c3;
+  --etiqueta-roxo: #33245f;
+  --sobre-etiqueta-roxo: #dccfff;
   color-scheme: dark;
 }
 
@@ -119,6 +153,23 @@
     --sobre-prioridade-media: #c9d8ff;
     --perigo-suave: #3a1418;
     --sucesso-suave: #0e2a1d;
+    /* Etiquetas (0015): 8 pares fundo + texto. O nome sempre vai escrito: a cor só reforça. */
+    --etiqueta-cinza: #2a3550;
+    --sobre-etiqueta-cinza: #d5dce8;
+    --etiqueta-azul: #173a73;
+    --sobre-etiqueta-azul: #c9dcff;
+    --etiqueta-ciano: #0e4744;
+    --sobre-etiqueta-ciano: #b5ede7;
+    --etiqueta-verde: #12432a;
+    --sobre-etiqueta-verde: #b8ebc9;
+    --etiqueta-amarelo: #4a3d00;
+    --sobre-etiqueta-amarelo: #ffe580;
+    --etiqueta-laranja: #4d2a0d;
+    --sobre-etiqueta-laranja: #ffd0a8;
+    --etiqueta-vermelho: #4f1a17;
+    --sobre-etiqueta-vermelho: #ffc9c3;
+    --etiqueta-roxo: #33245f;
+    --sobre-etiqueta-roxo: #dccfff;
     color-scheme: dark;
   }
 }
@@ -158,6 +209,22 @@
   --color-sobre-prioridade-media: var(--sobre-prioridade-media);
   --color-perigo-suave: var(--perigo-suave);
   --color-sucesso-suave: var(--sucesso-suave);
+  --color-etiqueta-cinza: var(--etiqueta-cinza);
+  --color-sobre-etiqueta-cinza: var(--sobre-etiqueta-cinza);
+  --color-etiqueta-azul: var(--etiqueta-azul);
+  --color-sobre-etiqueta-azul: var(--sobre-etiqueta-azul);
+  --color-etiqueta-ciano: var(--etiqueta-ciano);
+  --color-sobre-etiqueta-ciano: var(--sobre-etiqueta-ciano);
+  --color-etiqueta-verde: var(--etiqueta-verde);
+  --color-sobre-etiqueta-verde: var(--sobre-etiqueta-verde);
+  --color-etiqueta-amarelo: var(--etiqueta-amarelo);
+  --color-sobre-etiqueta-amarelo: var(--sobre-etiqueta-amarelo);
+  --color-etiqueta-laranja: var(--etiqueta-laranja);
+  --color-sobre-etiqueta-laranja: var(--sobre-etiqueta-laranja);
+  --color-etiqueta-vermelho: var(--etiqueta-vermelho);
+  --color-sobre-etiqueta-vermelho: var(--sobre-etiqueta-vermelho);
+  --color-etiqueta-roxo: var(--etiqueta-roxo);
+  --color-sobre-etiqueta-roxo: var(--sobre-etiqueta-roxo);
   --color-transparent: transparent;
 
   --font-sans: "Manrope Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;

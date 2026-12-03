@@ -59,7 +59,7 @@ export const COLUNAS: Coluna[] = [
  * um botão a mais aqui só daria um erro "transicao_invalida" lá.
  */
 export const TRANSICOES: Record<Status, Status[]> = {
-  backlog: ["a_fazer", "cancelado"],
+  backlog: ["a_fazer", "em_andamento", "cancelado"], // direto para andamento desde a 0014
   a_fazer: ["backlog", "em_andamento", "cancelado"],
   em_andamento: ["a_fazer", "aguardando_terceiro", "em_revisao", "concluido", "cancelado"],
   aguardando_terceiro: ["em_andamento", "cancelado"],
@@ -165,7 +165,8 @@ export function urlSegura(url: string | null | undefined): string | null {
   if (!url) return null;
   try {
     const u = new URL(url);
-    return u.protocol === "https:" && u.hostname !== "" ? u.href : null;
+    // Sem credenciais embutidas (https://usuario:senha@host): o banco e a API já recusam, a tela confere de novo.
+    return u.protocol === "https:" && u.hostname !== "" && !u.username && !u.password ? u.href : null;
   } catch {
     return null;
   }
@@ -179,7 +180,11 @@ export function iniciais(nome: string): string {
   const ultima = partes.length > 1 ? (partes[partes.length - 1]?.[0] ?? "") : "";
   return (primeira + ultima).toUpperCase();
 }
-export const ROTULO_TAMANHO: Record<Tamanho, string> = { P: "P", M: "M", G: "G" };
+/**
+ * "Tamanho" na tela é ESFORÇO estimado (é o que a coluna `tamanho` sempre foi: o GIP soma P=1, M=3 e G=8 pontos).
+ * Aparece no Novo card e no detalhe; de propósito, não vai para a face do cartão no quadro.
+ */
+export const ROTULO_ESFORCO: Record<Tamanho, string> = { P: "P · Rápido", M: "M · Moderado", G: "G · Complexo" };
 
 /** "2027-03-01" -> "01/03/2027". Só a data, sem fuso (o prazo interno é uma data). */
 export function dataCurta(iso: string | null): string {
@@ -208,12 +213,15 @@ const MENSAGEM: Record<string, string> = {
   responsavel_fora_da_area: "Essa pessoa não pode ser responsável por cards desta área.",
   prazo_externo_sem_base_legal: "Prazo externo só com a base legal e o link da fonte.",
   origem_invalida: "Confira a origem do card: rotina pede a descrição; iniciativa, o identificador.",
-  titulo_invalido: "O título precisa ter de 1 a 200 caracteres.",
+  titulo_invalido: "O título está vazio ou passou do tamanho máximo (200 no card, 120 no link).",
   referencia_invalida: "Algum item escolhido não existe mais. Recarregue e tente de novo.",
   nada_a_alterar: "Nenhuma alteração para salvar.",
   campo_nao_anulavel: "Um campo obrigatório ficou vazio.",
   checklist_invalido: "Cada item do checklist precisa ter de 1 a 200 caracteres, e o checklist, no máximo 50 itens.",
   tipo_de_outra_area: "Esse tipo de card é de outra área. Escolha um tipo da área do card.",
+  comentario_invalido: "O comentário precisa ter texto, com até 2000 caracteres.",
+  url_invalida: "O link precisa começar com https://, ter um endereço e não ter usuário, senha nem espaços.",
+  limite_de_links: "Este card já tem 50 links, o máximo.",
   dados_invalidos: "Confira os campos do formulário.",
   http_401: "Sua sessão terminou. Entre de novo para continuar.",
   http_403: "Você não tem permissão para esta ação.",

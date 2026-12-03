@@ -1,4 +1,4 @@
-import { AlignLeft, CalendarClock, ListChecks, Lock } from "lucide-react";
+import { AlignLeft, CalendarClock, Link2, ListChecks, Lock, MessageSquare } from "lucide-react";
 import type { DragEvent } from "react";
 
 import { Avatar } from "../components/ui/avatar";
@@ -105,6 +105,21 @@ export function ItemCard({
             <span className="inline-flex items-center text-texto-fraco" title="Tem descrição">
               <AlignLeft aria-hidden="true" focusable="false" size={14} />
               <span className="sr-only">Tem descrição</span>
+            </span>
+          )}
+          {/* Contadores sutis (sem pílula): comentários e links. O esforço fica fora da face do cartão. */}
+          {card.comentarios_total > 0 && (
+            <span className="inline-flex items-center gap-0.5 text-xs text-texto-fraco tabular-nums" title="Comentários">
+              <MessageSquare aria-hidden="true" focusable="false" size={13} />
+              {card.comentarios_total}
+              <span className="sr-only"> {card.comentarios_total === 1 ? "comentário" : "comentários"}</span>
+            </span>
+          )}
+          {card.links_total > 0 && (
+            <span className="inline-flex items-center gap-0.5 text-xs text-texto-fraco tabular-nums" title="Links">
+              <Link2 aria-hidden="true" focusable="false" size={13} />
+              {card.links_total}
+              <span className="sr-only"> {card.links_total === 1 ? "link" : "links"}</span>
             </span>
           )}
         </span>

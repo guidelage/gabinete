@@ -35,7 +35,7 @@ export function Avatar({ nome, tamanho = "pequeno", decorativo = false, classNam
       title={nome}
       aria-hidden={decorativo ? "true" : undefined}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-full border border-primaria bg-primaria font-bold tracking-wide text-sobre-primaria select-none",
+        "inline-flex shrink-0 items-center justify-center rounded-full border border-avatar bg-avatar font-bold tracking-wide text-sobre-avatar select-none",
         medida,
         className,
       )}

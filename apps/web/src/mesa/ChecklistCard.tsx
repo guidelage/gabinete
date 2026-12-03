@@ -104,7 +104,7 @@ export function ChecklistCard({ itens, somenteLeitura, ocupado, aoSalvar }: Chec
                 checked={item.feito}
                 disabled={somenteLeitura || ocupado}
                 onChange={() => void aoSalvar(itens.map((x, j) => (j === i ? { ...x, feito: !x.feito } : x)))}
-                className="mt-1 size-4 shrink-0 cursor-pointer accent-primaria"
+                className="caixa-marca mt-1 shrink-0 cursor-pointer"
               />
               <label
                 htmlFor={id}

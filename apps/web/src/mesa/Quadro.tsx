@@ -3,11 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } fro
 
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { Select } from "../components/ui/campos";
+import { useRegistrarComandos, useTrecho, type Comando } from "../components/ui/comandos";
+import { Combobox } from "../components/ui/combobox";
 import { Dialog } from "../components/ui/dialog";
+import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
+import { useAvisos } from "../components/ui/toast";
 import { cn } from "../lib/cn";
+import { comTransicao } from "../lib/transicao";
 import type { Area, CardLista, ClienteMesa, Etiqueta, Falha, FiltrosQuadro, Membro, Resumo, Status } from "./api";
 import { STATUS, contarFiltros } from "./api";
 import { DetalheCard } from "./DetalheCard";
@@ -56,6 +60,19 @@ const NASCE_EM: Partial<Record<string, "backlog" | "a_fazer">> = { backlog: "bac
 interface QuadroProps {
   cliente: ClienteMesa;
   usuarioId: string;
+  /** Visão atual quando quem monta a tela a controla (o menu lateral e a paleta também trocam). Sem isso, a tela guarda a sua. */
+  modo?: Modo;
+  aoMudarModo?: (modo: Modo) => void;
+  /**
+   * Áreas e área atual quando quem monta a tela as controla (o menu lateral lista as áreas e troca de área). Sem isso,
+   * a tela carrega as áreas e guarda a escolha, e o seletor de área aparece na barra (nos testes e fora do shell).
+   */
+  areas?: Area[];
+  areaId?: string;
+  aoMudarArea?: (id: string) => void;
+  /** Gestão de etiquetas aberta de fora (item do menu lateral). Sem isso, abre pelo painel "Filtrar". */
+  gerindo?: boolean;
+  aoMudarGerindo?: (aberto: boolean) => void;
 }
 
 interface Abertura {
@@ -71,10 +88,24 @@ interface Abertura {
  * botões do detalhe. Na tabela, a mesma área e os mesmos filtros. Os filtros ficam só em memória, compartilhados entre
  * as duas visões: nunca na URL (a busca pode ter nome de cidadão, ASVS 14.2.1) nem no armazenamento do navegador.
  */
-export function Quadro({ cliente, usuarioId }: QuadroProps) {
-  const [areas, setAreas] = useState<Area[] | null>(null);
+export function Quadro({
+  cliente,
+  usuarioId,
+  modo: modoDeFora,
+  aoMudarModo,
+  areas: areasDeFora,
+  areaId: areaIdDeFora,
+  aoMudarArea,
+  gerindo: gerindoDeFora,
+  aoMudarGerindo,
+}: QuadroProps) {
+  const { avisar } = useAvisos();
+  const [areasInternas, setAreas] = useState<Area[] | null>(null);
   const [falhaAreas, setFalhaAreas] = useState<Falha | null>(null);
-  const [areaId, setAreaId] = useState<string>("");
+  const [areaIdInterno, setAreaId] = useState<string>("");
+  const areas = areasDeFora ?? areasInternas;
+  const areaId = areaIdDeFora ?? areaIdInterno;
+  const menuControla = areasDeFora !== undefined;
   const [membros, setMembros] = useState<Membro[]>([]);
   const [porStatus, setPorStatus] = useState<Record<Status, EstadoStatus>>(vazio);
   const [resumo, setResumo] = useState<Resumo | null>(null);
@@ -83,10 +114,13 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
   const [busca, setBusca] = useState("");
   const [buscaAplicada, setBuscaAplicada] = useState("");
   const [painel, setPainel] = useState<FiltrosQuadro>(SEM_FILTROS);
-  const [modo, setModo] = useState<Modo>("quadro");
+  const [modoInterno, setModoInterno] = useState<Modo>("quadro");
+  const modo = modoDeFora ?? modoInterno;
   const [etiquetas, setEtiquetas] = useState<Etiqueta[]>([]);
   const [versaoEtiquetas, setVersaoEtiquetas] = useState(0);
-  const [gerindo, setGerindo] = useState(false);
+  const [gerindoInterno, setGerindoInterno] = useState(false);
+  const gerindo = gerindoDeFora ?? gerindoInterno;
+  const setGerindo = aoMudarGerindo ?? setGerindoInterno;
   const [recarga, setRecarga] = useState(0);
   const [arrastando, setArrastando] = useState<CardLista | null>(null);
   const [alvo, setAlvo] = useState<string | null>(null);
@@ -95,6 +129,7 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
   const movendo = useRef(false);
 
   useEffect(() => {
+    if (areasDeFora) return; // o menu lateral já carregou as áreas
     void cliente.areas().then((r) => {
       if (!r.ok) {
         setFalhaAreas(r);
@@ -105,7 +140,7 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
       const primeira = r.dados.find((a) => a.ve_cards && a.membro) ?? r.dados.find((a) => a.ve_cards);
       if (primeira) setAreaId(primeira.id);
     });
-  }, [cliente]);
+  }, [cliente, areasDeFora]);
 
   // A busca só vai ao servidor depois que a pessoa para de digitar.
   useEffect(() => {
@@ -116,14 +151,19 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
   const filtros = useMemo<FiltrosQuadro>(() => ({ ...painel, busca: buscaAplicada }), [painel, buscaAplicada]);
   const filtrando = Boolean(buscaAplicada.trim()) || contarFiltros(painel) > 0;
 
-  /** Troca de área: etiqueta e pessoa da área anterior não valem na nova (o resto dos filtros continua). */
-  function trocarArea(id: string) {
-    setAreaId(id);
+  /** Troca de área (aqui, ou no menu lateral): etiqueta e pessoa da área anterior não valem na nova (o resto dos filtros continua). */
+  const [areaDosFiltros, setAreaDosFiltros] = useState(areaId);
+  if (areaDosFiltros !== areaId) {
+    // Ajuste durante o desenho (padrão do React para estado derivado): evita um pedido com a etiqueta da área antiga.
+    setAreaDosFiltros(areaId);
     setPainel((f) => ({
       ...f,
       etiquetas: [],
       responsavel: f.responsavel === "meus" || f.responsavel === "sem_responsavel" ? f.responsavel : null,
     }));
+  }
+  function trocarArea(id: string) {
+    (aoMudarArea ?? setAreaId)(id);
   }
 
   function limparTudo() {
@@ -132,8 +172,20 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
     setPainel(SEM_FILTROS);
   }
 
+  /** Alterna Quadro | Tabela com a View Transition (quando há) e sem perder os filtros (ficam aqui, na memória). */
+  function mudarModo(novo: Modo) {
+    if (novo === modo) return;
+    comTransicao(() => (aoMudarModo ?? setModoInterno)(novo));
+  }
+
   const visiveis = (areas ?? []).filter((a) => a.ve_cards);
   const area = visiveis.find((a) => a.id === areaId);
+  useTrecho(area?.nome);
+  // Os comandos da paleta chamam sempre a versão mais recente destas funções (sem refazer a lista a cada desenho).
+  const limparTudoRef = useRef(limparTudo);
+  limparTudoRef.current = limparTudo;
+  const trocarAreaRef = useRef(trocarArea);
+  trocarAreaRef.current = trocarArea;
 
   const carregarStatus = useCallback(
     async (status: Status, cursor: string | null) => {
@@ -245,6 +297,7 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
     movendo.current = false;
     if (r.ok) {
       setAnuncio(`"${card.titulo}" movido para ${ROTULO_STATUS[para]}.`);
+      avisar(`Card movido para ${ROTULO_STATUS[para]}`);
       recarregar();
       return;
     }
@@ -258,18 +311,58 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
     const r = await cliente.mover(card.id, { para: "concluido", versao: card.versao });
     if (r.ok) {
       setAnuncio(`"${card.titulo}" concluído.`);
+      avisar("Card concluído");
       recarregar();
     } else {
       setAberto({ id: card.id, intencao: "concluido" });
     }
   }
 
+  // Comandos da paleta (Ctrl+K) que só esta tela sabe: pular de área, trocar a visão, novo card, limpar filtros e abrir
+  // um card já carregado. Ids e títulos vêm da própria tela (nada novo é pedido ao servidor).
+  const podeCriar = Boolean(area?.pode_escrever);
+  const cardsCarregados = useMemo(
+    () => (modo === "quadro" ? STATUS.flatMap((st) => porStatus[st].itens) : []),
+    [modo, porStatus],
+  );
+  const comandos = useMemo<Comando[]>(() => {
+    const lista: Comando[] = [
+      { id: "modo-quadro", rotulo: "Mostrar como Quadro", grupo: "Visão", palavras: "kanban colunas", executar: () => mudarModo("quadro") },
+      { id: "modo-tabela", rotulo: "Mostrar como Tabela", grupo: "Visão", palavras: "lista linhas", executar: () => mudarModo("tabela") },
+      { id: "limpar", rotulo: "Limpar busca e filtros", grupo: "Visão", executar: () => limparTudoRef.current() },
+    ];
+    if (podeCriar) lista.push({ id: "novo-card", rotulo: "Novo card", grupo: "Ações", palavras: "criar adicionar demanda", executar: () => setCriando("backlog") });
+    for (const a of visiveis) {
+      lista.push({ id: `area-${a.id}`, rotulo: `Área: ${a.nome}`, grupo: "Áreas", palavras: "mesa flow", executar: () => trocarAreaRef.current(a.id) });
+    }
+    for (const c of cardsCarregados) {
+      lista.push({ id: `card-${c.id}`, rotulo: c.titulo, grupo: "Cards", palavras: ROTULO_STATUS[c.status], executar: () => setAberto({ id: c.id }) });
+    }
+    return lista;
+    // mudarModo muda a cada desenho, mas só lê `modo` e as props de controle: a lista refaz quando elas mudam.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modo, podeCriar, visiveis.map((a) => a.id).join(","), cardsCarregados]);
+  useRegistrarComandos("quadro", comandos);
+
   if (falhaAreas) return <Alert variante="perigo">{mensagemDeErro(falhaAreas)}</Alert>;
   if (areas === null) {
     return (
-      <p aria-busy="true" className="m-0 text-texto-fraco">
-        Carregando…
-      </p>
+      <Carregando>
+        <div className="mb-3 flex gap-3">
+          <Esqueleto className="h-9 w-44" />
+          <Esqueleto className="h-9 w-64" />
+          <Esqueleto className="h-9 w-24" />
+        </div>
+        <div className="grid grid-cols-[repeat(6,minmax(12.5rem,1fr))] gap-2 overflow-hidden rounded-painel bg-canvas p-2">
+          {Array.from({ length: 6 }, (_, i) => (
+            <div key={i} className="flex flex-col gap-2 rounded-painel border border-borda bg-trilho p-2">
+              <Esqueleto className="h-4 w-1/2" />
+              <Esqueleto className="h-20 w-full" />
+              <Esqueleto className="h-16 w-full" />
+            </div>
+          ))}
+        </div>
+      </Carregando>
     );
   }
   if (visiveis.length === 0) {
@@ -290,34 +383,41 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
 
       {/* Barra única: área, busca, filtros, visão e ação principal na mesma faixa (quebra em telas estreitas). */}
       <div role="search" aria-label="Quadro e filtros" className="mb-3 flex flex-wrap items-end gap-x-3 gap-y-2">
-        <div className="mr-2 min-w-0">
-          <p className="etiqueta m-0 mb-1 text-texto-fraco">Mesa · área</p>
+        {menuControla && (
+          <h1 id="t-quadro" className="sr-only">
+            Flow30: {area?.nome}
+          </h1>
+        )}
+        <div className={cn("mr-2 min-w-0", menuControla && "lg:hidden")}>
+          <p className="etiqueta m-0 mb-1 text-texto-fraco">Flow30 · área</p>
           {/* Mesma altura (h-9) e corpo de texto dos outros controles da barra; o peso semibold marca a área. */}
           {umaArea ? (
-            <h1 id="t-quadro" className="m-0 flex h-9 items-center text-base font-semibold">
-              {area?.nome}
-            </h1>
+            menuControla ? (
+              <p className="m-0 flex h-9 items-center text-base font-semibold">{area?.nome}</p>
+            ) : (
+              <h1 id="t-quadro" className="m-0 flex h-9 items-center text-base font-semibold">
+                {area?.nome}
+              </h1>
+            )
           ) : (
             // Com mais de uma área, o seletor É o título: sem repetir o nome da área duas vezes.
             <>
-              <h1 id="t-quadro" className="sr-only">
-                Mesa: {area?.nome}
-              </h1>
+              {!menuControla && (
+                <h1 id="t-quadro" className="sr-only">
+                  Flow30: {area?.nome}
+                </h1>
+              )}
               <Label htmlFor="area" className="sr-only">
                 Área
               </Label>
-              <Select
+              <Combobox
                 id="area"
-                value={areaId}
-                onChange={(e) => trocarArea(e.target.value)}
-                className="h-9 w-auto min-w-44 text-sm font-semibold"
-              >
-                {visiveis.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.nome}
-                  </option>
-                ))}
-              </Select>
+                valor={areaId}
+                opcoes={visiveis.map((a) => ({ valor: a.id, rotulo: a.nome }))}
+                aoMudar={trocarArea}
+                buscaPlaceholder="Buscar área…"
+                className="min-w-48 font-semibold"
+              />
             </>
           )}
         </div>
@@ -349,7 +449,9 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
           aoMudar={(f) => setPainel(f)}
           membros={membros}
           etiquetas={etiquetas}
-          aoGerirEtiquetas={area?.gere_etiquetas || area?.gere_etiquetas_gabinete ? () => setGerindo(true) : undefined}
+          aoGerirEtiquetas={
+            !aoMudarGerindo && (area?.gere_etiquetas || area?.gere_etiquetas_gabinete) ? () => setGerindo(true) : undefined
+          }
         />
         {filtrando && (
           <Button variante="fantasma" tamanho="compacto" className="h-9" onClick={limparTudo}>
@@ -363,29 +465,31 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
               {filtrando ? " com estes filtros" : " na área"}
             </p>
           )}
-          <div
-            role="group"
-            aria-label="Visão"
-            className="inline-flex h-9 items-center rounded-campo border border-borda-campo bg-superficie p-0.5"
-          >
-            {MODOS.map(({ valor, rotulo, Icone }) => (
-              <button
-                key={valor}
-                type="button"
-                aria-pressed={modo === valor}
-                onClick={() => setModo(valor)}
-                className={cn(
-                  "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-campo border px-2.5 text-sm font-medium transicao",
-                  modo === valor
-                    ? "border-primaria bg-primaria text-sobre-primaria"
-                    : "border-transparent bg-transparent text-texto-fraco hover:text-texto",
-                )}
-              >
-                <Icone aria-hidden="true" focusable="false" size={14} />
-                {rotulo}
-              </button>
-            ))}
-          </div>
+          {!aoMudarModo && (
+            <div
+              role="group"
+              aria-label="Visão"
+              className="inline-flex h-9 items-center rounded-campo border border-borda-campo bg-superficie p-0.5"
+            >
+              {MODOS.map(({ valor, rotulo, Icone }) => (
+                <button
+                  key={valor}
+                  type="button"
+                  aria-pressed={modo === valor}
+                  onClick={() => mudarModo(valor)}
+                  className={cn(
+                    "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-campo border px-2.5 text-sm font-medium transicao",
+                    modo === valor
+                      ? "border-primaria bg-primaria text-sobre-primaria"
+                      : "border-transparent bg-transparent text-texto-fraco hover:text-texto",
+                  )}
+                >
+                  <Icone aria-hidden="true" focusable="false" size={14} />
+                  {rotulo}
+                </button>
+              ))}
+            </div>
+          )}
           {area?.pode_escrever && (
             <Button variante="primaria" tamanho="compacto" className="h-9" onClick={() => setCriando("backlog")}>
               <Plus aria-hidden="true" focusable="false" size={16} />
@@ -476,6 +580,12 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
                       </li>
                     ))}
                   </ul>
+                  {carregando && itens.length === 0 && (
+                    <div aria-hidden="true" className="flex flex-col gap-2">
+                      <Esqueleto className="h-20 w-full" />
+                      <Esqueleto className="h-14 w-full" />
+                    </div>
+                  )}
                   {!carregando && itens.length === 0 && !falha && (
                     <p className="m-0 py-6 text-center text-xs text-texto-fraco">
                       {aceita ? "Solte aqui" : "Nenhum card"}
@@ -573,6 +683,7 @@ export function Quadro({ cliente, usuarioId }: QuadroProps) {
           aoFechar={() => setCriando(null)}
           aoCriar={(card) => {
             setCriando(null);
+            avisar("Card criado");
             recarregar();
             setAberto({ id: card.id });
           }}

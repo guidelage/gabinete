@@ -61,10 +61,10 @@ export function ItemCard({
       aria-roledescription={arrastavel ? "card arrastável" : undefined}
       className={cn(
         "group block w-full cursor-pointer rounded-painel border border-borda-cartao bg-cartao p-3 text-left text-texto",
-        "shadow-cartao transition-all duration-150 hover:-translate-y-px hover:border-borda-campo hover:shadow-cartao-alta",
-        "motion-reduce:transition-none motion-reduce:hover:translate-y-0",
+        "shadow-cartao transition-[translate,scale,box-shadow,border-color,opacity] duration-120 ease-snappy hover:-translate-y-px hover:border-texto-fraco hover:shadow-cartao-alta",
+        "active:translate-y-0 active:scale-[0.99] motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100",
         arrastavel && "cursor-grab active:cursor-grabbing",
-        arrastando && "opacity-40",
+        arrastando && "scale-[0.97] opacity-50 shadow-none",
       )}
     >
       <span className="mb-2 flex flex-wrap items-center gap-1.5">

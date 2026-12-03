@@ -1,6 +1,7 @@
 import { AlignLeft, CalendarClock, ChevronRight, ListChecks, Lock } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { cn } from "../lib/cn";
@@ -65,7 +66,7 @@ export function MinhaFila({ cliente, usuarioId }: MinhaFilaProps) {
 
   return (
     <section aria-labelledby="t-fila" aria-busy={carregando}>
-      <p className="etiqueta m-0 text-texto-fraco">Mesa</p>
+      <p className="etiqueta m-0 text-texto-fraco">Flow30</p>
       <h1 id="t-fila" className="m-0 mb-4 flex items-baseline gap-3 text-2xl font-bold">
         Minha fila
         {itens !== null && (
@@ -77,6 +78,19 @@ export function MinhaFila({ cliente, usuarioId }: MinhaFilaProps) {
         )}
       </h1>
       {falha && <Alert variante="perigo">{mensagemDeErro(falha)}</Alert>}
+      {itens === null && !falha && (
+        <Carregando className="overflow-hidden rounded-painel border border-borda-cartao bg-cartao">
+          {Array.from({ length: 5 }, (_, i) => (
+            <div key={i} className="flex items-center gap-4 border-b border-borda px-4 py-3 last:border-b-0">
+              <div className="flex-1">
+                <Esqueleto className="mb-2 h-4 w-2/3" />
+                <Esqueleto className="h-3 w-1/3" />
+              </div>
+              <Esqueleto className="h-5 w-16" />
+            </div>
+          ))}
+        </Carregando>
+      )}
       {itens !== null && itens.length === 0 && !falha && <Alert>Nenhum card aberto com você como responsável.</Alert>}
       {itens !== null && itens.length > 0 && (
         <ul className="m-0 list-none overflow-hidden rounded-painel border border-borda-cartao bg-cartao p-0 shadow-cartao">

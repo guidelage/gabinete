@@ -4,6 +4,8 @@ import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import { Avatar } from "../components/ui/avatar";
 import { Button } from "../components/ui/button";
 import { Textarea } from "../components/ui/campos";
+import { Carregando, EsqueletoTexto } from "../components/ui/esqueleto";
+import { useAvisos } from "../components/ui/toast";
 import type { ClienteMesa, Comentario } from "./api";
 import { dataHora, mensagemDeErro } from "./regras";
 
@@ -23,6 +25,7 @@ interface ComentariosCardProps {
  */
 export function ComentariosCard({ cliente, cardId, aoMudar }: ComentariosCardProps) {
   const base = useId();
+  const { avisar } = useAvisos();
   const [lista, setLista] = useState<Comentario[] | null>(null);
   const [texto, setTexto] = useState("");
   const [erro, setErro] = useState<string | null>(null);
@@ -56,6 +59,7 @@ export function ComentariosCard({ cliente, cardId, aoMudar }: ComentariosCardPro
     }
     setLista((atual) => [...(atual ?? []), r.dados]);
     setTexto("");
+    avisar("Comentário publicado");
     aoMudar();
   }
 
@@ -73,9 +77,9 @@ export function ComentariosCard({ cliente, cardId, aoMudar }: ComentariosCardPro
         {lista !== null && lista.length > 0 && <span className="tabular-nums">{lista.length}</span>}
       </h3>
       {lista === null && !erro && (
-        <p className="m-0 mb-2 text-sm text-texto-fraco" aria-busy="true">
-          Carregando…
-        </p>
+        <Carregando className="mb-2">
+          <EsqueletoTexto linhas={2} />
+        </Carregando>
       )}
       {lista !== null && lista.length === 0 && <p className="m-0 mb-2 text-sm text-texto-fraco">Nenhum comentário.</p>}
       {lista !== null && lista.length > 0 && (

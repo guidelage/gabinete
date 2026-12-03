@@ -205,3 +205,36 @@ export function botao(raiz: ParentNode, texto: string): HTMLButtonElement | unde
     (b) => b.textContent?.trim() === texto || b.getAttribute("aria-label") === texto,
   );
 }
+
+/** Abre o Combobox de id `idBotao` e escolhe a opção com este texto (ou todo o texto que contém). */
+export async function escolherNoCombobox(idBotao: string, texto: string): Promise<void> {
+  const gatilho = document.getElementById(idBotao);
+  if (!(gatilho instanceof HTMLButtonElement)) throw new Error(`combobox #${idBotao} não existe`);
+  await clicar(gatilho);
+  const opcao = [...document.querySelectorAll("[role='option']")].find((o) => o.textContent?.trim().includes(texto));
+  if (!opcao) throw new Error(`opção "${texto}" não existe`);
+  await clicar(opcao);
+}
+
+/** O texto que o Combobox de id `idBotao` mostra como escolhido. */
+/** Texto do elemento sem o que é só enfeite (avatar com iniciais, ícones: aria-hidden). */
+function textoVisivel(el: Element | null): string {
+  if (!el) return "";
+  const copia = el.cloneNode(true) as Element;
+  for (const e of copia.querySelectorAll("[aria-hidden='true']")) e.remove();
+  return copia.textContent?.trim() ?? "";
+}
+
+export function valorDoCombobox(idBotao: string): string {
+  return textoVisivel(document.getElementById(idBotao));
+}
+
+/** As opções (texto) do Combobox de id `idBotao`, abrindo e fechando a lista. */
+export async function opcoesDoCombobox(idBotao: string): Promise<string[]> {
+  const gatilho = document.getElementById(idBotao);
+  if (!(gatilho instanceof HTMLButtonElement)) throw new Error(`combobox #${idBotao} não existe`);
+  await clicar(gatilho);
+  const textos = [...document.querySelectorAll("[role='option']")].map((o) => textoVisivel(o));
+  await clicar(gatilho);
+  return textos;
+}

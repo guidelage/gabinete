@@ -75,7 +75,7 @@ describe("arrastar e soltar (HTML5 nativo)", () => {
     const cliente = await quadroCom([c]);
 
     await arrastar(cartao("Mover"), "dragstart");
-    expect(cartao("Mover")?.className).toContain("opacity-40");
+    expect(cartao("Mover")?.className).toContain("opacity-50");
     // Revisão não é transição de "A fazer": a coluna não fica marcada como alvo, e soltar não faz nada.
     expect(coluna("em_revisao")?.className).not.toContain("border-dashed");
     expect(coluna("em_andamento")?.className).toContain("border-dashed");

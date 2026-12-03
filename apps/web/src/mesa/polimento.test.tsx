@@ -18,10 +18,12 @@ import {
   clicar,
   clienteFalso,
   digitar,
+  escolherNoCombobox,
   esperar,
   montar,
   ok,
   pagina,
+  valorDoCombobox,
 } from "./teste-apoio";
 
 let tela: ReturnType<typeof montar>;
@@ -57,11 +59,12 @@ describe("Quadro: cabeçalho, filtros e contagem real", () => {
   it("com várias áreas, o seletor é o título (o nome não aparece duas vezes)", async () => {
     tela = montar();
     await tela.render(<Quadro cliente={clienteFalso({ areas: async () => ok([FISC, ATEND]) })} usuarioId={EU} />);
-    expect(tela.caixa.querySelector<HTMLSelectElement>("#area")?.value).toBe(AREA_ATEND);
+    expect(valorDoCombobox("area")).toBe("Atendimento");
+    expect(document.getElementById("area")?.getAttribute("role")).toBe("combobox");
     const h1 = tela.caixa.querySelector("h1");
     expect(h1?.className).toContain("sr-only"); // título só para leitor de tela
     const visiveis = [...tela.caixa.querySelectorAll("p, h1, h2, span")].filter(
-      (e) => !e.closest(".sr-only") && e.textContent === "Atendimento",
+      (e) => !e.closest(".sr-only, #area") && e.textContent === "Atendimento",
     );
     expect(visiveis).toHaveLength(0);
   });
@@ -110,7 +113,7 @@ describe("Quadro: cabeçalho, filtros e contagem real", () => {
 
     await clicar(botao(tela.caixa, "Filtrar"));
     await clicar(caixaDe("Alta"));
-    await digitar(document.querySelector("select[id$='-resp']"), "meus");
+    await escolherNoCombobox(document.querySelector("button[id$='-resp']")?.id ?? "", "Meus cards");
     const esperado = { ...vazio, busca: "ofício", prioridades: ["alta"], responsavel: "meus" };
     expect(pedidosCards.at(-1)).toEqual(esperado);
     expect(pedidosResumo.at(-1)).toEqual(esperado);
@@ -136,7 +139,7 @@ describe("Quadro: cabeçalho, filtros e contagem real", () => {
     tela = montar();
     await tela.render(<Quadro cliente={cliente} usuarioId={EU} />);
     await clicar(botao(tela.caixa, "Filtrar"));
-    await digitar(document.querySelector("select[id$='-resp']"), "sem_responsavel");
+    await escolherNoCombobox(document.querySelector("button[id$='-resp']")?.id ?? "", "Sem responsável");
     expect(pedidos.at(-1)?.responsavel).toBe("sem_responsavel");
   });
 });
@@ -188,7 +191,7 @@ describe("Detalhe: duas colunas, checklist e motivo", () => {
     const cliente = clienteFalso({ card: async () => ok(card({ status: "a_fazer" })) });
     tela = montar();
     await tela.render(detalhe(cliente, [{ ...ATEND, pode_escrever: false }]));
-    expect(document.querySelector("dialog")?.className).toContain("w-[min(72rem");
+    expect(document.querySelector("dialog")?.className).toContain("w-[min(64rem");
     expect(document.querySelector("dialog aside[aria-label='Status e propriedades']")).not.toBeNull();
     expect(document.querySelector("dialog aside")?.textContent).toContain("Sem responsável");
     expect(document.body.textContent).not.toContain("Ninguém");

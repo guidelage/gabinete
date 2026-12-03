@@ -6,6 +6,10 @@ import { Avatar } from "../components/ui/avatar";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Campo, Select, Textarea, descritoPor } from "../components/ui/campos";
+import { Combobox } from "../components/ui/combobox";
+import { DatePicker } from "../components/ui/date-picker";
+import { Carregando, Esqueleto, EsqueletoTexto } from "../components/ui/esqueleto";
+import { useAvisos } from "../components/ui/toast";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Separator } from "../components/ui/separator";
@@ -101,6 +105,7 @@ type Erro = Falha & { pendente?: Pendente };
  * a exceção só a quem coordena a área, com o motivo obrigatório (o banco confere e audita de novo).
  */
 export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFechar, aoMudar }: DetalheCardProps) {
+  const { avisar } = useAvisos();
   const [card, setCard] = useState<Card | null>(null);
   const [falhaCarga, setFalhaCarga] = useState<Falha | null>(null);
   const [membros, setMembros] = useState<Membro[]>([]);
@@ -203,6 +208,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
     // Só os campos enviados viraram base nova; o resto do que a pessoa digitou continua no formulário.
     aplicarVersaoNova(r.dados, true);
     setAviso("Alterações salvas.");
+    avisar("Alterações salvas");
     aoMudar();
     return true;
   }
@@ -232,6 +238,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
     setMotivoCancelamento("");
     setMotivoExcecao("");
     setAviso(`Status: ${ROTULO_STATUS[r.dados.status]}.`);
+    avisar(`Card movido para ${ROTULO_STATUS[r.dados.status]}`);
     aoMudar();
   }
 
@@ -322,6 +329,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
   return (
     <Dialog
       aberto
+      variante="gaveta"
       tamanho="largo"
       aoFechar={aoFechar}
       sobretitulo={card ? `${area?.nome ?? card.area_codigo} · ${ROTULO_STATUS[card.status]}` : "Card"}
@@ -341,9 +349,12 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
     >
       {falhaCarga && <Alert variante="perigo">{mensagemDeErro(falhaCarga)}</Alert>}
       {!card && !falhaCarga && (
-        <p aria-busy="true" className="m-0 text-texto-fraco">
-          Carregando…
-        </p>
+        <Carregando>
+          <Esqueleto className="mb-4 h-8 w-2/3" />
+          <EsqueletoTexto linhas={4} className="mb-6" />
+          <Esqueleto className="mb-2 h-4 w-1/4" />
+          <Esqueleto className="h-24 w-full" />
+        </Carregando>
       )}
       {card && rascunho && (
         <form id="form-card" onSubmit={aoSalvar} noValidate aria-label="Card">
@@ -546,21 +557,19 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
                 {editavel ? (
                   <>
                     <Campo id="ed-responsavel" rotulo="Responsável">
-                      <Select
+                      <Combobox
                         id="ed-responsavel"
-                        value={rascunho.responsavel_id}
-                        onChange={(e) => setRascunho({ ...rascunho, responsavel_id: e.target.value })}
-                      >
-                        <option value="">Sem responsável</option>
-                        {card.responsavel_id !== null && !membros.some((m) => m.id === card.responsavel_id) && (
-                          <option value={card.responsavel_id}>{nome(card.responsavel_id)}</option>
-                        )}
-                        {membros.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.nome}
-                          </option>
-                        ))}
-                      </Select>
+                        valor={rascunho.responsavel_id}
+                        buscaPlaceholder="Buscar pessoa…"
+                        opcoes={[
+                          { valor: "", rotulo: "Sem responsável", avatar: null },
+                          ...(card.responsavel_id !== null && !membros.some((m) => m.id === card.responsavel_id)
+                            ? [{ valor: card.responsavel_id, rotulo: nome(card.responsavel_id), avatar: nome(card.responsavel_id) }]
+                            : []),
+                          ...membros.map((m) => ({ valor: m.id, rotulo: m.nome, avatar: m.nome })),
+                        ]}
+                        aoMudar={(v) => setRascunho({ ...rascunho, responsavel_id: v })}
+                      />
                     </Campo>
                     <div className="grid grid-cols-2 gap-x-3">
                       <Campo id="ed-prioridade" rotulo="Prioridade">
@@ -590,11 +599,11 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
                       </Campo>
                     </div>
                     <Campo id="ed-prazo" rotulo="Prazo interno">
-                      <Input
+                      <DatePicker
                         id="ed-prazo"
-                        type="date"
-                        value={rascunho.prazo_interno}
-                        onChange={(e) => setRascunho({ ...rascunho, prazo_interno: e.target.value })}
+                        valor={rascunho.prazo_interno}
+                        aoMudar={(v) => setRascunho({ ...rascunho, prazo_interno: v })}
+                        placeholder="Sem prazo"
                       />
                     </Campo>
                     {area?.coordena && (

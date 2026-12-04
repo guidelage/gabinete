@@ -14,7 +14,7 @@ import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Separator } from "../components/ui/separator";
 import { cn } from "../lib/cn";
-import type { Area, Card, ClienteMesa, Falha, ItemChecklist, Membro, Prioridade, Status, Tamanho } from "./api";
+import type { Area, Card, ClienteMesa, Evento, Falha, ItemChecklist, Membro, Prioridade, Status, Tamanho } from "./api";
 import { AnexosCard } from "./AnexosCard";
 import { ChecklistCard } from "./ChecklistCard";
 import { ComentariosCard } from "./ComentariosCard";
@@ -185,6 +185,11 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
     if (id === usuarioId) return "Você";
     return membros.find((m) => m.id === id)?.nome ?? "Pessoa da equipe";
   };
+  /** O nome de quem fez, como a pessoa o mostra hoje (vem no evento); "Você" para a própria pessoa. */
+  const nomeDoEvento = (ev: Evento) => (ev.quem === usuarioId ? "Você" : (ev.quem_nome ?? nome(ev.quem)));
+  /** O responsável do card: o nome vem no próprio card (a pessoa pode já não estar na lista de membros). */
+  const nomeDoResponsavel = (c: Card) =>
+    c.responsavel_id === null ? "Sem responsável" : c.responsavel_id === usuarioId ? "Você" : (c.responsavel_nome ?? nome(c.responsavel_id));
 
   // Segue o movimento que veio do arrastar e soltar, uma vez só, quando o card carrega.
   useEffect(() => {
@@ -453,11 +458,17 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
                       {i < todos.length - 1 && (
                         <span aria-hidden="true" className="absolute top-7 bottom-0 left-3 w-px -translate-x-1/2 bg-borda" />
                       )}
-                      <Avatar nome={ev.quem === null ? null : nomeCompleto(ev.quem)} decorativo className="relative" />
+                      <Avatar
+                        nome={ev.quem === null ? null : (ev.quem_nome ?? nomeCompleto(ev.quem))}
+                        usuarioId={ev.quem}
+                        versao={ev.quem_avatar_versao}
+                        decorativo
+                        className="relative"
+                      />
                       <div className="min-w-0 pt-0.5">
                         <p className="m-0">
                           {ev.de === null ? "Criado em " : `${ROTULO_STATUS[ev.de]} → `}
-                          <strong className="font-semibold">{ROTULO_STATUS[ev.para]}</strong>, {ev.quem === null ? "pelo sistema" : `por ${nome(ev.quem)}`}
+                          <strong className="font-semibold">{ROTULO_STATUS[ev.para]}</strong>, {ev.quem === null ? "pelo sistema" : `por ${nomeDoEvento(ev)}`}
                         </p>
                         <p className="m-0 text-xs text-texto-fraco tabular-nums">{dataHora(ev.quando)}</p>
                         {ev.motivo && <p className="m-0 mt-1 text-texto-fraco">Motivo: {ev.motivo}</p>}
@@ -573,9 +584,17 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
                         opcoes={[
                           { valor: "", rotulo: "Sem responsável", avatar: null },
                           ...(card.responsavel_id !== null && !membros.some((m) => m.id === card.responsavel_id)
-                            ? [{ valor: card.responsavel_id, rotulo: nome(card.responsavel_id), avatar: nome(card.responsavel_id) }]
+                            ? [
+                                {
+                                  valor: card.responsavel_id,
+                                  rotulo: nomeDoResponsavel(card),
+                                  avatar: card.responsavel_nome ?? nome(card.responsavel_id),
+                                  avatarId: card.responsavel_id,
+                                  avatarVersao: card.responsavel_avatar_versao,
+                                },
+                              ]
                             : []),
-                          ...membros.map((m) => ({ valor: m.id, rotulo: m.nome, avatar: m.nome })),
+                          ...membros.map((m) => ({ valor: m.id, rotulo: m.nome, avatar: m.nome, avatarId: m.id, avatarVersao: m.avatar_versao })),
                         ]}
                         aoMudar={(v) => setRascunho({ ...rascunho, responsavel_id: v })}
                       />
@@ -638,7 +657,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
                 ) : (
                   <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
                     <dt className="text-texto-fraco">Responsável</dt>
-                    <dd className="m-0">{nome(card.responsavel_id)}</dd>
+                    <dd className="m-0">{nomeDoResponsavel(card)}</dd>
                     <dt className="text-texto-fraco">Prioridade</dt>
                     <dd className="m-0">
                       <span

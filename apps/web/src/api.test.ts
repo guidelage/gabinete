@@ -12,7 +12,16 @@ function resposta(status: number, corpo?: unknown): typeof fetch {
 
 describe("buscarUsuario", () => {
   it("200 do /me vira estado autenticado com os dados do banco", async () => {
-    const usuario = { id: "u1", nome: "Estagiária Atend.", areas: ["atendimento"], papeis: [] };
+    const usuario = {
+      id: "u1",
+      nome: "Estagiária Atend.",
+      nome_institucional: "Estagiária Atend.",
+      nome_exibicao: null,
+      avatar_versao: null,
+      areas: ["atendimento"],
+      papeis: [],
+      url_conta: null,
+    };
     expect(await buscarUsuario(resposta(200, usuario))).toEqual({ tipo: "autenticado", usuario });
   });
 

@@ -18,8 +18,6 @@ import {
 
 interface ItemCardProps {
   card: CardLista;
-  /** Nome do responsável, se a tela souber (o avatar mostra as iniciais e o nome no title). */
-  nomeResponsavel?: string | undefined;
   mostrarStatus?: boolean;
   aoAbrir: (card: CardLista) => void;
   /** Arrastar e soltar: só quando a pessoa pode mover o card. O teclado usa os botões do detalhe. */
@@ -40,7 +38,6 @@ const ETIQUETAS_NO_CARTAO = 3;
  */
 export function ItemCard({
   card,
-  nomeResponsavel,
   mostrarStatus = false,
   aoAbrir,
   arrastavel = false,
@@ -50,7 +47,8 @@ export function ItemCard({
 }: ItemCardProps) {
   const prazo = estadoDoPrazo(card);
   const checklistCompleto = card.checklist_total > 0 && card.checklist_feitos === card.checklist_total;
-  const nome = card.responsavel_id === null ? null : (nomeResponsavel ?? "Responsável definido");
+  // Nome e foto vêm do próprio card, já resolvidos no banco (core.pessoa): os mesmos em todo lugar.
+  const nome = card.responsavel_id === null ? null : (card.responsavel_nome ?? "Responsável definido");
   return (
     <button
       type="button"
@@ -157,7 +155,7 @@ export function ItemCard({
             </span>
           )}
         </span>
-        <Avatar nome={nome} />
+        <Avatar nome={nome} usuarioId={card.responsavel_id} versao={card.responsavel_avatar_versao} />
       </span>
     </button>
   );

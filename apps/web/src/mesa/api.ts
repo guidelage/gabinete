@@ -23,9 +23,15 @@ export interface Area {
   gere_etiquetas_gabinete: boolean;
 }
 
+/**
+ * `nome` já é o que a pessoa escolheu mostrar (nome de exibição) ou, sem escolha, o institucional: o banco resolve em
+ * `core.pessoa`, igual em todo lugar. `avatar_versao` é a versão da foto (nulo = sem foto, só iniciais); entra na URL
+ * da foto (`urlDoAvatar`), então trocar ou remover a foto nunca reaproveita o cache da anterior.
+ */
 export interface Membro {
   id: string;
   nome: string;
+  avatar_versao: number | null;
   papel_na_area: string | null;
   chefia: boolean;
 }
@@ -101,6 +107,9 @@ export interface Evento {
   de: Status | null;
   para: Status;
   quem: string | null;
+  /** Nome e foto de quem fez, como a pessoa os mostra hoje (nulo: feito pelo sistema). */
+  quem_nome: string | null;
+  quem_avatar_versao: number | null;
   quando: string;
   motivo: string | null;
 }
@@ -112,6 +121,9 @@ export interface CardLista {
   area_id: string;
   area_codigo: string;
   responsavel_id: string | null;
+  /** Nome e foto da pessoa responsável, como ela os mostra hoje (nulos sem responsável). */
+  responsavel_nome: string | null;
+  responsavel_avatar_versao: number | null;
   origem: "iniciativa" | "demanda" | "rotina";
   rotina_descricao: string | null;
   status: Status;
@@ -147,6 +159,7 @@ export interface Comentario {
   tarefa_id: string;
   autor_id: string;
   autor_nome: string;
+  autor_avatar_versao: number | null;
   texto: string;
   criado_em: string;
 }
@@ -216,7 +229,7 @@ export interface Falha {
 }
 export type Resultado<T> = { ok: true; dados: T } | Falha;
 
-type Buscar = typeof fetch;
+export type Buscar = typeof fetch;
 
 // --- formato da resposta ----------------------------------------------------------------------------------------
 const ehObjeto = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
@@ -226,6 +239,9 @@ const ehStatus = (v: unknown): v is Status => typeof v === "string" && (STATUS a
 const ehSituacaoOuNula = (v: unknown): boolean =>
   v === undefined || v === null || (typeof v === "string" && (SITUACOES_SLA as readonly string[]).includes(v));
 const ehNumeroOuNulo = (v: unknown): v is number | null => v === null || typeof v === "number";
+/** Versão da foto: um inteiro positivo, ou nulo quando a pessoa não tem foto. */
+export const ehVersaoDeFotoOuNula = (v: unknown): v is number | null =>
+  v === null || (typeof v === "number" && Number.isInteger(v) && v > 0);
 const ehSituacaoPrazoOuNula = (v: unknown): boolean =>
   v === null || (typeof v === "string" && (SITUACOES_PRAZO as readonly string[]).includes(v));
 
@@ -252,6 +268,7 @@ export function ehComentario(v: unknown): v is Comentario {
     ehTexto(v.tarefa_id) &&
     ehTexto(v.autor_id) &&
     ehTexto(v.autor_nome) &&
+    ehVersaoDeFotoOuNula(v.autor_avatar_versao) &&
     ehTexto(v.texto) &&
     ehTexto(v.criado_em)
   );
@@ -312,7 +329,27 @@ export function ehArea(v: unknown): v is Area {
 }
 
 export function ehMembro(v: unknown): v is Membro {
-  return ehObjeto(v) && ehTexto(v.id) && ehTexto(v.nome) && ehTextoOuNulo(v.papel_na_area) && typeof v.chefia === "boolean";
+  return (
+    ehObjeto(v) &&
+    ehTexto(v.id) &&
+    ehTexto(v.nome) &&
+    ehVersaoDeFotoOuNula(v.avatar_versao) &&
+    ehTextoOuNulo(v.papel_na_area) &&
+    typeof v.chefia === "boolean"
+  );
+}
+
+export function ehEvento(v: unknown): v is Evento {
+  return (
+    ehObjeto(v) &&
+    (v.de === null || ehStatus(v.de)) &&
+    ehStatus(v.para) &&
+    ehTextoOuNulo(v.quem) &&
+    ehTextoOuNulo(v.quem_nome) &&
+    ehVersaoDeFotoOuNula(v.quem_avatar_versao) &&
+    ehTexto(v.quando) &&
+    ehTextoOuNulo(v.motivo)
+  );
 }
 
 export function ehCardLista(v: unknown): v is CardLista {
@@ -322,6 +359,8 @@ export function ehCardLista(v: unknown): v is CardLista {
     ehTexto(v.titulo) &&
     ehTexto(v.area_id) &&
     ehTextoOuNulo(v.responsavel_id) &&
+    ehTextoOuNulo(v.responsavel_nome) &&
+    ehVersaoDeFotoOuNula(v.responsavel_avatar_versao) &&
     ehStatus(v.status) &&
     typeof v.versao === "number" &&
     typeof v.checklist_total === "number" &&
@@ -344,7 +383,7 @@ export function ehCard(v: unknown): v is Card {
     ehObjeto(v) &&
     Array.isArray(v.checklist) &&
     v.checklist.every((i) => ehObjeto(i) && ehTexto(i.texto) && typeof i.feito === "boolean") &&
-    (v.historico === undefined || Array.isArray(v.historico))
+    (v.historico === undefined || (Array.isArray(v.historico) && v.historico.every(ehEvento)))
   );
 }
 
@@ -396,12 +435,13 @@ function codigoDoErro(status: number, corpo: unknown): string {
  * declarou e o nome vai percent-encoded em `X-Nome-Arquivo` (cabeçalho é ASCII). A API só CONFERE o tipo declarado
  * contra o conteúdo; quem decide é o conteúdo.
  */
-function cabecalhos(corpo: unknown, arquivo: File | undefined): Record<string, string> {
+function cabecalhos(corpo: unknown, arquivo: File | undefined, semNome: boolean): Record<string, string> {
   if (arquivo !== undefined) {
     return {
       Accept: "application/json",
       "Content-Type": arquivo.type || "application/octet-stream",
-      "X-Nome-Arquivo": encodeURIComponent(arquivo.name),
+      // A foto de perfil não guarda nome de arquivo: o nome nem sai do navegador.
+      ...(semNome ? {} : { "X-Nome-Arquivo": encodeURIComponent(arquivo.name) }),
     };
   }
   return corpo === undefined
@@ -409,18 +449,23 @@ function cabecalhos(corpo: unknown, arquivo: File | undefined): Record<string, s
     : { Accept: "application/json", "Content-Type": "application/json" };
 }
 
-async function pedir<T>(
+export async function pedir<T>(
   buscar: Buscar,
   caminho: string,
   ehValido: (v: unknown) => v is T,
-  init: { metodo?: "GET" | "POST" | "PATCH" | "DELETE"; corpo?: unknown; arquivo?: File } = {},
+  init: {
+    metodo?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    corpo?: unknown;
+    arquivo?: File;
+    semNomeDoArquivo?: boolean;
+  } = {},
 ): Promise<Resultado<T>> {
   try {
     const r = await buscar(caminho, {
       method: init.metodo ?? "GET",
       credentials: "same-origin",
       cache: "no-store",
-      headers: cabecalhos(init.corpo, init.arquivo),
+      headers: cabecalhos(init.corpo, init.arquivo, init.semNomeDoArquivo ?? false),
       ...(init.arquivo !== undefined
         ? { body: init.arquivo }
         : init.corpo === undefined

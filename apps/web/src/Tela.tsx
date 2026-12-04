@@ -2,6 +2,7 @@ import { LogIn } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { Aviso, Estado } from "./api";
+import { Avatar } from "./components/ui/avatar";
 import { Badge } from "./components/ui/badge";
 import { ButtonLink } from "./components/ui/button";
 import { Card } from "./components/ui/card";
@@ -144,7 +145,15 @@ export function Tela({ estado, aviso = null, acoesEntrada }: Props) {
           sobretitulo="Sessão"
           titulo="Quem sou eu"
         >
-          <p className="m-0 text-xl font-semibold">{usuario.nome}</p>
+          <div className="flex items-center gap-3">
+            <Avatar nome={usuario.nome} tamanho="medio" usuarioId={usuario.id} versao={usuario.avatar_versao} decorativo />
+            <div className="min-w-0">
+              <p className="m-0 text-xl font-semibold">{usuario.nome}</p>
+              {usuario.nome_exibicao !== null && (
+                <p className="m-0 text-sm text-texto-fraco">Nome institucional: {usuario.nome_institucional}</p>
+              )}
+            </div>
+          </div>
           <Separator decorativo />
           <div className="grid gap-4 sm:grid-cols-2">
             <Lista titulo="Áreas" itens={usuario.areas} nomes={NOME_AREA} />

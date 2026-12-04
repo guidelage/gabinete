@@ -154,8 +154,8 @@ describe("colunas e cartões", () => {
           checklist_feitos: 3,
           tem_descricao: true,
           responsavel_id: EU,
+          responsavel_nome: "Ana Maria Souza",
         })}
-        nomeResponsavel="Ana Maria Souza"
         aoAbrir={() => undefined}
       />,
     );

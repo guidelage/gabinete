@@ -86,7 +86,7 @@ export function ComentariosCard({ cliente, cardId, aoMudar }: ComentariosCardPro
         <ol className="m-0 mb-3 flex list-none flex-col gap-3 p-0">
           {lista.map((c) => (
             <li key={c.id} className="flex gap-3">
-              <Avatar nome={c.autor_nome} decorativo />
+              <Avatar nome={c.autor_nome} usuarioId={c.autor_id} versao={c.autor_avatar_versao} decorativo />
               <div className="min-w-0 flex-1">
                 <p className="m-0 text-sm">
                   <strong className="font-semibold">{c.autor_nome}</strong>{" "}

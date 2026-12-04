@@ -19,6 +19,8 @@ import { Alert } from "./components/ui/alert";
 import { mensagemDeErro } from "./mesa/regras";
 import { MinhaFila } from "./mesa/MinhaFila";
 import { Quadro, type Modo } from "./mesa/Quadro";
+import { criarClientePerfil, type Perfil } from "./perfil/api";
+import { PainelPerfil } from "./perfil/PainelPerfil";
 import { useRota, type Rota } from "./rota";
 import { NOME_AREA, NOME_PAPEL, Tela } from "./Tela";
 import { useTema } from "./useTema";
@@ -42,12 +44,19 @@ function Aplicacao() {
   // Trocar tema ou paleta passa pela View Transition (quando o navegador tem); sem ela, a troca é direta.
   const alternarTema = useCallback(() => comTransicao(alternarTemaSemTransicao), [alternarTemaSemTransicao]);
   const [temasAberto, setTemasAberto] = useState(false);
+  const [perfilAberto, setPerfilAberto] = useState(false);
   const [areas, setAreas] = useState<Area[] | null>(null);
   const [falhaAreas, setFalhaAreas] = useState<Falha | null>(null);
   const [areaId, setAreaId] = useState("");
   const [gerindo, setGerindo] = useState(false);
   const rota = useRota();
   const cliente = useMemo(() => criarCliente(), []);
+  const clientePerfil = useMemo(() => criarClientePerfil(), []);
+
+  // O servidor aceitou uma mudança de nome ou foto: a pessoa passa a aparecer assim em todo lugar, já na mesma tela.
+  const aoMudarPerfil = useCallback((p: Perfil) => {
+    setEstado((atual) => (atual.tipo === "autenticado" ? { tipo: "autenticado", usuario: { ...atual.usuario, ...p } } : atual));
+  }, []);
 
   async function aoSair() {
     setSaindo(true);
@@ -144,6 +153,7 @@ function Aplicacao() {
             { id: "ir-tabela", rotulo: "Ir para a Tabela", grupo: "Ir para", palavras: "mesa flow lista", executar: () => { window.location.hash = "#/mesa"; setModo("tabela"); } },
             { id: "ir-fila", rotulo: "Ir para Minha fila", grupo: "Ir para", palavras: "flow tarefas", executar: () => { window.location.hash = "#/fila"; } },
             { id: "ir-eu", rotulo: "Ir para Quem sou eu", grupo: "Ir para", palavras: "conta perfil sessão", executar: () => { window.location.hash = "#/eu"; } },
+            { id: "perfil", rotulo: "Abrir Perfil (foto e nome de exibição)", grupo: "Tela", palavras: "conta foto avatar nome exibição senha passkey", executar: () => setPerfilAberto(true) },
             { id: "temas", rotulo: "Abrir Temas (modo e paleta)", grupo: "Tela", palavras: "paleta cor aparência marinho floresta grafite terracota", executar: () => setTemasAberto(true) },
             { id: "tema", rotulo: efetivo === "escuro" ? "Alternar para o tema claro" : "Alternar para o tema escuro", grupo: "Tela", palavras: "claro escuro tema aparência", executar: alternarTema },
           ]
@@ -159,6 +169,9 @@ function Aplicacao() {
   }
 
   const { usuario } = estado;
+  // Mudou o nome ou a foto de quem está logado: o quadro e a fila pedem os dados de novo, para os cards mostrarem a pessoa
+  // como ela passou a aparecer (só muda quando a pessoa edita o perfil, então perder o filtro nessa hora é aceitável).
+  const chavePerfil = `${usuario.nome}|${usuario.avatar_versao ?? 0}`;
   const conteudo =
     rota === "mesa" ? (
       falhaAreas ? (
@@ -170,6 +183,7 @@ function Aplicacao() {
         </Carregando>
       ) : (
         <Quadro
+          key={chavePerfil}
           cliente={cliente}
           usuarioId={usuario.id}
           modo={modo}
@@ -182,7 +196,7 @@ function Aplicacao() {
         />
       )
     ) : rota === "fila" ? (
-      <MinhaFila cliente={cliente} usuarioId={usuario.id} />
+      <MinhaFila key={chavePerfil} cliente={cliente} usuarioId={usuario.id} />
     ) : (
       <Tela estado={estado} />
     );
@@ -199,16 +213,27 @@ function Aplicacao() {
       acoes={
         <MenuConta
           nome={usuario.nome}
+          usuarioId={usuario.id}
+          avatarVersao={usuario.avatar_versao}
           areas={usuario.areas.map((a) => NOME_AREA[a] ?? a)}
           papeis={usuario.papeis.map((p) => NOME_PAPEL[p] ?? p)}
           aoSair={() => void aoSair()}
           saindo={saindo}
           aoAbrirTemas={() => setTemasAberto(true)}
+          aoAbrirPerfil={() => setPerfilAberto(true)}
         />
       }
     >
       {conteudo}
       <PaletaComandos />
+      {perfilAberto && (
+        <PainelPerfil
+          usuario={usuario}
+          cliente={clientePerfil}
+          aoMudar={aoMudarPerfil}
+          aoFechar={() => setPerfilAberto(false)}
+        />
+      )}
       {temasAberto && (
         <PainelTemas
           escolha={escolha}

@@ -180,7 +180,7 @@ export function NovoCard({ cliente, area, membros, statusInicial = "backlog", ao
               buscaPlaceholder="Buscar pessoa…"
               opcoes={[
                 { valor: "", rotulo: "Sem responsável", avatar: null },
-                ...membros.map((m) => ({ valor: m.id, rotulo: m.nome, avatar: m.nome })),
+                ...membros.map((m) => ({ valor: m.id, rotulo: m.nome, avatar: m.nome, avatarId: m.id, avatarVersao: m.avatar_versao })),
               ]}
               aoMudar={setResponsavel}
             />

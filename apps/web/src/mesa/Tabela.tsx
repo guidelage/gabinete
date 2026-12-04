@@ -30,7 +30,6 @@ interface TabelaProps {
   cliente: ClienteMesa;
   areaId: string;
   filtros: FiltrosQuadro;
-  nomeDe: (id: string | null) => string | undefined;
   aoAbrir: (id: string) => void;
   /** Muda quando algo foi salvo (detalhe, novo card): a tabela pede a primeira página de novo. */
   recarga: number;
@@ -42,7 +41,7 @@ interface TabelaProps {
  * Encerrados ficam fora até a pessoa marcar "Mostrar encerrados". A linha inteira abre o detalhe; para o teclado, o
  * título é um botão. Em tela estreita só o contêiner da tabela rola na horizontal, nunca a página.
  */
-export function Tabela({ cliente, areaId, filtros, nomeDe, aoAbrir, recarga }: TabelaProps) {
+export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaProps) {
   const id = useId();
   const [itens, setItens] = useState<CardLista[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -161,7 +160,7 @@ export function Tabela({ cliente, areaId, filtros, nomeDe, aoAbrir, recarga }: T
           </thead>
           <tbody>
             {itens.map((c) => {
-              const nome = c.responsavel_id === null ? null : (nomeDe(c.responsavel_id) ?? "Responsável definido");
+              const nome = c.responsavel_id === null ? null : (c.responsavel_nome ?? "Responsável definido");
               const sobra = c.etiquetas.length - ETIQUETAS_VISIVEIS;
               return (
                 <tr
@@ -191,7 +190,12 @@ export function Tabela({ cliente, areaId, filtros, nomeDe, aoAbrir, recarga }: T
                   </td>
                   <td className="px-3 py-2">
                     <span className="flex items-center gap-1.5">
-                      <Avatar nome={nome} decorativo={nome !== null} />
+                      <Avatar
+                        nome={nome}
+                        usuarioId={c.responsavel_id}
+                        versao={c.responsavel_avatar_versao}
+                        decorativo={nome !== null}
+                      />
                       <span className={cn("truncate", nome === null && "text-texto-fraco")}>
                         {nome ?? "Sem responsável"}
                       </span>

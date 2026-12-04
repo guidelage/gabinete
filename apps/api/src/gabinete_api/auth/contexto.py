@@ -76,10 +76,12 @@ def registrar_evento_seguranca(
         log.error("auditoria.registro_falhou", exc_info=True, extra={"acao": acao})
 
 
-def _usuario_da_sessao(cfg: Settings, request: Request, conn: psycopg.Connection) -> UUID:
-    """Valida o cookie (core.sessao_validar), renova a atividade e devolve o usuário; sem sessão, 401 auditado."""
+def _usuario_da_sessao(cfg: Settings, request: Request, conn: psycopg.Connection, renovar: bool = True) -> UUID:
+    """Valida o cookie (core.sessao_validar), renova a atividade e devolve o usuário; sem sessão, 401 auditado.
+
+    `renovar=False` só consulta (core.sessao_consultar): a política de tempo é a mesma, mas a atividade NÃO renova."""
     token = request.cookies.get(sessao.COOKIE)
-    usuario = sessao.validar(conn, token)
+    usuario = sessao.validar(conn, token) if renovar else sessao.consultar(conn, token)
     conn.commit()
     if usuario is None:
         motivo = "ausente" if token is None else "malformado" if not sessao.formato_valido(token) else "recusada"
@@ -89,15 +91,27 @@ def _usuario_da_sessao(cfg: Settings, request: Request, conn: psycopg.Connection
     return usuario
 
 
-def contexto_do_usuario(request: Request) -> Iterator[Contexto]:
-    """Dependência do FastAPI: cookie -> core.sessao_validar -> app.usuario_id -> transação de trabalho sob RLS."""
+def _abrir_contexto(request: Request, renovar: bool) -> Iterator[Contexto]:
     cfg: Settings = request.app.state.settings
     with _conectar(cfg) as conn:
-        usuario = _usuario_da_sessao(cfg, request, conn)
+        usuario = _usuario_da_sessao(cfg, request, conn, renovar)
         with conn.transaction():
             conn.execute("SELECT set_config('app.usuario_id', %s, true)", (str(usuario),))
             _gravar_request_id(conn, request)
             yield Contexto(conn=conn, usuario_id=usuario)
+
+
+def contexto_do_usuario(request: Request) -> Iterator[Contexto]:
+    """Dependência do FastAPI: cookie -> core.sessao_validar -> app.usuario_id -> transação de trabalho sob RLS."""
+    yield from _abrir_contexto(request, renovar=True)
+
+
+def contexto_sem_renovar(request: Request) -> Iterator[Contexto]:
+    """Igual a `contexto_do_usuario`, mas a sessão só é CONSULTADA (core.sessao_consultar), nunca renovada. Só para a
+    rota que a tela chama sozinha, em intervalo (contagem do sininho): uma chamada automática não é atividade da pessoa
+    e não pode adiar o fim da sessão por inatividade (STRIDE S7). Fica aqui porque este é o único arquivo que grava o
+    usuário da transação (regra do Semgrep `gabinete-usuario-id-so-no-contexto`)."""
+    yield from _abrir_contexto(request, renovar=False)
 
 
 @dataclass(frozen=True)

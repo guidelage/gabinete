@@ -1,5 +1,6 @@
 """BFF do gabinete: saúde, prontidão, cabeçalhos de segurança, guarda de CSRF, login e logout OIDC (/auth/*), /me
-(sessão sob RLS), o perfil (nome de exibição e foto, /perfil e /pessoas) e a tela (apps/web) servida na mesma origem."""
+(sessão sob RLS), o perfil (nome de exibição e foto, /perfil e /pessoas), as notificações, o Seguir card e as @menções
+(/mesa/notificacoes, /mesa/cards/{id}/seguir e /mesa/cards/{id}/mencionaveis) e a tela (apps/web) na mesma origem."""
 
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ from gabinete_api.logs import MiddlewareDeRequisicao
 from gabinete_api.mesa import anexos as mesa_anexos
 from gabinete_api.mesa import colaboracao as mesa_colaboracao
 from gabinete_api.mesa import etiquetas as mesa_etiquetas
+from gabinete_api.mesa import notificacoes as mesa_notificacoes
 from gabinete_api.mesa import rotas as mesa_rotas
 from gabinete_api.mesa.anexos import ServicoDeAnexos
 from gabinete_api.seguranca.chaves import ProvedorLocal
@@ -171,6 +173,7 @@ def criar_app(
     app.include_router(mesa_colaboracao.router)
     app.include_router(mesa_etiquetas.router)
     app.include_router(mesa_anexos.router)
+    app.include_router(mesa_notificacoes.router)
     app.include_router(perfil_rotas.router)
 
     if cfg.oidc_habilitado:

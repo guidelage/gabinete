@@ -116,6 +116,8 @@ _POR_RESTRICAO = {
     "anexo_dimensoes_coerentes": "imagem_invalida",
     "anexo_teto_por_card": "limite_de_anexos",
     "anexo_teto_por_pessoa": "limite_de_envios",
+    "comentario_mencionados_teto": "mencionados_demais",
+    "observador_teto_por_card": "limite_de_observadores",
 }
 # Unicidade violada: 409 com código fixo.
 _POR_UNICIDADE = {

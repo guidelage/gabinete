@@ -62,6 +62,17 @@ def validar(conn: psycopg.Connection, token: str | None) -> UUID | None:
     return None if linha is None or linha[0] is None else UUID(str(linha[0]))
 
 
+def consultar(conn: psycopg.Connection, token: str | None) -> UUID | None:
+    """Como `validar`, mas SEM renovar a atividade (`core.sessao_consultar`, migration 0018). Só para a rota que a tela
+    chama sozinha, de minuto em minuto (a contagem do sininho): com `validar`, esse polling manteria a sessão viva
+    até as 12 h e anularia a inatividade de 30 min (STRIDE S7). Qualquer ação da pessoa passa por `validar` e renova."""
+    h = _hash_se_valido(token)
+    if h is None:
+        return None
+    linha = conn.execute("SELECT core.sessao_consultar(%s)", (h,)).fetchone()
+    return None if linha is None or linha[0] is None else UUID(str(linha[0]))
+
+
 def revogar(conn: psycopg.Connection, token: str | None) -> bool:
     """Logout: a sessão deixa de valer no servidor."""
     h = _hash_se_valido(token)

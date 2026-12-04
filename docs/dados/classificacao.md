@@ -1,6 +1,6 @@
 # Classificação de dados (4 níveis)
 
-Data: 28/11/2026; atualizada em 04/12/2026 com o perfil (`core.perfil`, ADR 0007) e com as notificações, os observadores e as @menções (`mesa.notificacao`, `mesa.observador`, `mesa.comentario.mencionados`, ADR 0008). Base: `db/migrations/sql/0001_base.sql` na `main` (`621699b`). Requisito: ASVS 5.0.0 14.1.1 e 14.1.2
+Data: 28/11/2026; atualizada em 04/12/2026 com o perfil (`core.perfil`, ADR 0007) e com as notificações, os observadores e as @menções (`mesa.notificacao`, `mesa.observador`, `mesa.comentario.mencionados`, ADR 0008) e com o worker, o livro de alertas de SLA e a fila de jobs (`mesa.sla_alerta`, schema `procrastinate`, ADR 0009). Base: `db/migrations/sql/0001_base.sql` na `main` (`621699b`). Requisito: ASVS 5.0.0 14.1.1 e 14.1.2
 (classificar os dados e dizer como cada nível é protegido).
 
 Esta página descreve o que **existe hoje** no banco e no repositório. Quando uma tabela, coluna ou arquivo com dado
@@ -33,15 +33,19 @@ pode trazer dado pessoal sensível, como saúde ou opinião política: o tratame
 ## Mapa do banco `gabinete`
 
 Os esquemas reais são `app`, `core`, `gip`, `mesa`, `atendimento`, `auditoria` e `mobilizacao` (`0001_base.sql`,
-linhas 41–47). "gabinete" é o nome do **banco**, não de um esquema. O `acervo` é **outro banco** (abaixo).
+linhas 41–47) e, desde a `0019`, o `procrastinate` (a fila de jobs do worker, abaixo). "gabinete" é o nome do **banco**, não de um esquema. O `acervo` é **outro banco** (abaixo).
 
 "RLS" na tabela: **FORCE** = RLS ligada e forçada também para o dono das tabelas; **ligada** = RLS ligada (o dono
 passa, mas o dono nunca é papel de login da aplicação); **sem** = sem RLS de propósito, e o teste
 `test_todas_as_tabelas_tem_rls_exceto_a_lista_esperada` trava a lista.
 
-Atenção: o `app_worker` tem política `USING (true)` em quase todas as tabelas com RLS, inclusive `atendimento.contato`
-(onde, desde o PR #28, ele só lê texto cifrado e não tem a chave para abri-lo; ADR 0005).
-As regras de "quem lê" abaixo valem para o `app_api`, isto é, para as pessoas. O worker é um serviço interno que passa
+Atenção: o `app_worker` tem política `USING (true)` nas tabelas de `atendimento`, `gip` e `core` com RLS, inclusive
+`atendimento.contato` (onde, desde o PR #28, ele só lê texto cifrado e não tem a chave para abri-lo; ADR 0005). **Em `mesa`
+ele está fechado desde a `0019`** (sem card, comentário, compartilhamento nem histórico; [ADR 0009](../adr/0009-worker-alertas-de-sla-e-retencao.md)).
+O processo `worker` que existe hoje é outro papel, o `app_notificador`, que **não lê tabela nenhuma da aplicação**: só
+executa duas funções e mexe na fila. A matriz de privilégios de todos os papéis é conferida em teste
+(`db/tests/matriz_privilegios.json`).
+As regras de "quem lê" abaixo valem para o `app_api`, isto é, para as pessoas. O `app_worker` (S5) é um serviço interno que passa
 por elas (risco registrado no [modelo de ameaças](../seguranca/ameacas-stride.md)).
 
 ### `app`: sem dado
@@ -92,9 +96,10 @@ As views (`v_bandeiras_por_ciclo`, `v_autoavaliacao_blocos`, `v_esforco_bandeira
 | `etiqueta` | Interno | Catálogo de etiquetas da área (`area_id`) ou do gabinete (`area_id` nulo), com nome curto e cor. O nome é visto por todos | ligada (`0015`). Leem todos os usuários; cria e desativa a coordenação da área ou, no gabinete, a chefia; só a coluna `ativa` muda; sem `DELETE`. Nome de 1 a 40 caracteres, NFC, único sem diferença de maiúscula por área (e no gabinete). Auditoria só com ids e cor |
 | `tarefa_etiqueta` | Interno | Que etiqueta está em qual card | ligada (`0015`). Lê quem vê o card; aplica e remove quem escreve na área. Só etiqueta ativa da mesma área ou do gabinete, até 10 por card. Auditoria só com ids |
 | `anexo` | Interno; **o arquivo pode ser sensível** (ofício, documento de cidadão) | Só **metadados**: nome (1 a 120 caracteres, sem `/`, `\`, controle nem bidi), tipo, tamanho, dimensões, SHA-256 do original, chave opaca do objeto e a DEK embrulhada. O arquivo mora no storage, cifrado (ADR 0006). O nome é livre: pode carregar dado de cidadão por descuido | ligada (`0016`). Lê quem vê o card (herda a regra do card restrito); envia e remove quem escreve na área; sem `UPDATE`; o `app_worker` não tem acesso. Tipo da lista fechada (PNG, JPEG, WebP e PDF), 1 byte a 10 MiB, 20 por card e 60 por pessoa por hora, conferidos no banco. Auditoria `tarefa.anexo_incluir` e `tarefa.anexo_remover` só com ids, tipo e tamanho, nunca o nome; `tarefa.anexo_baixar` só para o original de card restrito |
-| `comentario.mencionados` (coluna) | Interno; **herda o nível do card** | Os ids que o autor marcou com `@`, depois da limpeza do gatilho (sem duplicado, sem o autor, sem inativo e **sem quem não vê o card**; no máximo 10). Revela quem foi avisado, então **nunca volta pela API** | `REVOKE SELECT` da tabela e `GRANT` por coluna (`0018`): o `app_api` e o `app_worker` leem `id, tarefa_id, autor_id, texto, criado_em`, e **não** essa coluna. Só gatilhos do banco a leem. Auditoria só com a contagem (`n_mencionados`) |
+| `comentario.mencionados` (coluna) | Interno; **herda o nível do card** | Os ids que o autor marcou com `@`, depois da limpeza do gatilho (sem duplicado, sem o autor, sem inativo e **sem quem não vê o card**; no máximo 10). Revela quem foi avisado, então **nunca volta pela API** | `REVOKE SELECT` da tabela e `GRANT` por coluna (`0018`): o `app_api` lê `id, tarefa_id, autor_id, texto, criado_em`, e **não** essa coluna (o `app_worker` perdeu todo acesso ao comentário na `0019`). Só gatilhos do banco a leem. Auditoria só com a contagem (`n_mencionados`) |
 | `observador` | Interno; **herda o nível do card** | Quem acompanha cada card: `tarefa_id`, `usuario_id`, `seguindo` (`false` = silenciado), `origem` (`manual`, `criador`, `responsavel`, `comentario`, `mencao`) e carimbos. **Só ids**, sem texto | ligada (`0018`). Cada pessoa lê e altera **só a própria linha** e só de card que vê; o `app_api` insere `(tarefa_id, usuario_id, seguindo)` e atualiza `seguindo`, nunca a origem; **sem `DELETE`**. Até 200 por card. Auditoria só com ids, e só quando a pessoa muda o estado |
-| `notificacao` | Interno; **herda o nível do card** | Um **ponteiro**: `usuario_id`, `tipo` (`atribuicao`, `mencao`, `comentario`, `status`), `tarefa_id`, `autor_id`, `comentario_id`, `contagem` e carimbos. **Nunca** guarda título, texto, status nem área: isso vem de join ao vivo | ligada (`0018`). Cada pessoa lê as **próprias** e **só enquanto vê o card agora**; altera só `lida_em`, de `NULL` para agora; **sem `INSERT` e sem `DELETE`** para a aplicação (só `mesa.notificar()` grava e a poda apaga). Lida há mais de 30 dias ou qualquer uma com mais de 90 saem; no máximo 200 por pessoa. Não é auditada (STRIDE R4) |
+| `notificacao` | Interno; **herda o nível do card** | Um **ponteiro**: `usuario_id`, `tipo` (`atribuicao`, `mencao`, `comentario`, `status` e, desde a `0019`, `sla_atencao` e `sla_estourado`), `tarefa_id`, `autor_id`, `comentario_id`, `contagem`, `relogio` (`primeira_acao` ou `conclusao`, só nos de SLA), `sla_alerta_id` e carimbos. O alerta de SLA nunca tem autor nem comentário (`CHECK`). **Nunca** guarda título, texto, status nem área: isso vem de join ao vivo | ligada (`0018`). Cada pessoa lê as **próprias** e **só enquanto vê o card agora**; altera só `lida_em`, de `NULL` para agora; **sem `INSERT` e sem `DELETE`** para a aplicação (só `mesa.notificar()` e `mesa.notificar_sla()` gravam; a poda e o job de retenção apagam). Lida há mais de 30 dias ou qualquer uma com mais de 90 saem; no máximo 200 por pessoa. O alerta de SLA **não lido** some quando o card encerra, quando a primeira ação acontece e quando o vencimento muda; o de estourado substitui o de atenção não lido. Não é auditada (STRIDE R4) |
+| `sla_alerta` | Interno; **herda o nível do card** | O **livro** dos alertas de SLA já gerados: `tarefa_id`, `relogio`, `nivel` (`atencao` ou `estourado`), `vence_em` (o vencimento que valia) e `gerado_em`. **Só ids, datas e enums**, sem texto. `UNIQUE (tarefa_id, relogio, nivel, vence_em)`: é o que impede o alerta duplicado | ligada, **sem política e sem `GRANT` para papel nenhum** (`0019`): só as funções `SECURITY DEFINER` (dono das tabelas) leem e gravam. Some 180 dias depois do card encerrado (prazo **técnico**, não jurídico; as notificações que apontam para ele saem junto). A rodada que gera alertas grava um evento agregado `sla.alerta_gerar` (só a contagem) |
 | `evento_tarefa` | Interno | Histórico de status (base do SLA) | ligada. Gravado só pelo gatilho; só quem vê o card; imutável |
 | `compartilhamento` | Interno | Que área vê qual card | ligada. Não mostra card restrito para quem não pode vê-lo; só card interno pode ser compartilhado |
 | `politica_sla` | Interno | Valores internos de SLA, não prazos legais | ligada. Escreve só a chefia |
@@ -103,6 +108,12 @@ As views (`v_bandeiras_por_ciclo`, `v_autoavaliacao_blocos`, `v_esforco_bandeira
 A coluna `mesa.tarefa.confidencialidade` (`interno` ou `restrito`) decide quem lê e quem escreve desde a migration
 `0005`. A regra de card restrito foi decidida em 29/11/2026, porque o plano listava o campo sem dizer quem o vê. Ela é
 testada pela matriz de autorização (`db/tests/test_matriz_autorizacao.py`).
+
+### `procrastinate`: Interno (fila de jobs do worker)
+
+| Tabela | Nível | Observação | RLS e acesso |
+| --- | --- | --- | --- |
+| `procrastinate_jobs`, `procrastinate_events`, `procrastinate_periodic_defers`, `procrastinate_workers` | Interno | A fila do Procrastinate 3.12.0 (ADR 0009). **Só ids e carimbos**: o `args` de cada job leva no máximo um número de agendamento, nunca texto, título nem dado de cidadão; o erro de um job não é guardado, só o estado | **sem RLS, de propósito** (exceção à regra, travada em `test_todas_as_tabelas_tem_rls_exceto_a_lista_esperada`): o SQL do pacote assume acesso irrestrito, então o controle é o `GRANT`. **Só o `app_notificador` (e o dono) acessa**; nenhum outro papel tem `USAGE` no schema. Job terminado some em 7 dias |
 
 ### `atendimento`: Restrito
 
@@ -162,9 +173,9 @@ para os papéis da aplicação. O CI não cria esse banco.
 - **Perfil** (`core.perfil`, ADR 0007): retenção da foto e do nome de exibição de quem sai do gabinete (hoje a foto só sai
   do storage quando a própria pessoa a troca ou remove); remoção da foto por terceiros; o conteúdo da imagem não é
   moderado. Fora disso, nome e foto são visíveis a toda a equipe autenticada, inclusive os de quem foi desativado.
-- **Notificações e observadores** (ADR 0008): o job de retenção por tempo e o alerta de SLA ficam para a #36 (hoje a poda
-  é oportunista, quando alguém é notificado). A linha de uma notificação de card que a pessoa deixou de ver continua no
-  banco (só ids) até a poda, mas não aparece na lista nem na contagem. Observador nunca é apagado: quem deixa de seguir
+- **Notificações e observadores** (ADR 0008 e 0009): o job de retenção por tempo e o alerta de SLA **entraram no PR #36**
+  (a poda oportunista continua como segunda barreira). A linha de uma notificação de card que a pessoa deixou de ver
+  continua no banco (só ids) até a retenção, mas não aparece na lista nem na contagem. Observador nunca é apagado: quem deixa de seguir
   fica como `seguindo = false`, e a linha acompanha o card.
 - **Texto livre** (`mesa.comentario`, `tarefa.descricao`, motivo em `ver_contato`): orientar na interface a não colar
   dado de cidadão. A auditoria barra e-mail e telefone (migration `0003`), mas nome e endereço não são detectáveis por

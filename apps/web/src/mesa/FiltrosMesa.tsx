@@ -122,7 +122,7 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
                 { valor: "", rotulo: "Todos" },
                 { valor: "meus", rotulo: "Meus cards" },
                 { valor: "sem_responsavel", rotulo: "Sem responsável", avatar: null },
-                ...membros.map((m) => ({ valor: m.id, rotulo: m.nome, avatar: m.nome })),
+                ...membros.map((m) => ({ valor: m.id, rotulo: m.nome, avatar: m.nome, avatarId: m.id, avatarVersao: m.avatar_versao })),
               ]}
               aoMudar={(v) => aoMudar({ ...filtros, responsavel: v || null })}
             />

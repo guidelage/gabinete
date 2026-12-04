@@ -1,6 +1,6 @@
 # Classificação de dados (4 níveis)
 
-Data: 28/11/2026. Base: `db/migrations/sql/0001_base.sql` na `main` (`621699b`). Requisito: ASVS 5.0.0 14.1.1 e 14.1.2
+Data: 28/11/2026; atualizada em 04/12/2026 com o perfil (`core.perfil`, ADR 0007). Base: `db/migrations/sql/0001_base.sql` na `main` (`621699b`). Requisito: ASVS 5.0.0 14.1.1 e 14.1.2
 (classificar os dados e dizer como cada nível é protegido).
 
 Esta página descreve o que **existe hoje** no banco e no repositório. Quando uma tabela, coluna ou arquivo com dado
@@ -59,6 +59,8 @@ Só funções auxiliares das políticas de RLS (`usuario_atual`, `minhas_areas`,
 | `papel_global` | Interno | Quem é deputado, chefia, auditor ou admin | ligada. Mesma regra e mesma auditoria |
 | `sessao` | Interno | Hash SHA-256 do token (o token em si é **Segredo** e vive só no cookie), dono, horários de atividade e revogação | **FORCE**. Nenhum papel de aplicação acessa a tabela; o `app_api` só usa as funções `core.sessao_*` (migration `0004`) |
 | `login_pendente` | **Segredo** enquanto dura (10 min) | Hash do `state`, `nonce` e `code_verifier` do PKCE de um login em andamento. Nada da pessoa | **FORCE**. Nenhum papel de aplicação acessa a tabela; o `app_api` só usa `core.login_iniciar()` e `core.login_consumir()`, que apaga a linha ao ler (migration `0006`) |
+| `perfil` | Interno, **com dado pessoal da equipe** | Nome de exibição (como a pessoa quer ser vista), a forma canônica dele (só para comparar), a chave opaca e o SHA-256 da foto e a versão da foto (`0017`, ADR 0007). Nome e foto aparecem para a equipe inteira, por desenho | ligada. Todo usuário autenticado **lê** as linhas; cada pessoa insere e atualiza **só a própria**; ninguém apaga; `app_worker`, `app_intake` e `app_auditor` sem acesso. A auditoria leva só ids e a versão da foto, nunca o nome nem a foto |
+| `pessoa` (view) | Interno, **com dado pessoal da equipe** | `coalesce(nome de exibição, nome institucional)`, o nome institucional, o de exibição e a versão da foto. **Não** traz e-mail | `security_invoker`: a RLS de `usuario` e de `perfil` vale para quem consulta. É de onde a API lê nome e foto em todo lugar |
 | `area` | Interno | As 8 áreas (referência) | sem. Só leitura para a aplicação |
 | `calendario` | Interno (conteúdo público) | Feriados e pontos facultativos, sempre com a norma e o link (`0011`) | sem. Só leitura para a aplicação; toda mudança é auditada e recalcula o SLA dos cards abertos |
 | `calendario_ano` | Interno (conteúdo público) | Anos com o calendário carregado e as fontes | sem. Só leitura para a aplicação |
@@ -138,6 +140,7 @@ para os papéis da aplicação. O CI não cria esse banco.
 | Segredo do cliente e senhas em `infra/dex/config.dev.yaml` | Públicos de propósito, só para dev | Dex preso em `127.0.0.1`; não é o IdP de staging nem de produção |
 | `db/seeds/0001_sintetico.sql` | Interno (fictício) | Domínio `@exemplo.invalid`; o script recusa rodar fora de `GABINETE_ENVIRONMENT=dev` |
 | Storage de anexos (container `anexos` da conta `gabinete` no Azurite em dev; Azure Blob na S4), objetos `anexos/<uuid>` e `anexos/<uuid>.mini` | **Interno, tratado como Restrito** (o conteúdo pode ser documento de cidadão) | Objeto **cifrado** (AES-256-GCM com DEK por anexo, DEK embrulhada em RSA-OAEP-256; ADR 0006), com nome opaco; container privado, sem SAS e sem acesso público; só a API lê, depois da RLS, e entrega só depois de fechar a tag e o SHA-256. Imagem sai sem EXIF, GPS e ICC; PDF mantém seus metadados. Sem WORM nem imutabilidade (remover precisa valer); retenção e *soft delete* ficam com o jurídico (S4) |
+| Storage de fotos de perfil (o mesmo container, objetos `avatares/<uuid>`) | **Interno** (a foto aparece para toda a equipe autenticada) | WebP 256 x 256 gerado pela API, sem metadados, **sem cifra de envelope** (por desenho: não protegeria nada que já não esteja à vista; ADR 0007), com nome opaco e SHA-256 no banco, conferido antes de entregar. Container privado; só a API lê, e só para quem tem sessão. Quem tem a credencial do storage **lê** as fotos; trocar o objeto é detectado pelo hash |
 | Chave do Azurite (`GABINETE_STORAGE_CHAVE` em `infra/.env`) | Segredo (só desta máquina) | Chave de emulador, gerada por `gerar_chaves_dev.py`, no `.gitignore`; em staging e produção não existe chave compartilhada (identidade gerenciada) |
 | Assinaturas do ClamAV (volume do compose) | Público | Banco de assinaturas baixado do espelho oficial; o container não recebe arquivo do gabinete em disco (o `clamd` lê pelo socket) |
 | Preferência de tema no navegador (`localStorage`, chave `gabinete.tema`) | Público | Só `claro`, `escuro` ou `sistema`; nenhum dado de pessoa. É o único armazenamento do `apps/web` (regra do Semgrep `gabinete-storage-so-tema`); o logout apaga (`Clear-Site-Data`) |
@@ -153,6 +156,9 @@ para os papéis da aplicação. O CI não cria esse banco.
 - **Anexos** (`mesa.anexo`, ADR 0006): retenção do container, *soft delete* e prazo de guarda do arquivo removido;
   quem restaura o banco sem o storage (ou o contrário) deixa anexos sem objeto. Documento de cidadão só em card
   Restrito: a tela orienta, mas o conteúdo não é detectável. O **nome do arquivo** é texto livre, como o comentário.
+- **Perfil** (`core.perfil`, ADR 0007): retenção da foto e do nome de exibição de quem sai do gabinete (hoje a foto só sai
+  do storage quando a própria pessoa a troca ou remove); remoção da foto por terceiros; o conteúdo da imagem não é
+  moderado. Fora disso, nome e foto são visíveis a toda a equipe autenticada, inclusive os de quem foi desativado.
 - **Texto livre** (`mesa.comentario`, `tarefa.descricao`, motivo em `ver_contato`): orientar na interface a não colar
   dado de cidadão. A auditoria barra e-mail e telefone (migration `0003`), mas nome e endereço não são detectáveis por
   regex.

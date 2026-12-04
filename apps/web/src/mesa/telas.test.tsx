@@ -207,8 +207,24 @@ describe("Detalhe do card", () => {
       versao: 4,
       status: "em_andamento",
       historico: [
-        { de: null, para: "a_fazer", quem: EU, quando: "2026-11-29T10:00:00+00:00", motivo: null },
-        { de: "a_fazer", para: "em_andamento", quem: ESTAGIARIA, quando: "2026-11-29T11:00:00+00:00", motivo: "começar" },
+        {
+          de: null,
+          para: "a_fazer",
+          quem: EU,
+          quem_nome: "Coordenadora Atend.",
+          quem_avatar_versao: null,
+          quando: "2026-11-29T10:00:00+00:00",
+          motivo: null,
+        },
+        {
+          de: "a_fazer",
+          para: "em_andamento",
+          quem: ESTAGIARIA,
+          quem_nome: "Estagiária Atend.",
+          quem_avatar_versao: null,
+          quando: "2026-11-29T11:00:00+00:00",
+          motivo: "começar",
+        },
       ],
     });
     const cliente = clienteFalso({ card: async () => ok(base), editar: async () => ok({ ...base, titulo: "Novo título", versao: 5 }) });

@@ -28,8 +28,9 @@ router = APIRouter(prefix="/mesa", tags=["mesa"])
 LIMITE_COMENTARIOS = 500
 
 _COMENTARIO = sql.SQL(
-    """SELECT c.id, c.tarefa_id, c.autor_id, u.nome AS autor_nome, c.texto, c.criado_em
-         FROM mesa.comentario c JOIN core.usuario u ON u.id = c.autor_id"""
+    """SELECT c.id, c.tarefa_id, c.autor_id, u.nome AS autor_nome, u.avatar_versao AS autor_avatar_versao, c.texto,
+              c.criado_em
+         FROM mesa.comentario c JOIN core.pessoa u ON u.id = c.autor_id"""
 )
 _LINK = sql.SQL(
     "SELECT l.id, l.tarefa_id, l.titulo, l.url, l.dominio, l.criado_por, l.criado_em FROM mesa.link_tarefa l"

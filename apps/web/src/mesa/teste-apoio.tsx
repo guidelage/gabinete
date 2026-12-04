@@ -69,6 +69,8 @@ export const noCard = ({ id, area_id, nome, cor, ativa }: Etiqueta): EtiquetaCar
 let n = 0;
 export function card(parcial: Partial<Card> = {}): Card {
   n += 1;
+  // Nome e foto do responsável vêm do próprio card (resolvidos no banco): por padrão, os do membro de teste com esse id.
+  const dono = MEMBROS.find((m) => m.id === parcial.responsavel_id);
   return {
     id: `c0000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
     titulo: `Card ${n}`,
@@ -76,6 +78,8 @@ export function card(parcial: Partial<Card> = {}): Card {
     area_id: AREA_ATEND,
     area_codigo: "atendimento",
     responsavel_id: null,
+    responsavel_nome: dono?.nome ?? null,
+    responsavel_avatar_versao: dono?.avatar_versao ?? null,
     origem: "rotina",
     rotina_descricao: "r",
     status: "a_fazer",
@@ -124,9 +128,9 @@ export function anexo(parcial: Partial<Anexo> = {}): Anexo {
 }
 
 export const MEMBROS: Membro[] = [
-  { id: CHEFIA, nome: "Chefia Teste", papel_na_area: null, chefia: true },
-  { id: EU, nome: "Coordenadora Atend.", papel_na_area: "coordenador", chefia: false },
-  { id: ESTAGIARIA, nome: "Estagiária Atend.", papel_na_area: "estagiario", chefia: false },
+  { id: CHEFIA, nome: "Chefia Teste", avatar_versao: null, papel_na_area: null, chefia: true },
+  { id: EU, nome: "Coordenadora Atend.", avatar_versao: null, papel_na_area: "coordenador", chefia: false },
+  { id: ESTAGIARIA, nome: "Estagiária Atend.", avatar_versao: null, papel_na_area: "estagiario", chefia: false },
 ];
 
 export const ok = <T,>(dados: T): Resultado<T> => ({ ok: true, dados });

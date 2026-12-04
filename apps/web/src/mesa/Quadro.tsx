@@ -253,10 +253,6 @@ export function Quadro({
     };
   }, [areaId, cliente]);
 
-  // O avatar mostra as iniciais do nome de verdade (também as da própria pessoa); "Você" só se o nome não veio.
-  const nomeDe = (id: string | null) =>
-    id === null ? undefined : (membros.find((m) => m.id === id)?.nome ?? (id === usuarioId ? "Você" : undefined));
-
   // --- arrastar e soltar -------------------------------------------------------------------------------------------
   const podeMover = (card: CardLista) => Boolean(area?.pode_escrever) && TRANSICOES[card.status].length > 0;
 
@@ -504,7 +500,6 @@ export function Quadro({
           cliente={cliente}
           areaId={areaId}
           filtros={filtros}
-          nomeDe={nomeDe}
           aoAbrir={(id) => setAberto({ id })}
           recarga={recarga}
         />
@@ -569,7 +564,6 @@ export function Quadro({
                       <li key={c.id}>
                         <ItemCard
                           card={c}
-                          nomeResponsavel={nomeDe(c.responsavel_id)}
                           mostrarStatus={col.status.length > 1}
                           aoAbrir={(card) => setAberto({ id: card.id })}
                           arrastavel={podeMover(c)}

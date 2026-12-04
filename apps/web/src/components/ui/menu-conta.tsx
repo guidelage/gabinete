@@ -1,4 +1,4 @@
-import { LogOut, Palette, UserRound } from "lucide-react";
+import { LogOut, Palette, UserPen, UserRound } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { Avatar } from "./avatar";
@@ -6,13 +6,19 @@ import { Badge } from "./badge";
 import { Button } from "./button";
 
 interface MenuContaProps {
+  /** O nome que aparece em todo lugar (o de exibição, ou o institucional). */
   nome: string;
+  /** Para a foto: o id da pessoa e a versão da foto (nulo = sem foto). */
+  usuarioId?: string;
+  avatarVersao?: number | null;
   areas: string[];
   papeis: string[];
   aoSair: () => void;
   saindo: boolean;
   /** Abre o painel Temas (modo e paleta). Sem isso, o item não aparece. */
   aoAbrirTemas?: () => void;
+  /** Abre a gaveta de Perfil (foto, nome de exibição, senha e passkey). Sem isso, o item não aparece. */
+  aoAbrirPerfil?: () => void;
 }
 
 /**
@@ -20,7 +26,17 @@ interface MenuContaProps {
  * aria-controls). O painel é posicionado por classes, relativo ao botão, sem style= inline. Esc ou clique fora fecham
  * e devolvem o foco ao botão. Dentro: nome, áreas, papéis, o link para "Quem sou eu" e o único "Sair" da tela.
  */
-export function MenuConta({ nome, areas, papeis, aoSair, saindo, aoAbrirTemas }: MenuContaProps) {
+export function MenuConta({
+  nome,
+  usuarioId,
+  avatarVersao,
+  areas,
+  papeis,
+  aoSair,
+  saindo,
+  aoAbrirTemas,
+  aoAbrirPerfil,
+}: MenuContaProps) {
   const [aberto, setAberto] = useState(false);
   const id = useId();
   const caixa = useRef<HTMLDivElement>(null);
@@ -58,7 +74,7 @@ export function MenuConta({ nome, areas, papeis, aoSair, saindo, aoAbrirTemas }:
         onClick={() => setAberto((v) => !v)}
         className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full border border-transparent transicao hover:border-borda-campo"
       >
-        <Avatar nome={nome} tamanho="medio" decorativo />
+        <Avatar nome={nome} tamanho="medio" usuarioId={usuarioId} versao={avatarVersao} decorativo />
       </button>
       {aberto && (
         <div
@@ -66,7 +82,7 @@ export function MenuConta({ nome, areas, papeis, aoSair, saindo, aoAbrirTemas }:
           className="surge-popover absolute top-full right-0 z-20 mt-2 w-72 origin-top-right rounded-painel border border-borda-cartao bg-superficie p-4 text-texto shadow-cartao-alta"
         >
           <div className="mb-3 flex items-center gap-3">
-            <Avatar nome={nome} tamanho="medio" decorativo />
+            <Avatar nome={nome} tamanho="medio" usuarioId={usuarioId} versao={avatarVersao} decorativo />
             <p className="m-0 font-semibold leading-tight">{nome}</p>
           </div>
           <p className="etiqueta m-0 mb-1 text-texto-fraco">Áreas</p>
@@ -83,6 +99,19 @@ export function MenuConta({ nome, areas, papeis, aoSair, saindo, aoAbrirTemas }:
                 <UserRound aria-hidden="true" focusable="false" size={14} />
                 Quem sou eu
               </a>
+              {aoAbrirPerfil && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAberto(false);
+                    aoAbrirPerfil();
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-sm text-link underline underline-offset-2"
+                >
+                  <UserPen aria-hidden="true" focusable="false" size={14} />
+                  Perfil
+                </button>
+              )}
               {aoAbrirTemas && (
                 <button
                   type="button"

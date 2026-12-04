@@ -41,7 +41,7 @@ from psycopg.rows import dict_row
 
 from gabinete_api.arquivos import nomes
 from gabinete_api.arquivos.antivirus import Antivirus
-from gabinete_api.arquivos.erros import ArquivoRecusado
+from gabinete_api.arquivos.corpo import ler_corpo
 from gabinete_api.arquivos.servico import EnvioPronto, preparar_envio
 from gabinete_api.arquivos.storage import (
     ObjetoNaoEncontrado,
@@ -60,7 +60,6 @@ log = logging.getLogger("gabinete_api.arquivos")
 
 router = APIRouter(prefix="/mesa", tags=["mesa"])
 
-TEMPO_DO_CORPO_S = 60  # contra o envio gota a gota
 _SELECT_ANEXO = sql.SQL(
     """SELECT a.id, a.tarefa_id, a.nome, a.tipo_mime, a.tamanho_bytes, a.largura, a.altura, a.tem_miniatura,
               a.criado_por, a.criado_em FROM mesa.anexo a"""
@@ -110,22 +109,6 @@ def _pode_enviar(sessao: SessaoDeTrabalho, card_id: UUID) -> None:
         _nao_encontrado()
     if not linha[0]:
         raise InsufficientPrivilege("sem permissão para anexar")
-
-
-async def _ler_corpo(request: Request) -> bytes:
-    declarado = request.headers.get("content-length")
-    if declarado is not None and (not declarado.isdigit() or int(declarado) > LIMITE_BYTES):
-        raise ArquivoRecusado("arquivo_grande_demais", 413)
-    buffer = bytearray()
-    try:
-        async with asyncio.timeout(TEMPO_DO_CORPO_S):
-            async for pedaco in request.stream():
-                buffer += pedaco
-                if len(buffer) > LIMITE_BYTES:
-                    raise ArquivoRecusado("arquivo_grande_demais", 413)
-    except TimeoutError:
-        raise ArquivoRecusado("envio_demorou_demais", 408) from None
-    return bytes(buffer)
 
 
 def _remover_melhor_esforco(storage: ProvedorDeStorage, chaves: list[str], acao: str) -> None:
@@ -188,7 +171,7 @@ async def enviar_anexo(card_id: UUID, request: Request, sessao: Sessao, servico:
     """Corpo BRUTO (o próprio arquivo), sem multipart. `Content-Type` só é conferido contra o conteúdo; o nome vai em
     `X-Nome-Arquivo`, UTF-8 percent-encoded. A guarda de CSRF vale igual: é por método e origem, não por corpo."""
     await run_in_threadpool(_pode_enviar, sessao, card_id)
-    corpo = await _ler_corpo(request)
+    corpo = await ler_corpo(request, LIMITE_BYTES)
     nome = nomes.decodificar_cabecalho(request.headers.get("x-nome-arquivo"))
     async with servico.limitador:
         pronto = await run_in_threadpool(

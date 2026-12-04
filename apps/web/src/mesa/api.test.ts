@@ -26,6 +26,8 @@ const CARD = {
   area_id: "a1",
   area_codigo: "atendimento",
   responsavel_id: null,
+  responsavel_nome: null,
+  responsavel_avatar_versao: null,
   status: "a_fazer",
   versao: 1,
   checklist: [],

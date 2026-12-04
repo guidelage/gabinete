@@ -13,6 +13,8 @@ LIMITE_BYTES = 10 * 1024 * 1024  # 10 MiB, de entrada e de saída (o banco confe
 PIXELS_MAXIMOS = 40_000_000  # 40 megapixels (ASVS V5.2.6: pixel flood)
 LADO_MAXIMO = 4096  # a imagem guardada nunca passa disto no lado maior
 LADO_MINIATURA = 96  # miniatura pequena de propósito: não dá para ler um documento nela
+LIMITE_AVATAR_BYTES = 2 * 1024 * 1024  # foto de perfil: 2 MiB de entrada (ADR 0007); a saída tem poucas dezenas de KiB
+LADO_AVATAR = 256  # a foto guardada é sempre um quadrado de 256 x 256 px, recortado do centro, em WebP
 
 
 @dataclass(frozen=True)

@@ -83,6 +83,9 @@ services:
       GABINETE_OIDC_CLIENT_ID: gabinete-bff
       # Público de propósito, o mesmo de infra/dex/config.dev.yaml. Fora de dev o segredo vem do Key Vault (S4).
       GABINETE_OIDC_CLIENT_SECRET: dev-secret-nao-usar-fora-daqui
+      # Perfil (ADR 0007): endereço da página de conta do IdP (senha e passkey), só https://. Vazio no Dex local, que não
+      # tem página de conta: o botão "Alterar senha ou passkey" não aparece. Em homologação é o endereço do Zitadel Cloud.
+      GABINETE_IDP_URL_CONTA: ${GABINETE_IDP_URL_CONTA:-}
       # Anexos do card (ADR 0006). Sem env_file: só entra no container o que está listado aqui. O storage é o Azurite
       # (a conta "gabinete" é a do AZURITE_ACCOUNTS abaixo); o antivírus é o ClamAV, e a API não depende dele para subir
       # (sem o clamd, o envio falha fechado com 503). As chaves vêm de infra/.env, gerado por

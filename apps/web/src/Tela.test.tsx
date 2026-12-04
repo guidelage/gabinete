@@ -22,16 +22,22 @@ function botao(no: ReactNode): ReactElement<PropsBotao> | null {
   return botao(no.props.acoes) ?? botao(no.props.children);
 }
 
+/** Os campos de perfil que `/me` sempre traz (sem nome de exibição, sem foto e sem página de conta no IdP). */
+const BASE_PERFIL = { nome_exibicao: null, avatar_versao: null, url_conta: null };
+
 const CHEFIA: Estado = {
   tipo: "autenticado",
-  usuario: { id: "u2", nome: "Chefia Teste", areas: ["chefia"], papeis: ["chefia"] },
+  usuario: { ...BASE_PERFIL, id: "u2", nome: "Chefia Teste", nome_institucional: "Chefia Teste", areas: ["chefia"], papeis: ["chefia"] },
 };
 
 describe("Tela", () => {
   it("autenticado mostra nome, áreas e papéis", () => {
     const html = renderToString(
       <Tela
-        estado={{ tipo: "autenticado", usuario: { id: "u2", nome: "Chefia Teste", areas: ["chefia"], papeis: ["chefia"] } }}
+        estado={{
+          tipo: "autenticado",
+          usuario: { ...BASE_PERFIL, id: "u2", nome: "Chefia Teste", nome_institucional: "Chefia Teste", areas: ["chefia"], papeis: ["chefia"] },
+        }}
       />,
     );
     expect(html).toContain("Quem sou eu");
@@ -41,7 +47,7 @@ describe("Tela", () => {
 
   it("autenticado sem papel global diz 'Nenhum'", () => {
     const html = renderToString(
-      <Tela estado={{ tipo: "autenticado", usuario: { id: "u5", nome: "E", areas: ["atendimento"], papeis: [] } }} />,
+      <Tela estado={{ tipo: "autenticado", usuario: { ...BASE_PERFIL, id: "u5", nome: "E", nome_institucional: "E", areas: ["atendimento"], papeis: [] } }} />,
     );
     expect(html).toMatch(/<li><span[^>]*>Atendimento<\/span><\/li>/);
     expect(html).toContain("Nenhum");
@@ -74,7 +80,7 @@ describe("Tela", () => {
       { tipo: "carregando" },
       { tipo: "sem_sessao" },
       { tipo: "erro" },
-      { tipo: "autenticado", usuario: { id: "x", nome: "X", areas: ["chefia"], papeis: ["auditor"] } },
+      { tipo: "autenticado", usuario: { ...BASE_PERFIL, id: "x", nome: "X", nome_institucional: "X", areas: ["chefia"], papeis: ["auditor"] } },
     ];
     for (const estado of estados) {
       expect(renderToString(<Tela estado={estado} aviso="falhou" />)).not.toContain("style=");

@@ -214,8 +214,16 @@ describe("histórico", () => {
   it("evento gravado pelo banco, sem autor, aparece como feito pelo sistema", async () => {
     const c = card({
       historico: [
-        { de: null, para: "a_fazer", quem: null, quando: "2026-11-30T12:00:00+00:00", motivo: null },
-        { de: "a_fazer", para: "em_andamento", quem: EU, quando: "2026-11-30T13:00:00+00:00", motivo: null },
+        { de: null, para: "a_fazer", quem: null, quem_nome: null, quem_avatar_versao: null, quando: "2026-11-30T12:00:00+00:00", motivo: null },
+        {
+          de: "a_fazer",
+          para: "em_andamento",
+          quem: EU,
+          quem_nome: "Coordenadora Atend.",
+          quem_avatar_versao: null,
+          quando: "2026-11-30T13:00:00+00:00",
+          motivo: null,
+        },
       ],
     });
     const cliente = clienteFalso({ card: async () => ok(c) });

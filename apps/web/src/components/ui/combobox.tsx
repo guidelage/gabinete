@@ -11,6 +11,9 @@ export interface OpcaoCombobox {
   rotulo: string;
   /** Presente: mostra o avatar com as iniciais deste nome (null = o ícone neutro de "sem responsável"). */
   avatar?: string | null;
+  /** A foto da pessoa, quando ela tem: id e versão (sem isso, só as iniciais). */
+  avatarId?: string | undefined;
+  avatarVersao?: number | null | undefined;
   /** Texto de apoio só para a busca (sinônimos). */
   palavras?: string;
 }
@@ -155,7 +158,9 @@ export function Combobox({
         className="flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-input border border-borda-campo bg-superficie px-3 text-left text-sm text-texto transicao disabled:cursor-not-allowed disabled:opacity-60"
       >
         <span className="flex min-w-0 items-center gap-2">
-          {atual?.avatar !== undefined && <Avatar nome={atual.avatar} decorativo />}
+          {atual?.avatar !== undefined && (
+            <Avatar nome={atual.avatar} usuarioId={atual.avatarId} versao={atual.avatarVersao} decorativo />
+          )}
           <span className={cn("truncate", !atual && "text-texto-fraco")}>{atual ? atual.rotulo : placeholder}</span>
         </span>
         <ChevronsUpDown aria-hidden="true" focusable="false" size={14} className="shrink-0 text-texto-fraco" />
@@ -203,7 +208,9 @@ export function Combobox({
                   i === ativo && "border-borda-campo bg-trilho",
                 )}
               >
-                {o.avatar !== undefined && <Avatar nome={o.avatar} decorativo />}
+                {o.avatar !== undefined && (
+                  <Avatar nome={o.avatar} usuarioId={o.avatarId} versao={o.avatarVersao} decorativo />
+                )}
                 <span className="min-w-0 flex-1 truncate">{o.rotulo}</span>
                 {o.valor === valor && <Check aria-hidden="true" focusable="false" size={14} className="shrink-0 text-sucesso" />}
               </li>

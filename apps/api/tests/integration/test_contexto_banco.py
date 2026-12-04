@@ -141,7 +141,14 @@ def test_me_devolve_o_usuario_da_sessao_com_areas_e_papeis_do_banco(
     cliente: TestClient, usuario: UUID, esperado: dict[str, Any]
 ) -> None:
     r = cliente.get("/me", headers=_cookie(_sessao(usuario)))
-    assert r.status_code == 200 and r.json() == {"id": str(usuario), **esperado}
+    # Sem perfil: o nome de exibição é o institucional, sem foto e sem página de conta (GABINETE_IDP_URL_CONTA vazia).
+    sem_perfil = {
+        "nome_institucional": esperado["nome"],
+        "nome_exibicao": None,
+        "avatar_versao": None,
+        "url_conta": None,
+    }
+    assert r.status_code == 200 and r.json() == {"id": str(usuario), **esperado, **sem_perfil}
 
 
 def test_cliente_nao_forja_outro_usuario_por_header_ou_query(cliente: TestClient) -> None:

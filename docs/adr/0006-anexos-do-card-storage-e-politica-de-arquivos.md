@@ -157,6 +157,9 @@ banco de metadados no volume nomeado); só dev.
 - Web: bloco "Anexos" no detalhe do card (botão, arrastar e soltar, `Ctrl+V`, miniatura, visualizador em `<dialog>`,
   download seguro de PDF) e o clipe com a contagem no cartão do quadro.
 - Compose: `azurite` e `clamav`. A API não depende do ClamAV para subir: sem ele, o envio responde 503.
+- A foto de perfil (ADR 0007) reaproveita este pipeline (corpo em streaming, magic bytes, processo filho, ClamAV) e o
+  mesmo container, sob `avatares/<uuid>`, **sem** cifra de envelope: é a única exceção a este ADR. Fica fora desta
+  política de anexos, e a regra 6 a cita à parte.
 - Pendências da S4: identidade gerenciada no storage, chave por finalidade no Key Vault, allowlist de saída (storage e
   atualização do ClamAV), política de *soft delete* e retenção do container, TLS e um digest do ClamAV sem HIGH nem
   CRITICAL com correção publicada.

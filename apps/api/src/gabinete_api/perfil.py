@@ -1,0 +1,260 @@
+"""Perfil da pessoa: nome de exibição e foto de avatar (migration 0017, ADR 0007).
+
+`core.usuario` não muda: o nome institucional segue somente leitura para a própria pessoa. O que ela escolhe vive em
+`core.perfil` (uma linha por pessoa, criada na primeira alteração) e aparece na tela pela view `core.pessoa`
+(`coalesce(nome_exibicao, nome institucional)` e a versão da foto), em todo lugar onde uma pessoa aparece.
+
+Regras desta camada (as de verdade são do banco: unicidade sem caixa e sem acento, formato, reservados, teto e RLS):
+
+- Cada pessoa altera SÓ o próprio perfil: o `usuario_id` sai da sessão, nunca da rota nem do corpo.
+- NOME (`PATCH /perfil`): NFC, espaços juntados e aparados; vazio ou nulo limpa e volta ao nome institucional. Conflito
+  (outro já usa, ou é o nome institucional de outra pessoa) é 409 `nome_em_uso`; formato ou reservado, 422.
+- FOTO (`PUT /perfil/avatar`, corpo bruto de até 2 MiB, sem multipart): a mesma fila de segurança dos anexos (corpo em
+  streaming com teto, magic bytes, processo filho que recorta o quadrado central 256 x 256 em WebP sem metadados,
+  antivírus com falha fechada), tudo ANTES de qualquer transação. Depois: o objeto novo vai ao storage; a transação
+  trava a linha, troca a chave e dá COMMIT; SÓ ENTÃO o objeto antigo é apagado (melhor esforço; um órfão sobra só se o
+  storage falhar, e a conciliação o apaga). Falha antes do COMMIT remove o objeto novo; falha NO COMMIT (resultado
+  incerto) o mantém, para nunca deixar uma linha apontando para um objeto já apagado.
+- REMOVER (`DELETE /perfil/avatar`): o COMMIT vem primeiro; depois o objeto sai do storage.
+- SERVIR (`GET /pessoas/{id}/avatar?v=N`): só com sessão. A versão `v` precisa ser a atual: versão velha ou ausente
+  redireciona (307, sem cache) para a URL atual, então o navegador nunca guarda foto velha sob a URL nova nem o
+  contrário. Sem foto, 404. O SHA-256 é conferido antes do primeiro byte. Cabeçalhos: `Cache-Control: private`,
+  `Vary: Cookie`, `X-Content-Type-Options: nosniff` e `Content-Security-Policy: sandbox; default-src 'none'`.
+- Log e auditoria nunca levam o nome de exibição nem a foto (auditoria só com ids e a versão, gatilho da 0017).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import logging
+import re
+import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Annotated, Any
+from uuid import UUID
+
+import psycopg
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from gabinete_api.arquivos.corpo import ler_corpo
+from gabinete_api.arquivos.servico import AvatarPronto, preparar_avatar
+from gabinete_api.arquivos.storage import (
+    ObjetoNaoEncontrado,
+    ProvedorDeStorage,
+    StorageIndisponivel,
+    chave_do_avatar,
+)
+from gabinete_api.arquivos.tipos import LIMITE_AVATAR_BYTES
+from gabinete_api.auth.contexto import SessaoDeTrabalho, sessao_do_usuario
+from gabinete_api.mesa.anexos import ServicoDeAnexos
+
+log = logging.getLogger("gabinete_api.perfil")
+
+router = APIRouter(tags=["perfil"])
+
+_LETRA = "A-Za-zÀ-ÖØ-öø-\u017f"
+# Espelho do CHECK `perfil_nome_exibicao_valido` da 0017: a API responde cedo, com código fixo; o banco é quem vale.
+_NOME_VALIDO = re.compile(rf"^[{_LETRA}][{_LETRA} .'\u2019-]{{1,59}}$")
+_ESPACOS = re.compile(r"\s+")
+
+_CSP_AVATAR = "sandbox; default-src 'none'"
+_CABECALHOS_AVATAR = {
+    "Cache-Control": "private, max-age=86400, immutable",
+    "Vary": "Cookie",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": _CSP_AVATAR,
+    "Content-Disposition": 'inline; filename="avatar.webp"',
+}
+
+_LER_PERFIL = """SELECT p.nome, p.nome_institucional, f.nome_exibicao, p.avatar_versao
+                   FROM core.pessoa p LEFT JOIN core.perfil f ON f.usuario_id = p.id WHERE p.id = %s"""
+
+# Quem nunca pode ficar sem resposta clara: restrição nomeada do banco -> código fixo.
+_POR_RESTRICAO = {
+    "perfil_nome_exibicao_valido": (422, "nome_invalido"),
+    "perfil_nome_nao_reservado": (422, "nome_reservado"),
+    "perfil_nome_canonico_uq": (409, "nome_em_uso"),
+    "perfil_nome_igual_a_institucional": (409, "nome_em_uso"),
+    "perfil_avatar_teto": (429, "limite_de_fotos"),
+}
+
+
+class PerfilNovo(BaseModel):
+    """Corpo do `PATCH /perfil`. `nome_exibicao` é obrigatório no corpo (nulo ou vazio limpa)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    nome_exibicao: Annotated[str | None, Field(max_length=200)]
+
+
+def _normalizar_nome(bruto: str | None) -> str | None:
+    """NFC, espaços (inclusive os sem quebra) juntados e aparados; vazio limpa. Fora do formato: 422 `nome_invalido`."""
+    if bruto is None:
+        return None
+    texto = _ESPACOS.sub(" ", unicodedata.normalize("NFC", bruto)).strip()
+    if not texto:
+        return None
+    if not _NOME_VALIDO.fullmatch(texto):
+        raise HTTPException(status_code=422, detail="nome_invalido")
+    return texto
+
+
+@contextmanager
+def _erros_do_perfil() -> Iterator[None]:
+    """Erro do banco -> resposta com código fixo. `InsufficientPrivilege` vai ao tratador global (403 auditado)."""
+    try:
+        yield
+    except (psycopg.errors.CheckViolation, psycopg.errors.UniqueViolation) as erro:
+        status, codigo = _POR_RESTRICAO.get(erro.diag.constraint_name or "", (422, "perfil_invalido"))
+        raise HTTPException(status_code=status, detail=codigo) from None
+
+
+def _servico(request: Request) -> ServicoDeAnexos:
+    servico: ServicoDeAnexos | None = getattr(request.app.state, "anexos", None)
+    if servico is None:
+        raise HTTPException(status_code=503, detail="armazenamento_indisponivel")
+    return servico
+
+
+Sessao = Annotated[SessaoDeTrabalho, Depends(sessao_do_usuario)]
+Servico = Annotated[ServicoDeAnexos, Depends(_servico)]
+
+
+def _perfil(conn: psycopg.Connection, usuario_id: UUID) -> dict[str, Any]:
+    linha = conn.execute(_LER_PERFIL, (usuario_id,)).fetchone()
+    if linha is None:  # a pessoa da sessão sempre existe; se a RLS não devolve, falha fechado
+        raise HTTPException(status_code=404, detail="não encontrado")
+    return {"nome": linha[0], "nome_institucional": linha[1], "nome_exibicao": linha[2], "avatar_versao": linha[3]}
+
+
+def _remover_melhor_esforco(storage: ProvedorDeStorage, chaves: list[str], acao: str) -> None:
+    for chave in chaves:
+        try:
+            storage.remover(chave)
+        except StorageIndisponivel:
+            log.warning("perfil.storage_limpeza_falhou", extra={"acao": acao})
+
+
+# --- nome -------------------------------------------------------------------------------------------------------------
+@router.patch("/perfil")
+def alterar_nome(novo: PerfilNovo, sessao: Sessao) -> dict[str, Any]:
+    nome = _normalizar_nome(novo.nome_exibicao)
+    with sessao.transacao() as ctx:
+        with _erros_do_perfil():
+            ctx.conn.execute(
+                """INSERT INTO core.perfil (usuario_id, nome_exibicao) VALUES (%s, %s)
+                   ON CONFLICT (usuario_id) DO UPDATE SET nome_exibicao = EXCLUDED.nome_exibicao""",
+                (ctx.usuario_id, nome),
+            )
+        return _perfil(ctx.conn, ctx.usuario_id)
+
+
+# --- foto: trocar -----------------------------------------------------------------------------------------------------
+def _trocar(sessao: SessaoDeTrabalho, servico: ServicoDeAnexos, pronto: AvatarPronto) -> dict[str, Any]:
+    chave_nova = chave_do_avatar(pronto.chave)
+    try:
+        servico.storage.colocar(chave_nova, pronto.webp)
+    except StorageIndisponivel:
+        raise HTTPException(status_code=503, detail="storage_indisponivel") from None
+    anterior: UUID | None = None
+    corpo_ok = False
+    try:
+        with sessao.transacao() as ctx:
+            with _erros_do_perfil():
+                linha = ctx.conn.execute(
+                    "SELECT avatar_chave FROM core.perfil WHERE usuario_id = %s FOR UPDATE", (ctx.usuario_id,)
+                ).fetchone()
+                anterior = linha[0] if linha else None
+                ctx.conn.execute(
+                    """INSERT INTO core.perfil (usuario_id, avatar_chave, avatar_sha256) VALUES (%s, %s, %s)
+                       ON CONFLICT (usuario_id) DO UPDATE
+                          SET avatar_chave = EXCLUDED.avatar_chave, avatar_sha256 = EXCLUDED.avatar_sha256""",
+                    (ctx.usuario_id, pronto.chave, pronto.sha256),
+                )
+            perfil = _perfil(ctx.conn, ctx.usuario_id)
+            corpo_ok = True  # daqui só falta o COMMIT, na saída do bloco
+    except BaseException:
+        if corpo_ok:
+            # O COMMIT falhou e o resultado é incerto (a linha pode ter sido gravada). Apagar o objeto novo arriscaria
+            # deixar uma linha apontando para o nada; ele fica, órfão sob chave opaca, e a conciliação decide.
+            log.error("perfil.avatar_commit_incerto")
+        else:
+            _remover_melhor_esforco(servico.storage, [chave_nova], "avatar_trocar")
+        raise
+    # O COMMIT já aconteceu. Só agora o objeto antigo sai do storage.
+    if anterior is not None and anterior != pronto.chave:
+        _remover_melhor_esforco(servico.storage, [chave_do_avatar(anterior)], "avatar_trocar")
+    return perfil
+
+
+@router.put("/perfil/avatar")
+async def trocar_avatar(request: Request, sessao: Sessao, servico: Servico) -> dict[str, Any]:
+    """Corpo BRUTO (a própria imagem, PNG, JPEG ou WebP, até 2 MiB). `Content-Type` só é conferido contra o conteúdo."""
+    corpo = await ler_corpo(request, LIMITE_AVATAR_BYTES)
+    async with servico.limitador:
+        pronto = await run_in_threadpool(preparar_avatar, corpo, request.headers.get("content-type"), servico.antivirus)
+    return await run_in_threadpool(_trocar, sessao, servico, pronto)
+
+
+# --- foto: remover ----------------------------------------------------------------------------------------------------
+@router.delete("/perfil/avatar")
+def remover_avatar(sessao: Sessao, servico: Servico) -> dict[str, Any]:
+    with sessao.transacao() as ctx:
+        linha = ctx.conn.execute(
+            "SELECT avatar_chave FROM core.perfil WHERE usuario_id = %s FOR UPDATE", (ctx.usuario_id,)
+        ).fetchone()
+        anterior: UUID | None = linha[0] if linha else None
+        if anterior is not None:
+            ctx.conn.execute(
+                "UPDATE core.perfil SET avatar_chave = NULL, avatar_sha256 = NULL WHERE usuario_id = %s",
+                (ctx.usuario_id,),
+            )
+        perfil = _perfil(ctx.conn, ctx.usuario_id)
+    # O COMMIT já aconteceu. Só agora o objeto sai do storage.
+    if anterior is not None:
+        _remover_melhor_esforco(servico.storage, [chave_do_avatar(anterior)], "avatar_remover")
+    return perfil
+
+
+# --- foto: servir -----------------------------------------------------------------------------------------------------
+def _ler_avatar(sessao: SessaoDeTrabalho, usuario_id: UUID) -> tuple[UUID, bytes, int] | None:
+    with sessao.transacao() as ctx:
+        linha = ctx.conn.execute(
+            "SELECT avatar_chave, avatar_sha256, avatar_versao FROM core.perfil "
+            "WHERE usuario_id = %s AND avatar_chave IS NOT NULL",
+            (usuario_id,),
+        ).fetchone()
+    return None if linha is None else (linha[0], bytes(linha[1]), int(linha[2]))
+
+
+def _abrir(servico: ServicoDeAnexos, chave: UUID, sha256: bytes) -> bytes:
+    """Lê o objeto e confere o SHA-256 antes de entregar qualquer byte."""
+    try:
+        dados = servico.storage.ler(chave_do_avatar(chave))
+    except ObjetoNaoEncontrado:
+        log.error("perfil.avatar_integridade_falhou", extra={"motivo": "objeto_ausente"})
+        raise HTTPException(status_code=404, detail="não encontrado") from None
+    except StorageIndisponivel:
+        raise HTTPException(status_code=503, detail="storage_indisponivel") from None
+    if not hmac.compare_digest(hashlib.sha256(dados).digest(), sha256):
+        log.error("perfil.avatar_integridade_falhou", extra={"motivo": "hash"})
+        raise HTTPException(status_code=500, detail="avatar_ilegivel")
+    return dados
+
+
+@router.get("/pessoas/{usuario_id}/avatar", response_model=None)
+async def ver_avatar(usuario_id: UUID, sessao: Sessao, servico: Servico, v: str | None = None) -> Response:
+    linha = await run_in_threadpool(_ler_avatar, sessao, usuario_id)
+    if linha is None:
+        raise HTTPException(status_code=404, detail="não encontrado")
+    chave, sha256, versao = linha
+    if v != str(versao):
+        # Versão velha (ou nenhuma): vai para a atual, sem guardar nada. A URL com `v` certo é a única que serve bytes.
+        return RedirectResponse(f"/pessoas/{usuario_id}/avatar?v={versao}", status_code=307)
+    dados = await run_in_threadpool(_abrir, servico, chave, sha256)
+    return Response(content=dados, media_type="image/webp", headers=_CABECALHOS_AVATAR)

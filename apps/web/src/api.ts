@@ -1,11 +1,20 @@
 // Acesso à API do BFF, na mesma origem. A sessão é o cookie __Host-gabinete_sessao (HttpOnly): o JavaScript não lê
 // nem guarda token nenhum, e nada vai para localStorage ou sessionStorage.
 
+import { ehVersaoDeFotoOuNula } from "./mesa/api";
+
 export interface Usuario {
   id: string;
+  /** O nome que aparece em todo lugar: o de exibição, ou o institucional quando não há escolha (resolvido no banco). */
   nome: string;
+  nome_institucional: string;
+  nome_exibicao: string | null;
+  /** Versão da foto (nulo = sem foto). Entra na URL da foto: foto nova é URL nova. */
+  avatar_versao: number | null;
   areas: string[];
   papeis: string[];
+  /** Página de conta no IdP (senha e passkey), de `GABINETE_IDP_URL_CONTA`; nulo no Dex local. Só https. */
+  url_conta: string | null;
 }
 
 export type Estado =
@@ -21,7 +30,16 @@ function ehListaDeTexto(v: unknown): v is string[] {
 function ehUsuario(v: unknown): v is Usuario {
   if (typeof v !== "object" || v === null) return false;
   const u = v as Record<string, unknown>;
-  return typeof u.id === "string" && typeof u.nome === "string" && ehListaDeTexto(u.areas) && ehListaDeTexto(u.papeis);
+  return (
+    typeof u.id === "string" &&
+    typeof u.nome === "string" &&
+    typeof u.nome_institucional === "string" &&
+    (u.nome_exibicao === null || typeof u.nome_exibicao === "string") &&
+    ehVersaoDeFotoOuNula(u.avatar_versao) &&
+    ehListaDeTexto(u.areas) &&
+    ehListaDeTexto(u.papeis) &&
+    (u.url_conta === null || typeof u.url_conta === "string")
+  );
 }
 
 export async function buscarUsuario(buscar: typeof fetch = fetch): Promise<Estado> {

@@ -21,7 +21,7 @@ A Onda 0 entrega, até 31/01/2027, a plataforma base com login por passkeys, a M
 
 - Qualquer IA na Mesa ou na Central (triagem, sugestão de resposta).
 - Instagram, entrada assistida do WhatsApp, mapa, CRMs.
-- Upload de arquivos além do anexo de card (formulário público, demanda de cidadão, outros formatos). O anexo de card entrou no PR #32 (ver "Ajuste de 03/12/2026").
+- Upload de arquivos além do anexo de card e da foto de perfil (formulário público, demanda de cidadão, outros formatos). O anexo de card entrou no PR #32 (ver "Ajuste de 03/12/2026") e a foto de perfil, no PR #34 (ver "Ajuste de 04/12/2026").
 - Embeddings e reranking do "Já existe?".
 
 **Premissas**
@@ -86,10 +86,27 @@ A Mesa passou a precisar de anexo no card (captura de tela colada com `Ctrl+V` e
 | Cifra | Envelope por anexo (DEK AES-256-GCM, embrulhada com o par RSA do ADR 0005), com AAD que amarra o objeto ao anexo e ao card. Na S4, uma chave por finalidade no Key Vault. |
 | Segurança | Tipo pelo conteúdo; imagem recodificada em processo filho (sem EXIF, GPS, XMP, ICC nem bytes depois do fim); PDF por heurística e sempre `attachment`; ClamAV obrigatório em staging e produção, com falha fechada (ASVS V5.4.3). |
 | Auditoria | Incluir e remover pelo gatilho da tabela; baixar o **original** de card restrito por `mesa.anexo_auditar_download()`. Nunca o nome do arquivo. |
-| Cronograma | O anexo é o **PR #32**. Perfil passa a ser o #33, Notificações o #34, Worker e integrações o #35 e o restante do backlog vai de #36 em diante. Nenhuma semana da trilha crítica muda. |
+| Cronograma | O anexo é o **PR #32**. Perfil passa a ser o #34, Notificações o #35, Worker e integrações o #36 e o restante do backlog vai de #37 em diante. Nenhuma semana da trilha crítica muda. |
 | Pendências da S4 | Identidade gerenciada no storage, allowlist de saída (storage e atualização do ClamAV), política de *soft delete* e retenção do container (com o jurídico) e chave por finalidade no Key Vault. |
 
 Detalhes e riscos residuais: [ADR 0006](../docs/adr/0006-anexos-do-card-storage-e-politica-de-arquivos.md).
+
+## Ajuste de 04/12/2026
+
+O perfil da pessoa (PR #34): como ela quer ser vista, uma foto e o caminho para trocar senha e passkey. A foto é o **segundo e último arquivo** que o sistema aceita na Onda 0; a regra 6 do `CLAUDE.md` a cita à parte.
+
+| Item | Decisão |
+| --- | --- |
+| Escopo | Nome de exibição, foto de perfil e o botão "Alterar senha ou passkey" no IdP. Continuam fora: foto de cidadão ou de contato, foto vinda do IdP ou de URL externa, remoção por terceiros e moderação do conteúdo da imagem (backlog). |
+| Banco | Migration `0017`: tabela `core.perfil` (uma linha por pessoa) e a view `core.pessoa`, que resolve `coalesce(nome de exibição, nome institucional)` e a versão da foto em um só lugar. **`core.usuario` não muda**: o nome institucional segue somente leitura, e a regra E3 do STRIDE e o teste dela ficam como estavam. |
+| Nome | De 2 a 60 caracteres, só letras latinas, espaço, ponto, apóstrofo e hífen. Único **sem caixa e sem acento**, por uma coluna canônica mantida por gatilho (`normalize()` e `lower()` do PostgreSQL 18, sem `unaccent`), portável para o Postgres da Azure. Recusa o nome institucional de outra pessoa e uma lista de nomes reservados. |
+| Foto | PNG, JPEG ou WebP, até 2 MiB, pelo pipeline do ADR 0006 (magic bytes, processo filho, ClamAV com falha fechada): vira WebP 256 x 256, recortado do centro, sem metadados. Teto de 10 fotos por pessoa por hora, no banco. **Sem cifra de envelope**: nome e foto são visíveis a toda a equipe. O SHA-256 fica no banco e é conferido ao servir. |
+| Troca e remoção | **COMMIT no banco primeiro**, só depois o objeto antigo sai do storage. Falha antes do COMMIT remove o novo; falha no COMMIT mantém os dois; a conciliação limpa os órfãos. |
+| Servir | `GET /pessoas/{id}/avatar?v=N`, só com sessão, `Cache-Control: private`, `Vary: Cookie`, `nosniff` e CSP `sandbox`. A versão entra na URL, e versão velha redireciona (307) para a atual: trocar ou remover nunca reaproveita o cache. |
+| IdP | `GABINETE_IDP_URL_CONTA`, validada como `https://` na subida e na tela, vazia no Dex local (o botão some). Papéis e áreas continuam no PostgreSQL; nome e foto não vêm de claim. |
+| Cronograma | Nenhuma semana da trilha crítica muda. Notificações seguem como o #35, Worker e integrações como o #36. |
+
+Detalhes e riscos residuais: [ADR 0007](../docs/adr/0007-perfil-nome-de-exibicao-foto-de-avatar-e-conta-no-idp.md).
 
 ## Trilha crítica e trilha condicional
 
@@ -497,7 +514,7 @@ A lista completa sai do CSV oficial da OWASP para `docs/seguranca/asvs-5.0.0-l2.
 | V2 Validação e lógica de negócio | 11 | Schemas Pydantic estritos no servidor (2.2.1–2.2.2); transições de status validadas (2.3.1); limites por usuário documentados e aplicados (2.1.3, 2.3.2); transações (2.3.3); ALTCHA, rate limit e limite de tamanho no formulário (2.4.1) | travamento de recurso limitado (2.3.4) |
 | V3 Frontend | 19 | Cookies `__Host-`, `Secure`, `HttpOnly`, `SameSite` (3.3.1–3.3.4); HSTS (3.4.1); CORS fixo (3.4.2); CSP com `frame-ancestors 'none'` (3.4.3, 3.4.6); `nosniff` e Referrer-Policy (3.4.4–3.4.5); Mesa e formulário em hostnames separados (3.5.4) | `postMessage` (3.5.5), se não for usado |
 | V4 API | 10 | `Content-Type` correto em toda resposta (4.1.1); API sem redirecionar HTTP para HTTPS (4.1.2); cabeçalhos de proxy só de fonte confiável (4.1.3) | GraphQL (4.3), WebSocket (4.4) |
-| V5 Arquivos | 9 | Só o anexo de card aceita arquivo (ADR 0006): tipos, extensões e tamanho documentados (5.1.1) e conferidos no servidor e no banco (5.2.1); tipo pelo conteúdo, não pela extensão (5.2.2); cota de 20 anexos por card e 60 envios por pessoa por hora (5.2.4, nível 3, adotado além do exigido); imagem acima de 40 megapixels recusada no cabeçalho, antes de decodificar (5.2.6, nível 3, idem); arquivo fora do banco, em container privado, nunca servido como código (5.3.1); caminho do objeto gerado internamente, nome nunca no caminho (5.3.2); nome do arquivo sanitizado e `Content-Disposition` com `filename*` (5.4.1–5.4.2); ClamAV obrigatório em staging e produção, com falha fechada (5.4.3) | arquivo compactado (5.2.3, 5.2.5, 5.3.3), porque nenhum formato compactado é aceito; upload no formulário público e em demanda de cidadão |
+| V5 Arquivos | 9 | Só o anexo de card e a foto de perfil aceitam arquivo (ADR 0006 e ADR 0007; a foto reaproveita o mesmo pipeline, com teto de 2 MiB e saída em WebP 256 x 256): tipos, extensões e tamanho documentados (5.1.1) e conferidos no servidor e no banco (5.2.1); tipo pelo conteúdo, não pela extensão (5.2.2); cota de 20 anexos por card e 60 envios por pessoa por hora (5.2.4, nível 3, adotado além do exigido); imagem acima de 40 megapixels recusada no cabeçalho, antes de decodificar (5.2.6, nível 3, idem); arquivo fora do banco, em container privado, nunca servido como código (5.3.1); caminho do objeto gerado internamente, nome nunca no caminho (5.3.2); nome do arquivo sanitizado e `Content-Disposition` com `filename*` (5.4.1–5.4.2); ClamAV obrigatório em staging e produção, com falha fechada (5.4.3) | arquivo compactado (5.2.3, 5.2.5, 5.3.3), porque nenhum formato compactado é aceito; upload no formulário público e em demanda de cidadão |
 | V6 Autenticação | 35 | Só passkeys no IdP (política de login do Zitadel, ADR 0002), com verificação de usuário (6.3.3); sem contas padrão (6.3.2); caminhos de autenticação documentados, sem caminho oculto (6.1.3, 6.3.4); anti força bruta (6.3.1); recuperação de passkey perdida com prova de identidade presencial, sem pular o MFA (6.4.3–6.4.4); assinatura das asserções do IdP sempre validada (6.8.2); força de autenticação conferida via `amr` com `mfa` (6.8.4; o Zitadel não emite `acr`, e no Google Workspace a garantia passa a ser a política do Workspace) | senhas (6.2), se nenhum usuário tiver senha; OTP e SMS (6.5, 6.6); SAML (6.8.3) |
 | V7 Sessão | 18 | Sessão no servidor com token de referência aleatório (7.2.1–7.2.3); sessão nova a cada login (7.2.4); inatividade e vida máxima documentadas, proposta inicial de 30 min e 12 h (7.1.1, 7.3.1–7.3.2); logout invalida no servidor (7.4.1); desativar usuário encerra todas as sessões (7.4.2); admin encerra sessões (7.4.5); reautenticação para mudar fator (7.5.1); logout coerente entre app e IdP (7.6.1) | — |
 | V8 Autorização | 7 | Matriz de permissões documentada, inclusive por campo (8.1.1–8.1.2); função e dado restritos (8.2.1–8.2.2) via serviço + RLS; contato mascarado por campo (8.2.3); decisão sempre no servidor (8.3.1) | multi-tenant (8.4.1) |

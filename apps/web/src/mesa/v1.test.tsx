@@ -22,6 +22,7 @@ const COMENTARIO: Comentario = {
   tarefa_id: "c0000000-0000-4000-8000-000000000099",
   autor_id: EU,
   autor_nome: "Coordenadora Atend.",
+  autor_avatar_versao: null,
   texto: "Primeiro comentário",
   criado_em: "2026-12-03T13:00:00+00:00",
 };

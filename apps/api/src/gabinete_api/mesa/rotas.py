@@ -56,6 +56,7 @@ _COLUNAS_LISTA = sql.SQL(
        t.iniciativa_id, t.demanda_id, t.rotina_descricao, t.rotina_administrativa, t.status, t.prioridade, t.tamanho,
        t.prazo_interno, t.prazo_externo, t.prazo_externo_base_legal, t.prazo_externo_url,
        t.confidencialidade, t.versao, t.criado_por, t.criado_em, t.atualizado_em, t.concluido_em, t.cancelado_motivo,
+       r.nome AS responsavel_nome, r.avatar_versao AS responsavel_avatar_versao,
        jsonb_array_length(t.checklist) AS checklist_total,
        (SELECT count(*)::integer FROM jsonb_array_elements(t.checklist) AS e(item)
          WHERE e.item -> 'feito' = 'true'::jsonb) AS checklist_feitos,
@@ -83,7 +84,10 @@ _COLUNAS = sql.SQL(
          core.data_local(t.sla_iniciado_em), greatest(t.sla_vence_em, t.sla_primeira_acao_vence_em)
        ) AS sla_calendario_confirmado"""
 ).format(_COLUNAS_LISTA)
-_DE = sql.SQL("FROM mesa.tarefa t JOIN core.area a ON a.id = t.area_id")
+# `r`: a pessoa responsável, como a tela a vê (nome de exibição ou institucional e a versão da foto; core.pessoa, 0017).
+_DE = sql.SQL(
+    "FROM mesa.tarefa t JOIN core.area a ON a.id = t.area_id LEFT JOIN core.pessoa r ON r.id = t.responsavel_id"
+)
 
 # Código fixo por regra do banco. Restrição nomeada (CHECK da tabela) ou começo da mensagem dos gatilhos da Mesa.
 _POR_RESTRICAO = {
@@ -260,11 +264,11 @@ def membros_elegiveis(area_id: UUID, ctx: Ctx) -> list[dict[str, Any]]:
         _nao_encontrado()
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            """SELECT u.id, u.nome,
+            """SELECT u.id, u.nome, u.avatar_versao,
                       (SELECT m.papel_na_area FROM core.membro_area m
                         WHERE m.usuario_id = u.id AND m.area_id = %(area)s AND m.ativo) AS papel_na_area,
                       app.usuario_tem_papel(u.id, 'chefia') AS chefia
-                 FROM core.usuario u
+                 FROM core.pessoa u
                 WHERE mesa.pode_ser_responsavel(u.id, %(area)s)
                 ORDER BY u.nome, u.id""",
             {"area": area_id},
@@ -420,7 +424,10 @@ def ver_card(card_id: UUID, ctx: Ctx) -> dict[str, Any]:
         _nao_encontrado()
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            "SELECT de, para, quem, quando, motivo FROM mesa.evento_tarefa WHERE tarefa_id = %s ORDER BY quando, id",
+            """SELECT e.de, e.para, e.quem, q.nome AS quem_nome, q.avatar_versao AS quem_avatar_versao,
+                      e.quando, e.motivo
+                 FROM mesa.evento_tarefa e LEFT JOIN core.pessoa q ON q.id = e.quem
+                WHERE e.tarefa_id = %s ORDER BY e.quando, e.id""",
             (card_id,),
         )
         card["historico"] = [_card(linha) for linha in cur.fetchall()]

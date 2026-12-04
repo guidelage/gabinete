@@ -1,5 +1,5 @@
 """BFF do gabinete: saúde, prontidão, cabeçalhos de segurança, guarda de CSRF, login e logout OIDC (/auth/*), /me
-(sessão sob RLS) e a tela (apps/web) servida na mesma origem."""
+(sessão sob RLS), o perfil (nome de exibição e foto, /perfil e /pessoas) e a tela (apps/web) servida na mesma origem."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from gabinete_api import __version__, log_acesso, logs
+from gabinete_api import perfil as perfil_rotas
 from gabinete_api.arquivos.antivirus import Antivirus, AntivirusDesligado, ClamdAntivirus
 from gabinete_api.arquivos.erros import AntivirusIndisponivel, ArquivoRecusado
 from gabinete_api.arquivos.storage import StorageIndisponivel
@@ -139,23 +140,38 @@ def criar_app(
 
     @app.get("/me")
     def me(ctx: Annotated[Contexto, Depends(contexto_do_usuario)]) -> dict[str, Any]:
-        """Quem é o usuário da sessão. Áreas e papéis vêm do banco, pelo usuário da transação, nunca do cliente."""
+        """Quem é o usuário da sessão. Áreas e papéis vêm do banco, pelo usuário da transação, nunca do cliente.
+
+        `nome` é o que a pessoa escolheu para aparecer (ou o institucional, sem escolha); `nome_institucional` é o de
+        `core.usuario`, somente leitura. `avatar_versao` é nula sem foto. `url_conta` é a página da conta no IdP
+        (GABINETE_IDP_URL_CONTA, https), nula quando não há."""
         linha = ctx.conn.execute(
-            """SELECT u.id::text, u.nome,
+            """SELECT p.id::text, p.nome, p.nome_institucional, f.nome_exibicao, p.avatar_versao,
                       coalesce((SELECT array_agg(a.codigo ORDER BY a.codigo) FROM core.area a
                                  WHERE a.id = ANY (app.minhas_areas())), '{}'),
                       coalesce((SELECT array_agg(g.papel ORDER BY g.papel) FROM core.papel_global g
                                  WHERE g.usuario_id = app.usuario_atual() AND g.ativo), '{}')
-                 FROM core.usuario u WHERE u.id = app.usuario_atual()"""
+                 FROM core.pessoa p LEFT JOIN core.perfil f ON f.usuario_id = p.id
+                WHERE p.id = app.usuario_atual()"""
         ).fetchone()
         if linha is None:  # sessão válida de usuário que a RLS não devolve: falha fechado
             raise HTTPException(status_code=404, detail="não encontrado")
-        return {"id": linha[0], "nome": linha[1], "areas": list(linha[2]), "papeis": list(linha[3])}
+        return {
+            "id": linha[0],
+            "nome": linha[1],
+            "nome_institucional": linha[2],
+            "nome_exibicao": linha[3],
+            "avatar_versao": linha[4],
+            "areas": list(linha[5]),
+            "papeis": list(linha[6]),
+            "url_conta": cfg.idp_url_conta,
+        }
 
     app.include_router(mesa_rotas.router)
     app.include_router(mesa_colaboracao.router)
     app.include_router(mesa_etiquetas.router)
     app.include_router(mesa_anexos.router)
+    app.include_router(perfil_rotas.router)
 
     if cfg.oidc_habilitado:
         # Sem seguir redirect: discovery, token e JWKS respondem direto; um redirect do IdP é tratado como falha.

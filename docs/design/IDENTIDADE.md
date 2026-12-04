@@ -277,11 +277,13 @@ as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COM
 | PR | Escopo |
 | --- | --- |
 | #31 | Identidade Base30, tokens, 4 paletas, fontes, menu lateral, seletor de módulos, Combobox, DatePicker, gaveta, avisos, esqueletos, paleta de comandos |
-| #32 | Anexos seguros com `Ctrl+V` e Perfil |
-| #33 | Central de notificações, `@menções` e "Seguir card" |
-| #34 | Worker, WhatsApp, resumo por e-mail e Google Calendar |
-| #35+ | Cronograma e calendário, vários checklists, exportação e impressão |
+| #32 | Anexos seguros com `Ctrl+V`, miniatura e visualizador (ADR 0006) |
+| #33 | Perfil |
+| #34 | Central de notificações, `@menções` e "Seguir card" |
+| #35 | Worker, WhatsApp, resumo por e-mail e Google Calendar |
+| #36+ | Cronograma e calendário, vários checklists, exportação e impressão |
 
 O detalhe de cada um (e as exigências de segurança) está em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md).
-Atenção: anexos de arquivo e WhatsApp (#32 e #34) estão fora da Onda 0 pela regra 6 do `CLAUDE.md`. Entram só depois
-de a regra ser revisada por decisão explícita, com o modelo de ameaças (STRIDE) e a revisão de segurança no mesmo PR.
+Atenção: o anexo de card passou pela revisão da regra 6 do `CLAUDE.md` no #32 (ADR 0006). O WhatsApp (#35) continua fora
+da Onda 0 e só entra depois de a regra ser revisada por decisão explícita, com o modelo de ameaças (STRIDE) e a
+revisão de segurança no mesmo PR.

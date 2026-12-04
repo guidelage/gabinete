@@ -89,6 +89,7 @@ As views (`v_bandeiras_por_ciclo`, `v_autoavaliacao_blocos`, `v_esforco_bandeira
 | `link_tarefa` | Interno | Título e URL de referência (pasta ou documento do Drive). O caminho da URL pode carregar o id de um arquivo | ligada. Lê quem vê o card; inclui e remove quem escreve na área (`0014`). Só https, sem credenciais, sem branco nem controle, até 50 por card. Auditoria só com o domínio |
 | `etiqueta` | Interno | Catálogo de etiquetas da área (`area_id`) ou do gabinete (`area_id` nulo), com nome curto e cor. O nome é visto por todos | ligada (`0015`). Leem todos os usuários; cria e desativa a coordenação da área ou, no gabinete, a chefia; só a coluna `ativa` muda; sem `DELETE`. Nome de 1 a 40 caracteres, NFC, único sem diferença de maiúscula por área (e no gabinete). Auditoria só com ids e cor |
 | `tarefa_etiqueta` | Interno | Que etiqueta está em qual card | ligada (`0015`). Lê quem vê o card; aplica e remove quem escreve na área. Só etiqueta ativa da mesma área ou do gabinete, até 10 por card. Auditoria só com ids |
+| `anexo` | Interno; **o arquivo pode ser sensível** (ofício, documento de cidadão) | Só **metadados**: nome (1 a 120 caracteres, sem `/`, `\`, controle nem bidi), tipo, tamanho, dimensões, SHA-256 do original, chave opaca do objeto e a DEK embrulhada. O arquivo mora no storage, cifrado (ADR 0006). O nome é livre: pode carregar dado de cidadão por descuido | ligada (`0016`). Lê quem vê o card (herda a regra do card restrito); envia e remove quem escreve na área; sem `UPDATE`; o `app_worker` não tem acesso. Tipo da lista fechada (PNG, JPEG, WebP e PDF), 1 byte a 10 MiB, 20 por card e 60 por pessoa por hora, conferidos no banco. Auditoria `tarefa.anexo_incluir` e `tarefa.anexo_remover` só com ids, tipo e tamanho, nunca o nome; `tarefa.anexo_baixar` só para o original de card restrito |
 | `evento_tarefa` | Interno | Histórico de status (base do SLA) | ligada. Gravado só pelo gatilho; só quem vê o card; imutável |
 | `compartilhamento` | Interno | Que área vê qual card | ligada. Não mostra card restrito para quem não pode vê-lo; só card interno pode ser compartilhado |
 | `politica_sla` | Interno | Valores internos de SLA, não prazos legais | ligada. Escreve só a chefia |
@@ -136,6 +137,9 @@ para os papéis da aplicação. O CI não cria esse banco.
 | Senhas `dev-*` em `infra/db/init/01-roles.sql` e `db/tests/conftest.py` | **Públicas de propósito**, só para dev | Nunca reutilizar. Em staging e produção, os papéis vêm do Terraform com senha no Key Vault |
 | Segredo do cliente e senhas em `infra/dex/config.dev.yaml` | Públicos de propósito, só para dev | Dex preso em `127.0.0.1`; não é o IdP de staging nem de produção |
 | `db/seeds/0001_sintetico.sql` | Interno (fictício) | Domínio `@exemplo.invalid`; o script recusa rodar fora de `GABINETE_ENVIRONMENT=dev` |
+| Storage de anexos (container `anexos` da conta `gabinete` no Azurite em dev; Azure Blob na S4), objetos `anexos/<uuid>` e `anexos/<uuid>.mini` | **Interno, tratado como Restrito** (o conteúdo pode ser documento de cidadão) | Objeto **cifrado** (AES-256-GCM com DEK por anexo, DEK embrulhada em RSA-OAEP-256; ADR 0006), com nome opaco; container privado, sem SAS e sem acesso público; só a API lê, depois da RLS, e entrega só depois de fechar a tag e o SHA-256. Imagem sai sem EXIF, GPS e ICC; PDF mantém seus metadados. Sem WORM nem imutabilidade (remover precisa valer); retenção e *soft delete* ficam com o jurídico (S4) |
+| Chave do Azurite (`GABINETE_STORAGE_CHAVE` em `infra/.env`) | Segredo (só desta máquina) | Chave de emulador, gerada por `gerar_chaves_dev.py`, no `.gitignore`; em staging e produção não existe chave compartilhada (identidade gerenciada) |
+| Assinaturas do ClamAV (volume do compose) | Público | Banco de assinaturas baixado do espelho oficial; o container não recebe arquivo do gabinete em disco (o `clamd` lê pelo socket) |
 | Preferência de tema no navegador (`localStorage`, chave `gabinete.tema`) | Público | Só `claro`, `escuro` ou `sistema`; nenhum dado de pessoa. É o único armazenamento do `apps/web` (regra do Semgrep `gabinete-storage-so-tema`); o logout apaga (`Clear-Site-Data`) |
 | Logs da API (stdout) | Interno | Não podem carregar Restrito nem Segredo; a URL do banco é `SecretStr` (teste `test_senha_do_banco_nao_aparece_na_representacao_da_config`) |
 | Artefatos do CI (SBOM e SARIF) | Interno | Repositório privado; ficam 30 dias |
@@ -146,6 +150,9 @@ para os papéis da aplicação. O CI não cria esse banco.
 - **`entrada.payload` em claro depois da promoção:** o esquema não expurga a quarentena. O worker da S5 precisa apagar
   ou minimizar o `payload` depois de cifrar o contato.
 - **`ip_hash`:** hash simples de IP se reverte por força bruta. Quando o intake existir (S5), precisa ser HMAC com chave.
+- **Anexos** (`mesa.anexo`, ADR 0006): retenção do container, *soft delete* e prazo de guarda do arquivo removido;
+  quem restaura o banco sem o storage (ou o contrário) deixa anexos sem objeto. Documento de cidadão só em card
+  Restrito: a tela orienta, mas o conteúdo não é detectável. O **nome do arquivo** é texto livre, como o comentário.
 - **Texto livre** (`mesa.comentario`, `tarefa.descricao`, motivo em `ver_contato`): orientar na interface a não colar
   dado de cidadão. A auditoria barra e-mail e telefone (migration `0003`), mas nome e endereço não são detectáveis por
   regex.

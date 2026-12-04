@@ -85,12 +85,19 @@ jobs:
             "$RUNNER_TEMP/semgrep-testes.json")
           # gabinete-cripto-so-no-modulo: os 3 imports de rotas/cripto_fora.py (nenhum de seguranca/cifra_ok.py).
           # gabinete-log-evento-fixo: as 10 chamadas de logs_ruins.py (nenhuma de logs_bons.py).
+          # gabinete-pillow-so-no-modulo-de-arquivos: os 3 imports de rotas/pillow_fora.py (nenhum de arquivos/pillow_ok.py).
+          # gabinete-web-sem-blob-nem-data-url: os 5 usos de anexo_blob.ts (nenhum de anexo_ok.ts).
           esperado=$( { for _ in $(seq 3); do
               echo "gabinete-cripto-so-no-modulo apps/api/src/gabinete_api/rotas/cripto_fora.py"; done
             for _ in $(seq 10); do
               echo "gabinete-log-evento-fixo apps/api/src/gabinete_api/logs_ruins.py"; done
+            for _ in $(seq 3); do
+              echo "gabinete-pillow-so-no-modulo-de-arquivos apps/api/src/gabinete_api/rotas/pillow_fora.py"; done
             echo "gabinete-storage-so-tema apps/web/src/guarda_token.ts"
-            printf '%s' "gabinete-usuario-id-so-no-contexto apps/api/src/gabinete_api/rotas/forjar.py"; } )
+            echo "gabinete-usuario-id-so-no-contexto apps/api/src/gabinete_api/rotas/forjar.py"
+            for _ in $(seq 4); do
+              echo "gabinete-web-sem-blob-nem-data-url apps/web/src/anexo_blob.ts"; done
+            printf '%s' "gabinete-web-sem-blob-nem-data-url apps/web/src/anexo_blob.ts"; } )
           echo "$obtido"
           if [ "$obtido" != "$esperado" ] || [ "$(jq '.errors | length' "$RUNNER_TEMP/semgrep-testes.json")" != 0 ]; then
             echo "::error::as regras próprias do Semgrep não deram o resultado esperado"

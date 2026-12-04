@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
 
 import type {
+  Anexo,
   Area,
   Card,
   ClienteMesa,
@@ -93,12 +94,32 @@ export function card(parcial: Partial<Card> = {}): Card {
     sla_relogio: null,
     comentarios_total: 0,
     links_total: 0,
+    anexos_total: 0,
     situacao_prazo: null,
     etiquetas: [],
     ...parcial,
     checklist_total: parcial.checklist_total ?? parcial.checklist?.length ?? 0,
     checklist_feitos: parcial.checklist_feitos ?? parcial.checklist?.filter((i) => i.feito).length ?? 0,
     tem_descricao: parcial.tem_descricao ?? Boolean(parcial.descricao?.trim()),
+  };
+}
+
+let na = 0;
+/** Anexo para os testes: uma imagem PNG de 48 KB por padrão. */
+export function anexo(parcial: Partial<Anexo> = {}): Anexo {
+  na += 1;
+  return {
+    id: `b0000000-0000-4000-8000-${String(na).padStart(12, "0")}`,
+    tarefa_id: "c0000000-0000-4000-8000-000000000001",
+    nome: `foto-${na}.png`,
+    tipo_mime: "image/png",
+    tamanho_bytes: 49_152,
+    largura: 800,
+    altura: 600,
+    tem_miniatura: true,
+    criado_por: EU,
+    criado_em: "2026-12-03T10:00:00+00:00",
+    ...parcial,
   };
 }
 
@@ -126,6 +147,9 @@ export function clienteFalso(sobrescrever: Partial<Record<keyof ClienteMesa, unk
       async (_card: string, _l: { titulo: string; url: string }): Promise<Resultado<LinkCard>> => falha(500, "http_500"),
     ),
     removerLink: vi.fn(async (_card: string, _link: string): Promise<Resultado<null>> => ok(null)),
+    anexos: vi.fn(async (_card: string) => ok<Anexo[]>([])),
+    enviarAnexo: vi.fn(async (_card: string, _arquivo: File): Promise<Resultado<Anexo>> => falha(500, "http_500")),
+    removerAnexo: vi.fn(async (_card: string, _anexo: string): Promise<Resultado<null>> => ok(null)),
     etiquetas: vi.fn(async (_area: string, _inativas?: boolean) => ok<Etiqueta[]>([])),
     criarEtiqueta: vi.fn(
       async (_n: { area_id: string | null; nome: string; cor: CorEtiqueta }): Promise<Resultado<Etiqueta>> =>

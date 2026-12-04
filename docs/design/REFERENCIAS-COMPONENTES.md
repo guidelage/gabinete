@@ -74,26 +74,31 @@ Antes de abrir o PR de interface, confira cada item. Qualquer "sim" reprova.
 
 ## 4. Backlog vivo: paridade com o Trello e integrações
 
-Ordem de intenção, não promessa de escopo. **Anexos de arquivo e WhatsApp contrariam a regra 6 do `CLAUDE.md`
-("Escopo Onda 0: sem IA, sem upload de arquivos, sem Instagram/WhatsApp/CRM")**: nenhum dos dois entra em código antes
-de uma revisão explícita dessa regra, com o modelo de ameaças (STRIDE) e a revisão de segurança no mesmo PR.
+Ordem de intenção, não promessa de escopo. **O WhatsApp contraria a regra 6 do `CLAUDE.md` ("sem Instagram/WhatsApp/CRM
+na Onda 0")** e não entra em código antes de uma revisão explícita dessa regra, com o modelo de ameaças (STRIDE) e a
+revisão de segurança no mesmo PR. O anexo de card já passou por essa revisão: a regra 6 foi reescrita no PR #32 e o
+desenho está no [ADR 0006](../adr/0006-anexos-do-card-storage-e-politica-de-arquivos.md).
 
-- **PR #32: Anexos seguros e Perfil.**
-  - Upload de PNG, JPG e PDF e `Ctrl+V` para colar um print no detalhe do card.
-  - Armazenamento: MinIO local e uma interface própria para o Azure Blob.
-  - Validação **real** do tipo (MIME e *magic bytes*, nunca só a extensão), limite de tamanho, remoção de EXIF,
-    antivírus se a política pedir, download sob RLS (quem não vê o card não baixa o anexo).
-  - Perfil: editar o nome, a foto de avatar e o atalho para trocar a senha ou a passkey no IdP (a autorização
-    continua no PostgreSQL, nunca em claim).
-- **PR #33: Central de notificações.**
+- **PR #32: Anexos seguros** (feito; nesta ordem de decisão, ADR 0006).
+  - Upload de PNG, JPEG, WebP e PDF por botão, arrastar e soltar e `Ctrl+V` (print colado) no detalhe do card;
+    miniatura de 96 px, visualizador em `<dialog>` e contagem de anexos no cartão do quadro.
+  - Armazenamento: Azurite em dev e uma interface própria para o Azure Blob (o MinIO community foi descartado por fim de
+    vida); objeto cifrado por envelope, container privado, sem URL do storage no navegador.
+  - Validação **real** do tipo (magic bytes, nunca só a extensão), limite de 10 MiB, imagem recodificada em processo
+    filho (sem EXIF, GPS nem ICC), ClamAV obrigatório em staging e produção, download sob RLS (quem não vê o card não
+    baixa o anexo) e auditoria do original em card restrito.
+- **PR #33: Perfil.**
+  - Editar o nome, a foto de avatar e o atalho para trocar a senha ou a passkey no IdP (a autorização continua no
+    PostgreSQL, nunca em claim). A foto de avatar reaproveita o pipeline de imagem do ADR 0006 (decisão a tomar no PR).
+- **PR #34: Central de notificações.**
   - Sininho na barra superior, com contagem e lista.
   - `@menções` nos comentários e "Seguir card" (observadores).
   - Filtro por atividade recente e por inatividade (cards parados).
-- **PR #34: Worker e integrações.**
+- **PR #35: Worker e integrações.**
   - Aviso no WhatsApp pessoal **sem expor conteúdo `Restrito` nem dado de cidadão**.
   - Resumo diário por e-mail.
   - Sincronização seletiva de prazos e audiências com o Google Calendar.
-- **PR #35 em diante.**
+- **PR #36 em diante.**
   - Visão Cronograma e Calendário (estilo Planejador).
   - Vários checklists nomeados por card.
   - Exportação e impressão.

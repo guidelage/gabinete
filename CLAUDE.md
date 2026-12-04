@@ -24,7 +24,7 @@
 
 5\. \*\*Supply Chain:\*\* Toda GitHub Action fixada por SHA completo e imagens Docker por digest. Nunca usar Trivy v0.69.4 ou imagens 0.69.5/0.69.6.
 
-6\. \*\*Escopo Onda 0:\*\* Sem IA, sem upload de arquivos, sem Instagram/WhatsApp/CRM na Onda 0. Trilha condicional (backfill RJ no `ctresb/leis` e coletor de proposições) só roda se a sexta anterior estiver em dia.
+6\. \*\*Escopo Onda 0:\*\* Sem IA, sem Instagram/WhatsApp/CRM na Onda 0. Arquivos: só o anexo de card (PNG, JPEG, WebP e PDF, até 10 MiB), nos termos do ADR 0006 (`docs/adr/0006-anexos-do-card-storage-e-politica-de-arquivos.md`); nenhum outro upload (formulário público, demanda de cidadão, outros formatos). Trilha condicional (backfill RJ no `ctresb/leis` e coletor de proposições) só roda se a sexta anterior estiver em dia.
 
 7\. \*\*Jurídico/Legislativo:\*\* Não inventar artigos regimentais, prazos legais ou textos das 15 afirmações GIP. Art. 101 da CE-RJ está fora do sistema (ADI 4.700).
 

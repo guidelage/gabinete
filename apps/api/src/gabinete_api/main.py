@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import os
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
@@ -14,15 +16,22 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from gabinete_api import __version__, log_acesso, logs
+from gabinete_api.arquivos.antivirus import Antivirus, AntivirusDesligado, ClamdAntivirus
+from gabinete_api.arquivos.erros import AntivirusIndisponivel, ArquivoRecusado
+from gabinete_api.arquivos.storage import StorageIndisponivel
+from gabinete_api.arquivos.storage_azure import ProvedorAzureBlob
 from gabinete_api.auth import contexto, rotas
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.auth.csrf import guarda_csrf
 from gabinete_api.auth.oidc import ClienteOIDC
 from gabinete_api.config import Settings, get_settings
 from gabinete_api.logs import MiddlewareDeRequisicao
+from gabinete_api.mesa import anexos as mesa_anexos
 from gabinete_api.mesa import colaboracao as mesa_colaboracao
 from gabinete_api.mesa import etiquetas as mesa_etiquetas
 from gabinete_api.mesa import rotas as mesa_rotas
+from gabinete_api.mesa.anexos import ServicoDeAnexos
+from gabinete_api.seguranca.chaves import ProvedorLocal
 
 log = logging.getLogger("gabinete_api")
 
@@ -47,8 +56,38 @@ CSP_TELA = (
 _CABECALHOS_TELA = {"Content-Security-Policy": CSP_TELA, "Cross-Origin-Opener-Policy": "same-origin"}
 
 
-def criar_app(settings: Settings | None = None, transporte_oidc: httpx2.BaseTransport | None = None) -> FastAPI:
-    """`transporte_oidc` só existe para os testes simularem o IdP; em execução é o transporte HTTP padrão."""
+def _servico_de_anexos(cfg: Settings) -> ServicoDeAnexos | None:
+    """Storage, antivírus e chaves a partir da configuração. Sem `storage_url`, sem anexos (as rotas respondem 503).
+    Chave de cifra ausente ou inválida derruba a subida: falha fechado, nunca grava sem cifrar."""
+    if not cfg.anexos_habilitados or cfg.storage_url is None or cfg.storage_chave is None:
+        return None
+    antivirus: Antivirus = (
+        AntivirusDesligado()
+        if cfg.antivirus_modo == "desligado"
+        else ClamdAntivirus(cfg.antivirus_host, cfg.antivirus_porta, cfg.antivirus_timeout_s)
+    )
+    storage = ProvedorAzureBlob(
+        cfg.storage_url,
+        cfg.storage_conta,
+        cfg.storage_chave.get_secret_value(),
+        container=cfg.storage_container,
+        timeout_s=cfg.storage_timeout_s,
+        criar_container=cfg.environment == "dev",  # fora de dev o container vem do Terraform
+    )
+    return ServicoDeAnexos(
+        storage=storage,
+        antivirus=antivirus,
+        chaves=ProvedorLocal.de_ambiente(os.environ, "api"),
+        limitador=asyncio.Semaphore(cfg.arquivos_concorrencia),
+    )
+
+
+def criar_app(
+    settings: Settings | None = None,
+    transporte_oidc: httpx2.BaseTransport | None = None,
+    anexos: ServicoDeAnexos | None = None,
+) -> FastAPI:
+    """`transporte_oidc` e `anexos` só existem para os testes simularem o IdP e o storage; em execução vêm da config."""
     cfg = settings or get_settings()
     # Antes de tudo: logs em JSON com campos fechados (logs.py) e, se alguém religar o log de acesso do uvicorn,
     # sem query string (code e state do OIDC).
@@ -62,7 +101,9 @@ def criar_app(settings: Settings | None = None, transporte_oidc: httpx2.BaseTran
         openapi_url="/openapi.json" if cfg.docs_habilitada else None,
     )
     app.state.settings = cfg
+    app.state.anexos = anexos if anexos is not None else _servico_de_anexos(cfg)
     contexto.instalar(app)
+    _instalar_tratadores_de_arquivo(app)
     # A guarda de CSRF entra antes dos cabeçalhos: o middleware registrado por último é o de fora, então a recusa da
     # guarda também sai com os cabeçalhos de segurança.
     app.middleware("http")(guarda_csrf(cfg))
@@ -114,6 +155,7 @@ def criar_app(settings: Settings | None = None, transporte_oidc: httpx2.BaseTran
     app.include_router(mesa_rotas.router)
     app.include_router(mesa_colaboracao.router)
     app.include_router(mesa_etiquetas.router)
+    app.include_router(mesa_anexos.router)
 
     if cfg.oidc_habilitado:
         # Sem seguir redirect: discovery, token e JWKS respondem direto; um redirect do IdP é tratado como falha.
@@ -123,6 +165,25 @@ def criar_app(settings: Settings | None = None, transporte_oidc: httpx2.BaseTran
 
     _servir_tela(app, cfg)
     return app
+
+
+def _instalar_tratadores_de_arquivo(app: FastAPI) -> None:
+    """Recusa de arquivo e falha de antivírus ou de storage: código fixo, nunca a mensagem da biblioteca."""
+
+    async def recusado(_: Request, erro: Exception) -> JSONResponse:
+        if not isinstance(erro, ArquivoRecusado):  # o Starlette só chama este tratador para ArquivoRecusado
+            raise erro
+        return JSONResponse({"detail": erro.codigo}, status_code=erro.status)
+
+    async def antivirus_fora(_: Request, __: Exception) -> JSONResponse:
+        return JSONResponse({"detail": "antivirus_indisponivel"}, status_code=503)
+
+    async def storage_fora(_: Request, __: Exception) -> JSONResponse:
+        return JSONResponse({"detail": "storage_indisponivel"}, status_code=503)
+
+    app.add_exception_handler(ArquivoRecusado, recusado)
+    app.add_exception_handler(AntivirusIndisponivel, antivirus_fora)
+    app.add_exception_handler(StorageIndisponivel, storage_fora)
 
 
 def _servir_tela(app: FastAPI, cfg: Settings) -> None:

@@ -112,3 +112,39 @@ rules:
       - pattern: import cryptography.$X
       - pattern: from cryptography import $X
       - pattern: from cryptography.$X import $Y
+
+  - id: gabinete-pillow-so-no-modulo-de-arquivos
+    message: >-
+      Pillow (PIL) fora de gabinete_api/arquivos/. O decodificador de imagem é código nativo com histórico de falha de
+      memória: ele só roda no processo filho do módulo de arquivos (python -I, com limite de memória, CPU, escrita e
+      tempo, e ambiente sem segredo). Chamá-lo de outro lugar o põe no processo da API, com os poderes dela
+      (ADR 0006, STRIDE E8).
+    severity: ERROR
+    languages: [python]
+    paths:
+      include: ["/apps/*/src/**", "/packages/**"]
+      exclude: ["/apps/api/src/gabinete_api/arquivos/**"]
+    pattern-either:
+      - pattern: import PIL
+      - pattern: import PIL.$X
+      - pattern: from PIL import $X
+      - pattern: from PIL.$X import $Y
+
+  - id: gabinete-web-sem-blob-nem-data-url
+    message: >-
+      blob: ou data: no apps/web. A CSP é img-src 'self' (sem blob: nem data:), e o arquivo do anexo vai direto do
+      navegador para o BFF e volta como <img src="/mesa/..."> do próprio BFF: a tela nunca monta imagem, nem lê o
+      arquivo (URL.createObjectURL, FileReader.readAsDataURL, canvas.toDataURL). Pré-visualização feita no navegador
+      exigiria afrouxar a CSP (ADR 0006, STRIDE I13).
+    severity: ERROR
+    languages: [javascript, typescript]
+    paths:
+      include: ["/apps/web/src/**", "/apps/web/public/**"]
+      exclude:
+        - "*.test.ts"
+        - "*.test.tsx"
+    pattern-either:
+      - pattern: $X.createObjectURL(...)
+      - pattern: $X.readAsDataURL(...)
+      - pattern: $X.toDataURL(...)
+      - pattern-regex: "(?i)[\"'`](blob|data):"

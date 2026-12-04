@@ -15,6 +15,7 @@ import { Input } from "../components/ui/input";
 import { Separator } from "../components/ui/separator";
 import { cn } from "../lib/cn";
 import type { Area, Card, ClienteMesa, Falha, ItemChecklist, Membro, Prioridade, Status, Tamanho } from "./api";
+import { AnexosCard } from "./AnexosCard";
 import { ChecklistCard } from "./ChecklistCard";
 import { ComentariosCard } from "./ComentariosCard";
 import { EtiquetasCard } from "./EtiquetasCard";
@@ -429,6 +430,14 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
               />
               <Separator />
               <LinksCard cliente={cliente} cardId={card.id} podeEditar={podeEscrever} aoMudar={aoMudar} />
+              <Separator />
+              <AnexosCard
+                cliente={cliente}
+                cardId={card.id}
+                podeEditar={podeEscrever}
+                restrito={card.confidencialidade === "restrito"}
+                aoMudar={aoMudar}
+              />
               <Separator />
               <ComentariosCard cliente={cliente} cardId={card.id} aoMudar={aoMudar} />
 

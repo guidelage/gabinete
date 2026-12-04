@@ -62,6 +62,7 @@ _COLUNAS_LISTA = sql.SQL(
        (length(btrim(t.descricao)) > 0) AS tem_descricao,
        (SELECT count(*)::integer FROM mesa.comentario c WHERE c.tarefa_id = t.id) AS comentarios_total,
        (SELECT count(*)::integer FROM mesa.link_tarefa l WHERE l.tarefa_id = t.id) AS links_total,
+       (SELECT count(*)::integer FROM mesa.anexo x WHERE x.tarefa_id = t.id) AS anexos_total,
        t.sla_vence_em, t.sla_primeira_acao_vence_em,
        mesa.sla_situacao(t) AS sla_situacao, mesa.sla_relogio(t) AS sla_relogio,
        mesa.situacao_prazo(t) AS situacao_prazo,
@@ -105,6 +106,12 @@ _POR_RESTRICAO = {
     "tarefa_etiqueta_ativa": "etiqueta_inativa",
     "tarefa_etiqueta_mesma_area": "etiqueta_de_outra_area",
     "tarefa_etiqueta_teto": "limite_de_etiquetas",
+    "anexo_nome_valido": "nome_do_arquivo_invalido",
+    "anexo_tipo_permitido": "tipo_nao_permitido",
+    "anexo_tamanho_valido": "arquivo_grande_demais",
+    "anexo_dimensoes_coerentes": "imagem_invalida",
+    "anexo_teto_por_card": "limite_de_anexos",
+    "anexo_teto_por_pessoa": "limite_de_envios",
 }
 # Unicidade violada: 409 com código fixo.
 _POR_UNICIDADE = {

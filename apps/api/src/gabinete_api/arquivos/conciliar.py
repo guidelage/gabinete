@@ -43,7 +43,7 @@ PREFIXO = "anexos/"
 PREFIXO_AVATAR = "avatares/"
 ESPERA_MINIMA_S = 60
 ESPERA_PADRAO_S = 120
-PAPEIS_DA_APLICACAO = frozenset({"app_api", "app_worker", "app_intake", "app_auditor"})
+PAPEIS_DA_APLICACAO = frozenset({"app_api", "app_worker", "app_notificador", "app_intake", "app_auditor"})
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _CHAVE_VALIDA = re.compile(rf"^(anexos/{_UUID}(\.mini)?|avatares/{_UUID})$")
 

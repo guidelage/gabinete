@@ -204,9 +204,10 @@ def test_lista_traz_o_titulo_ao_vivo_nunca_o_texto_do_comentario(cliente: TestCl
     (item,) = _do_card(cliente, ESTAGIARIA, card, estado="nao_lidas")
     assert item["tarefa_titulo"] == TITULO and item["autor_nome"] and item["autor_id"] == str(COORD_ATEND)
     assert item["tipo"] == "mencao" and item["lida"] is False and item["contagem"] == 1
+    assert item["relogio"] is None  # só o alerta de SLA leva o relógio
     assert set(item) == {
         "id", "tipo", "contagem", "tarefa_id", "autor_id", "autor_nome", "autor_avatar_versao", "comentario_id",
-        "criada_em", "atualizada_em", "lida", "tarefa_titulo",
+        "relogio", "criada_em", "atualizada_em", "lida", "tarefa_titulo",
     }  # fmt: skip
     resposta = cliente.get("/mesa/notificacoes", params={"estado": "todas"}, headers=_h(ESTAGIARIA)).text
     assert "SENTINELA-COMENTARIO" not in resposta  # o texto do comentário nunca está na notificação
@@ -254,6 +255,83 @@ def test_perdeu_o_acesso_ao_card_a_notificacao_some_da_lista_e_da_contagem(clien
     with _su() as su:
         su.execute("UPDATE mesa.tarefa SET confidencialidade = 'interno' WHERE id = %s", (card,))
     assert len(_do_card(cliente, ESTAGIARIA, card)) == 1  # voltou a ver: a notificação volta
+
+
+# --- alertas de SLA (PR #36, ADR 0009): gerados pelo worker, sem autor ----------------------------------------------------
+def _alerta_de_sla(card: UUID, destinatario: UUID, nivel: str, relogio: str, vence_em: str = "2026-05-11") -> None:
+    """Faz o que a rodada do worker faz para UMA pessoa (livro + notificação), direto no banco."""
+    with _su() as su:
+        linha = su.execute(
+            "INSERT INTO mesa.sla_alerta (tarefa_id, relogio, nivel, vence_em) VALUES (%s, %s, %s, %s) RETURNING id",
+            (card, relogio, nivel, vence_em),
+        ).fetchone()
+        assert linha
+        su.execute(
+            "SELECT mesa.notificar_sla(%s, %s, %s, %s, %s)", (destinatario, f"sla_{nivel}", card, relogio, linha[0])
+        )
+
+
+def _de_sla(cliente: TestClient, usuario: UUID, card: UUID) -> list[dict[str, Any]]:
+    return [i for i in _do_card(cliente, usuario, card) if i["tipo"] in ("sla_atencao", "sla_estourado")]
+
+
+def test_alerta_de_sla_aparece_no_sino_sem_autor_com_o_relogio_e_o_titulo_ao_vivo(cliente: TestClient) -> None:
+    card = _card(responsavel_id=ESTAGIARIA)
+    antes = _nao_lidas(cliente, ESTAGIARIA)
+    _alerta_de_sla(card, ESTAGIARIA, "atencao", "primeira_acao")
+    assert _nao_lidas(cliente, ESTAGIARIA) == antes + 1
+    (item,) = _de_sla(cliente, ESTAGIARIA, card)
+    assert (item["tipo"], item["relogio"], item["contagem"], item["lida"]) == ("sla_atencao", "primeira_acao", 1, False)
+    assert (item["autor_id"], item["autor_nome"], item["autor_avatar_versao"], item["comentario_id"]) == (None,) * 4
+    assert item["tarefa_titulo"] == TITULO  # o título é de hoje, sob a RLS de quem lê (a notificação não o guarda)
+    assert _de_sla(cliente, DEPUTADO, card) == []  # o alerta é de quem o recebeu: ninguém mais o vê
+
+
+def test_alerta_de_estourado_substitui_o_de_atencao_nao_lido_do_mesmo_relogio(cliente: TestClient) -> None:
+    card = _card(responsavel_id=ESTAGIARIA)
+    _alerta_de_sla(card, ESTAGIARIA, "atencao", "conclusao")
+    assert [i["tipo"] for i in _de_sla(cliente, ESTAGIARIA, card)] == ["sla_atencao"]
+    _alerta_de_sla(card, ESTAGIARIA, "estourado", "conclusao")
+    assert [i["tipo"] for i in _de_sla(cliente, ESTAGIARIA, card)] == ["sla_estourado"]  # sem duplicidade no sino
+    # Já lido, o de atenção fica de registro: o de estourado chega ao lado dele.
+    (estourado,) = _de_sla(cliente, ESTAGIARIA, card)
+    assert cliente.post(f"/mesa/notificacoes/{estourado['id']}/lida", headers=_h(ESTAGIARIA)).status_code == 204
+    _alerta_de_sla(card, ESTAGIARIA, "atencao", "primeira_acao")
+    assert sorted(i["tipo"] for i in _de_sla(cliente, ESTAGIARIA, card)) == ["sla_atencao", "sla_estourado"]
+
+
+@pytest.mark.parametrize(
+    "passos",
+    [
+        ["status = 'em_andamento'", "status = 'concluido'"],  # as transições que o gatilho do card aceita
+        ["status = 'cancelado', cancelado_motivo = 'duplicado'"],
+    ],
+    ids=["concluido", "cancelado"],
+)
+def test_alerta_de_sla_nao_lido_some_quando_o_card_e_encerrado_e_o_lido_fica(
+    cliente: TestClient, passos: list[str]
+) -> None:
+    """O card encerrado continua visível na RLS, então sem isto o alerta ficaria no sino de um card que já acabou."""
+    card = _card(responsavel_id=ESTAGIARIA)
+    _alerta_de_sla(card, ESTAGIARIA, "estourado", "conclusao")
+    _alerta_de_sla(card, ESTAGIARIA, "atencao", "primeira_acao")
+    lido = next(i for i in _de_sla(cliente, ESTAGIARIA, card) if i["relogio"] == "primeira_acao")
+    assert cliente.post(f"/mesa/notificacoes/{lido['id']}/lida", headers=_h(ESTAGIARIA)).status_code == 204
+    estourado = next(i for i in _de_sla(cliente, ESTAGIARIA, card) if i["relogio"] == "conclusao")
+    antes = _nao_lidas(cliente, ESTAGIARIA)
+    ids_antes = {i["id"] for i in _do_card(cliente, ESTAGIARIA, card, estado="nao_lidas")}
+    with _su() as su:
+        for passo in passos:
+            su.execute(sql.SQL("UPDATE mesa.tarefa SET {} WHERE id = %s").format(sql.SQL(passo)), (card,))
+    # Mudar o status também gera a notificação de status (outra coisa): só o alerta de SLA não lido sai, e sai da
+    # lista e da contagem na hora.
+    ids_depois = {i["id"] for i in _do_card(cliente, ESTAGIARIA, card, estado="nao_lidas")}
+    assert ids_antes - ids_depois == {estourado["id"]}
+    assert _nao_lidas(cliente, ESTAGIARIA) == antes - 1 + len(ids_depois - ids_antes)
+    assert [(i["tipo"], i["relogio"], i["lida"]) for i in _de_sla(cliente, ESTAGIARIA, card)] == [
+        ("sla_atencao", "primeira_acao", True)  # o já lido fica, como registro
+    ]
+    assert cliente.get(f"/mesa/cards/{card}", headers=_h(ESTAGIARIA)).status_code == 200  # e o card segue visível
 
 
 def test_paginacao_por_cursor_da_a_todas_sem_repetir(cliente: TestClient) -> None:

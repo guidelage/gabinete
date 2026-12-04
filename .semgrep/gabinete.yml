@@ -36,14 +36,14 @@ rules:
   - id: gabinete-papel-sem-superpoderes
     message: >-
       Papel com superpoder. Nenhum papel recebe SUPERUSER nem BYPASSRLS, e os papéis de aplicação (app_api,
-      app_worker, app_intake, app_auditor) também não recebem CREATEROLE.
+      app_worker, app_notificador, app_intake, app_auditor) também não recebem CREATEROLE.
     severity: ERROR
     languages: [generic]
     paths:
       include: ["*.sql", "*.py"]
     pattern-either:
       - pattern-regex: (?i)\b(create|alter)\s+role\b[^;]*?\b(superuser|bypassrls)\b
-      - pattern-regex: (?i)\b(create|alter)\s+role\s+"?app_(api|worker|intake|auditor)\b[^;]*?\bcreaterole\b
+      - pattern-regex: (?i)\b(create|alter)\s+role\s+"?app_(api|worker|notificador|intake|auditor)\b[^;]*?\bcreaterole\b
 
   - id: gabinete-storage-so-tema
     message: >-

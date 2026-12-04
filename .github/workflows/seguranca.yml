@@ -86,6 +86,7 @@ jobs:
           # gabinete-cripto-so-no-modulo: os 3 imports de rotas/cripto_fora.py (nenhum de seguranca/cifra_ok.py).
           # gabinete-log-evento-fixo: as 10 chamadas de logs_ruins.py (nenhuma de logs_bons.py).
           # gabinete-pillow-so-no-modulo-de-arquivos: os 3 imports de rotas/pillow_fora.py (nenhum de arquivos/pillow_ok.py).
+          # gabinete-smtp-so-nos-canais: os 3 imports de rotas/smtp_fora.py (nenhum de canais/smtp_ok.py).
           # gabinete-web-sem-blob-nem-data-url: os 5 usos de anexo_blob.ts (nenhum de anexo_ok.ts).
           esperado=$( { for _ in $(seq 3); do
               echo "gabinete-cripto-so-no-modulo apps/api/src/gabinete_api/rotas/cripto_fora.py"; done
@@ -93,6 +94,8 @@ jobs:
               echo "gabinete-log-evento-fixo apps/api/src/gabinete_api/logs_ruins.py"; done
             for _ in $(seq 3); do
               echo "gabinete-pillow-so-no-modulo-de-arquivos apps/api/src/gabinete_api/rotas/pillow_fora.py"; done
+            for _ in $(seq 3); do
+              echo "gabinete-smtp-so-nos-canais apps/api/src/gabinete_api/rotas/smtp_fora.py"; done
             echo "gabinete-storage-so-tema apps/web/src/guarda_token.ts"
             echo "gabinete-usuario-id-so-no-contexto apps/api/src/gabinete_api/rotas/forjar.py"
             for _ in $(seq 4); do

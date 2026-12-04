@@ -22,6 +22,7 @@ import {
 interface MinhaFilaProps {
   cliente: ClienteMesa;
   usuarioId: string;
+  usuarioNome?: string | undefined;
 }
 
 const PILULA = "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums";
@@ -31,7 +32,7 @@ const PILULA = "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 t
  * com título, área, status, prioridade em cor, alerta de prazo e checklist. A linha inteira é um botão que abre o
  * detalhe (o mesmo do quadro).
  */
-export function MinhaFila({ cliente, usuarioId }: MinhaFilaProps) {
+export function MinhaFila({ cliente, usuarioId, usuarioNome }: MinhaFilaProps) {
   const [itens, setItens] = useState<CardLista[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [falha, setFalha] = useState<Falha | null>(null);
@@ -197,6 +198,7 @@ export function MinhaFila({ cliente, usuarioId }: MinhaFilaProps) {
           cardId={aberto}
           areas={areas}
           usuarioId={usuarioId}
+          usuarioNome={usuarioNome}
           aoFechar={() => setAberto(null)}
           aoMudar={() => void carregar(null)}
         />

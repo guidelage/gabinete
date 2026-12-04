@@ -63,11 +63,15 @@ def listar_comentarios(card_id: UUID, ctx: Ctx) -> list[dict[str, Any]]:
 
 @router.post("/cards/{card_id}/comentarios", status_code=201)
 def comentar(card_id: UUID, novo: ComentarioNovo, ctx: Ctx) -> dict[str, Any]:
+    """`mencionados` é só intenção: o banco limpa a lista em silêncio (sem acesso ao card, o próprio autor, repetido,
+    inexistente) e dispara as notificações. O que ficou NUNCA volta na resposta: ela é igual com mencionado válido ou
+    não, então ninguém descobre por aqui quem não vê o card (migration 0018)."""
     _exigir_card_visivel(ctx, card_id)
     with _erros_do_banco():
         linha = ctx.conn.execute(
-            "INSERT INTO mesa.comentario (tarefa_id, autor_id, texto) VALUES (%s, %s, %s) RETURNING id",
-            (card_id, ctx.usuario_id, novo.texto),
+            "INSERT INTO mesa.comentario (tarefa_id, autor_id, texto, mencionados)"
+            " VALUES (%s, %s, %s, %s::uuid[]) RETURNING id",
+            (card_id, ctx.usuario_id, novo.texto, [str(m) for m in novo.mencionados]),
         ).fetchone()
     linha = _exigir(linha)
     with ctx.conn.cursor(row_factory=dict_row) as cur:

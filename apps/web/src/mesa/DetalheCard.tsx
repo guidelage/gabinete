@@ -21,6 +21,7 @@ import { ComentariosCard } from "./ComentariosCard";
 import { EtiquetasCard } from "./EtiquetasCard";
 import { LinksCard } from "./LinksCard";
 import { PrazosCard } from "./PrazosCard";
+import { SeguirCard } from "./SeguirCard";
 import {
   CLASSE_PRIORIDADE,
   ROTULO_ESFORCO,
@@ -38,6 +39,8 @@ interface DetalheCardProps {
   cardId: string;
   areas: Area[];
   usuarioId: string;
+  /** O nome de quem está logado, para o destaque das @menções (a lista de @ não traz a própria pessoa). */
+  usuarioNome?: string | undefined;
   /**
    * O card foi solto numa coluna e o movimento direto não passou (WIP, versão, regra) ou pede motivo (cancelar):
    * o detalhe abre já seguindo esse movimento, com a saída certa para cada caso.
@@ -105,7 +108,7 @@ type Erro = Falha & { pendente?: Pendente };
  * Erros de domínio têm saída explícita: versão desatualizada recarrega sem perder o rascunho; limite de WIP oferece
  * a exceção só a quem coordena a área, com o motivo obrigatório (o banco confere e audita de novo).
  */
-export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFechar, aoMudar }: DetalheCardProps) {
+export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, intencao, aoFechar, aoMudar }: DetalheCardProps) {
   const { avisar } = useAvisos();
   const [card, setCard] = useState<Card | null>(null);
   const [falhaCarga, setFalhaCarga] = useState<Falha | null>(null);
@@ -444,7 +447,13 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
                 aoMudar={aoMudar}
               />
               <Separator />
-              <ComentariosCard cliente={cliente} cardId={card.id} aoMudar={aoMudar} />
+              <ComentariosCard
+                cliente={cliente}
+                cardId={card.id}
+                usuarioId={usuarioId}
+                usuarioNome={usuarioNome}
+                aoMudar={aoMudar}
+              />
 
               <Separator />
               <section aria-labelledby="t-historico">
@@ -484,6 +493,9 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, intencao, aoFec
               aria-label="Status e propriedades"
               className="min-w-0 self-start rounded-painel border border-borda bg-trilho p-4"
             >
+              {/* Seguir vale também para card encerrado e para quem só lê (não grava o card, só o próprio acompanhamento). */}
+              <SeguirCard cliente={cliente} cardId={card.id} />
+              <Separator />
               <section aria-labelledby="t-status" className="mb-4">
                 <h3 id="t-status" className="etiqueta m-0 mb-2 text-texto-fraco">
                   Status

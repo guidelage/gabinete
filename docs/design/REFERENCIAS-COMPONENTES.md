@@ -95,10 +95,13 @@ desenho está no [ADR 0006](../adr/0006-anexos-do-card-storage-e-politica-de-arq
   - Nome e foto iguais em todo lugar (`/me`, quadro, tabela, fila, detalhe, histórico, comentários, membros e
     responsável). A foto vem do BFF por `/pessoas/{id}/avatar?v={versao}`; trocar ou remover muda a versão e a URL, e o
     `Avatar` volta às iniciais se a imagem falhar. Ficam no backlog: remoção da foto por terceiros e retenção.
-- **PR #35: Central de notificações.**
-  - Sininho na barra superior, com contagem e lista.
-  - `@menções` nos comentários e "Seguir card" (observadores).
-  - Filtro por atividade recente e por inatividade (cards parados).
+- **PR #35: Central de notificações** (feito; ADR 0008).
+  - Sininho na barra superior, com contagem (consulta de 60 s que não renova a sessão) e popover com as abas Não lidas e
+    Todas. Cada item abre o card por `#/mesa/card/<uuid>`, em qualquer área, filtro ou página.
+  - `@menções` nos comentários (combobox no próprio campo, nome com espaço, destaque no cliente) e "Seguir card"
+    (observadores, com silenciar que persiste). A notificação é um ponteiro: nunca guarda texto nem título.
+  - Ficam para o #36: alerta de SLA (80 % e estourado), e-mail, WhatsApp e preferências por tipo de aviso, e o job de
+    retenção por tempo. O **filtro por atividade recente e por inatividade** (cards parados) vai para um PR próprio.
 - **PR #36: Worker e integrações.**
   - Aviso no WhatsApp pessoal **sem expor conteúdo `Restrito` nem dado de cidadão**.
   - Resumo diário por e-mail.

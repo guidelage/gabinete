@@ -73,6 +73,15 @@ interface QuadroProps {
   /** Gestão de etiquetas aberta de fora (item do menu lateral). Sem isso, abre pelo painel "Filtrar". */
   gerindo?: boolean;
   aoMudarGerindo?: (aberto: boolean) => void;
+  /** O nome de quem está logado: o destaque das @menções também o reconhece (a lista de @ não traz a própria pessoa). */
+  usuarioNome?: string | undefined;
+  /**
+   * Um card pedido pelo endereço (`#/mesa/card/<id>`, das notificações): abre por cima do quadro, em qualquer área, com
+   * qualquer filtro e em qualquer página, também encerrado. Se a pessoa não o vê (ou ele não existe), um aviso único.
+   */
+  cardDoLink?: string | null | undefined;
+  /** O card do endereço foi fechado (ou não abriu): quem controla o endereço volta para `#/mesa`. */
+  aoFecharCardDoLink?: (() => void) | undefined;
 }
 
 interface Abertura {
@@ -98,6 +107,9 @@ export function Quadro({
   aoMudarArea,
   gerindo: gerindoDeFora,
   aoMudarGerindo,
+  usuarioNome,
+  cardDoLink,
+  aoFecharCardDoLink,
 }: QuadroProps) {
   const { avisar } = useAvisos();
   const [areasInternas, setAreas] = useState<Area[] | null>(null);
@@ -127,6 +139,33 @@ export function Quadro({
   const [encerrar, setEncerrar] = useState<CardLista | null>(null);
   const [anuncio, setAnuncio] = useState("");
   const movendo = useRef(false);
+  const doLink = useRef({ areaId, areas, fecharLink: aoFecharCardDoLink });
+  doLink.current = { areaId, areas, fecharLink: aoFecharCardDoLink };
+
+  // O card do endereço: pede o card direto (não depende de filtro, página nem área carregada), vai para a área dele se a
+  // pessoa a vê e abre o detalhe. Inexistente e sem acesso respondem igual, e a tela também (um aviso, sem dizer qual).
+  useEffect(() => {
+    if (!cardDoLink) return;
+    let vivo = true;
+    void cliente.card(cardDoLink).then((r) => {
+      if (!vivo) return;
+      if (!r.ok) {
+        avisar(mensagemDeErro(r), "erro");
+        doLink.current.fecharLink?.();
+        return;
+      }
+      const { areaId: atual, areas: lista } = doLink.current;
+      if (r.dados.area_id !== atual && (lista ?? []).some((a) => a.id === r.dados.area_id && a.ve_cards)) {
+        (aoMudarArea ?? setAreaId)(r.dados.area_id);
+      }
+      setAberto({ id: r.dados.id });
+    });
+    return () => {
+      vivo = false;
+    };
+    // O link é o único gatilho: área e lista de áreas entram pelo ref (trocar de área não pode reabrir o card).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardDoLink, cliente]);
 
   useEffect(() => {
     if (areasDeFora) return; // o menu lateral já carregou as áreas
@@ -663,8 +702,12 @@ export function Quadro({
           cardId={aberto.id}
           areas={areas}
           usuarioId={usuarioId}
+          usuarioNome={usuarioNome}
           {...(aberto.intencao ? { intencao: aberto.intencao } : {})}
-          aoFechar={() => setAberto(null)}
+          aoFechar={() => {
+            setAberto(null);
+            aoFecharCardDoLink?.();
+          }}
           aoMudar={recarregar}
         />
       )}

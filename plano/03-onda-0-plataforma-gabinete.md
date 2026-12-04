@@ -108,6 +108,22 @@ O perfil da pessoa (PR #34): como ela quer ser vista, uma foto e o caminho para 
 
 Detalhes e riscos residuais: [ADR 0007](../docs/adr/0007-perfil-nome-de-exibicao-foto-de-avatar-e-conta-no-idp.md).
 
+## Ajuste de 04/12/2026: notificações, @menções e Seguir card
+
+O sininho, o `@` nos comentários e o botão Seguir (PR #35): saber quando algo aconteceu num card que interessa, sem abrir o quadro. Nenhum arquivo, nenhum canal de fora do gabinete (e-mail e WhatsApp ficam no #36) e nenhuma mudança na regra 6 do `CLAUDE.md`.
+
+| Item | Decisão |
+| --- | --- |
+| Escopo | Notificação de atribuição, menção, comentário e mudança de status; `@menção` com autocomplete; seguir e silenciar um card. Ficam para o #36: alerta de SLA (80 % e estourado), e-mail, WhatsApp, preferências por tipo e o job de retenção por tempo. O filtro por atividade e inatividade vai para um PR próprio. |
+| Princípio | A notificação é um **ponteiro**: só ids. O título do card e o nome de quem agiu vêm de join ao vivo, sob a RLS de quem lê, então perder o acesso ao card tira a notificação da lista e da contagem na hora. Nunca há texto de comentário nem título gravado. |
+| Banco | Migration `0018`: `mesa.observador` (quem segue; silenciar é `seguindo = false` e a linha fica; teto de 200 por card), `mesa.notificacao` (fusão de comentário e status não lidos, retenção de 30 dias lidas e 90 todas, teto de 200 por pessoa, poda com `FOR UPDATE SKIP LOCKED`), `mesa.comentario.mencionados` (limpa em silêncio por gatilho, no máximo 10, **ilegível** para a aplicação), `mesa.usuario_ve_card` (a regra de `tarefa_ler` para outra pessoa, **sem `EXECUTE` para o `app_api`**) e `core.sessao_consultar`. Os gatilhos do comentário e do card (`mesa.tarefa`, porque `mesa.evento_tarefa` só guarda mudança de status) geram os avisos; os cards abertos entram com criador e responsável seguindo. |
+| Sessão | A tela consulta a contagem a cada 60 s. Se o polling renovasse a sessão, a inatividade de 30 minutos nunca venceria: a rota usa `sessao_consultar`, que aplica a mesma política **sem gravar a atividade** (STRIDE S7). Sem SSE. |
+| Auditoria e log | `tarefa.seguir`, `tarefa.deixar_de_seguir` (só quando a pessoa muda) e `n_mencionados` em `tarefa.comentar`, tudo só com ids. Criar e ler notificação não se audita. O sucesso do polling sai do log em `DEBUG`. |
+| Interface | Sininho com popover e abas, link `#/mesa/card/<uuid>` que abre o card em qualquer área, filtro ou página, botão Seguir no detalhe e combobox de `@` no próprio campo do comentário. |
+| Cronograma | Nenhuma semana da trilha crítica muda. Worker e integrações seguem como o #36. |
+
+Detalhes e riscos residuais: [ADR 0008](../docs/adr/0008-notificacoes-mencoes-e-seguir-card.md).
+
 ## Trilha crítica e trilha condicional
 
 Só a trilha crítica define o prazo. O PR de backfill do RJ ao ctresb/leis e o coletor de proposições só trabalham em semana que começou com a sexta anterior em dia, e nunca atrasam o go-live da Mesa.

@@ -54,6 +54,8 @@ CAMPOS = frozenset(
         "acao",
     }
 )
+# Rotas que a tela chama sozinha, em intervalo. O sucesso delas sai em DEBUG (docs/seguranca/inventario-de-logs.md).
+ROTAS_DE_POLLING = frozenset({"/mesa/notificacoes/contagem"})
 _EVENTO_VALIDO = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$")
 _MAX_TEXTO = 200
 _MAX_ELOS = 10
@@ -207,14 +209,18 @@ class MiddlewareDeRequisicao:
                 await resposta(scope, receive, send)
         finally:
             usuario = scope.get("state", {}).get("usuario_id")
-            log.info(
-                "http.requisicao",
-                extra={
-                    "metodo": _texto(scope.get("method", "")),
-                    "rota": _rota(scope),
-                    "status": status[0] if status else 0,
-                    "duracao_ms": round((time.perf_counter() - inicio) * 1000, 1),
-                    "usuario_id": str(usuario) if usuario is not None else None,
-                },
-            )
+            rota = _rota(scope)
+            campos = {
+                "metodo": _texto(scope.get("method", "")),
+                "rota": rota,
+                "status": status[0] if status else 0,
+                "duracao_ms": round((time.perf_counter() - inicio) * 1000, 1),
+                "usuario_id": str(usuario) if usuario is not None else None,
+            }
+            if rota in ROTAS_DE_POLLING and status == [200]:
+                # A tela chama a contagem do sininho sozinha, a cada minuto, em toda aba aberta: no INFO ela afogaria
+                # o log. Falha (401, 5xx) continua em INFO; o sucesso só aparece com o nível em DEBUG.
+                log.debug("http.requisicao", extra=campos)
+            else:
+                log.info("http.requisicao", extra=campos)
             _REQUEST_ID.reset(token)

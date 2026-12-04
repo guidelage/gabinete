@@ -19,9 +19,11 @@ import { Alert } from "./components/ui/alert";
 import { mensagemDeErro } from "./mesa/regras";
 import { MinhaFila } from "./mesa/MinhaFila";
 import { Quadro, type Modo } from "./mesa/Quadro";
+import { criarClienteNotificacoes } from "./notificacoes/api";
+import { Sininho } from "./notificacoes/Sininho";
 import { criarClientePerfil, type Perfil } from "./perfil/api";
 import { PainelPerfil } from "./perfil/PainelPerfil";
-import { useRota, type Rota } from "./rota";
+import { useCardNoHash, useRota, type Rota } from "./rota";
 import { NOME_AREA, NOME_PAPEL, Tela } from "./Tela";
 import { useTema } from "./useTema";
 
@@ -50,7 +52,9 @@ function Aplicacao() {
   const [areaId, setAreaId] = useState("");
   const [gerindo, setGerindo] = useState(false);
   const rota = useRota();
+  const { cardId: cardDoLink, fechar: fecharCardDoLink } = useCardNoHash();
   const cliente = useMemo(() => criarCliente(), []);
+  const clienteNotificacoes = useMemo(() => criarClienteNotificacoes(), []);
   const clientePerfil = useMemo(() => criarClientePerfil(), []);
 
   // O servidor aceitou uma mudança de nome ou foto: a pessoa passa a aparecer assim em todo lugar, já na mesma tela.
@@ -193,10 +197,13 @@ function Aplicacao() {
           aoMudarArea={setAreaId}
           gerindo={gerindo}
           aoMudarGerindo={setGerindo}
+          usuarioNome={usuario.nome}
+          cardDoLink={cardDoLink}
+          aoFecharCardDoLink={fecharCardDoLink}
         />
       )
     ) : rota === "fila" ? (
-      <MinhaFila key={chavePerfil} cliente={cliente} usuarioId={usuario.id} />
+      <MinhaFila key={chavePerfil} cliente={cliente} usuarioId={usuario.id} usuarioNome={usuario.nome} />
     ) : (
       <Tela estado={estado} />
     );
@@ -211,17 +218,20 @@ function Aplicacao() {
       configuracoes={configuracoes}
       trilha={TRILHA[rota]}
       acoes={
-        <MenuConta
-          nome={usuario.nome}
-          usuarioId={usuario.id}
-          avatarVersao={usuario.avatar_versao}
-          areas={usuario.areas.map((a) => NOME_AREA[a] ?? a)}
-          papeis={usuario.papeis.map((p) => NOME_PAPEL[p] ?? p)}
-          aoSair={() => void aoSair()}
-          saindo={saindo}
-          aoAbrirTemas={() => setTemasAberto(true)}
-          aoAbrirPerfil={() => setPerfilAberto(true)}
-        />
+        <>
+          <Sininho cliente={clienteNotificacoes} />
+          <MenuConta
+            nome={usuario.nome}
+            usuarioId={usuario.id}
+            avatarVersao={usuario.avatar_versao}
+            areas={usuario.areas.map((a) => NOME_AREA[a] ?? a)}
+            papeis={usuario.papeis.map((p) => NOME_PAPEL[p] ?? p)}
+            aoSair={() => void aoSair()}
+            saindo={saindo}
+            aoAbrirTemas={() => setTemasAberto(true)}
+            aoAbrirPerfil={() => setPerfilAberto(true)}
+          />
+        </>
       }
     >
       {conteudo}

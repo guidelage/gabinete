@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator
 
 Status = Literal["backlog", "a_fazer", "em_andamento", "aguardando_terceiro", "em_revisao", "concluido", "cancelado"]
 # "urgente" desde a migration 0010.
@@ -118,6 +118,7 @@ class Movimento(_Entrada):
 
 # --- comentários e links (migration 0014) ----------------------------------------------------------------------------
 TAMANHO_MAXIMO_COMENTARIO = 2_000
+MAXIMO_MENCIONADOS = 10  # o mesmo teto do banco (mesa.comentario_mencionados_teto)
 TAMANHO_MAXIMO_TITULO_LINK = 120
 TAMANHO_MAXIMO_URL = 2_000
 
@@ -135,7 +136,19 @@ def _tem_controle(texto: str) -> bool:
 
 
 class ComentarioNovo(_Entrada):
+    """Comentário e quem foi mencionado com `@` (ids de pessoa, nunca nome: o texto não decide quem é avisado).
+
+    A lista é só uma INTENÇÃO: o banco limpa em silêncio (tira o autor, repetido, inexistente e quem não vê o card) e a
+    API nunca devolve o que ficou, para ninguém descobrir pela resposta quem não vê o card (migration 0018)."""
+
     texto: TextoComentario
+    mencionados: Annotated[list[UUID], Field(max_length=MAXIMO_MENCIONADOS)] = Field(default_factory=list)
+
+
+class ObservadorMudanca(_Entrada):
+    """Seguir ou deixar de seguir o card. `StrictBool`: "sim" ou 1 não valem, só true e false."""
+
+    seguindo: StrictBool
 
 
 class LinkNovo(_Entrada):

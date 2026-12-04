@@ -12,10 +12,12 @@ import type {
   CorEtiqueta,
   Etiqueta,
   EtiquetaCard,
+  EstadoSeguir,
   Falha,
   FiltrosQuadro,
   LinkCard,
   Membro,
+  Mencionavel,
   Pagina,
   Resultado,
   Resumo,
@@ -145,7 +147,14 @@ export function clienteFalso(sobrescrever: Partial<Record<keyof ClienteMesa, unk
     membros: vi.fn(async () => ok<Membro[]>(MEMBROS)),
     tipos: vi.fn(async (_area: string) => ok<TipoCard[]>([])),
     comentarios: vi.fn(async (_card: string) => ok<Comentario[]>([])),
-    comentar: vi.fn(async (_card: string, _texto: string): Promise<Resultado<Comentario>> => falha(500, "http_500")),
+    comentar: vi.fn(
+      async (_card: string, _texto: string, _mencionados?: string[]): Promise<Resultado<Comentario>> => falha(500, "http_500"),
+    ),
+    seguir: vi.fn(async (_card: string): Promise<Resultado<EstadoSeguir>> => ok({ seguindo: false, total: 1 })),
+    definirSeguir: vi.fn(
+      async (_card: string, seguindo: boolean): Promise<Resultado<EstadoSeguir>> => ok({ seguindo, total: seguindo ? 2 : 1 }),
+    ),
+    mencionaveis: vi.fn(async (_card: string) => ok<Mencionavel[]>([])),
     links: vi.fn(async (_card: string) => ok<LinkCard[]>([])),
     incluirLink: vi.fn(
       async (_card: string, _l: { titulo: string; url: string }): Promise<Resultado<LinkCard>> => falha(500, "http_500"),

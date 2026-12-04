@@ -52,10 +52,15 @@ Para as demais severidades o plano ainda não define prazo.
 
 ## Regras do banco que nenhum PR pode quebrar
 
-- Os papéis da aplicação (`app_api`, `app_worker`, `app_intake`, `app_auditor`) nunca têm `SUPERUSER`, `BYPASSRLS`
-  ou `CREATEROLE`.
+- Os papéis da aplicação (`app_api`, `app_worker`, `app_notificador`, `app_intake`, `app_auditor`) nunca têm
+  `SUPERUSER`, `BYPASSRLS` ou `CREATEROLE`.
 - Gravação de auditoria só por `auditoria.registrar()`. Leitura de contato de cidadão só por
   `atendimento.ver_contato()`, que registra quem leu.
+- O worker (ADR 0009) roda como `app_notificador`, que só executa `mesa.sla_alertas_gerar()` e
+  `mesa.retencao_manter()` e usa as tabelas do schema `procrastinate` (a fila: só ids e o número do agendamento; a
+  única exceção à RLS, travada em teste). Não lê tabela da aplicação, não lê título nem comentário de card e não tem
+  acesso à auditoria. O `app_worker` está fechado em `mesa`. Nenhum papel ganha ou perde privilégio sem mudar a matriz
+  de `db/tests/matriz_privilegios.json`, e o teste falha se mudar.
 
 Essas regras são checadas pelos testes de `db/tests` e pelas regras do Semgrep.
 

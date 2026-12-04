@@ -124,6 +124,23 @@ O sininho, o `@` nos comentários e o botão Seguir (PR #35): saber quando algo 
 
 Detalhes e riscos residuais: [ADR 0008](../docs/adr/0008-notificacoes-mencoes-e-seguir-card.md).
 
+## Ajuste de 04/12/2026: worker, alertas de SLA e retenção
+
+O worker (PR #36): o processo que acorda sozinho para avisar do prazo no sininho e limpar o que venceu. O PR #36 original (worker e integrações) foi **fatiado em quatro**, e só o primeiro entra aqui. Nenhum arquivo, **nenhum canal de fora do gabinete** e nenhuma mudança na regra 6 do `CLAUDE.md`.
+
+| Item | Decisão |
+| --- | --- |
+| Fatiamento | #36 worker, alertas de SLA no sininho e retenção por tempo; #37 preferências por tipo de aviso, outbox, e-mail e resumo diário, com a revisão da regra 6 (ADR 0010); #38 WhatsApp; #39 Google Calendar. O restante do backlog vai de #40 em diante. Nenhuma semana da trilha crítica muda. |
+| Papéis | `app_notificador` é a identidade do processo `worker`: sem `SELECT` em tabela da aplicação, só `EXECUTE` em duas funções `SECURITY DEFINER` e acesso à fila. O `app_worker` segue sendo o papel do S5 (formulário e coletores) e fica **fechado em `mesa`** (sem comentário e sem card). A matriz de privilégios de todos os papéis é conferida em teste. |
+| Fila | Procrastinate 3.12.0, no PostgreSQL, em schema próprio (`procrastinate`, fora de `public` e de `mesa`). Exceção consciente à RLS, travada em teste: só o `app_notificador` acessa, e o `args` dos jobs não leva texto. |
+| Alertas | Em 80 % do prazo (responsável; sem responsável, coordenação da área) e ao estourar (responsável, coordenação e chefia), só para quem vê o card. Um livro com chave única garante um alerta mesmo com duas réplicas, retry ou `kill -9`. O alerta **não lido** some quando o card encerra, quando a primeira ação acontece ou quando o vencimento muda, e o de estourado substitui o de atenção não lido. |
+| Retenção | Notificações (30 dias lidas, 90 todas, teto de 200 por pessoa) e livro de alertas (180 dias depois do card encerrado, prazo técnico), em lotes e sem esperar linha travada. |
+| Auditoria e log | Um evento agregado `sla.alerta_gerar` (só a contagem), gravado de dentro da função do banco, sem `INSERT` do notificador; a cadeia de hash continua fechando. Log com lista fechada de eventos e falha de tarefa só com o tipo do erro. |
+| Execução | Quatro tarefas periódicas, lista fechada; `SIGTERM` espera o job; `kill -9` não deixa estado parcial; healthcheck sem HTTP; container `read_only`, sem capacidades e sem porta. |
+| Cronograma | Nenhuma semana da trilha crítica muda. |
+
+Detalhes e riscos residuais: [ADR 0009](../docs/adr/0009-worker-alertas-de-sla-e-retencao.md).
+
 ## Trilha crítica e trilha condicional
 
 Só a trilha crítica define o prazo. O PR de backfill do RJ ao ctresb/leis e o coletor de proposições só trabalham em semana que começou com a sexta anterior em dia, e nunca atrasam o go-live da Mesa.

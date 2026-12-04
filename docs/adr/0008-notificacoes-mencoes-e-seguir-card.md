@@ -168,7 +168,10 @@ As restrições de sempre valem, e duas pesam mais aqui:
 
 ## Pendências para a #36
 
-- Job de retenção por tempo no worker (a poda oportunista continua como segunda barreira).
-- Alerta de SLA em 80 % e ao estourar, com o agendador do worker.
-- E-mail e WhatsApp, e as preferências por tipo de aviso, com a sessão e o consentimento definidos antes.
+O #36 foi fatiado em quatro PRs ([ADR 0009](0009-worker-alertas-de-sla-e-retencao.md)):
+
+- ~~Job de retenção por tempo no worker~~ e ~~alerta de SLA em 80 % e ao estourar~~: **entraram no #36** (a poda
+  oportunista continua como segunda barreira).
+- E-mail e as preferências por tipo de aviso, com a sessão e o consentimento definidos antes: **#37**. WhatsApp: **#38**.
+  Google Calendar: **#39**.
 - Rever o teto de 200 observadores e o de 200 notificações com o uso real da equipe.

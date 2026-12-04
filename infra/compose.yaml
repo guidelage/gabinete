@@ -6,6 +6,8 @@
 # Derrubar: docker compose -f infra/compose.yaml down        (-v apaga o banco local)
 #
 # Portas ficam presas em 127.0.0.1: só este computador acessa.
+# Serviços: db (PostgreSQL 18), papeis (aplica os papéis de DEV num volume que já existia), migrate (Alembic e seeds),
+# api (BFF), worker (fila de jobs e tarefas periódicas, sem porta nem HTTP; ADR 0009), dex, azurite e clamav.
 # Imagens de terceiros fixadas por digest (consultados em 28/11/2026). Para atualizar, troque tag e digest juntos.
 
 name: gabinete
@@ -44,11 +46,40 @@ services:
       timeout: 3s
       retries: 20
 
+  # Papéis de DEV (infra/db/init/01-roles.sql) de novo, a cada subida. O Postgres só roda a pasta db/init na PRIMEIRA
+  # criação do volume: sem este passo, um volume antigo ficaria sem o papel app_notificador (do worker, migration 0019) e
+  # o worker não conectaria. O script é idempotente (cria o que falta, reaplica atributos e senha de dev), e o CONNECT no
+  # banco é o mesmo de 02-bancos.sql. Só desenvolvimento: em staging e produção os papéis vêm do Terraform.
+  papeis:
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD em infra/.env}
+    user: postgres
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        psql -v ON_ERROR_STOP=1 -h db -U postgres -d gabinete -q -f /init/01-roles.sql
+        -c "GRANT CONNECT ON DATABASE gabinete TO app_notificador"
+    volumes:
+      - ./db/init/01-roles.sql:/init/01-roles.sql:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
   migrate:
     <<: *api
     depends_on:
       db:
         condition: service_healthy
+      papeis:
+        condition: service_completed_successfully
     environment:
       DATABASE_URL_MIGRATOR: postgresql+psycopg://app_migrator:dev-migrator@db:5432/gabinete
       GABINETE_ENVIRONMENT: dev
@@ -119,6 +150,39 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+
+  # Worker (ADR 0009): a fila de jobs (Procrastinate, schema `procrastinate`) e as tarefas periódicas (alertas de SLA no
+  # sininho, retenção das notificações). Mesma imagem da API, outro processo e outro papel de banco: `app_notificador`, que
+  # não lê tabela nenhuma da aplicação (só executa duas funções SECURITY DEFINER e mexe na fila). A API nunca recebe esta
+  # credencial, e o worker nunca recebe a da API. Sem porta publicada e sem HTTP: o healthcheck olha o batimento do
+  # worker no banco. SIGTERM encerra com graça (para de pegar job novo e espera o que está rodando); o grace do Docker
+  # (30 s) é maior que o do worker (20 s).
+  worker:
+    <<: *api
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      GABINETE_ENVIRONMENT: dev
+      # Senha pública de DEV, a mesma de infra/db/init/01-roles.sql. Fora de dev vem do Key Vault (S4).
+      GABINETE_NOTIFICADOR_DATABASE_URL: postgresql://app_notificador:dev-notificador@db:5432/gabinete
+    command: ["python", "-m", "gabinete_api.worker"]
+    volumes:
+      - ../apps/api/src:/app/apps/api/src:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-m", "gabinete_api.worker.saude"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
   # IdP de DEV (OIDC). Staging e produção usam IdP gerenciado atrás da mesma interface OIDC.
   dex:

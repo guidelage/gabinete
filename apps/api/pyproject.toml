@@ -24,6 +24,9 @@ dependencies = [
   # (Azurite em dev; identidade gerenciada na S4). Versões com mais de 7 dias de publicação (conferido em 03/12/2026).
   "pillow==13.0.0",
   "azure-storage-blob==12.31.1",
+  # Worker (ADR 0009): fila de jobs e tarefas periódicas no próprio PostgreSQL, pelo psycopg que a API já usa. Versão
+  # publicada em 19/11/2026 (mais de 7 dias, conferido em 04/12/2026).
+  "procrastinate==3.12.0",
 ]
 
 [dependency-groups]

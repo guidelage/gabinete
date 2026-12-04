@@ -50,6 +50,8 @@ jobs:
       GABINETE_TEST_PG: host=localhost port=5432 user=postgres password=ci-somente-teste dbname=postgres
       # Teste de integração da API: papel app_api (sem superpoderes) no banco que os testes de banco deixam pronto.
       GABINETE_TEST_DATABASE_URL: postgresql://app_api:dev-api@localhost:5432/gabinete_test
+      # Teste do worker (processos de verdade, ADR 0009): papel app_notificador, o único que a fila e os alertas usam.
+      GABINETE_TEST_NOTIFICADOR_URL: postgresql://app_notificador:dev-notificador@localhost:5432/gabinete_test
       # Sem banco é erro, não pulo: pular os testes daria um verde falso.
       GABINETE_EXIGIR_BANCO: "1"
     defaults:

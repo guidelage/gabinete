@@ -14,7 +14,8 @@ O IdP está no [ADR 0002](0002-idp-gerenciado-via-oidc.md).
    | --- | --- | --- |
    | `app_migrator` | Dono dos objetos; roda as migrations | Tudo nos próprios objetos. Tem `CREATEROLE`, mas não `SUPERUSER` nem `BYPASSRLS` |
    | `app_api` | Pessoas da equipe, pelo BFF | O que as políticas permitem ao usuário da transação |
-   | `app_worker` | Jobs internos (promover formulário, SLA, âncora) | Quase tudo, por políticas `USING (true)`; não lê a auditoria |
+   | `app_worker` | Jobs do S5 (promover formulário, coletores, âncora) | Fora de `mesa`, o que as políticas `USING (true)` dão (hoje só o que o S5 vai usar); **em `mesa` está fechado desde a 0019** ([ADR 0009](0009-worker-alertas-de-sla-e-retencao.md)). Não lê a auditoria |
+   | `app_notificador` | O processo `worker` (fila, alertas de SLA, retenção). **Criado na 0019** | Nenhum `SELECT` em tabela da aplicação: só `EXECUTE` em `mesa.sla_alertas_gerar()` e `mesa.retencao_manter()` e acesso às tabelas do schema `procrastinate` (a fila, a única exceção à RLS, travada em teste). Não escreve na auditoria |
    | `app_intake` | Formulário público | Só `INSERT` na quarentena, `novo_protocolo()`, `consultar()` e `registrar()` |
    | `app_auditor` | Leitura da trilha | Só `SELECT` em `auditoria.evento` e as funções de verificação |
 
@@ -55,6 +56,11 @@ O IdP está no [ADR 0002](0002-idp-gerenciado-via-oidc.md).
   uma regra do Semgrep barrando `set_config('app.usuario_id'` fora dele.
 - **O `app_worker` passa pela RLS em quase tudo**, inclusive `atendimento.contato` (achado A3). É um serviço interno,
   sem porta exposta, mas comprometê-lo expõe muito. Restringir por tarefa quando o worker existir (S5).
+  **Atualização (04/12/2026, ADR 0009):** o processo `worker` que existe hoje não é o `app_worker`, e sim o
+  `app_notificador`, que não lê tabela nenhuma da aplicação. Em `mesa` o `app_worker` foi fechado (sem card, comentário,
+  compartilhamento nem histórico). Fora de `mesa` ele segue como estava até o S5 reabrir, com teste, só o que precisar. A
+  **matriz de privilégios de todos os papéis** (`db/tests/matriz_privilegios.json`) é conferida em teste: mudar o acesso de
+  um papel sem mudar o arquivo quebra o CI.
 - **O `app_migrator` tem `CREATEROLE`** porque a migration cria os papéis que faltam. Em staging e produção quem cria os
   papéis é o Terraform: avaliar tirar o atributo lá. A credencial desse papel é nível Segredo.
 - Nas tabelas com RLS só ligada (sem `FORCE`), o dono passa sem política. É aceitável porque o dono nunca é o papel de

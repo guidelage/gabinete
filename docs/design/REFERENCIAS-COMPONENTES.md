@@ -100,13 +100,23 @@ desenho está no [ADR 0006](../adr/0006-anexos-do-card-storage-e-politica-de-arq
     Todas. Cada item abre o card por `#/mesa/card/<uuid>`, em qualquer área, filtro ou página.
   - `@menções` nos comentários (combobox no próprio campo, nome com espaço, destaque no cliente) e "Seguir card"
     (observadores, com silenciar que persiste). A notificação é um ponteiro: nunca guarda texto nem título.
-  - Ficam para o #36: alerta de SLA (80 % e estourado), e-mail, WhatsApp e preferências por tipo de aviso, e o job de
-    retenção por tempo. O **filtro por atividade recente e por inatividade** (cards parados) vai para um PR próprio.
-- **PR #36: Worker e integrações.**
+  - Ficaram para depois: o alerta de SLA e o job de retenção entraram no #36; e-mail, WhatsApp e preferências por
+    tipo de aviso seguem abaixo. O **filtro por atividade recente e por inatividade** (cards parados) vai para um PR próprio.
+- **PR #36: Worker, alertas de SLA e retenção** (feito; ADR 0009).
+  - O processo `worker` (Procrastinate, schema `procrastinate`) roda como `app_notificador`, sem `SELECT` em tabela da
+    aplicação, sem porta e com healthcheck sem HTTP; o `app_worker` fica fechado em `mesa`.
+  - Alerta de SLA no sininho em 80 % do prazo e ao estourar (`sla_atencao` e `sla_estourado`): texto "Prazo de
+    conclusão em atenção" ou "estourado" (e "da primeira ação"), ícone nas cores do selo do card, sem foto. O não lido
+    some quando o card encerra. **Nenhum canal de fora**: a interface só ganhou os dois rótulos.
+  - Retenção por tempo das notificações (30, 90 dias e teto de 200) e do livro de alertas (180 dias, prazo técnico).
+- **PR #37: Preferências, e-mail e resumo diário.**
+  - Preferências por tipo de aviso e horário de silêncio; outbox; e-mail e resumo diário **sem título de card, sem
+    texto de comentário e sem dado de cidadão** (só o link). Revisão da regra 6 do `CLAUDE.md` (ADR 0010).
+- **PR #38: WhatsApp.**
   - Aviso no WhatsApp pessoal **sem expor conteúdo `Restrito` nem dado de cidadão**.
-  - Resumo diário por e-mail.
+- **PR #39: Google Calendar.**
   - Sincronização seletiva de prazos e audiências com o Google Calendar.
-- **PR #37 em diante.**
+- **PR #40 em diante.**
   - Visão Cronograma e Calendário (estilo Planejador).
   - Vários checklists nomeados por card.
   - Exportação e impressão.

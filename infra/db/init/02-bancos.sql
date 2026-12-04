@@ -3,7 +3,7 @@
 
 ALTER DATABASE gabinete OWNER TO app_migrator;
 REVOKE ALL ON DATABASE gabinete FROM PUBLIC;
-GRANT CONNECT ON DATABASE gabinete TO app_migrator, app_api, app_worker, app_intake, app_auditor;
+GRANT CONNECT ON DATABASE gabinete TO app_migrator, app_api, app_worker, app_notificador, app_intake, app_auditor;
 
 CREATE DATABASE acervo OWNER app_migrator;
 REVOKE ALL ON DATABASE acervo FROM PUBLIC;

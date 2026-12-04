@@ -13,6 +13,7 @@ Quem precisa saber **quem fez o quê** consulta a trilha de auditoria (`auditori
 | Fonte | Onde sai | Formato | Garantia de ausência de dado pessoal |
 | --- | --- | --- | --- |
 | API (`gabinete_api.*`) | stderr do container `api` | JSON, uma linha por evento (`logs.py`) | Campos de lista fechada; nome do evento fixo (regra do Semgrep `gabinete-log-evento-fixo`); argumentos de interpolação descartados; exceção sem texto em toda a cadeia |
+| Worker (`gabinete_api.worker`, PR #36) | stderr do container `worker` | JSON, uma linha por evento, pelo **mesmo** `logs.py` | Mesma lista fechada de campos e mesma regra do Semgrep (`gabinete-log-evento-fixo`); eventos só com contagens e o nome fixo da tarefa; o job da fila não leva texto; tarefa que falha loga só o tipo e o `sqlstate` do erro (ver abaixo) |
 | Uvicorn (`uvicorn`, `uvicorn.error`) | stderr do container `api` | JSON, pelo mesmo formatador | Só o modelo da mensagem, sem argumentos; exceção sem texto |
 | Log de acesso do uvicorn (`uvicorn.access`) | **desligado** (`--no-access-log` no `Dockerfile.dev`) | — | Substituído por `http.requisicao`. Se alguém religar, o filtro do PR #19 tira a query e o formatador JSON tira os argumentos |
 | Outras bibliotecas (psycopg, httpx, asyncio) | stderr do container `api`, a partir de WARNING | JSON, pelo handler do logger raiz | Sem o handler no raiz, elas cairiam no `logging.lastResort` e imprimiriam o texto da exceção |
@@ -33,6 +34,7 @@ Quem precisa saber **quem fez o quê** consulta a trilha de auditoria (`auditori
 | `metodo`, `rota`, `status`, `duracao_ms` | em `http.requisicao` | `rota` é o **modelo** da rota (`/mesa/cards/{card_id}`); sem rota casada, `nao_roteada`. Nunca o caminho real nem a query |
 | `usuario_id` | em `http.requisicao`, com sessão | O UUID técnico do usuário. Nunca nome, e-mail ou `sub` |
 | `tipo_erro`, `status_idp`, `sqlstate`, `motivo`, `acao` | por evento | Códigos técnicos fixos |
+| `n`, `n_notificacoes`, `n_alertas`, `tarefa` | nos eventos do worker | **Contagens** (quantos alertas, quantas notificações e alertas apagados, quantos jobs encerrados) e o **nome fixo** da tarefa (`alertas_sla`, `retencao_notificacoes`, `limpar_jobs`, `encerrar_jobs_parados`). Nunca id de card nem de pessoa, nem argumento de job |
 | `erro` | quando há exceção | Lista da cadeia (`__cause__` e `__context__`), cada elo com `tipo`, `sqlstate` (se for do psycopg) e `frames` (`arquivo:linha:função`). **Nunca o texto da exceção**, em nenhum elo |
 
 Todo valor de texto é cortado em 200 caracteres. O JSON escapa a quebra de linha, então ninguém injeta uma linha falsa.
@@ -84,6 +86,29 @@ de log novo**: as rotas novas aparecem só como `http.requisicao`, pelo **modelo
   estado (o auto-seguir não gera evento), e `tarefa.comentar` ganha `n_mencionados` (só a contagem, nunca os ids nem o
   texto). **Criar e ler notificação não se audita** (STRIDE R4).
 
+Worker, alertas de SLA e retenção (PR #36, [ADR 0009](../adr/0009-worker-alertas-de-sla-e-retencao.md)). O worker é outro
+processo (`python -m gabinete_api.worker`), com o mesmo formato JSON. **Nenhum evento leva título de card, texto de
+comentário, nome, id de card ou de pessoa**: o que ele sabe é um número de alertas e o nome da tarefa.
+
+| Evento | Nível | Quando | Campos além dos fixos | Finalidade |
+| --- | --- | --- | --- | --- |
+| `worker.iniciado` | info | O worker abriu a conexão e vai pegar jobs | `acao` (`iniciar`) | Operação |
+| `worker.encerrado` | info | O worker terminou o que fazia, tirou o registro da fila e vai sair (SIGTERM) | `acao` (`encerrar`) | Operação |
+| `worker.alertas_gerados` | info | Cada rodada de alertas de SLA (a cada 10 min); `n = 0` quando nada era novo | `n`, `duracao_ms` | Operação e correlação com o evento de auditoria `sla.alerta_gerar` |
+| `worker.retencao_concluida` | info | Cada execução da retenção das notificações (a cada 6 h) | `n_notificacoes`, `n_alertas`, `duracao_ms` | Conferir que a poda roda e quanto apaga |
+| `worker.jobs_antigos_removidos` | info | A limpeza diária dos jobs terminados há mais de 7 dias | `duracao_ms` | Operação |
+| `worker.jobs_parados_encerrados` | warning | Só quando há job `doing` de um worker sem batimento (morreu por `kill -9` ou queda do host) | `n` | Sinal de que um worker caiu no meio de um job |
+| `worker.job_falhou` | error | Uma tarefa levantou exceção; o Procrastinate marca o job como falho | `tarefa`, `erro` (só tipo, `sqlstate` e frames; **nunca o texto**) | Diagnóstico sem expor dado: o `DETAIL` de um erro do Postgres pode trazer a linha |
+| `worker.falha_fatal` | error | O processo não subiu (configuração ou banco) ou o laço caiu | `erro` (só tipo e frames) | O container sai com 1 e o compose o sobe de novo |
+
+O healthcheck do worker (`python -m gabinete_api.worker.saude`) não usa o log: imprime em stderr só `worker.saude: falha (<TipoDoErro>)`
+ou `nenhum worker com batimento recente`, e nunca a URL, o texto do erro nem o papel do banco.
+
+- **Auditoria** (`auditoria.evento`, só ids e contagem): um evento agregado `sla.alerta_gerar` por rodada com `n > 0`, com
+  `{n, papel_banco}` e ator `servico`, gravado por `auditoria.registrar()` **de dentro** da função `SECURITY DEFINER`: o
+  `app_notificador` não tem `INSERT` na trilha. Sem id de card nem de pessoa. Rodada com `n = 0` não grava nada. A retenção
+  não é auditada (o que ela apaga é derivado, e a poda do ADR 0008 já era assim).
+
 O pipeline da foto reaproveita o código dos anexos e, por isso, os eventos `anexo.antivirus_indisponivel`,
 `anexo.antivirus_detectou`, `anexo.processamento_falhou` e `anexo.storage_indisponivel` também aparecem para fotos.
 
@@ -119,12 +144,23 @@ O pipeline da foto reaproveita o código dos anexos e, por isso, os eventos `ane
   e `test_seguir_e_deixar_de_seguir_sao_da_pessoa_e_auditados_so_com_ids` (auditoria só com ids). Que título e texto
   nunca entram no log vale pela regra geral deste inventário (campos de lista fechada, rota pelo modelo) e pelo teste de
   `test_logs_banco.py` que já cobre o título do card.
+- Worker (PR #36): `tests/unit/test_worker_app.py::test_tarefa_que_falha_loga_so_o_tipo_e_o_nome_e_deixa_o_procrastinate_marcar_o_job`
+  (a exceção traz CPF e e-mail no texto; a linha do log não), `test_a_tarefa_de_alertas_chama_so_a_funcao_do_banco_e_loga_so_a_contagem`
+  e `test_a_retencao_repete_o_lote_ate_esvaziar_e_para_no_limite_de_rodadas` (só contagens, nenhum campo fora da lista) e
+  `test_healthcheck_sem_banco_sai_com_1_e_so_diz_o_tipo_do_erro`. Com processo de verdade e Postgres real,
+  `tests/integration/test_worker_banco.py`: `test_falha_da_tarefa_vai_para_o_log_so_com_o_tipo_e_o_nome` (um gatilho do
+  banco levanta erro com CPF e e-mail; só o tipo, o `sqlstate` e o nome da tarefa saem) e, nos testes de dois workers e de
+  `kill -9`, que nenhuma linha do log do worker contém título de card, nome de pessoa nem CPF e que só aparecem eventos da
+  lista acima. A auditoria agregada: `db/tests/test_worker_alertas_sla.py::test_auditoria_agregada_so_com_n_maior_que_zero_pelo_corpo_da_funcao_e_a_cadeia_fecha`.
 - Semgrep `gabinete-log-evento-fixo` (fixtures em `.semgrep/testes`): barra f-string, `.format()`, `%`, `+`, variável e
-  argumento posicional extra em chamadas de log.
+  argumento posicional extra em chamadas de log. Vale também para `apps/api/src/gabinete_api/worker/`.
 
 ## 5. Pendências
 
 - **S4:** envio ao Log Analytics, retenção e acesso restrito aos logs; `log_error_verbosity = terse` e `log_min_error_statement = panic`
   como parâmetros do Postgres gerenciado; logs do Zitadel no runbook.
-- **S5:** imutabilidade (Blob) junto com a âncora da auditoria; logs do worker no mesmo formato.
+- **S5:** imutabilidade (Blob) junto com a âncora da auditoria; logs do worker do formulário e dos coletores no mesmo
+  formato (o worker de notificações do PR #36 já usa o formato).
+- **PR #37 em diante:** quando o worker mandar e-mail, WhatsApp e Google Calendar, cada canal ganha os próprios eventos
+  (só contagem e código de resultado), sem endereço de e-mail, telefone nem título de card.
 - Traces (OpenTelemetry) ficam para depois da Onda 0.

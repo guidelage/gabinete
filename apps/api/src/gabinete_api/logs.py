@@ -52,6 +52,11 @@ CAMPOS = frozenset(
         "status_idp",
         "motivo",
         "acao",
+        # Worker (ADR 0009): só contagens e o nome fixo da tarefa; nunca id de card, de pessoa nem argumento de job.
+        "n",
+        "n_notificacoes",
+        "n_alertas",
+        "tarefa",
     }
 )
 # Rotas que a tela chama sozinha, em intervalo. O sucesso delas sai em DEBUG (docs/seguranca/inventario-de-logs.md).

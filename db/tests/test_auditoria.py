@@ -119,7 +119,7 @@ def test_sem_usuario_o_servico_pode_se_declarar_sistema(db: psycopg.Connection) 
 
 
 def test_ninguem_grava_direto_na_tabela(db: psycopg.Connection) -> None:
-    for papel in ("app_api", "app_worker", "app_intake", "app_auditor"):
+    for papel in ("app_api", "app_worker", "app_notificador", "app_intake", "app_auditor"):
         como(db, papel)
         recusa(
             db,

@@ -106,7 +106,7 @@ def test_todos_leem_o_perfil_de_todos(db: psycopg.Connection) -> None:
     assert um(db, "SELECT nome FROM core.pessoa WHERE id = %s", (CHEFIA,)) == "Chefe da Casa"
 
 
-@pytest.mark.parametrize("papel", ["app_worker", "app_intake", "app_auditor"])
+@pytest.mark.parametrize("papel", ["app_worker", "app_notificador", "app_intake", "app_auditor"])
 def test_outros_papeis_nao_acessam_perfil_nem_pessoa(db: psycopg.Connection, papel: str) -> None:
     como(db, papel, CHEFIA)
     recusa(db, "SELECT 1 FROM core.perfil", erro=IP)

@@ -31,6 +31,7 @@ EXIGIR_BANCO = os.environ.get("GABINETE_EXIGIR_BANCO") == "1"
 # Senhas PÚBLICAS de desenvolvimento, as mesmas de infra/db/init/01-roles.sql. Não são segredo e só valem em dev/teste.
 SENHA_DEV_MIGRATOR = "dev-migrator"
 SENHA_DEV_API = "dev-api"
+SENHA_DEV_NOTIFICADOR = "dev-notificador"
 
 # IDs fixos do seed sintético (db/seeds/0001_sintetico.sql)
 DEPUTADO = "00000000-0000-4000-8000-000000000001"
@@ -74,13 +75,12 @@ def banco() -> Iterator[None]:
             pytest.fail("GABINETE_TEST_PG não definida, mas GABINETE_EXIGIR_BANCO=1")
         pytest.skip("GABINETE_TEST_PG não definida: testes de banco pulados")
     with psycopg.connect(_dsn(dbname="postgres"), autocommit=True) as adm:
-        existe = adm.execute("SELECT 1 FROM pg_roles WHERE rolname = 'app_migrator'").fetchone()
-        if not existe:
-            adm.execute((RAIZ / "infra/db/init/01-roles.sql").read_text(encoding="utf-8"))
+        # Idempotente: cria só o papel que falta (um Postgres de teste antigo não tem o app_notificador, da 0019).
+        adm.execute((RAIZ / "infra/db/init/01-roles.sql").read_text(encoding="utf-8"))
         adm.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(DB)))
         adm.execute(sql.SQL("CREATE DATABASE {} OWNER app_migrator").format(sql.Identifier(DB)))
         adm.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(sql.Identifier(DB)))
-        nomes = ("app_migrator", "app_api", "app_worker", "app_intake", "app_auditor")
+        nomes = ("app_migrator", "app_api", "app_worker", "app_notificador", "app_intake", "app_auditor")
         papeis = sql.SQL(", ").join(map(sql.Identifier, nomes))
         adm.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(sql.Identifier(DB), papeis))
     os.environ["DATABASE_URL_MIGRATOR"] = _url_migrator()

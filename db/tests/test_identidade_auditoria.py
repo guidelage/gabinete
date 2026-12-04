@@ -195,7 +195,7 @@ def test_funcao_do_gatilho_com_search_path_fixo_e_sem_execute_para_ninguem(db: p
     )[0]
     assert definer is False  # INVOKER: o papel_banco é quem rodou o comando
     assert config == ["search_path=pg_catalog, pg_temp"]
-    for papel in ("app_api", "app_worker", "app_intake", "app_auditor"):
+    for papel in ("app_api", "app_worker", "app_notificador", "app_intake", "app_auditor"):
         assert (
             um(db, "SELECT has_function_privilege(%s, 'core.auditar_identidade_externa()', 'EXECUTE')", (papel,))
             is False

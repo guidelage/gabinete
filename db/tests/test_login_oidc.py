@@ -111,7 +111,7 @@ def test_pendentes_vencidos_somem_no_login_seguinte_e_ha_teto(db: psycopg.Connec
     )
 
 
-@pytest.mark.parametrize("papel", ["app_api", "app_worker", "app_intake", "app_auditor"])
+@pytest.mark.parametrize("papel", ["app_api", "app_worker", "app_notificador", "app_intake", "app_auditor"])
 def test_nenhum_papel_de_aplicacao_le_ou_grava_o_pendente(db: psycopg.Connection, papel: str) -> None:
     _iniciar(db)
     como(db, papel)

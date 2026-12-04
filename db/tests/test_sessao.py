@@ -136,7 +136,7 @@ def test_revogar_todas_so_o_proprio_ou_o_admin_e_fica_na_auditoria(db: psycopg.C
     ) == [(ASSESSOR_FISC, "2"), (ADMIN_ID, "1")]
 
 
-@pytest.mark.parametrize("papel", ["app_api", "app_worker", "app_intake", "app_auditor"])
+@pytest.mark.parametrize("papel", ["app_api", "app_worker", "app_notificador", "app_intake", "app_auditor"])
 def test_nenhum_papel_le_ou_grava_a_tabela(db: psycopg.Connection, papel: str) -> None:
     como(db, papel)
     recusa(db, "SELECT * FROM core.sessao", erro=IP)
@@ -149,7 +149,7 @@ def test_nenhum_papel_le_ou_grava_a_tabela(db: psycopg.Connection, papel: str) -
     )
 
 
-@pytest.mark.parametrize("papel", ["app_worker", "app_intake", "app_auditor"])
+@pytest.mark.parametrize("papel", ["app_worker", "app_notificador", "app_intake", "app_auditor"])
 def test_so_o_app_api_executa_as_funcoes_de_sessao(db: psycopg.Connection, papel: str) -> None:
     como(db, papel)
     recusa(db, "SELECT core.sessao_validar(%s)", (_token()[1],), erro=IP)

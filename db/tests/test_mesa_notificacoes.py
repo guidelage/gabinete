@@ -465,8 +465,19 @@ def test_notificacao_e_observador_nao_guardam_texto_nem_titulo(db: psycopg.Conne
         "SELECT table_name, column_name, data_type FROM information_schema.columns"
         " WHERE table_schema = 'mesa' AND table_name IN ('notificacao', 'observador')",
     )
-    assert {(t, c) for t, c, tipo in colunas if tipo == "text"} == {("notificacao", "tipo"), ("observador", "origem")}
+    # `relogio` (0019) é texto, mas só "primeira_acao" ou "conclusao": o CHECK trava a lista, não cabe texto livre nele.
+    assert {(t, c) for t, c, tipo in colunas if tipo == "text"} == {
+        ("notificacao", "tipo"),
+        ("notificacao", "relogio"),
+        ("observador", "origem"),
+    }
     assert {c for _, c, _ in colunas}.isdisjoint({"titulo", "texto", "trecho", "resumo", "corpo", "area_id", "status"})
+    recusa(
+        db,
+        "INSERT INTO mesa.notificacao (usuario_id, tipo, tarefa_id, relogio, sla_alerta_id)"
+        " VALUES (gen_random_uuid(), 'sla_atencao', gen_random_uuid(), 'texto livre qualquer', gen_random_uuid())",
+        erro=psycopg.errors.CheckViolation,
+    )
 
 
 # --- 5. revogação de acesso ------------------------------------------------------------------------------------------

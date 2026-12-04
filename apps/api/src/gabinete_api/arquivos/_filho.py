@@ -9,6 +9,9 @@ memória. Se um arquivo malicioso derrubar ou travar o decodificador, cai este p
 Protocolo: o pai manda `>I` (tamanho do JSON do pedido) + JSON + bytes da imagem; o filho responde `>I` + JSON do
 resultado + bytes da imagem principal + bytes da miniatura. O JSON de erro é `{"erro": "<código fixo>"}`.
 
+Modo avatar (`"modo": "avatar"`, foto de perfil, ADR 0007): em vez de principal e miniatura, a resposta tem UMA
+imagem, um quadrado do centro da foto, na medida pedida, em WebP. O JSON de resposta traz `"miniatura": 0`.
+
 Recodificar do zero é o que remove EXIF (GPS, aparelho), XMP, ICC, miniatura embutida, comentários e qualquer byte
 depois do fim da imagem (polyglot): a imagem nova nasce de `frombytes` com os pixels e só ganha o que o `save` põe.
 """
@@ -68,6 +71,10 @@ def _processar(dados: bytes, pedido: dict[str, Any]) -> None:
         _responder({"erro": "imagem_invalida"})
         return
 
+    if pedido.get("modo") == "avatar":
+        _avatar(girada, pedido)
+        return
+
     modo = girada.mode
     if modo == "I;16" or modo == "I":
         girada = girada.point(lambda i: i * (1 / 256)).convert("L")
@@ -114,6 +121,31 @@ def _processar(dados: bytes, pedido: dict[str, Any]) -> None:
         },
         principal.getvalue(),
         miniatura.getvalue(),
+    )
+
+
+def _avatar(girada: Any, pedido: dict[str, Any]) -> None:
+    """Recorta o quadrado central, leva à medida pedida e grava um WebP novo (sem EXIF, ICC nem XMP)."""
+    from PIL import Image, ImageOps
+
+    lado: int = pedido["lado_avatar"]
+    saida_max: int = pedido["saida_max"]
+    modo = girada.mode
+    if modo == "I;16" or modo == "I":
+        girada = girada.point(lambda i: i * (1 / 256)).convert("L")
+        modo = girada.mode
+    if modo not in ("RGB", "RGBA"):
+        girada = girada.convert("RGBA" if "A" in modo or "transparency" in girada.info else "RGB")
+    quadrada = ImageOps.fit(girada, (lado, lado), method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+    limpa = Image.frombytes(quadrada.mode, quadrada.size, quadrada.tobytes())  # sem info, EXIF, ICC nem XMP
+    principal = io.BytesIO()
+    limpa.save(principal, "WEBP", quality=85, method=4)
+    if principal.tell() > saida_max:
+        _responder({"erro": "imagem_grande_demais"})
+        return
+    _responder(
+        {"largura": limpa.size[0], "altura": limpa.size[1], "principal": principal.tell(), "miniatura": 0},
+        principal.getvalue(),
     )
 
 

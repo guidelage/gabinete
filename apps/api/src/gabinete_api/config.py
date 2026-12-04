@@ -5,8 +5,9 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Self
+from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Só assinatura assimétrica no ID token: nunca "none" nem HS* (o segredo do cliente não pode virar chave de assinatura).
@@ -48,6 +49,10 @@ class Settings(BaseSettings):
     oidc_algoritmos: list[str] = Field(default_factory=lambda: ["RS256", "ES256", "PS256", "EdDSA"])
     oidc_timeout_s: float = Field(default=5, gt=0, le=30)
 
+    # Página da conta no IdP (trocar senha, passkey). O botão "Alterar senha ou passkey" do Perfil só aparece com ela, e
+    # só aponta para ela (ADR 0007). Vazia no Dex local: o botão some. Sempre https://, também em dev.
+    idp_url_conta: str | None = None
+
     # --- Anexos (ADR 0006). Sem `storage_url`, as rotas de anexo respondem 503 (`anexos_indisponiveis`).
     # Azure Blob; em dev, o Azurite (ex.: http://azurite:10000/gabinete). A chave é a do Azurite local (infra/.env, fora
     # do Git); na S4 entra a identidade gerenciada e a chave compartilhada fica desligada na conta.
@@ -63,6 +68,24 @@ class Settings(BaseSettings):
     antivirus_timeout_s: float = Field(default=20, gt=0, le=120)
     # Quantos envios e downloads de anexo processam ao mesmo tempo (memória: até 10 MiB e a decodificação por arquivo).
     arquivos_concorrencia: int = Field(default=2, ge=1, le=16)
+
+    @field_validator("idp_url_conta", mode="before")
+    @classmethod
+    def _url_da_conta(cls, valor: object) -> object:
+        """Vazio = sem botão. Preenchida: https, host, sem credencial, sem fragmento, sem espaço nem controle."""
+        if valor is None:
+            return None
+        if not isinstance(valor, str):
+            raise ValueError("idp_url_conta precisa ser texto")
+        url = valor.strip()
+        if not url:
+            return None
+        if len(url) > 2048 or any(ord(c) <= 0x20 or ord(c) == 0x7F for c in url):
+            raise ValueError("idp_url_conta inválida")
+        partes = urlsplit(url)
+        if partes.scheme != "https" or not partes.hostname or partes.username or partes.password or partes.fragment:
+            raise ValueError("idp_url_conta precisa ser uma URL https:// com host, sem usuário nem fragmento")
+        return url
 
     @model_validator(mode="after")
     def _anexos_coerentes(self) -> Self:

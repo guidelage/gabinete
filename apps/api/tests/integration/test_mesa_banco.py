@@ -642,7 +642,7 @@ def test_membros_seguem_a_regra_do_responsavel_e_nao_expoem_email(cliente: TestC
         assert str(fora) not in membros
     assert membros[str(COORD_ATEND)]["papel_na_area"] == "coordenador"
     assert membros[str(CHEFIA)]["chefia"] is True and membros[str(CHEFIA)]["papel_na_area"] is None
-    assert all(set(m) == {"id", "nome", "papel_na_area", "chefia"} for m in membros.values())
+    assert all(set(m) == {"id", "nome", "avatar_versao", "papel_na_area", "chefia"} for m in membros.values())
     assert "@" not in r.text
 
 

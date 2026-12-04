@@ -1,4 +1,4 @@
-"""A ordem inteira do envio de um anexo, ANTES de qualquer transação de banco (ADR 0006).
+"""A ordem inteira do envio de um anexo (e, no fim, da foto de perfil), ANTES de qualquer transação de banco (ADR 0006).
 
 Nada aqui segura conexão nem lock do Postgres: tudo isto é CPU, rede local e processo filho.
 1. tipo pelo conteúdo (magic bytes) e conferência do `Content-Type` declarado;
@@ -16,10 +16,16 @@ from uuid import UUID, uuid4
 
 from gabinete_api.arquivos.antivirus import Antivirus
 from gabinete_api.arquivos.erros import ArquivoRecusado
-from gabinete_api.arquivos.imagem import sanear_imagem
+from gabinete_api.arquivos.imagem import sanear_avatar, sanear_imagem
 from gabinete_api.arquivos.nomes import sanear_nome
 from gabinete_api.arquivos.pdf import validar_pdf
-from gabinete_api.arquivos.tipos import LIMITE_BYTES, TipoArquivo, detectar, tipo_declarado_confere
+from gabinete_api.arquivos.tipos import (
+    LIMITE_AVATAR_BYTES,
+    LIMITE_BYTES,
+    TipoArquivo,
+    detectar,
+    tipo_declarado_confere,
+)
 from gabinete_api.seguranca import cifra, cifra_arquivo
 from gabinete_api.seguranca.chaves import ProvedorDeChaves
 
@@ -98,3 +104,27 @@ def preparar_envio(
         objeto=objeto,
         miniatura=miniatura,
     )
+
+
+@dataclass(frozen=True)
+class AvatarPronto:
+    chave: UUID  # nome do objeto no storage (`avatares/<chave>`); aleatório, não é o id da pessoa
+    webp: bytes  # WebP 256 x 256, sem metadados, já passado pelo antivírus. NÃO é cifrado (ADR 0007)
+    sha256: bytes
+
+
+def preparar_avatar(corpo: bytes, tipo_declarado: str | None, antivirus: Antivirus) -> AvatarPronto:
+    """A foto de perfil, ANTES de qualquer transação de banco: tipo pelo conteúdo (só PNG, JPEG e WebP; PDF não),
+    recorte quadrado de 256 x 256 em WebP no processo filho, antivírus sobre o que vai ser guardado e o SHA-256."""
+    if not corpo:
+        raise ArquivoRecusado("arquivo_vazio", 422)
+    if len(corpo) > LIMITE_AVATAR_BYTES:
+        raise ArquivoRecusado("arquivo_grande_demais", 413)
+    tipo = detectar(corpo)
+    if tipo is None or not tipo.eh_imagem:
+        raise ArquivoRecusado("tipo_nao_permitido", 415)
+    if not tipo_declarado_confere(tipo_declarado, tipo):
+        raise ArquivoRecusado("tipo_diferente_do_declarado", 415)
+    webp = sanear_avatar(corpo, tipo)
+    antivirus.verificar(webp)
+    return AvatarPronto(chave=uuid4(), webp=webp, sha256=hashlib.sha256(webp).digest())

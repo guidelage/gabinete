@@ -5,6 +5,10 @@ Os testes unitários usam `ProvedorEmMemoria`. O que passa por aqui é SEMPRE te
 anexo): quem lê o container sem a chave privada não lê arquivo nenhum.
 
 Chaves de objeto: `anexos/<uuid>` e `anexos/<uuid>.mini`. O UUID é aleatório e nunca deriva do nome do arquivo.
+
+A foto de perfil (ADR 0007) usa o mesmo storage, sob `avatares/<uuid>`: o UUID também é aleatório (não é o id da
+pessoa) e o objeto NÃO é cifrado (WebP 256 x 256 sem metadado, que todo usuário autenticado já pode ver; sem DEK e sem
+AAD). Quem lê o container sem passar pela API vê só a foto, sem nome, e-mail ou ligação com a pessoa.
 """
 
 from __future__ import annotations
@@ -24,6 +28,10 @@ class ObjetoNaoEncontrado(Exception):
 
 def chave_do_anexo(chave_objeto: UUID, miniatura: bool = False) -> str:
     return f"anexos/{chave_objeto}" + (".mini" if miniatura else "")
+
+
+def chave_do_avatar(chave: UUID) -> str:
+    return f"avatares/{chave}"
 
 
 class ProvedorDeStorage(Protocol):

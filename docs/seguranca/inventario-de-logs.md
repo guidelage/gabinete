@@ -56,6 +56,12 @@ Todo valor de texto é cortado em 200 caracteres. O JSON escapa a quebra de linh
 | `auth.logout_revogacao_falhou` | error | Não deu para revogar a sessão no logout (o cookie é apagado mesmo assim) | `erro` | Diagnóstico |
 | `contato.decifrar_falhou` | error | A API não conseguiu decifrar um contato (chave errada, blob adulterado); `ler_contato()` levanta `CifraInvalida` | `tipo_erro` | Integridade da cifra (ADR 0005), sem o contato nem a chave |
 | `auditoria.registro_falhou` | error | O BFF não conseguiu gravar um evento de segurança | `acao`, `erro` | A trilha não pode falhar calada |
+| `anexo.storage_indisponivel` | error | O storage de objetos não respondeu ao colocar, ler, remover ou listar (tempo curto, uma nova tentativa) | `acao` (`colocar`, `ler`, `remover`, `listar`) | Saúde do storage (ADR 0006), sem chave de objeto, nome nem URL |
+| `anexo.storage_limpeza_falhou` | warning | Depois de um envio que falhou, ou de um `DELETE` já confirmado no banco, o objeto não pôde ser apagado: sobra um **órfão cifrado** | `acao` (`enviar`, `remover`) | Alimenta a conciliação manual de órfãos |
+| `anexo.antivirus_indisponivel` | error | O ClamAV não respondeu, estourou o tempo ou devolveu resposta estranha; o envio falha fechado (503) | `motivo` (`conexao`, `resposta`) | Saúde do antivírus (ASVS 5.4.3) |
+| `anexo.antivirus_detectou` | warning | O ClamAV marcou o arquivo como infectado; nada é guardado | — | Sinal de segurança. **Nunca** a assinatura, o nome do arquivo nem quem enviou (a requisição já leva `usuario_id` e `request_id`) |
+| `anexo.processamento_falhou` | warning ou error | O processo filho de imagem estourou o tempo (`tempo`), morreu (`filho_morreu`) ou nem iniciou (`sem_processo`, error) | `motivo` | Saúde do decodificador e sinal de arquivo hostil |
+| `anexo.integridade_falhou` | error | No download, o objeto sumiu do storage (`objeto_ausente`) ou a tag GCM ou o SHA-256 não fecharam (`cifra_ou_hash`); a resposta é 404 ou 500 genérica e nenhum byte sai | `motivo` | Adulteração, troca de objeto ou restauração parcial (T10) |
 
 ## 4. Como isso é verificado
 
@@ -71,6 +77,12 @@ Todo valor de texto é cortado em 200 caracteres. O JSON escapa a quebra de linh
   uvicorn ficam em JSON.
 - `db/tests/test_request_id_auditoria.py`: `app.request_id` ausente, vazio ou fora do formato vira `NULL`, sem erro, em
   migration, seed, `app_migrator` e worker.
+- Anexos (PR #32): `tests/integration/test_anexos_banco.py::test_nome_e_conteudo_do_arquivo_nunca_chegam_ao_log` (nome
+  hostil, conteúdo e o cabeçalho `X-Nome-Arquivo` não aparecem em nenhuma linha; a assinatura do antivírus, em
+  `test_arquivos_servico.py::test_clamd_infectado_e_recusa_sem_vazar_a_assinatura`), `test_objeto_ausente_no_storage_e_404_e_vira_log`
+  (`anexo.integridade_falhou`), `test_storage_fora_na_remocao_deixa_orfao_cifrado_e_nao_desfaz_o_delete`
+  (`anexo.storage_limpeza_falhou`) e `tests/unit/test_arquivos_imagem.py` (`anexo.processamento_falhou`); os campos
+  novos ficam dentro da lista fechada `logs.CAMPOS`.
 - Semgrep `gabinete-log-evento-fixo` (fixtures em `.semgrep/testes`): barra f-string, `.format()`, `%`, `+`, variável e
   argumento posicional extra em chamadas de log.
 

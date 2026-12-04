@@ -41,7 +41,8 @@ _SEM_CACHE = {"Cache-Control": "no-store"}
 
 # Só o que o sino mostra. O título e o nome de quem agiu saem de um join ao vivo (RLS de quem lê); a notificação em si
 # nunca guarda texto. `lida` é booleano: o instante da leitura fica no banco. `relogio` ("primeira_acao" ou "conclusao")
-# só vem preenchido nos alertas de SLA (`sla_atencao` e `sla_estourado`, gerados pelo worker, ADR 0009); nos demais é nulo.
+# só vem preenchido nos alertas de SLA (`sla_atencao` e `sla_estourado`, gerados pelo worker, ADR 0009); nos demais
+# é nulo.
 _NOTIFICACAO = sql.SQL(
     """SELECT n.id, n.tipo, n.contagem, n.tarefa_id, n.autor_id, a.nome AS autor_nome,
               a.avatar_versao AS autor_avatar_versao, n.comentario_id, n.criada_em, n.atualizada_em,

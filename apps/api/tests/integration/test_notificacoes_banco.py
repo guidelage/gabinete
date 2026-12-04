@@ -257,7 +257,7 @@ def test_perdeu_o_acesso_ao_card_a_notificacao_some_da_lista_e_da_contagem(clien
     assert len(_do_card(cliente, ESTAGIARIA, card)) == 1  # voltou a ver: a notificação volta
 
 
-# --- alertas de SLA (PR #36, ADR 0009): gerados pelo worker, sem autor ----------------------------------------------------
+# --- alertas de SLA (PR #36, ADR 0009): gerados pelo worker, sem autor ----------------------------
 def _alerta_de_sla(card: UUID, destinatario: UUID, nivel: str, relogio: str, vence_em: str = "2026-05-11") -> None:
     """Faz o que a rodada do worker faz para UMA pessoa (livro + notificação), direto no banco."""
     with _su() as su:

@@ -22,6 +22,9 @@ async def rodar(settings: WorkerSettings) -> None:
     app = criar_app(settings)
     async with app.open_async():
         log.info("worker.iniciado", extra={"acao": "iniciar"})
+        if not settings.email_ligado:
+            # Falha fechada: fora de dev o envio só liga com GABINETE_EMAIL_ATIVO=true de propósito (ADR 0010).
+            log.warning("worker.email_desligado", extra={"motivo": "flag_desligada"})
         await app.run_worker_async(
             queues=list(FILAS),
             concurrency=settings.concorrencia,

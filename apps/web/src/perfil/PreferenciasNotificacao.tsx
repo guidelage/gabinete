@@ -1,0 +1,241 @@
+import { useEffect, useId, useState } from "react";
+
+import { Alert } from "../components/ui/alert";
+import { Button } from "../components/ui/button";
+import { Campo } from "../components/ui/campos";
+import { Carregando, EsqueletoTexto } from "../components/ui/esqueleto";
+import { Input } from "../components/ui/input";
+import { useAvisos } from "../components/ui/toast";
+import { mensagemDeErro } from "../mesa/regras";
+import { ehHora, type CanalDeAviso, type ClientePerfil, type Preferencias, type TipoDeAviso } from "./api";
+
+/** Os avisos que a pessoa liga e desliga, na ordem da tela. O texto é fixo: é o mesmo que o e-mail e o sininho dizem. */
+const LINHAS: { tipo: TipoDeAviso; rotulo: string }[] = [
+  { tipo: "atribuicao", rotulo: "Um card é atribuído a você" },
+  { tipo: "mencao", rotulo: "Você é mencionado" },
+  { tipo: "comentario", rotulo: "Comentário num card que você acompanha" },
+  { tipo: "status", rotulo: "Card que você acompanha muda de coluna" },
+  { tipo: "sla_atencao", rotulo: "Prazo em atenção" },
+  { tipo: "sla_estourado", rotulo: "Prazo estourado" },
+  { tipo: "resumo_diario", rotulo: "Resumo do dia (só por e-mail)" },
+];
+const CANAIS: { canal: CanalDeAviso; rotulo: string }[] = [
+  { canal: "sininho", rotulo: "Sininho" },
+  { canal: "email", rotulo: "E-mail" },
+];
+
+const MENSAGEM: Record<string, string> = {
+  preferencias_invalidas: "Alguma opção não é válida. Confira os horários e tente de novo.",
+};
+
+interface Props {
+  cliente: ClientePerfil;
+}
+
+/**
+ * Notificações (ADR 0010), seção da gaveta de Perfil: a matriz tipo x canal (sininho, e-mail), o silêncio do e-mail e o
+ * resumo matinal. Só marcação e horário "HH:MM"; nada de texto livre. O e-mail sai do cadastro do gabinete (não é
+ * editável aqui) e nunca traz título, comentário nem dado de cidadão: só o aviso e o link. Os padrões (sininho ligado,
+ * e-mail desligado) e o fuso (São Paulo) são do banco.
+ */
+export function PreferenciasNotificacao({ cliente }: Props) {
+  const base = useId();
+  const { avisar } = useAvisos();
+  const [salvas, setSalvas] = useState<Preferencias | null>(null);
+  const [rascunho, setRascunho] = useState<Preferencias | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
+
+  useEffect(() => {
+    let vivo = true;
+    void cliente.preferencias().then((r) => {
+      if (!vivo) return;
+      if (r.ok) {
+        setSalvas(r.dados);
+        setRascunho(r.dados);
+      } else setErro(mensagemDeErro(r));
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [cliente]);
+
+  if (rascunho === null || salvas === null) {
+    return erro !== null ? (
+      <Alert variante="perigo" className="mb-0">
+        {erro}
+      </Alert>
+    ) : (
+      <Carregando texto="Carregando as notificações…">
+        <EsqueletoTexto linhas={3} />
+      </Carregando>
+    );
+  }
+
+  const ativo = (tipo: TipoDeAviso, canal: CanalDeAviso) =>
+    rascunho.preferencias.find((p) => p.tipo === tipo && p.canal === canal)?.ativo ?? false;
+  const existe = (tipo: TipoDeAviso, canal: CanalDeAviso) =>
+    rascunho.preferencias.some((p) => p.tipo === tipo && p.canal === canal);
+
+  const mudouAlgo = JSON.stringify(rascunho) !== JSON.stringify(salvas);
+  const s = rascunho.silencio;
+  const horasOk = ehHora(s.inicio) && ehHora(s.fim) && ehHora(s.resumo_hora);
+
+  function marcar(tipo: TipoDeAviso, canal: CanalDeAviso, valor: boolean) {
+    setErro(null);
+    setRascunho((atual) =>
+      atual === null
+        ? atual
+        : {
+            ...atual,
+            preferencias: atual.preferencias.map((p) => (p.tipo === tipo && p.canal === canal ? { ...p, ativo: valor } : p)),
+          },
+    );
+  }
+
+  function mudarSilencio(campo: Partial<Preferencias["silencio"]>) {
+    setErro(null);
+    setRascunho((atual) => (atual === null ? atual : { ...atual, silencio: { ...atual.silencio, ...campo } }));
+  }
+
+  async function salvar() {
+    if (!horasOk) {
+      setErro("Informe os horários no formato hora e minuto.");
+      return;
+    }
+    setSalvando(true);
+    setErro(null);
+    const r = await cliente.salvarPreferencias(rascunho!);
+    setSalvando(false);
+    if (!r.ok) {
+      setErro(MENSAGEM[r.codigo] ?? mensagemDeErro(r));
+      return;
+    }
+    setSalvas(r.dados);
+    setRascunho(r.dados);
+    avisar("Notificações salvas");
+  }
+
+  return (
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void salvar();
+      }}
+    >
+      <table className="mb-4 w-full border-collapse text-left text-sm">
+        <caption className="sr-only">Avisos por canal</caption>
+        <thead>
+          <tr className="border-b border-borda-cartao text-texto-fraco">
+            <th scope="col" className="etiqueta py-2 pr-2 font-semibold">
+              Aviso
+            </th>
+            {CANAIS.map((c) => (
+              <th key={c.canal} scope="col" className="etiqueta w-16 px-1 py-2 text-center font-semibold">
+                {c.rotulo}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {LINHAS.map((l) => (
+            <tr key={l.tipo} className="border-b border-borda-cartao">
+              <th scope="row" className="py-2 pr-2 text-left font-normal">
+                {l.rotulo}
+              </th>
+              {CANAIS.map((c) => (
+                <td key={c.canal} className="px-1 py-2 text-center">
+                  {existe(l.tipo, c.canal) ? (
+                    <input
+                      type="checkbox"
+                      className="caixa-marca cursor-pointer"
+                      aria-label={`${l.rotulo}, ${c.rotulo}`}
+                      checked={ativo(l.tipo, c.canal)}
+                      disabled={salvando}
+                      onChange={(e) => marcar(l.tipo, c.canal, e.target.checked)}
+                    />
+                  ) : (
+                    <span aria-hidden="true" className="text-texto-fraco">
+                      —
+                    </span>
+                  )}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-0 mb-4 text-sm text-texto-fraco">
+        O e-mail vai para o endereço do seu cadastro no gabinete e traz só o aviso e o link do card: nunca o título, o
+        comentário nem dado de cidadão. Fica desligado até você marcar.
+      </p>
+
+      <h4 className="etiqueta m-0 mb-3 text-texto-fraco">Silêncio do e-mail</h4>
+      <div className="grid grid-cols-2 gap-3">
+        <Campo id={`${base}-inicio`} rotulo="Silêncio a partir das">
+          <Input
+            id={`${base}-inicio`}
+            type="time"
+            value={s.inicio}
+            disabled={salvando}
+            onChange={(e) => mudarSilencio({ inicio: e.target.value })}
+          />
+        </Campo>
+        <Campo id={`${base}-fim`} rotulo="Até as">
+          <Input
+            id={`${base}-fim`}
+            type="time"
+            value={s.fim}
+            disabled={salvando}
+            onChange={(e) => mudarSilencio({ fim: e.target.value })}
+          />
+        </Campo>
+      </div>
+      <label className="mb-1 flex cursor-pointer items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="caixa-marca mt-0.5 shrink-0 cursor-pointer"
+          checked={s.furar_se_urgente}
+          disabled={salvando}
+          onChange={(e) => mudarSilencio({ furar_se_urgente: e.target.checked })}
+        />
+        Furar o silêncio se for urgente
+      </label>
+      <p className="mt-0 mb-4 text-sm text-texto-fraco">
+        Horário de São Paulo; início e fim iguais significam sem silêncio. Urgente é prazo estourado ou card de prioridade
+        urgente. O sininho nunca é adiado.
+      </p>
+
+      <h4 className="etiqueta m-0 mb-3 text-texto-fraco">Resumo do dia</h4>
+      <Campo id={`${base}-resumo`} rotulo="Enviar a partir das" dica="Uma vez por dia, e só se houver algo a mostrar.">
+        <Input
+          id={`${base}-resumo`}
+          type="time"
+          value={s.resumo_hora}
+          disabled={salvando}
+          onChange={(e) => mudarSilencio({ resumo_hora: e.target.value })}
+        />
+      </Campo>
+      <label className="mb-4 flex cursor-pointer items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="caixa-marca mt-0.5 shrink-0 cursor-pointer"
+          checked={s.resumo_so_dias_uteis}
+          disabled={salvando}
+          onChange={(e) => mudarSilencio({ resumo_so_dias_uteis: e.target.checked })}
+        />
+        Só em dias úteis
+      </label>
+
+      {erro !== null && (
+        <Alert variante="perigo" className="mb-3">
+          {erro}
+        </Alert>
+      )}
+      <Button type="submit" variante="primaria" tamanho="compacto" disabled={salvando || !mudouAlgo}>
+        {salvando ? "Salvando…" : "Salvar notificações"}
+      </Button>
+    </form>
+  );
+}

@@ -21,6 +21,11 @@ Regras desta camada (as de verdade são do banco: unicidade sem caixa e sem acen
   contrário. Sem foto, 404. O SHA-256 é conferido antes do primeiro byte. Cabeçalhos: `Cache-Control: private`,
   `Vary: Cookie`, `X-Content-Type-Options: nosniff` e `Content-Security-Policy: sandbox; default-src 'none'`.
 - Log e auditoria nunca levam o nome de exibição nem a foto (auditoria só com ids e a versão, gatilho da 0017).
+- PREFERÊNCIAS DE NOTIFICAÇÃO (`GET` e `PUT /perfil/preferencias`, migration 0020, ADR 0010): a matriz tipo x canal
+  (sininho, e-mail), o silêncio (faixa em horário de São Paulo e "furar se urgente") e o resumo matinal (hora e só dias
+  úteis). Só a própria pessoa (o `usuario_id` sai da sessão), sempre com sessão e CSRF. Os valores padrão (sininho
+  ligado, e-mail desligado) são do banco. Entra só enum e horário "HH:MM": nada de texto livre. A auditoria
+  (`perfil.preferencias_alterar`) leva só o id.
 """
 
 from __future__ import annotations
@@ -32,14 +37,16 @@ import re
 import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Annotated, Any
+from datetime import time
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, ConfigDict, Field
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from gabinete_api.arquivos.corpo import ler_corpo
 from gabinete_api.arquivos.servico import AvatarPronto, preparar_avatar
@@ -258,3 +265,96 @@ async def ver_avatar(usuario_id: UUID, sessao: Sessao, servico: Servico, v: str 
         return RedirectResponse(f"/pessoas/{usuario_id}/avatar?v={versao}", status_code=307)
     dados = await run_in_threadpool(_abrir, servico, chave, sha256)
     return Response(content=dados, media_type="image/webp", headers=_CABECALHOS_AVATAR)
+
+
+# --- preferências de notificação --------------------------------------------------------------------------------------
+TipoDePreferencia = Literal[
+    "atribuicao", "mencao", "comentario", "status", "sla_atencao", "sla_estourado", "resumo_diario"
+]
+CanalDePreferencia = Literal["sininho", "email"]
+# "HH:MM" em horário de São Paulo, sem segundos (o banco confere de novo).
+Hora = Annotated[str, StringConstraints(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
+MAX_PREFERENCIAS = 13  # 6 tipos x 2 canais + o resumo diário (só e-mail)
+
+
+class Preferencia(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tipo: TipoDePreferencia
+    canal: CanalDePreferencia
+    ativo: bool
+
+
+class Silencio(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    inicio: Hora
+    fim: Hora
+    furar_se_urgente: bool
+    resumo_hora: Hora
+    resumo_so_dias_uteis: bool
+
+
+class PreferenciasNovas(BaseModel):
+    """Corpo do `PUT /perfil/preferencias`: a matriz (qualquer parte dela, sem repetir par) e o silêncio completo."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    preferencias: Annotated[list[Preferencia], Field(max_length=MAX_PREFERENCIAS)]
+    silencio: Silencio
+
+    @model_validator(mode="after")
+    def _sem_par_repetido_e_resumo_so_por_email(self) -> Self:
+        pares = [(p.tipo, p.canal) for p in self.preferencias]
+        if len(set(pares)) != len(pares):
+            raise ValueError("par tipo/canal repetido")
+        if any(p.tipo == "resumo_diario" and p.canal != "email" for p in self.preferencias):
+            raise ValueError("o resumo diário só existe por e-mail")
+        return self
+
+
+def _preferencias(conn: psycopg.Connection) -> dict[str, Any]:
+    matriz = conn.execute("SELECT tipo, canal, ativo FROM core.preferencias_do_usuario() ORDER BY 1, 2").fetchall()
+    silencio = conn.execute(
+        "SELECT inicio, fim, furar_se_urgente, resumo_hora, resumo_so_dias_uteis FROM core.silencio_do_usuario()"
+    ).fetchone()
+    if silencio is None:  # sem usuário na sessão: a função não devolve nada; falha fechado
+        raise HTTPException(status_code=404, detail="não encontrado")
+    return {
+        "preferencias": [{"tipo": t, "canal": c, "ativo": a} for t, c, a in matriz],
+        "silencio": {
+            "inicio": silencio[0].strftime("%H:%M"),
+            "fim": silencio[1].strftime("%H:%M"),
+            "furar_se_urgente": silencio[2],
+            "resumo_hora": silencio[3].strftime("%H:%M"),
+            "resumo_so_dias_uteis": silencio[4],
+        },
+    }
+
+
+@router.get("/perfil/preferencias")
+def ver_preferencias(sessao: Sessao) -> dict[str, Any]:
+    with sessao.transacao() as ctx:
+        return _preferencias(ctx.conn)
+
+
+@router.put("/perfil/preferencias")
+def salvar_preferencias(novas: PreferenciasNovas, sessao: Sessao) -> dict[str, Any]:
+    s = novas.silencio
+    matriz = [{"tipo": p.tipo, "canal": p.canal, "ativo": p.ativo} for p in novas.preferencias]
+    with sessao.transacao() as ctx:
+        try:
+            ctx.conn.execute(
+                "SELECT core.preferencias_salvar(%s, %s, %s, %s, %s, %s)",
+                (
+                    Jsonb(matriz),
+                    time.fromisoformat(s.inicio),
+                    time.fromisoformat(s.fim),
+                    s.furar_se_urgente,
+                    time.fromisoformat(s.resumo_hora),
+                    s.resumo_so_dias_uteis,
+                ),
+            )
+        except psycopg.errors.CheckViolation, psycopg.errors.NotNullViolation:
+            raise HTTPException(status_code=422, detail="preferencias_invalidas") from None
+        return _preferencias(ctx.conn)

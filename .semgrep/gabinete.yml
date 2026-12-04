@@ -130,6 +130,23 @@ rules:
       - pattern: from PIL import $X
       - pattern: from PIL.$X import $Y
 
+  - id: gabinete-smtp-so-nos-canais
+    message: >-
+      smtplib (ou aiosmtplib) fora de gabinete_api/canais/. Tudo o que manda mensagem para fora em nome do gabinete mora
+      no pacote de canais: lá o destino é validado, o host vem de uma lista de permitidos, o endereço resolvido tem que
+      ser público, o TLS é verificado e o conteúdo é de tipo fechado (sem título, comentário nem dado de cidadão). Enviar
+      e-mail de outro lugar contorna tudo isso (ADR 0010, STRIDE).
+    severity: ERROR
+    languages: [python]
+    paths:
+      include: ["/apps/*/src/**", "/packages/**"]
+      exclude: ["/apps/api/src/gabinete_api/canais/**"]
+    pattern-either:
+      - pattern: import smtplib
+      - pattern: from smtplib import $X
+      - pattern: import aiosmtplib
+      - pattern: from aiosmtplib import $X
+
   - id: gabinete-web-sem-blob-nem-data-url
     message: >-
       blob: ou data: no apps/web. A CSP é img-src 'self' (sem blob: nem data:), e o arquivo do anexo vai direto do

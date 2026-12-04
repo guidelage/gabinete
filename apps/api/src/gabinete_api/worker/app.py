@@ -8,20 +8,38 @@ não acumula uma montanha de execuções para quando voltar.
 O trabalho de verdade mora no banco (funções SECURITY DEFINER da migration 0019); aqui só se chama a função e se loga a
 contagem. Nenhum argumento de job além do número do agendamento (`timestamp`), nenhum texto vindo de fora.
 
+E-mail da equipe (ADR 0010): `enfileirar_resumos` enfileira o resumo de quem optou (a hora e o dia útil são do banco)
+e `enviar_saidas` esvazia o outbox. Cada item passa por reservar (lease, SKIP LOCKED), PREPARAR (o banco revalida
+usuário, preferência, card e silêncio e só então entrega o endereço) e concluir. O worker nunca monta texto a partir de
+dado do card: o provedor só aceita os tipos fechados de `gabinete_api.canais.email`. Sem provedor (envio desligado),
+a tarefa não reserva nada.
+
 Logs (docs/seguranca/inventario-de-logs.md): `worker.alertas_gerados` (n), `worker.retencao_concluida` (contagens),
-`worker.jobs_antigos_removidos`, `worker.jobs_parados_encerrados` (n) e `worker.job_falhou` (tarefa, tipo do erro e
-sqlstate, nunca o texto da exceção).
+`worker.resumos_enfileirados` (n), `worker.saidas_processadas` (contagens), `worker.saida_falhou` (motivo fixo, nunca
+o endereço), `worker.jobs_antigos_removidos`, `worker.jobs_parados_encerrados` (n) e `worker.job_falhou` (tarefa, tipo
+do erro e sqlstate, nunca o texto da exceção).
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from typing import Any
+from uuid import UUID
 
 import procrastinate
 from procrastinate import jobs
 
+from gabinete_api.canais.email import (
+    FalhaDeEnvio,
+    MensagemOperacional,
+    ProvedorDeEmail,
+    ProvedorSmtp,
+    ResumoDiario,
+    TipoDeAviso,
+)
 from gabinete_api.worker.config import SEARCH_PATH_DA_FILA, WorkerSettings
 
 log = logging.getLogger("gabinete_api.worker")
@@ -31,6 +49,8 @@ FILA_MANUTENCAO = "manutencao"
 FILAS = (FILA_NOTIFICADOR, FILA_MANUTENCAO)
 # Limites de uma tarefa de retenção: rodadas por execução (cada uma apaga até `lote_retencao` por categoria).
 MAX_RODADAS_DE_RETENCAO = 20
+# Rodadas de envio por execução (cada uma reserva até `lote_saidas` mensagens); o que sobrar sai na execução seguinte.
+MAX_RODADAS_DE_ENVIO = 4
 # Job terminado (qualquer desfecho) há mais que isto sai da fila. O Procrastinate não guarda o erro, só o estado.
 HORAS_DE_JOB_ANTIGO = 168
 
@@ -39,8 +59,22 @@ def _ms(inicio: float) -> float:
     return round((time.perf_counter() - inicio) * 1000, 1)
 
 
-def criar_app(settings: WorkerSettings) -> procrastinate.App:
-    """Monta o app. Não abre conexão (isso é `app.open_async()`); as tarefas ficam em `app.tasks`, pelo nome."""
+def _links_para_ids(links: list[str]) -> tuple[UUID, ...]:
+    """O banco devolve `#/mesa/card/<uuid>`; o resumo só carrega o UUID
+    (o link se monta com a URL pública configurada)."""
+    prefixo = "#/mesa/card/"
+    if not all(isinstance(x, str) and x.startswith(prefixo) for x in links):
+        raise ValueError("link do resumo fora do formato")
+    return tuple(UUID(x.removeprefix(prefixo)) for x in links)
+
+
+def criar_app(settings: WorkerSettings, provedor: ProvedorDeEmail | None = None) -> procrastinate.App:
+    """Monta o app. Não abre conexão (isso é `app.open_async()`); as tarefas ficam em `app.tasks`, pelo nome.
+
+    `provedor`: o e-mail de saída. Sem ele, e com o envio ligado na configuração, nasce o `ProvedorSmtp`; com o envio
+    desligado (o padrão fora de dev) não há provedor e a tarefa de envio não toca no outbox."""
+    if provedor is None and settings.email_ligado:
+        provedor = ProvedorSmtp(settings.config_smtp())
     conector = procrastinate.PsycopgConnector(
         conninfo=settings.notificador_database_url.get_secret_value(),
         kwargs={
@@ -72,20 +106,99 @@ def criar_app(settings: WorkerSettings) -> procrastinate.App:
 
     async def manter_retencao() -> None:
         inicio = time.perf_counter()
-        notificacoes = alertas = 0
+        notificacoes = alertas = saidas = 0
         for _ in range(MAX_RODADAS_DE_RETENCAO):
             linha = await app.connector.execute_query_one_async(
-                "SELECT notificacoes, alertas FROM mesa.retencao_manter(%(limite)s)", limite=settings.lote_retencao
+                "SELECT notificacoes, alertas, saidas FROM mesa.retencao_manter(%(limite)s)",
+                limite=settings.lote_retencao,
             )
-            n, a = int(linha["notificacoes"]), int(linha["alertas"])
+            n, a, s = int(linha["notificacoes"]), int(linha["alertas"]), int(linha["saidas"])
             notificacoes += n
             alertas += a
-            if n == 0 and a == 0:
+            saidas += s
+            if n == 0 and a == 0 and s == 0:
                 break
         log.info(
             "worker.retencao_concluida",
-            extra={"n_notificacoes": notificacoes, "n_alertas": alertas, "duracao_ms": _ms(inicio)},
+            extra={
+                "n_notificacoes": notificacoes,
+                "n_alertas": alertas,
+                "n_saidas": saidas,
+                "duracao_ms": _ms(inicio),
+            },
         )
+
+    async def enfileirar_resumos_do_dia() -> None:
+        inicio = time.perf_counter()
+        linha = await app.connector.execute_query_one_async(
+            "SELECT mesa.resumo_enfileirar(%(limite)s) AS n", limite=settings.lote_alertas
+        )
+        log.info("worker.resumos_enfileirados", extra={"n": int(linha["n"]), "duracao_ms": _ms(inicio)})
+
+    async def processar_saida(prov: ProvedorDeEmail, saida_id: UUID, token: UUID) -> str:
+        """Um item reservado: o banco REVALIDA (devolve nada se for descartar ou adiar), o provedor envia, o banco
+        conclui.
+        Devolve `enviada`, `descartada` ou `falha`. Nunca loga o endereço nem o texto de um erro."""
+        linhas: list[dict[str, Any]] = await app.connector.execute_query_all_async(
+            "SELECT * FROM mesa.saida_preparar(%(id)s, %(token)s)", id=saida_id, token=token
+        )
+        if not linhas:
+            return "descartada"  # descartada ou adiada pelo banco; não há o que enviar
+        p = linhas[0]
+        try:
+            if p["r_tipo"] == "resumo_diario":
+                resumo = ResumoDiario(
+                    vencendo_hoje=p["r_vencendo_hoje"],
+                    atrasados=p["r_atrasados"],
+                    prazos_externos=p["r_prazos_externos"],
+                    nao_lidas=p["r_nao_lidas"],
+                    cards=_links_para_ids(p["r_links"]),
+                )
+                await asyncio.to_thread(prov.enviar_resumo, p["r_email"], resumo, id_externo=saida_id)
+            else:
+                aviso = MensagemOperacional(TipoDeAviso(p["r_tipo"]), p["r_tarefa"])
+                await asyncio.to_thread(prov.enviar_aviso, p["r_email"], aviso, id_externo=saida_id)
+        except FalhaDeEnvio as falha:
+            log.warning("worker.saida_falhou", extra={"motivo": falha.codigo})
+            ok = False
+        except ValueError, TypeError, KeyError:
+            log.error("worker.saida_falhou", exc_info=True, extra={"motivo": "item_invalido"})
+            ok = False
+        except Exception:
+            log.error("worker.saida_falhou", exc_info=True, extra={"motivo": "erro_inesperado"})
+            ok = False
+        else:
+            ok = True
+        await app.connector.execute_query_one_async(
+            "SELECT mesa.saida_concluir(%(id)s, %(token)s, %(ok)s) AS r", id=saida_id, token=token, ok=ok
+        )
+        return "enviada" if ok else "falha"
+
+    async def enviar_saidas_externas() -> None:
+        if provedor is None:  # envio desligado (falha fechada): nada é reservado, e o pendente expira pela retenção
+            return
+        inicio = time.perf_counter()
+        contagem = {"enviada": 0, "descartada": 0, "falha": 0}
+        for _ in range(MAX_RODADAS_DE_ENVIO):
+            reservas: list[dict[str, Any]] = await app.connector.execute_query_all_async(
+                "SELECT saida_id, token FROM mesa.saida_reservar(%(lote)s, %(lease)s)",
+                lote=settings.lote_saidas,
+                lease=settings.lease_saida_s,
+            )
+            if not reservas:
+                break
+            for r in reservas:
+                contagem[await processar_saida(provedor, r["saida_id"], r["token"])] += 1
+        if any(contagem.values()):
+            log.info(
+                "worker.saidas_processadas",
+                extra={
+                    "n_enviadas": contagem["enviada"],
+                    "n_descartadas": contagem["descartada"],
+                    "n_falhas": contagem["falha"],
+                    "duracao_ms": _ms(inicio),
+                },
+            )
 
     async def limpar_jobs() -> None:
         inicio = time.perf_counter()
@@ -115,6 +228,16 @@ def criar_app(settings: WorkerSettings) -> procrastinate.App:
     @app.task(name="alertas_sla", queue=FILA_NOTIFICADOR, queueing_lock="alertas_sla")
     async def alertas_sla(timestamp: int) -> None:
         await executar("alertas_sla", gerar_alertas)
+
+    @app.periodic(cron="*/5 * * * *", periodic_id="resumos_matinais")
+    @app.task(name="enfileirar_resumos", queue=FILA_NOTIFICADOR, queueing_lock="enfileirar_resumos")
+    async def enfileirar_resumos(timestamp: int) -> None:
+        await executar("enfileirar_resumos", enfileirar_resumos_do_dia)
+
+    @app.periodic(cron="* * * * *", periodic_id="saidas_externas")
+    @app.task(name="enviar_saidas", queue=FILA_NOTIFICADOR, queueing_lock="enviar_saidas")
+    async def enviar_saidas(timestamp: int) -> None:
+        await executar("enviar_saidas", enviar_saidas_externas)
 
     @app.periodic(cron="0 */6 * * *", periodic_id="retencao_notificacoes")
     @app.task(name="retencao_notificacoes", queue=FILA_MANUTENCAO, queueing_lock="retencao_notificacoes")

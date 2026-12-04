@@ -12,6 +12,7 @@ import { Separator } from "../components/ui/separator";
 import { useAvisos } from "../components/ui/toast";
 import { urlSegura } from "../mesa/regras";
 import type { ClientePerfil, Perfil } from "./api";
+import { PreferenciasNotificacao } from "./PreferenciasNotificacao";
 import {
   ACEITA_FOTO,
   NOME_MAXIMO,
@@ -37,6 +38,8 @@ interface PainelPerfilProps {
  *   blob: nem data:, e o arquivo escolhido nunca é lido nem guardado no navegador.
  * - NOME: o institucional é só leitura (vem do cadastro do gabinete). O de exibição é escolha da pessoa e aparece para a
  *   equipe no lugar dele; vazio volta ao institucional. A unicidade (sem caixa e sem acento) é do banco.
+ * - NOTIFICAÇÕES (ADR 0010): matriz de avisos por canal (sininho, e-mail), silêncio do e-mail e resumo do dia, em
+ *   `PreferenciasNotificacao`. Só marcação e horário; o e-mail sai do cadastro e nunca traz texto de card.
  * - SENHA E PASSKEY: moram no provedor de identidade. O botão leva à página de conta dele, só se o endereço configurado
  *   for https; sem ele (Dex local), o botão não aparece.
  */
@@ -194,6 +197,15 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
             {salvando ? "Salvando…" : "Salvar nome"}
           </Button>
         </form>
+      </section>
+
+      <Separator />
+
+      <section aria-labelledby={`${base}-avisos`}>
+        <h3 id={`${base}-avisos`} className="etiqueta m-0 mb-3 text-texto-fraco">
+          Notificações
+        </h3>
+        <PreferenciasNotificacao cliente={cliente} />
       </section>
 
       {urlConta !== null && (

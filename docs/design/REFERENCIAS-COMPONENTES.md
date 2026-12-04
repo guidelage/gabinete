@@ -74,9 +74,9 @@ Antes de abrir o PR de interface, confira cada item. Qualquer "sim" reprova.
 
 ## 4. Backlog vivo: paridade com o Trello e integrações
 
-Ordem de intenção, não promessa de escopo. **O WhatsApp contraria a regra 6 do `CLAUDE.md` ("sem Instagram/WhatsApp/CRM
-na Onda 0")** e não entra em código antes de uma revisão explícita dessa regra, com o modelo de ameaças (STRIDE) e a
-revisão de segurança no mesmo PR. O anexo de card já passou por essa revisão: a regra 6 foi reescrita no PR #32 e o
+Ordem de intenção, não promessa de escopo. **O WhatsApp só entra como saída de alerta operacional para a equipe** (regra 6 do `CLAUDE.md`, revista no
+[ADR 0010](../adr/0010-canais-de-saida-para-a-equipe.md)) e não entra em código antes do aval jurídico e da Meta, num PR
+próprio, com o modelo de ameaças (STRIDE) e a revisão de segurança no mesmo PR. O anexo de card já passou por essa revisão: a regra 6 foi reescrita no PR #32 e o
 desenho está no [ADR 0006](../adr/0006-anexos-do-card-storage-e-politica-de-arquivos.md).
 
 - **PR #32: Anexos seguros** (feito; nesta ordem de decisão, ADR 0006).
@@ -109,16 +109,26 @@ desenho está no [ADR 0006](../adr/0006-anexos-do-card-storage-e-politica-de-arq
     conclusão em atenção" ou "estourado" (e "da primeira ação"), ícone nas cores do selo do card, sem foto. O não lido
     some quando o card encerra. **Nenhum canal de fora**: a interface só ganhou os dois rótulos.
   - Retenção por tempo das notificações (30, 90 dias e teto de 200) e do livro de alertas (180 dias, prazo técnico).
-- **PR #37: Preferências, e-mail e resumo diário.**
-  - Preferências por tipo de aviso e horário de silêncio; outbox; e-mail e resumo diário **sem título de card, sem
-    texto de comentário e sem dado de cidadão** (só o link). Revisão da regra 6 do `CLAUDE.md` (ADR 0010).
-- **PR #38: WhatsApp.**
-  - Aviso no WhatsApp pessoal **sem expor conteúdo `Restrito` nem dado de cidadão**.
-- **PR #39: Google Calendar.**
-  - Sincronização seletiva de prazos e audiências com o Google Calendar.
-- **PR #40 em diante.**
-  - Visão Cronograma e Calendário (estilo Planejador).
-  - Vários checklists nomeados por card.
+- **PR #37: Preferências, e-mail e resumo matinal** (feito; ADR 0010).
+  - Seção **Notificações** na gaveta de Perfil: matriz de avisos por canal (sininho e e-mail, e-mail desligado até a
+    pessoa marcar), silêncio do e-mail (faixa no horário de São Paulo, "furar se urgente"), hora do resumo e "só dias úteis".
+    Só caixas de marcar e horários, com as primitivas que já existem; zero `style=`.
+  - E-mail da equipe e resumo matinal **sem título de card, sem texto de comentário e sem dado de cidadão** (só o tipo do
+    aviso e o link). Revisão da regra 6 do `CLAUDE.md`; Mailpit no compose para ver o que sai.
+- **PR #38: Atividade, checklists e acabamentos de backend.**
+  - **Filtro por atividade recente e por inatividade** (cards parados), no quadro, na fila e na tabela.
+  - **Vários checklists nomeados por card** (hoje há um só, livre).
+  - Acabamentos de backend que ficaram pelo caminho nos PRs #32 a #37.
+- **PR #39: Cronograma e Calendário.**
+  - Visão **Cronograma** e visão **Calendário** (estilo Planejador) dos prazos e audiências do quadro.
+- **PR #40: Rodada dedicada de UX/UI** (`Impeccable Critique & Polish`).
+  - Disponibilidade e acabamento de cada tela, revisão dos componentes, transições e animações.
+  - **Troca da paleta Terracota pela paleta NOVO**: laranja, azul-escuro, branco e amarelo sutil. Refaz a tabela de
+    contraste da IDENTIDADE e o `identidade.test.ts`, nos dois temas.
+- **Condicionados a gate externo, sem número de PR:** **WhatsApp** (só saída de alerta operacional para a equipe, depois do
+  aval jurídico e da Meta, sem conteúdo `Restrito` nem dado de cidadão) e **Google Calendar** (sincronização seletiva de
+  prazos e audiências, depois da revisão do app no Google), cada um com a própria revisão de LGPD e de supply chain.
+- **Depois disso.**
   - Exportação e impressão.
 
 Regra para qualquer item: nada de dado real em dev, nenhuma chave no repositório, o que sai do gabinete passa por

@@ -7,7 +7,8 @@
 #
 # Portas ficam presas em 127.0.0.1: só este computador acessa.
 # Serviços: db (PostgreSQL 18), papeis (aplica os papéis de DEV num volume que já existia), migrate (Alembic e seeds),
-# api (BFF), worker (fila de jobs e tarefas periódicas, sem porta nem HTTP; ADR 0009), dex, azurite e clamav.
+# api (BFF), worker (fila de jobs e tarefas periódicas, sem porta nem HTTP; ADR 0009), mailpit (caixa de e-mail de dev;
+# ADR 0010), dex, azurite e clamav.
 # Imagens de terceiros fixadas por digest (consultados em 28/11/2026). Para atualizar, troque tag e digest juntos.
 
 name: gabinete
@@ -166,6 +167,15 @@ services:
       GABINETE_ENVIRONMENT: dev
       # Senha pública de DEV, a mesma de infra/db/init/01-roles.sql. Fora de dev vem do Key Vault (S4).
       GABINETE_NOTIFICADOR_DATABASE_URL: postgresql://app_notificador:dev-notificador@db:5432/gabinete
+      # Canal de saída da equipe (ADR 0010): e-mail pelo SMTP do Mailpit, só na rede do compose, sem TLS e sem senha. O envio
+      # só liga sozinho em dev (fora dele, GABINETE_EMAIL_ATIVO precisa ser true de propósito: falha fechada). O host precisa
+      # estar na lista de permitidos; a URL pública é a que vira o link `#/mesa/card/<id>` da mensagem.
+      GABINETE_SMTP_HOST: mailpit
+      GABINETE_SMTP_PORTA: "1025"
+      GABINETE_SMTP_SEGURANCA: nenhuma
+      GABINETE_SMTP_HOSTS_PERMITIDOS: mailpit
+      GABINETE_EMAIL_REMETENTE: flow30@gabinete.invalid
+      GABINETE_URL_PUBLICA: http://localhost:8000
     command: ["python", "-m", "gabinete_api.worker"]
     volumes:
       - ../apps/api/src:/app/apps/api/src:ro
@@ -183,6 +193,43 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+
+  # Caixa de e-mail de DEV (ADR 0010): o worker entrega o aviso e o resumo matinal aqui, e nada sai para a internet. Staging
+  # e produção usam um relay SMTP de verdade (Azure Communication Services ou Resend), pela mesma interface. A UI fica só em
+  # 127.0.0.1:8025; o SMTP (1025) não é publicado: só o worker o alcança, pela rede do compose.
+  # EXCEÇÃO DEV-ONLY AO TRIVY (ADR 0010, mesmo padrão do Azurite no ADR 0006): v1.34.0 por digest (17 dias, ≥ 7). A base
+  # Alpine 3.24.4 traz 7 achados HIGH com correção publicada e ainda não incorporada (Trivy 0.76.2, 04/12/2026; a v1.34.1
+  # tem os mesmos):
+  #   - CVE-2026-107494 e CVE-2026-124709 em libssl3 e libcrypto3 (DoS no QUIC do OpenSSL): o Mailpit é um binário Go
+  #     estático e fala TLS pelo `crypto/tls` do Go, então nunca carrega a libssl;
+  #   - CVE-2026-140044 em busybox, busybox-binsh e ssl_client (`httpd` sem raiz configurada): o `httpd` não roda, e o
+  #     único processo da imagem é o /mailpit.
+  # O binário Go não tem achado HIGH nem CRITICAL. Quando sair uma versão limpa com ≥ 7 dias, troque tag e digest juntos
+  # e rode o Trivy de novo. Verificado em 04/12/2026: roda limpo como não-root (65532), com `read_only` e sem capacidades.
+  # O Mailpit guarda as mensagens num SQLite em /tmp (nada persiste: o tmpfs some com o container); sem o tmpfs ele não
+  # sobe com o sistema de arquivos só de leitura. MP_DISABLE_VERSION_CHECK evita a consulta que ele faria ao GitHub.
+  mailpit:
+    image: axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
+    restart: unless-stopped
+    user: "65532:65532"
+    environment:
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_MAX_MESSAGES: "500"
+    ports:
+      - "127.0.0.1:8025:8025"
+    read_only: true
+    tmpfs:
+      - /tmp:uid=65532,gid=65532,mode=0700
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # A imagem já traz o healthcheck (`/mailpit readyz`); repetido aqui para o compose ser lido sem abrir a imagem.
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
 
   # IdP de DEV (OIDC). Staging e produção usam IdP gerenciado atrás da mesma interface OIDC.
   dex:

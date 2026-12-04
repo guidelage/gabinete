@@ -56,6 +56,10 @@ CAMPOS = frozenset(
         "n",
         "n_notificacoes",
         "n_alertas",
+        "n_saidas",
+        "n_enviadas",
+        "n_descartadas",
+        "n_falhas",
         "tarefa",
     }
 )

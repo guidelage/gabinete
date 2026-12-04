@@ -48,6 +48,33 @@ class Settings(BaseSettings):
     oidc_algoritmos: list[str] = Field(default_factory=lambda: ["RS256", "ES256", "PS256", "EdDSA"])
     oidc_timeout_s: float = Field(default=5, gt=0, le=30)
 
+    # --- Anexos (ADR 0006). Sem `storage_url`, as rotas de anexo respondem 503 (`anexos_indisponiveis`).
+    # Azure Blob; em dev, o Azurite (ex.: http://azurite:10000/gabinete). A chave é a do Azurite local (infra/.env, fora
+    # do Git); na S4 entra a identidade gerenciada e a chave compartilhada fica desligada na conta.
+    storage_url: str | None = Field(default=None, pattern=r"^https?://[^?#]+$")
+    storage_conta: str = "gabinete"
+    storage_chave: SecretStr | None = None
+    storage_container: str = Field(default="anexos", pattern=r"^[a-z0-9][a-z0-9-]{2,62}$")
+    storage_timeout_s: int = Field(default=10, ge=1, le=60)
+    # ClamAV (clamd). `clamd` é o padrão e o único modo fora de dev: sem antivírus no ar, o arquivo não é guardado.
+    antivirus_modo: Literal["clamd", "desligado"] = "clamd"
+    antivirus_host: str = "clamav"
+    antivirus_porta: int = Field(default=3310, ge=1, le=65535)
+    antivirus_timeout_s: float = Field(default=20, gt=0, le=120)
+    # Quantos envios e downloads de anexo processam ao mesmo tempo (memória: até 10 MiB e a decodificação por arquivo).
+    arquivos_concorrencia: int = Field(default=2, ge=1, le=16)
+
+    @model_validator(mode="after")
+    def _anexos_coerentes(self) -> Self:
+        if self.antivirus_modo == "desligado" and self.environment != "dev":
+            raise ValueError("antivirus_modo=desligado só vale em dev")
+        if self.storage_url is not None:
+            if self.storage_chave is None:
+                raise ValueError("com storage_url, storage_chave é obrigatória (identidade gerenciada entra na S4)")
+            if self.environment != "dev" and not self.storage_url.startswith("https://"):
+                raise ValueError("storage_url precisa ser https fora de dev")
+        return self
+
     @model_validator(mode="after")
     def _oidc_coerente(self) -> Self:
         algoritmos = set(self.oidc_algoritmos)
@@ -72,6 +99,10 @@ class Settings(BaseSettings):
     @property
     def oidc_redirect_uri(self) -> str:
         return f"{self.origem_publica}/auth/callback"
+
+    @property
+    def anexos_habilitados(self) -> bool:
+        return self.storage_url is not None
 
     @property
     def docs_habilitada(self) -> bool:

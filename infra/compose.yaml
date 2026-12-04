@@ -69,6 +69,8 @@ services:
       # O BFF busca o discovery do Dex no primeiro login; com o Dex de pé antes, o login não falha na subida (D4).
       dex:
         condition: service_healthy
+      azurite:
+        condition: service_healthy
     environment:
       GABINETE_ENVIRONMENT: dev
       GABINETE_DATABASE_URL: postgresql://app_api:dev-api@db:5432/gabinete
@@ -81,6 +83,20 @@ services:
       GABINETE_OIDC_CLIENT_ID: gabinete-bff
       # Público de propósito, o mesmo de infra/dex/config.dev.yaml. Fora de dev o segredo vem do Key Vault (S4).
       GABINETE_OIDC_CLIENT_SECRET: dev-secret-nao-usar-fora-daqui
+      # Anexos do card (ADR 0006). Sem env_file: só entra no container o que está listado aqui. O storage é o Azurite
+      # (a conta "gabinete" é a do AZURITE_ACCOUNTS abaixo); o antivírus é o ClamAV, e a API não depende dele para subir
+      # (sem o clamd, o envio falha fechado com 503). As chaves vêm de infra/.env, gerado por
+      #   python -m gabinete_api.seguranca.gerar_chaves_dev        (nunca imprime chave)
+      # O compose lista só a versão 1 das chaves do contato; uma rotação em dev acrescenta as linhas da versão nova.
+      GABINETE_STORAGE_URL: http://azurite:10000/gabinete
+      GABINETE_STORAGE_CONTA: gabinete
+      GABINETE_STORAGE_CHAVE: ${GABINETE_STORAGE_CHAVE:?rode "python -m gabinete_api.seguranca.gerar_chaves_dev --so-storage" (chave do Azurite em infra/.env)}
+      GABINETE_ANTIVIRUS_HOST: clamav
+      GABINETE_CONTATO_CHAVE_ATUAL: ${GABINETE_CONTATO_CHAVE_ATUAL:?rode "python -m gabinete_api.seguranca.gerar_chaves_dev" (chaves do envelope em infra/.env)}
+      GABINETE_CONTATO_INDICE_ATUAL: ${GABINETE_CONTATO_INDICE_ATUAL:?rode "python -m gabinete_api.seguranca.gerar_chaves_dev"}
+      GABINETE_CONTATO_CHAVE_PUBLICA_V1: ${GABINETE_CONTATO_CHAVE_PUBLICA_V1:?rode "python -m gabinete_api.seguranca.gerar_chaves_dev"}
+      GABINETE_CONTATO_CHAVE_PRIVADA_V1: ${GABINETE_CONTATO_CHAVE_PRIVADA_V1:?rode "python -m gabinete_api.seguranca.gerar_chaves_dev"}
+      GABINETE_CONTATO_INDICE_V1: ${GABINETE_CONTATO_INDICE_V1:?rode "python -m gabinete_api.seguranca.gerar_chaves_dev"}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -125,5 +141,62 @@ services:
       retries: 5
       start_period: 5s
 
+  # Storage de objetos de DEV (anexos do card, ADR 0006): emulador do Azure Blob. Staging e produção usam o Azure Blob
+  # Storage de verdade, com identidade gerenciada e sem chave compartilhada (S4). Só o serviço de blob, sem porta
+  # publicada: o navegador nunca fala com o storage (só a API, pela rede do compose). O MinIO community foi descartado
+  # (fim de vida). Roda como root DENTRO do container: com o usuário comum (10001), o Azurite não grava o banco de
+  # metadados no volume nomeado (EACCES). O resto do endurecimento vale (verificado em 03/12/2026).
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec
+    restart: unless-stopped
+    command: ["azurite-blob", "--blobHost", "0.0.0.0", "--blobPort", "10000", "--location", "/data", "--disableProductStyleUrl"]
+    environment:
+      # Conta "gabinete" com a chave de infra/.env (nunca a conta de desenvolvimento pública do emulador).
+      AZURITE_ACCOUNTS: gabinete:${GABINETE_STORAGE_CHAVE:?rode "python -m gabinete_api.seguranca.gerar_chaves_dev --so-storage" (chave do Azurite em infra/.env)}
+    volumes:
+      - azuritedata:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "10000"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 3s
+
+  # Antivírus (ClamAV, clamd): obrigatório em staging e produção (ASVS 5.0.0 V5.4.3). Sem porta publicada: só a API o
+  # alcança, pela rede do compose, no protocolo INSTREAM (porta 3310). No primeiro start, baixa as assinaturas (precisa
+  # de internet; leva alguns minutos) e fica sem responder até terminar: a API não depende dele para subir e, nesse
+  # intervalo, o envio de anexo falha fechado com 503. A imagem já traz um conjunto de assinaturas, então na prática o
+  # clamd responde em segundos (as assinaturas são atualizadas depois, a cada hora, e exigem saída para a internet).
+  clamav:
+    image: clamav/clamav:1.5.5-debian13-slim@sha256:5d5e5c417136d53eb326985c8cb7b39427e8cd70f1d8d1ab039622d80322e7cf
+    restart: unless-stopped
+    # Endurecimento verificado em 03/12/2026 (a imagem sobe como root e faz `chown` nas assinaturas, o que exige
+    # capacidades): rodando já como o usuário `clamav` (1000), o `chown` do volume é no-op, e o resto cabe em tmpfs.
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run:uid=1000,gid=1000,mode=0755
+      - /var/log/clamav:uid=1000,gid=1000
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - clamavdata:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 300s
+
 volumes:
   pgdata:
+  azuritedata:
+  clamavdata:

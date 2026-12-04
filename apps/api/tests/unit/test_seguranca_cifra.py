@@ -332,6 +332,46 @@ def test_gerador_grava_sem_imprimir_chave_e_recusa_versao_repetida(
     assert sorted(ProvedorLocal.de_ambiente(valores, "api")._publicas) == [1, 2]
 
 
+def _valores_do_env(env: Path) -> dict[str, str]:
+    linhas = env.read_text(encoding="utf-8").splitlines()
+    return dict(lin.split("=", 1) for lin in linhas if "=" in lin and not lin.startswith("#"))
+
+
+def test_gerador_grava_a_chave_do_azurite_uma_vez_so_e_sem_imprimir(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = tmp_path / ".env"
+    assert main(["--env", str(env), "--versao", "1"]) == 0
+    saida = capsys.readouterr()
+    valores = _valores_do_env(env)
+    assert "gravado: GABINETE_STORAGE_CHAVE" in saida.out
+    chave = valores["GABINETE_STORAGE_CHAVE"]
+    assert len(base64.b64decode(chave, validate=True)) == 64
+    assert chave[:20] not in saida.out + saida.err
+    # A rotação de versão do contato não troca a chave do storage (trocar apagaria o acesso ao que já está lá).
+    assert main(["--env", str(env), "--versao", "2"]) == 0
+    assert _valores_do_env(env)["GABINETE_STORAGE_CHAVE"] == chave
+    assert env.read_text(encoding="utf-8").count("GABINETE_STORAGE_CHAVE=") == 1
+
+
+def test_gerador_so_storage_completa_um_env_que_ja_tem_as_chaves_do_contato(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = tmp_path / ".env"
+    env.write_text("OUTRA_VARIAVEL=x", encoding="utf-8")
+    linhas = {**linhas_de_chaves(1), "GABINETE_CONTATO_CHAVE_ATUAL": "1", "GABINETE_CONTATO_INDICE_ATUAL": "1"}
+    with env.open("a", encoding="utf-8") as saida:
+        saida.write("\n" + "".join(f"{n}={v}\n" for n, v in linhas.items()))
+    assert main(["--env", str(env), "--so-storage"]) == 0
+    assert "gravado: GABINETE_STORAGE_CHAVE" in capsys.readouterr().out
+    valores = _valores_do_env(env)
+    assert valores["OUTRA_VARIAVEL"] == "x"
+    assert len(base64.b64decode(valores["GABINETE_STORAGE_CHAVE"], validate=True)) == 64
+    assert main(["--env", str(env), "--so-storage"]) == 0  # já existe: não troca
+    assert "nada a fazer" in capsys.readouterr().out
+    assert _valores_do_env(env) == valores
+
+
 # --- logs: nada em claro nem chave ----------------------------------------------------------------------------------
 @pytest.fixture
 def saida_log() -> Iterator[io.StringIO]:

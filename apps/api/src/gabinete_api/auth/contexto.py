@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -75,22 +76,56 @@ def registrar_evento_seguranca(
         log.error("auditoria.registro_falhou", exc_info=True, extra={"acao": acao})
 
 
+def _usuario_da_sessao(cfg: Settings, request: Request, conn: psycopg.Connection) -> UUID:
+    """Valida o cookie (core.sessao_validar), renova a atividade e devolve o usuário; sem sessão, 401 auditado."""
+    token = request.cookies.get(sessao.COOKIE)
+    usuario = sessao.validar(conn, token)
+    conn.commit()
+    if usuario is None:
+        motivo = "ausente" if token is None else "malformado" if not sessao.formato_valido(token) else "recusada"
+        registrar_evento_seguranca(cfg, request, "auth.sessao_invalida", motivo)
+        raise HTTPException(status_code=401, detail="não autenticado")
+    request.state.usuario_id = usuario
+    return usuario
+
+
 def contexto_do_usuario(request: Request) -> Iterator[Contexto]:
     """Dependência do FastAPI: cookie -> core.sessao_validar -> app.usuario_id -> transação de trabalho sob RLS."""
     cfg: Settings = request.app.state.settings
-    token = request.cookies.get(sessao.COOKIE)
     with _conectar(cfg) as conn:
-        usuario = sessao.validar(conn, token)
-        conn.commit()
-        if usuario is None:
-            motivo = "ausente" if token is None else "malformado" if not sessao.formato_valido(token) else "recusada"
-            registrar_evento_seguranca(cfg, request, "auth.sessao_invalida", motivo)
-            raise HTTPException(status_code=401, detail="não autenticado")
-        request.state.usuario_id = usuario
+        usuario = _usuario_da_sessao(cfg, request, conn)
         with conn.transaction():
             conn.execute("SELECT set_config('app.usuario_id', %s, true)", (str(usuario),))
             _gravar_request_id(conn, request)
             yield Contexto(conn=conn, usuario_id=usuario)
+
+
+@dataclass(frozen=True)
+class SessaoDeTrabalho:
+    """Sessão já validada e NENHUMA transação aberta. Para rotas que fazem trabalho lento antes de tocar no banco
+    (envio de arquivo: leitura do corpo, decodificação, antivírus, cifra): quem chama abre uma transação curta por vez
+    com `transacao()`, que confirma ao sair do bloco e fecha a conexão. Assim o envio nunca segura conexão nem lock do
+    Postgres esperando processamento, e o COMMIT acontece onde a rota quer (antes de apagar um objeto do storage, depois
+    de gravá-lo)."""
+
+    cfg: Settings
+    request: Request
+    usuario_id: UUID
+
+    @contextmanager
+    def transacao(self) -> Iterator[Contexto]:
+        with _conectar(self.cfg) as conn, conn.transaction():
+            conn.execute("SELECT set_config('app.usuario_id', %s, true)", (str(self.usuario_id),))
+            _gravar_request_id(conn, self.request)
+            yield Contexto(conn=conn, usuario_id=self.usuario_id)
+
+
+def sessao_do_usuario(request: Request) -> SessaoDeTrabalho:
+    """Dependência do FastAPI: só valida a sessão (transação curta, já confirmada). Sem trabalho de banco além disso."""
+    cfg: Settings = request.app.state.settings
+    with _conectar(cfg) as conn:
+        usuario = _usuario_da_sessao(cfg, request, conn)
+    return SessaoDeTrabalho(cfg=cfg, request=request, usuario_id=usuario)
 
 
 async def _acesso_negado(request: Request, _: Exception) -> JSONResponse:

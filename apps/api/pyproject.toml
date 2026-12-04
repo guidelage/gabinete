@@ -20,6 +20,10 @@ dependencies = [
   "cryptography==50.0.2",
   # Cliente HTTP do BFF para o IdP (discovery, token, JWKS). O mesmo que o starlette.testclient já usa.
   "httpx2==2.16.2",
+  # Anexos (ADR 0006): Pillow sanea toda imagem (recodifica sem metadados) e o SDK do Azure Blob fala com o storage
+  # (Azurite em dev; identidade gerenciada na S4). Versões com mais de 7 dias de publicação (conferido em 03/12/2026).
+  "pillow==13.0.0",
+  "azure-storage-blob==12.31.1",
 ]
 
 [dependency-groups]

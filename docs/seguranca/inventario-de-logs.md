@@ -63,7 +63,7 @@ Todo valor de texto é cortado em 200 caracteres. O JSON escapa a quebra de linh
 | `anexo.processamento_falhou` | warning ou error | O processo filho de imagem estourou o tempo (`tempo`), morreu (`filho_morreu`) ou nem iniciou (`sem_processo`, error) | `motivo` | Saúde do decodificador e sinal de arquivo hostil |
 | `anexo.integridade_falhou` | error | No download, o objeto sumiu do storage (`objeto_ausente`) ou a tag GCM ou o SHA-256 não fecharam (`cifra_ou_hash`); a resposta é 404 ou 500 genérica e nenhum byte sai | `motivo` | Adulteração, troca de objeto ou restauração parcial (T10) |
 
-Eventos do perfil (PR #33, [ADR 0007](../adr/0007-perfil-nome-de-exibicao-foto-de-avatar-e-conta-no-idp.md)). Nenhum leva o
+Eventos do perfil (PR #34, [ADR 0007](../adr/0007-perfil-nome-de-exibicao-foto-de-avatar-e-conta-no-idp.md)). Nenhum leva o
 nome de exibição, o nome institucional nem o conteúdo da foto; a pessoa só aparece pelo `usuario_id` da requisição:
 
 | Evento | Nível | Quando | Campos além dos fixos | Finalidade |
@@ -95,7 +95,7 @@ O pipeline da foto reaproveita o código dos anexos e, por isso, os eventos `ane
   (`anexo.integridade_falhou`), `test_storage_fora_na_remocao_deixa_orfao_cifrado_e_nao_desfaz_o_delete`
   (`anexo.storage_limpeza_falhou`) e `tests/unit/test_arquivos_imagem.py` (`anexo.processamento_falhou`); os campos
   novos ficam dentro da lista fechada `logs.CAMPOS`.
-- Perfil (PR #33): `tests/integration/test_perfil_banco.py::test_nome_nao_vai_para_log_nem_para_auditoria` (o nome de
+- Perfil (PR #34): `tests/integration/test_perfil_banco.py::test_nome_nao_vai_para_log_nem_para_auditoria` (o nome de
   exibição, também em minúsculas, não aparece em nenhuma linha de log, e o evento de auditoria leva só `usuario_id` e
   `operacao`),
   `test_objeto_ausente_no_storage_e_404_e_fica_registrado` e `test_foto_adulterada_no_storage_nao_sai`

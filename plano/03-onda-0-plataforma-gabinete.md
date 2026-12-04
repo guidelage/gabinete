@@ -21,7 +21,7 @@ A Onda 0 entrega, até 31/01/2027, a plataforma base com login por passkeys, a M
 
 - Qualquer IA na Mesa ou na Central (triagem, sugestão de resposta).
 - Instagram, entrada assistida do WhatsApp, mapa, CRMs.
-- Upload de arquivos além do anexo de card e da foto de perfil (formulário público, demanda de cidadão, outros formatos). O anexo de card entrou no PR #32 (ver "Ajuste de 03/12/2026") e a foto de perfil, no PR #33 (ver "Ajuste de 04/12/2026").
+- Upload de arquivos além do anexo de card e da foto de perfil (formulário público, demanda de cidadão, outros formatos). O anexo de card entrou no PR #32 (ver "Ajuste de 03/12/2026") e a foto de perfil, no PR #34 (ver "Ajuste de 04/12/2026").
 - Embeddings e reranking do "Já existe?".
 
 **Premissas**
@@ -86,14 +86,14 @@ A Mesa passou a precisar de anexo no card (captura de tela colada com `Ctrl+V` e
 | Cifra | Envelope por anexo (DEK AES-256-GCM, embrulhada com o par RSA do ADR 0005), com AAD que amarra o objeto ao anexo e ao card. Na S4, uma chave por finalidade no Key Vault. |
 | Segurança | Tipo pelo conteúdo; imagem recodificada em processo filho (sem EXIF, GPS, XMP, ICC nem bytes depois do fim); PDF por heurística e sempre `attachment`; ClamAV obrigatório em staging e produção, com falha fechada (ASVS V5.4.3). |
 | Auditoria | Incluir e remover pelo gatilho da tabela; baixar o **original** de card restrito por `mesa.anexo_auditar_download()`. Nunca o nome do arquivo. |
-| Cronograma | O anexo é o **PR #32**. Perfil passa a ser o #33, Notificações o #34, Worker e integrações o #35 e o restante do backlog vai de #36 em diante. Nenhuma semana da trilha crítica muda. |
+| Cronograma | O anexo é o **PR #32**. Perfil passa a ser o #34, Notificações o #35, Worker e integrações o #36 e o restante do backlog vai de #37 em diante. Nenhuma semana da trilha crítica muda. |
 | Pendências da S4 | Identidade gerenciada no storage, allowlist de saída (storage e atualização do ClamAV), política de *soft delete* e retenção do container (com o jurídico) e chave por finalidade no Key Vault. |
 
 Detalhes e riscos residuais: [ADR 0006](../docs/adr/0006-anexos-do-card-storage-e-politica-de-arquivos.md).
 
 ## Ajuste de 04/12/2026
 
-O perfil da pessoa (PR #33): como ela quer ser vista, uma foto e o caminho para trocar senha e passkey. A foto é o **segundo e último arquivo** que o sistema aceita na Onda 0; a regra 6 do `CLAUDE.md` a cita à parte.
+O perfil da pessoa (PR #34): como ela quer ser vista, uma foto e o caminho para trocar senha e passkey. A foto é o **segundo e último arquivo** que o sistema aceita na Onda 0; a regra 6 do `CLAUDE.md` a cita à parte.
 
 | Item | Decisão |
 | --- | --- |
@@ -104,7 +104,7 @@ O perfil da pessoa (PR #33): como ela quer ser vista, uma foto e o caminho para 
 | Troca e remoção | **COMMIT no banco primeiro**, só depois o objeto antigo sai do storage. Falha antes do COMMIT remove o novo; falha no COMMIT mantém os dois; a conciliação limpa os órfãos. |
 | Servir | `GET /pessoas/{id}/avatar?v=N`, só com sessão, `Cache-Control: private`, `Vary: Cookie`, `nosniff` e CSP `sandbox`. A versão entra na URL, e versão velha redireciona (307) para a atual: trocar ou remover nunca reaproveita o cache. |
 | IdP | `GABINETE_IDP_URL_CONTA`, validada como `https://` na subida e na tela, vazia no Dex local (o botão some). Papéis e áreas continuam no PostgreSQL; nome e foto não vêm de claim. |
-| Cronograma | Nenhuma semana da trilha crítica muda. Notificações seguem como o #34, Worker e integrações como o #35. |
+| Cronograma | Nenhuma semana da trilha crítica muda. Notificações seguem como o #35, Worker e integrações como o #36. |
 
 Detalhes e riscos residuais: [ADR 0007](../docs/adr/0007-perfil-nome-de-exibicao-foto-de-avatar-e-conta-no-idp.md).
 

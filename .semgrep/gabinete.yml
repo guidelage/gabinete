@@ -47,8 +47,9 @@ rules:
 
   - id: gabinete-storage-so-tema
     message: >-
-      Armazenamento do navegador fora do módulo do tema. O apps/web só guarda a preferência de tema (chave
-      gabinete.tema, em src/tema.ts, src/useTema.ts e public/assets/tema-inicial.js). Token, dado de usuário ou de
+      Armazenamento do navegador fora do módulo do tema. O apps/web só guarda as preferências de tema e de
+      paleta (chaves gabinete.tema e gabinete.paleta, só com os valores válidos, em src/tema.ts, src/useTema.ts e
+      public/assets/tema-inicial.js). Token, dado de usuário ou de
       cidadão nunca vai para localStorage, sessionStorage ou IndexedDB (docs/design/IDENTIDADE.md, STRIDE T7).
     severity: ERROR
     languages: [javascript, typescript]

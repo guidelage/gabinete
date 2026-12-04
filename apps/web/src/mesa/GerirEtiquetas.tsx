@@ -1,3 +1,4 @@
+import { Carregando, EsqueletoTexto } from "../components/ui/esqueleto";
 import { Plus } from "lucide-react";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 
@@ -200,9 +201,9 @@ export function GerirEtiquetas({ cliente, area, aoFechar, aoMudar }: GerirEtique
       </form>
 
       {lista === null && !falha ? (
-        <p aria-busy="true" className="m-0 text-texto-fraco">
-          Carregando…
-        </p>
+        <Carregando>
+          <EsqueletoTexto linhas={4} />
+        </Carregando>
       ) : (
         <>
           {secao("Do gabinete", doGabinete)}

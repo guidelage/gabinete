@@ -13,6 +13,8 @@ export const variantesBotao = cva(
     variants: {
       variante: {
         primaria: "border-primaria bg-primaria text-sobre-primaria hover:opacity-90",
+        // CTA de destaque (acento ouro, no máximo um por tela): sempre com texto azul-marinho em negrito.
+        destaque: "border-destaque bg-destaque font-bold text-sobre-destaque hover:opacity-90",
         secundaria: "border-borda-campo bg-superficie text-texto hover:border-texto",
         fantasma: "border-transparent bg-transparent text-texto hover:border-borda",
         perigo: "border-perigo bg-superficie text-perigo hover:bg-fundo",

@@ -3,6 +3,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Campo, Select, Textarea, descritoPor } from "../components/ui/campos";
+import { Combobox } from "../components/ui/combobox";
+import { DatePicker } from "../components/ui/date-picker";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import type { Area, Card, ClienteMesa, Falha, Membro, TipoCard } from "./api";
@@ -172,17 +174,19 @@ export function NovoCard({ cliente, area, membros, statusInicial = "backlog", ao
             </Campo>
           )}
           <Campo id="nc-responsavel" rotulo="Responsável">
-            <Select id="nc-responsavel" value={responsavel} onChange={(e) => setResponsavel(e.target.value)}>
-              <option value="">Sem responsável</option>
-              {membros.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.nome}
-                </option>
-              ))}
-            </Select>
+            <Combobox
+              id="nc-responsavel"
+              valor={responsavel}
+              buscaPlaceholder="Buscar pessoa…"
+              opcoes={[
+                { valor: "", rotulo: "Sem responsável", avatar: null },
+                ...membros.map((m) => ({ valor: m.id, rotulo: m.nome, avatar: m.nome })),
+              ]}
+              aoMudar={setResponsavel}
+            />
           </Campo>
           <Campo id="nc-prazo" rotulo="Prazo interno">
-            <Input id="nc-prazo" type="date" value={prazo} onChange={(e) => setPrazo(e.target.value)} />
+            <DatePicker id="nc-prazo" valor={prazo} aoMudar={setPrazo} placeholder="Sem prazo" />
           </Campo>
           <Campo id="nc-prioridade" rotulo="Prioridade">
             <Select id="nc-prioridade" value={prioridade} onChange={(e) => setPrioridade(e.target.value)}>

@@ -4,6 +4,8 @@ import { join, relative } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { PALETAS, type Paleta } from "./tema";
+
 // As regras de docs/design/IDENTIDADE.md, conferidas no código: tokens, contraste e o que a CSP não deixa.
 const SRC = new URL(".", import.meta.url).pathname;
 const css = readFileSync(new URL("./estilo.css", import.meta.url), "utf-8");
@@ -18,6 +20,21 @@ function bloco(seletor: string): Record<string, string> {
 const claro = bloco(":root");
 const escuro = bloco(':root[data-tema="escuro"]');
 const escuroDoSistema = bloco(":root:not([data-tema])");
+
+/** Os tokens de uma paleta num modo: a base do modo, coberta pelo bloco da paleta (marinho é a própria base). */
+function tokensDaPaleta(paleta: Paleta, modo: "claro" | "escuro"): Record<string, string> {
+  const base = modo === "claro" ? claro : escuro;
+  if (paleta === "marinho") return base;
+  return { ...base, ...sobrescritas(paleta, modo) };
+}
+
+function sobrescritas(paleta: Paleta, modo: "claro" | "escuro"): Record<string, string> {
+  return bloco(
+    modo === "claro"
+      ? `:root[data-paleta="${paleta}"]:not([data-tema="escuro"])`
+      : `:root[data-paleta="${paleta}"][data-tema="escuro"]`,
+  );
+}
 
 function luminancia(hex: string): number {
   const [r, g, b] = [1, 3, 5].map((i) => {
@@ -65,6 +82,17 @@ const PARES: [string, string, number][] = [
   ["--perigo", "--perigo-suave", 4.5],
   ["--sucesso", "--sucesso-suave", 4.5],
   // Etiquetas (0015): os 8 pares de cor, nome escrito sobre o fundo da própria etiqueta.
+  // Menu lateral (Base30): texto sobre o azul-marinho, ativo mais escuro, filete ouro visível (3:1).
+  ["--sobre-menu", "--menu", 4.5],
+  ["--sobre-menu-fraco", "--menu", 4.5],
+  ["--sobre-menu", "--menu-ativo", 4.5],
+  ["--sobre-menu-fraco", "--menu-ativo", 4.5],
+  ["--acento", "--menu", 3],
+  ["--acento", "--menu-ativo", 3],
+  ["--sobre-acento", "--acento", 4.5],
+  ["--sobre-avatar", "--avatar", 4.5],
+  ["--borda-campo", "--cartao", 3],
+  ["--borda-campo", "--trilho", 3],
   ["--sobre-etiqueta-cinza", "--etiqueta-cinza", 4.5],
   ["--sobre-etiqueta-azul", "--etiqueta-azul", 4.5],
   ["--sobre-etiqueta-ciano", "--etiqueta-ciano", 4.5],
@@ -85,19 +113,44 @@ describe("tokens e contraste", () => {
     expect(Object.keys(claro).length).toBeGreaterThanOrEqual(14);
   });
 
-  for (const [nome, tokens] of [
-    ["claro", claro],
-    ["escuro", escuro],
-  ] as const) {
-    it(`contraste AA no tema ${nome}`, () => {
-      for (const [a, b, minimo] of PARES) {
-        const ca = tokens[a];
-        const cb = tokens[b];
-        expect(ca && cb, `${a} e ${b} definidos`).toBeTruthy();
-        expect(contraste(ca ?? "", cb ?? ""), `${a} sobre ${b} (${nome})`).toBeGreaterThanOrEqual(minimo);
-      }
-    });
+  // As 4 paletas × os 2 modos (inclui as 8 etiquetas, os selos de SLA, o menu lateral, o avatar e o acento).
+  for (const paleta of PALETAS) {
+    for (const modo of ["claro", "escuro"] as const) {
+      it(`contraste AA na paleta ${paleta}, tema ${modo}`, () => {
+        const tokens = tokensDaPaleta(paleta, modo);
+        for (const [a, b, minimo] of PARES) {
+          const ca = tokens[a];
+          const cb = tokens[b];
+          expect(ca && cb, `${a} e ${b} definidos`).toBeTruthy();
+          expect(contraste(ca ?? "", cb ?? ""), `${a} sobre ${b} (${paleta}, ${modo})`).toBeGreaterThanOrEqual(minimo);
+        }
+      });
+    }
   }
+
+  it("cada paleta (menos a marinho, que é a base) tem bloco claro e escuro, só com tokens que existem", () => {
+    for (const paleta of PALETAS) {
+      if (paleta === "marinho") continue;
+      for (const modo of ["claro", "escuro"] as const) {
+        const ov = sobrescritas(paleta, modo);
+        expect(Object.keys(ov).length, `${paleta} ${modo}`).toBeGreaterThan(5);
+        for (const k of Object.keys(ov)) expect(claro[k], `${k} existe na base`).toBeDefined();
+      }
+    }
+  });
+
+  it("modo escuro: avatar nunca é amarelo vivo e o amarelo não vira cor de superfície; cada paleta tem o seu acento", () => {
+    for (const paleta of PALETAS) {
+      const t = tokensDaPaleta(paleta, "escuro");
+      expect(t["--avatar"], `${paleta}: avatar`).not.toBe("#ffd000");
+      expect(t["--avatar"]).not.toBe(t["--primaria"]);
+      for (const k of ["--fundo", "--superficie", "--canvas", "--trilho", "--cartao", "--menu", "--menu-ativo"]) {
+        expect(t[k], `${paleta}: ${k}`).not.toBe("#ffd000");
+      }
+    }
+    const acentos = PALETAS.map((p) => tokensDaPaleta(p, "claro")["--acento"]);
+    expect(new Set(acentos).size).toBeGreaterThanOrEqual(3);
+  });
 
   it("as 8 cores de etiqueta existem nos dois temas e o amarelo claro leva texto azul-marinho", () => {
     for (const cor of ["cinza", "azul", "ciano", "verde", "amarelo", "laranja", "vermelho", "roxo"]) {

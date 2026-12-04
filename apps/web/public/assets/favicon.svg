@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <title>Base30</title>
+  <rect width="32" height="32" rx="4" fill="#133A68"/>
+  <path d="M9.75 6V26" fill="none" stroke="#FFD000" stroke-width="3.5"/>
+  <path d="M9.75 7.75H18a3.75 3.75 0 0 1 0 7.5H9.75M9.75 15.25H19a4.5 4.5 0 0 1 0 9H9.75" fill="none" stroke="#FFFFFF" stroke-width="3.5"/>
+</svg>

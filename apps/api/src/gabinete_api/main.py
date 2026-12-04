@@ -38,7 +38,8 @@ _CABECALHOS = {
 
 # A página da tela: só script, estilo e chamadas da mesma origem. Sem 'unsafe-inline' e sem 'unsafe-eval' (o build do
 # Vite não gera script nem estilo inline, e o React não usa style= aqui).
-# font-src 'self': a fonte (Manrope) é auto-hospedada em /assets; nada de fonte de fora nem data: URI.
+# font-src 'self': as fontes (Plus Jakarta Sans, Inter e JetBrains Mono) são auto-hospedadas em /assets; nada de
+# fonte de fora nem data: URI.
 CSP_TELA = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; "
     "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"

@@ -1,3 +1,4 @@
+import { Columns3, ListTodo, Palette } from "lucide-react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -82,28 +83,45 @@ describe("primitivas", () => {
     expect(html).toContain('aria-label="Alternar para tema escuro"');
   });
 
-  it("Shell: navegação só quando passada, com aria-current na página atual", () => {
+  it("Shell: sem sessão não há menu lateral; com itens, o menu é <nav> com aria-current na página atual", () => {
     const sem = renderToString(
       <Shell temaEfetivo="claro" aoAlternarTema={() => undefined}>
         x
       </Shell>,
     );
-    expect(sem).not.toContain("<nav");
+    expect(sem).not.toContain('aria-label="Principal"');
+    expect(sem).not.toContain("<aside");
     const com = renderToString(
       <Shell
         temaEfetivo="claro"
         aoAlternarTema={() => undefined}
-        navegacao={[
-          { rotulo: "Mesa", href: "#/mesa", atual: false },
-          { rotulo: "Minha fila", href: "#/fila", atual: true },
+        itensFlow={[
+          { rotulo: "Quadro", href: "#/mesa", atual: false, icone: Columns3 },
+          { rotulo: "Minha fila", href: "#/fila", atual: true, icone: ListTodo },
         ]}
+        areas={[
+          { rotulo: "Chefia", atual: true, aoClicar: () => undefined },
+          { rotulo: "Atendimento", aoClicar: () => undefined },
+        ]}
+        configuracoes={[{ rotulo: "Temas", icone: Palette, aoClicar: () => undefined }]}
       >
         x
       </Shell>,
     );
-    expect(com).toContain('<nav aria-label="Principal"');
-    expect(com).toMatch(/<a href="#\/fila" aria-current="page"[^>]*>Minha fila<\/a>/);
-    expect(com).toMatch(/<a href="#\/mesa" class="[^"]*">Mesa<\/a>/);
+    expect(com).toContain('<nav id="');
+    expect(com).toContain('aria-label="Principal"');
+    expect(com).toMatch(/<a href="#\/fila" aria-current="page"[^>]*>/);
+    expect(com).toMatch(/<a href="#\/mesa" class="[^"]*">/);
+    // O menu é só do Flow30: nenhum módulo morto "Em breve" (eles ficam no seletor de módulos, ao lado do logotipo).
+    expect(com).not.toContain("Em breve");
+    expect(com).not.toContain("aria-disabled");
+    expect(com).not.toContain("Quem sou eu");
+    // Áreas e configurações são botões (trocar de área não navega), e a área em uso leva aria-current.
+    expect(com).toMatch(/<button type="button" aria-current="true"[^>]*>.*Chefia/);
+    expect(com).toContain("Atendimento");
+    expect(com).toContain('aria-label="Configurações do quadro"');
+    expect(com).toContain("Temas");
+    expect(com).toContain('aria-label="Módulos do Base30"');
   });
 
   it("nenhuma primitiva gera style inline", () => {

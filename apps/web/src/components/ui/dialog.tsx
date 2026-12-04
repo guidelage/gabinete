@@ -12,6 +12,8 @@ interface DialogProps {
   children: ReactNode;
   /** "largo" para conteúdo em duas colunas (detalhe do card). */
   tamanho?: "normal" | "largo";
+  /** "gaveta": painel que desliza da direita e ocupa a altura toda (detalhe do card). "centro": o modal de sempre. */
+  variante?: "centro" | "gaveta";
   /**
    * Rodapé fixo (ex.: "Salvar alterações"). Fica FORA da área que rola: nunca cobre o fim do conteúdo (a dica de
    * confidencialidade, por exemplo). Um botão de envio aqui aponta para o formulário pelo atributo `form`.
@@ -34,6 +36,7 @@ export function Dialog({
   sobretitulo,
   children,
   tamanho = "normal",
+  variante = "centro",
   rodape,
   tituloVisivel = true,
   className,
@@ -67,13 +70,27 @@ export function Dialog({
         e.preventDefault();
         aoFechar();
       }}
+      onClick={
+        // Gaveta: clicar no véu (o próprio <dialog>, fora do painel) fecha, como todo Sheet.
+        variante === "gaveta"
+          ? (e) => {
+              if (e.target === ref.current) aoFechar();
+            }
+          : undefined
+      }
       className={cn(
         // Coluna flexível: cabeçalho e rodapé parados, só o miolo rola. abre-suave: surge em 150 ms (nada com
         // movimento reduzido), por @keyframes no CSS, sem biblioteca nem style= inline.
-        "abre-suave m-auto max-h-[90vh] flex-col overflow-hidden rounded-painel border border-borda bg-superficie p-0 text-texto open:flex",
-        tamanho === "largo" ? "w-[min(72rem,calc(100vw-2rem))]" : "w-[min(42rem,calc(100vw-2rem))]",
-        // Véu escuro nos dois temas: no claro, separa o diálogo do quadro de trás (com --fundo, ele sumia).
-        "backdrop:bg-veu/60",
+        "flex-col overflow-hidden border border-borda bg-superficie p-0 text-texto open:flex",
+        variante === "gaveta"
+          ? // Gaveta: encostada na direita, altura toda, desliza com @starting-style (utilitário "gaveta").
+            "gaveta m-0 ml-auto h-dvh max-h-dvh w-[min(64rem,100vw)] rounded-none border-y-0 border-r-0 shadow-cartao-alta"
+          : [
+              "abre-suave m-auto max-h-[90vh] rounded-painel",
+              tamanho === "largo" ? "w-[min(72rem,calc(100vw-2rem))]" : "w-[min(42rem,calc(100vw-2rem))]",
+              // Véu escuro nos dois temas: no claro, separa o diálogo do quadro de trás (com --fundo, ele sumia).
+              "backdrop:bg-veu/60",
+            ],
         className,
       )}
     >

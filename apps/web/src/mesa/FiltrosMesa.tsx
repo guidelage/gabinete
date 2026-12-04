@@ -2,7 +2,7 @@ import { ListFilter, Tags } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
-import { Select } from "../components/ui/campos";
+import { Combobox } from "../components/ui/combobox";
 import { cn } from "../lib/cn";
 import { contarFiltros, type Etiqueta, type FiltroPrazo, type FiltrosQuadro, type Membro, type Prioridade } from "./api";
 import { EtiquetaPilula } from "./EtiquetaPilula";
@@ -38,7 +38,7 @@ function Grupo({ titulo, children }: { titulo: string; children: ReactNode }) {
 function Caixa({ marcada, aoMudar, children }: { marcada: boolean; aoMudar: () => void; children: ReactNode }) {
   return (
     <label className="flex min-w-0 cursor-pointer items-center gap-2 py-0.5 text-sm">
-      <input type="checkbox" checked={marcada} onChange={aoMudar} className="size-4 shrink-0 accent-primaria" />
+      <input type="checkbox" checked={marcada} onChange={aoMudar} className="caixa-marca shrink-0 cursor-pointer" />
       {children}
     </label>
   );
@@ -107,31 +107,25 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
           id={`${id}-painel`}
           role="group"
           aria-label="Filtros da Mesa"
-          className="absolute top-full left-0 z-20 mt-2 max-h-[calc(100dvh-10rem)] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-painel border border-borda-cartao bg-superficie p-4 text-texto shadow-cartao-alta"
+          className="surge-popover absolute top-full left-0 z-20 mt-2 max-h-[calc(100dvh-10rem)] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-painel border border-borda-cartao bg-superficie p-4 text-texto shadow-cartao-alta"
         >
           <div className="mb-3">
             <label htmlFor={`${id}-resp`} className="etiqueta mb-1.5 block text-texto-fraco">
               Responsável
             </label>
-            <Select
+            <Combobox
               id={`${id}-resp`}
-              value={filtros.responsavel ?? ""}
-              className="h-9 text-sm"
-              onChange={(e) => aoMudar({ ...filtros, responsavel: e.target.value || null })}
-            >
-              <option value="">Todos</option>
-              <option value="meus">Meus cards</option>
-              <option value="sem_responsavel">Sem responsável</option>
-              {membros.length > 0 && (
-                <optgroup label="Pessoa da área">
-                  {membros.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.nome}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </Select>
+              valor={filtros.responsavel ?? ""}
+              emLinha
+              buscaPlaceholder="Buscar pessoa…"
+              opcoes={[
+                { valor: "", rotulo: "Todos" },
+                { valor: "meus", rotulo: "Meus cards" },
+                { valor: "sem_responsavel", rotulo: "Sem responsável", avatar: null },
+                ...membros.map((m) => ({ valor: m.id, rotulo: m.nome, avatar: m.nome })),
+              ]}
+              aoMudar={(v) => aoMudar({ ...filtros, responsavel: v || null })}
+            />
           </div>
 
           <Grupo titulo="Prioridade">

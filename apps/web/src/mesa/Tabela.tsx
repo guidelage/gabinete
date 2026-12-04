@@ -1,9 +1,11 @@
 import { CalendarClock, ListChecks, Lock } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Avatar } from "../components/ui/avatar";
 import { Button } from "../components/ui/button";
+import { useRegistrarComandos, type Comando } from "../components/ui/comandos";
+import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { cn } from "../lib/cn";
 import { STATUS, type CardLista, type ClienteMesa, type Falha, type FiltrosQuadro, type Status } from "./api";
 import { EtiquetaPilula } from "./EtiquetaPilula";
@@ -50,6 +52,23 @@ export function Tabela({ cliente, areaId, filtros, nomeDe, aoAbrir, recarga }: T
 
   const status = encerrados ? STATUS : STATUS_ABERTOS;
 
+  // Paleta (Ctrl+K): abrir qualquer card que a tabela já carregou. `aoAbrir` muda a cada desenho de quem monta a tela:
+  // fica num ref para a lista só refazer quando os cards mudam (senão registraria de novo a cada desenho).
+  const abrirRef = useRef(aoAbrir);
+  abrirRef.current = aoAbrir;
+  const comandos = useMemo<Comando[]>(
+    () =>
+      itens.map((c) => ({
+        id: `card-${c.id}`,
+        rotulo: c.titulo,
+        grupo: "Cards",
+        palavras: ROTULO_STATUS[c.status],
+        executar: () => abrirRef.current(c.id),
+      })),
+    [itens],
+  );
+  useRegistrarComandos("tabela", comandos);
+
   useEffect(() => {
     let vivo = true;
     setCarregando(true);
@@ -93,7 +112,7 @@ export function Tabela({ cliente, areaId, filtros, nomeDe, aoAbrir, recarga }: T
             type="checkbox"
             checked={encerrados}
             onChange={(e) => setEncerrados(e.target.checked)}
-            className="size-4 accent-primaria"
+            className="caixa-marca cursor-pointer"
           />
           Mostrar encerrados
         </label>
@@ -234,6 +253,13 @@ export function Tabela({ cliente, areaId, filtros, nomeDe, aoAbrir, recarga }: T
             })}
           </tbody>
         </table>
+        {carregando && itens.length === 0 && !falha && (
+          <Carregando className="flex flex-col gap-2 p-3">
+            {Array.from({ length: 6 }, (_, i) => (
+              <Esqueleto key={i} className="h-8 w-full" />
+            ))}
+          </Carregando>
+        )}
         {!carregando && itens.length === 0 && !falha && (
           <p className="m-0 px-3 py-6 text-center text-sm text-texto-fraco">Nenhum card com estes filtros.</p>
         )}

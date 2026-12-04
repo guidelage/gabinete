@@ -1,6 +1,18 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 
-import { alternar, aplicarTema, gravarEscolha, lerEscolha, resolverTema, type TemaEfetivo } from "./tema";
+import {
+  alternar,
+  aplicarPaleta,
+  aplicarTema,
+  gravarEscolha,
+  gravarPaleta,
+  lerEscolha,
+  lerPaleta,
+  resolverTema,
+  type Escolha,
+  type Paleta,
+  type TemaEfetivo,
+} from "./tema";
 
 const CONSULTA_ESCURO = "(prefers-color-scheme: dark)";
 
@@ -16,12 +28,23 @@ function sistemaPrefereEscuro(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia(CONSULTA_ESCURO).matches;
 }
 
+export interface UsoTema {
+  efetivo: TemaEfetivo;
+  escolha: Escolha;
+  paleta: Paleta;
+  /** O botão Sol/Lua: grava o oposto do que está na tela. */
+  alternarTema: () => void;
+  definirEscolha: (escolha: Escolha) => void;
+  definirPaleta: (paleta: Paleta) => void;
+}
+
 /**
- * Tema da tela. Começa do que /assets/tema-inicial.js já aplicou: sem escolha salva, segue o sistema (e acompanha a
- * mudança dele); o botão grava "claro" ou "escuro", o oposto do que está na tela.
+ * Tema e paleta da tela. Começa do que /assets/tema-inicial.js já aplicou: sem escolha salva, o tema segue o sistema
+ * (e acompanha a mudança dele) e a paleta é a marinho. Só as duas chaves de src/tema.ts vão ao navegador.
  */
-export function useTema(): { efetivo: TemaEfetivo; alternarTema: () => void } {
+export function useTema(): UsoTema {
   const [escolha, setEscolha] = useState(() => lerEscolha(armazenamento()));
+  const [paleta, setPaleta] = useState(() => lerPaleta(armazenamento()));
   const [escuroNoSistema, setEscuroNoSistema] = useState(sistemaPrefereEscuro);
   const efetivo = resolverTema(escolha, escuroNoSistema);
 
@@ -33,15 +56,26 @@ export function useTema(): { efetivo: TemaEfetivo; alternarTema: () => void } {
     return () => consulta.removeEventListener("change", mudou);
   }, []);
 
-  useEffect(() => {
+  // Layout effect: dentro de uma View Transition, o atributo tem que estar no <html> antes do "depois" ser desenhado.
+  useLayoutEffect(() => {
     aplicarTema(document.documentElement, escolha, efetivo);
   }, [escolha, efetivo]);
 
-  const alternarTema = useCallback(() => {
-    const nova = alternar(efetivo);
+  useLayoutEffect(() => {
+    aplicarPaleta(document.documentElement, paleta);
+  }, [paleta]);
+
+  const definirEscolha = useCallback((nova: Escolha) => {
     gravarEscolha(armazenamento(), nova);
     setEscolha(nova);
-  }, [efetivo]);
+  }, []);
 
-  return { efetivo, alternarTema };
+  const definirPaleta = useCallback((nova: Paleta) => {
+    gravarPaleta(armazenamento(), nova);
+    setPaleta(nova);
+  }, []);
+
+  const alternarTema = useCallback(() => definirEscolha(alternar(efetivo)), [definirEscolha, efetivo]);
+
+  return { efetivo, escolha, paleta, alternarTema, definirEscolha, definirPaleta };
 }

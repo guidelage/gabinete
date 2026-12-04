@@ -1,0 +1,105 @@
+import { Check, Monitor, Moon, Sun, type LucideIcon } from "lucide-react";
+import { useId } from "react";
+
+import { cn } from "../../lib/cn";
+import { PALETAS, type Escolha, type Paleta } from "../../tema";
+import { Dialog } from "./dialog";
+
+const MODOS: { valor: Escolha; rotulo: string; Icone: LucideIcon }[] = [
+  { valor: "claro", rotulo: "Claro", Icone: Sun },
+  { valor: "escuro", rotulo: "Escuro", Icone: Moon },
+  { valor: "sistema", rotulo: "Sistema", Icone: Monitor },
+];
+
+/** Nome, descrição e as duas cores de amostra (tokens fixos: a amostra não muda com a paleta em uso). */
+export const DADOS_PALETA: Record<Paleta, { nome: string; descricao: string; base: string; acento: string }> = {
+  marinho: { nome: "Costenaro Marinho", descricao: "Identidade oficial: azul-marinho com acento ouro.", base: "bg-marca-azul", acento: "bg-marca-ouro" },
+  floresta: { nome: "Costenaro Floresta", descricao: "Variação verde oficial da marca, com acento ouro.", base: "bg-marca-verde", acento: "bg-marca-ouro" },
+  grafite: { nome: "Grafite", descricao: "Neutro contemporâneo, com acento índigo sóbrio.", base: "bg-marca-grafite", acento: "bg-marca-indigo" },
+  terracota: { nome: "Terracota", descricao: "Tons quentes sóbrios, com superfícies limpas.", base: "bg-marca-terracota", acento: "bg-marca-areia" },
+};
+
+interface PainelTemasProps {
+  escolha: Escolha;
+  paleta: Paleta;
+  aoMudarEscolha: (e: Escolha) => void;
+  aoMudarPaleta: (p: Paleta) => void;
+  aoFechar: () => void;
+}
+
+/**
+ * Temas do Flow30: o modo (claro, escuro ou sistema) e a paleta de cor (4). Cada grupo é um conjunto de botões de rádio
+ * nativos (setas movem e escolhem, Tab entra e sai do grupo). A mudança vale na hora, sem botão "Salvar".
+ */
+export function PainelTemas({ escolha, paleta, aoMudarEscolha, aoMudarPaleta, aoFechar }: PainelTemasProps) {
+  const base = useId();
+  return (
+    <Dialog aberto aoFechar={aoFechar} sobretitulo="Aparência" titulo="Temas">
+      <fieldset className="m-0 mb-5 border-0 p-0">
+        <legend className="etiqueta mb-2 p-0 text-texto-fraco">Modo</legend>
+        <div className="grid grid-cols-3 gap-2">
+          {MODOS.map(({ valor, rotulo, Icone }) => (
+            <label
+              key={valor}
+              className={cn(
+                "flex cursor-pointer items-center justify-center gap-2 rounded-campo border px-3 py-2 text-sm font-semibold transicao has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-foco",
+                escolha === valor ? "border-primaria bg-trilho text-texto" : "border-borda-campo text-texto-fraco hover:text-texto",
+              )}
+            >
+              <input
+                type="radio"
+                name={`${base}-modo`}
+                value={valor}
+                checked={escolha === valor}
+                onChange={() => aoMudarEscolha(valor)}
+                className="sr-only"
+              />
+              <Icone aria-hidden="true" focusable="false" size={16} />
+              {rotulo}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset className="m-0 border-0 p-0">
+        <legend className="etiqueta mb-2 p-0 text-texto-fraco">Paleta do Flow30</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {PALETAS.map((p) => {
+            const d = DADOS_PALETA[p];
+            const marcada = paleta === p;
+            return (
+              <label
+                key={p}
+                className={cn(
+                  "relative flex cursor-pointer items-start gap-3 rounded-painel border p-3 transicao has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-foco",
+                  marcada ? "border-primaria bg-trilho" : "border-borda-cartao hover:border-borda-campo",
+                )}
+              >
+                <input
+                  type="radio"
+                  name={`${base}-paleta`}
+                  value={p}
+                  checked={marcada}
+                  onChange={() => aoMudarPaleta(p)}
+                  className="sr-only"
+                />
+                <span aria-hidden="true" className="mt-0.5 flex shrink-0 overflow-hidden rounded-campo border border-borda-cartao">
+                  <span className={cn("block h-9 w-7", d.base)} />
+                  <span className={cn("block h-9 w-3", d.acento)} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-display text-sm font-bold">{d.nome}</span>
+                  <span className="block text-xs text-texto-fraco">{d.descricao}</span>
+                </span>
+                {marcada && <Check aria-hidden="true" focusable="false" size={16} className="shrink-0 text-sucesso" />}
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+      <p className="mt-4 mb-0 text-xs text-texto-fraco">
+        A escolha fica só neste navegador e vale também depois de recarregar. Ao sair da conta, volta ao padrão.
+      </p>
+    </Dialog>
+  );
+}

@@ -18,11 +18,14 @@ import {
   clicar,
   clienteFalso,
   digitar,
+  escolherNoCombobox,
   esperar,
   falha,
   montar,
   ok,
+  opcoesDoCombobox,
   pagina,
+  valorDoCombobox,
 } from "./teste-apoio";
 
 let tela: ReturnType<typeof montar>;
@@ -55,9 +58,8 @@ describe("Quadro (por área)", () => {
     tela = montar();
     await tela.render(<Quadro cliente={cliente} usuarioId={EU} />);
 
-    const select = tela.caixa.querySelector<HTMLSelectElement>("#area");
-    expect(select?.value).toBe(AREA_ATEND); // membro: abre aqui, mesmo não sendo a primeira da lista
-    expect([...(select?.options ?? [])].map((o) => o.text)).toEqual(["Fiscalização", "Atendimento"]);
+    expect(valorDoCombobox("area")).toBe("Atendimento"); // membro: abre aqui, mesmo não sendo a primeira da lista
+    expect(await opcoesDoCombobox("area")).toEqual(["Fiscalização", "Atendimento"]);
     const cols = colunas();
     expect(cols.map((c) => c.titulo)).toEqual([
       "Backlog",
@@ -161,11 +163,8 @@ describe("Novo card", () => {
     );
     await digitar(document.getElementById("nc-titulo"), "  Ligar para a secretaria  ");
     await digitar(document.getElementById("nc-rotina"), "rotina semanal");
-    await digitar(document.getElementById("nc-responsavel"), ESTAGIARIA);
-    expect([...(document.getElementById("nc-responsavel") as HTMLSelectElement).options].map((o) => o.text)).toEqual([
-      "Sem responsável",
-      ...MEMBROS.map((m) => m.nome),
-    ]);
+    expect(await opcoesDoCombobox("nc-responsavel")).toEqual(["Sem responsável", ...MEMBROS.map((m) => m.nome)]);
+    await escolherNoCombobox("nc-responsavel", MEMBROS.find((m) => m.id === ESTAGIARIA)?.nome ?? "");
     await clicar(botao(document.body, "Criar card"));
     expect(cliente.criar).toHaveBeenCalledWith({
       titulo: "Ligar para a secretaria",
@@ -292,7 +291,7 @@ describe("Detalhe do card", () => {
     });
     tela = montar();
     await tela.render(detalhe(cliente));
-    await digitar(document.getElementById("ed-responsavel"), ESTAGIARIA);
+    await escolherNoCombobox("ed-responsavel", MEMBROS.find((m) => m.id === ESTAGIARIA)?.nome ?? "");
     await clicar(botao(document.body, "Salvar alterações"));
     await clicar(botao(document.body, "Confirmar exceção ao limite (fica registrada)"));
     expect(pedidos).toEqual([

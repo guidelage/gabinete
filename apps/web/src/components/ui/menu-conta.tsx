@@ -1,4 +1,4 @@
-import { LogOut, UserRound } from "lucide-react";
+import { LogOut, Palette, UserRound } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { Avatar } from "./avatar";
@@ -11,6 +11,8 @@ interface MenuContaProps {
   papeis: string[];
   aoSair: () => void;
   saindo: boolean;
+  /** Abre o painel Temas (modo e paleta). Sem isso, o item não aparece. */
+  aoAbrirTemas?: () => void;
 }
 
 /**
@@ -18,7 +20,7 @@ interface MenuContaProps {
  * aria-controls). O painel é posicionado por classes, relativo ao botão, sem style= inline. Esc ou clique fora fecham
  * e devolvem o foco ao botão. Dentro: nome, áreas, papéis, o link para "Quem sou eu" e o único "Sair" da tela.
  */
-export function MenuConta({ nome, areas, papeis, aoSair, saindo }: MenuContaProps) {
+export function MenuConta({ nome, areas, papeis, aoSair, saindo, aoAbrirTemas }: MenuContaProps) {
   const [aberto, setAberto] = useState(false);
   const id = useId();
   const caixa = useRef<HTMLDivElement>(null);
@@ -61,7 +63,7 @@ export function MenuConta({ nome, areas, papeis, aoSair, saindo }: MenuContaProp
       {aberto && (
         <div
           id={`${id}-painel`}
-          className="absolute top-full right-0 z-20 mt-2 w-72 rounded-painel border border-borda-cartao bg-superficie p-4 text-texto shadow-cartao-alta"
+          className="surge-popover absolute top-full right-0 z-20 mt-2 w-72 origin-top-right rounded-painel border border-borda-cartao bg-superficie p-4 text-texto shadow-cartao-alta"
         >
           <div className="mb-3 flex items-center gap-3">
             <Avatar nome={nome} tamanho="medio" decorativo />
@@ -76,10 +78,25 @@ export function MenuConta({ nome, areas, papeis, aoSair, saindo }: MenuContaProp
             {papeis.length ? papeis.map((p) => <Badge key={p}>{p}</Badge>) : <span className="text-sm text-texto-fraco">Nenhum</span>}
           </p>
           <div className="flex items-center justify-between gap-2 border-t border-borda pt-3">
-            <a href="#/eu" className="inline-flex items-center gap-1.5 text-sm" onClick={() => setAberto(false)}>
-              <UserRound aria-hidden="true" focusable="false" size={14} />
-              Quem sou eu
-            </a>
+            <span className="flex flex-col gap-1">
+              <a href="#/eu" className="inline-flex items-center gap-1.5 text-sm" onClick={() => setAberto(false)}>
+                <UserRound aria-hidden="true" focusable="false" size={14} />
+                Quem sou eu
+              </a>
+              {aoAbrirTemas && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAberto(false);
+                    aoAbrirTemas();
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-sm text-link underline underline-offset-2"
+                >
+                  <Palette aria-hidden="true" focusable="false" size={14} />
+                  Temas
+                </button>
+              )}
+            </span>
             {/* POST /auth/logout na mesma origem (guarda de CSRF); o BFF revoga a sessão e limpa o navegador. */}
             <Button variante="secundaria" tamanho="compacto" onClick={aoSair} disabled={saindo}>
               <LogOut aria-hidden="true" focusable="false" size={16} />

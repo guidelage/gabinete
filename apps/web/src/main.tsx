@@ -1,14 +1,24 @@
 import "./estilo.css";
 
-import { StrictMode, useEffect, useMemo, useState } from "react";
+import { Columns3, ListTodo, Palette, Table2, Tags } from "lucide-react";
+import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { avisoDoLogin, buscarUsuario, sair, type Estado } from "./api";
+import { useRegistrarComandos, ProvedorShell, type Comando } from "./components/ui/comandos";
 import { MenuConta } from "./components/ui/menu-conta";
-import { Shell, type ItemNavegacao } from "./components/ui/shell";
-import { criarCliente } from "./mesa/api";
+import { PaletaComandos } from "./components/ui/paleta-comandos";
+import { PainelTemas } from "./components/ui/painel-temas";
+import { Carregando, Esqueleto } from "./components/ui/esqueleto";
+import { Shell, type ItemAcao, type ItemNavegacao } from "./components/ui/shell";
+import { ThemeToggle } from "./components/ui/theme-toggle";
+import { ProvedorAvisos } from "./components/ui/toast";
+import { comTransicao } from "./lib/transicao";
+import { criarCliente, type Area, type Falha } from "./mesa/api";
+import { Alert } from "./components/ui/alert";
+import { mensagemDeErro } from "./mesa/regras";
 import { MinhaFila } from "./mesa/MinhaFila";
-import { Quadro } from "./mesa/Quadro";
+import { Quadro, type Modo } from "./mesa/Quadro";
 import { useRota, type Rota } from "./rota";
 import { NOME_AREA, NOME_PAPEL, Tela } from "./Tela";
 import { useTema } from "./useTema";
@@ -17,15 +27,25 @@ import { useTema } from "./useTema";
 const aviso = avisoDoLogin(window.location.search);
 if (window.location.search) window.history.replaceState(null, "", "/");
 
-const PAGINAS: { rota: Rota; rotulo: string }[] = [
-  { rota: "mesa", rotulo: "Mesa" },
-  { rota: "fila", rotulo: "Minha fila" },
-];
+/** Trilha de cada tela: o módulo e, dentro dele, onde a pessoa está (a área entra por conta da tela). */
+const TRILHA: Record<Rota, string[]> = {
+  mesa: ["Flow30"],
+  fila: ["Flow30", "Minha fila"],
+  eu: ["Conta", "Quem sou eu"],
+};
 
-function App() {
+function Aplicacao() {
   const [estado, setEstado] = useState<Estado>({ tipo: "carregando" });
   const [saindo, setSaindo] = useState(false);
-  const { efetivo, alternarTema } = useTema();
+  const [modo, setModo] = useState<Modo>("quadro");
+  const { efetivo, escolha, paleta, alternarTema: alternarTemaSemTransicao, definirEscolha, definirPaleta } = useTema();
+  // Trocar tema ou paleta passa pela View Transition (quando o navegador tem); sem ela, a troca é direta.
+  const alternarTema = useCallback(() => comTransicao(alternarTemaSemTransicao), [alternarTemaSemTransicao]);
+  const [temasAberto, setTemasAberto] = useState(false);
+  const [areas, setAreas] = useState<Area[] | null>(null);
+  const [falhaAreas, setFalhaAreas] = useState<Falha | null>(null);
+  const [areaId, setAreaId] = useState("");
+  const [gerindo, setGerindo] = useState(false);
   const rota = useRota();
   const cliente = useMemo(() => criarCliente(), []);
 
@@ -52,36 +72,163 @@ function App() {
   }, []);
 
   const autenticado = estado.tipo === "autenticado";
-  const navegacao: ItemNavegacao[] | undefined = autenticado
-    ? PAGINAS.map((p) => ({ rotulo: p.rotulo, href: `#/${p.rota}`, atual: p.rota === rota }))
-    : undefined;
 
-  let conteudo = <Tela estado={estado} aviso={aviso} />;
-  if (estado.tipo === "autenticado" && rota === "mesa") conteudo = <Quadro cliente={cliente} usuarioId={estado.usuario.id} />;
-  if (estado.tipo === "autenticado" && rota === "fila") conteudo = <MinhaFila cliente={cliente} usuarioId={estado.usuario.id} />;
+  // As áreas que a pessoa vê alimentam o menu lateral (trocar de área em um clique) e o Quadro.
+  useEffect(() => {
+    if (!autenticado) return;
+    let vivo = true;
+    void cliente.areas().then((r) => {
+      if (!vivo) return;
+      if (!r.ok) {
+        setFalhaAreas(r);
+        return;
+      }
+      setAreas(r.dados);
+      // Abre na área da pessoa; sem área (ex.: deputado), na primeira que ela vê.
+      const primeira = r.dados.find((a) => a.ve_cards && a.membro) ?? r.dados.find((a) => a.ve_cards);
+      if (primeira) setAreaId(primeira.id);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [autenticado, cliente]);
+  const visiveis = useMemo(() => (areas ?? []).filter((a) => a.ve_cards), [areas]);
+  const areaAtual = visiveis.find((a) => a.id === areaId);
+  const podeGerirEtiquetas = Boolean(areaAtual?.gere_etiquetas || areaAtual?.gere_etiquetas_gabinete);
+
+  const itensFlow = useMemo<ItemNavegacao[]>(
+    () => [
+      { rotulo: "Quadro", href: "#/mesa", atual: rota === "mesa" && modo === "quadro", icone: Columns3, aoClicar: () => setModo("quadro") },
+      { rotulo: "Tabela", href: "#/mesa", atual: rota === "mesa" && modo === "tabela", icone: Table2, aoClicar: () => setModo("tabela") },
+      { rotulo: "Minha fila", href: "#/fila", atual: rota === "fila", icone: ListTodo },
+    ],
+    [rota, modo],
+  );
+  const itensAreas = useMemo<ItemAcao[]>(
+    () =>
+      visiveis.map((a) => ({
+        rotulo: a.nome,
+        atual: rota === "mesa" && a.id === areaId,
+        aoClicar: () => {
+          setAreaId(a.id);
+          window.location.hash = "#/mesa";
+        },
+      })),
+    [visiveis, rota, areaId],
+  );
+  const configuracoes = useMemo<ItemAcao[]>(
+    () => [
+      ...(podeGerirEtiquetas
+        ? [
+            {
+              rotulo: "Etiquetas",
+              icone: Tags,
+              aoClicar: () => {
+                window.location.hash = "#/mesa";
+                setGerindo(true);
+              },
+            },
+          ]
+        : []),
+      { rotulo: "Temas", icone: Palette, aoClicar: () => setTemasAberto(true) },
+    ],
+    [podeGerirEtiquetas],
+  );
+
+  // Comandos de qualquer tela (Ctrl+K): ir para cada visão e trocar o tema. As áreas e os cards vêm do Quadro.
+  const comandos = useMemo<Comando[]>(
+    () =>
+      autenticado
+        ? [
+            { id: "ir-quadro", rotulo: "Ir para o Quadro", grupo: "Ir para", palavras: "mesa flow kanban", executar: () => { window.location.hash = "#/mesa"; setModo("quadro"); } },
+            { id: "ir-tabela", rotulo: "Ir para a Tabela", grupo: "Ir para", palavras: "mesa flow lista", executar: () => { window.location.hash = "#/mesa"; setModo("tabela"); } },
+            { id: "ir-fila", rotulo: "Ir para Minha fila", grupo: "Ir para", palavras: "flow tarefas", executar: () => { window.location.hash = "#/fila"; } },
+            { id: "ir-eu", rotulo: "Ir para Quem sou eu", grupo: "Ir para", palavras: "conta perfil sessão", executar: () => { window.location.hash = "#/eu"; } },
+            { id: "temas", rotulo: "Abrir Temas (modo e paleta)", grupo: "Tela", palavras: "paleta cor aparência marinho floresta grafite terracota", executar: () => setTemasAberto(true) },
+            { id: "tema", rotulo: efetivo === "escuro" ? "Alternar para o tema claro" : "Alternar para o tema escuro", grupo: "Tela", palavras: "claro escuro tema aparência", executar: alternarTema },
+          ]
+        : [],
+    [autenticado, efetivo, alternarTema],
+  );
+  useRegistrarComandos("app", comandos);
+
+  if (estado.tipo !== "autenticado") {
+    return (
+      <Tela estado={estado} aviso={aviso} acoesEntrada={<ThemeToggle efetivo={efetivo} aoAlternar={alternarTema} />} />
+    );
+  }
+
+  const { usuario } = estado;
+  const conteudo =
+    rota === "mesa" ? (
+      falhaAreas ? (
+        <Alert variante="perigo">{mensagemDeErro(falhaAreas)}</Alert>
+      ) : areas === null ? (
+        <Carregando>
+          <Esqueleto className="mb-3 h-9 w-64" />
+          <Esqueleto className="h-96 w-full" />
+        </Carregando>
+      ) : (
+        <Quadro
+          cliente={cliente}
+          usuarioId={usuario.id}
+          modo={modo}
+          aoMudarModo={setModo}
+          areas={areas}
+          areaId={areaId}
+          aoMudarArea={setAreaId}
+          gerindo={gerindo}
+          aoMudarGerindo={setGerindo}
+        />
+      )
+    ) : rota === "fila" ? (
+      <MinhaFila cliente={cliente} usuarioId={usuario.id} />
+    ) : (
+      <Tela estado={estado} />
+    );
 
   return (
     <Shell
       temaEfetivo={efetivo}
       aoAlternarTema={alternarTema}
-      largura={autenticado && rota === "mesa" ? "larga" : "padrao"}
-      {...(navegacao ? { navegacao } : {})}
-      {...(estado.tipo === "autenticado"
-        ? {
-            acoes: (
-              <MenuConta
-                nome={estado.usuario.nome}
-                areas={estado.usuario.areas.map((a) => NOME_AREA[a] ?? a)}
-                papeis={estado.usuario.papeis.map((p) => NOME_PAPEL[p] ?? p)}
-                aoSair={() => void aoSair()}
-                saindo={saindo}
-              />
-            ),
-          }
-        : {})}
+      largura={rota === "mesa" ? "larga" : "padrao"}
+      itensFlow={itensFlow}
+      areas={itensAreas}
+      configuracoes={configuracoes}
+      trilha={TRILHA[rota]}
+      acoes={
+        <MenuConta
+          nome={usuario.nome}
+          areas={usuario.areas.map((a) => NOME_AREA[a] ?? a)}
+          papeis={usuario.papeis.map((p) => NOME_PAPEL[p] ?? p)}
+          aoSair={() => void aoSair()}
+          saindo={saindo}
+          aoAbrirTemas={() => setTemasAberto(true)}
+        />
+      }
     >
       {conteudo}
+      <PaletaComandos />
+      {temasAberto && (
+        <PainelTemas
+          escolha={escolha}
+          paleta={paleta}
+          aoMudarEscolha={(e) => comTransicao(() => definirEscolha(e))}
+          aoMudarPaleta={(p) => comTransicao(() => definirPaleta(p))}
+          aoFechar={() => setTemasAberto(false)}
+        />
+      )}
     </Shell>
+  );
+}
+
+function App() {
+  return (
+    <ProvedorAvisos>
+      <ProvedorShell>
+        <Aplicacao />
+      </ProvedorShell>
+    </ProvedorAvisos>
   );
 }
 

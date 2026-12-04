@@ -4,7 +4,7 @@ import { cn } from "../../lib/cn";
 import { Label } from "./label";
 
 const CAMPO =
-  "w-full rounded-campo border border-borda-campo bg-superficie px-3 text-base text-texto transicao aria-invalid:border-perigo disabled:opacity-60";
+  "w-full rounded-input border border-borda-campo bg-superficie px-3 text-base text-texto transicao aria-invalid:border-perigo disabled:opacity-60";
 
 /** <select> nativo com a borda de campo (3:1). Teclado e leitor de tela são os do navegador. */
 export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {

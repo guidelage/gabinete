@@ -1,102 +1,166 @@
-/* Fundação visual do Mandato OS. Valores e regras em docs/design/IDENTIDADE.md.
+/* Fundação visual do Base30 (Identidade Costenaro). Valores e regras em docs/design/IDENTIDADE.md.
    Tudo sai daqui como arquivo da mesma origem: a CSP do BFF não aceita estilo inline nem fonte de fora. */
 @import "tailwindcss";
-@import "@fontsource-variable/manrope/wght.css";
+
+/* Fontes auto-hospedadas, só o subset latin (cobre o português), variáveis, versão fixa no package.json. O Vite
+   copia o .woff2 para /assets e a CSP (font-src 'self') aceita. Nada de CDN. */
+/* plus-jakarta-sans (latin) */
+@font-face {
+  font-family: 'Plus Jakarta Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url(../node_modules/@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+/* inter (latin) */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+/* jetbrains-mono (latin) */
+@font-face {
+  font-family: 'JetBrains Mono Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url(../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
 
 /* Tokens semânticos. Claro por padrão; escuro com data-tema="escuro" (posto antes do primeiro desenho por
    /assets/tema-inicial.js) ou, sem atributo, quando o sistema prefere escuro. */
 :root {
-  --fundo: #f5f7fa;
+  --fundo: #f8f9fa;
   --superficie: #ffffff;
-  --texto: #0e1a2e;
-  --texto-fraco: #4a5872;
-  --borda: #d5dbe5;
-  --borda-campo: #7a879c;
-  --primaria: #0b2d6b;
+  --texto: #0f172a;
+  --texto-fraco: #475569;
+  --borda: #e2e8f0;
+  --borda-campo: #64748b;
+  --primaria: #133a68;
   --sobre-primaria: #ffffff;
-  --destaque: #ffd200;
-  --sobre-destaque: #0b2d6b;
-  --sucesso: #0a6a33;
-  --perigo: #b42318;
-  --link: #0b2d6b;
-  --foco: #0b2d6b;
+  --destaque: #ffd000;
+  --sobre-destaque: #133a68;
+  --sucesso: #0a6230;
+  --perigo: #b91c1c;
+  --link: #133a68;
+  --foco: #133a68;
   --veu: #081122;
-  /* Camadas da Mesa: canvas (fundo do quadro) < trilho (coluna) < cartão. A separação vem do degrau de cor, da
-     borda do cartão e da sombra sutil; o texto passa de AA em todas. */
-  --canvas: #d6dee9;
-  --trilho: #edf1f6;
+  /* Camadas da Mesa: canvas (fundo do quadro) < trilho (coluna) < cartão. No claro o degrau de cor é curto de
+     propósito (editorial plano): quem separa é a borda nítida de 1px. */
+  --canvas: #f8f9fa;
+  --trilho: #f1f5f9;
   --cartao: #ffffff;
-  --borda-cartao: #b9c3d2;
-  --sombra-cartao: 0 1px 2px rgb(11 45 107 / 0.1);
-  --sombra-cartao-alta: 0 4px 10px rgb(11 45 107 / 0.14);
-  /* Estágio de cada coluna (filete de 2px e ponto). Decorativo: a coluna sempre tem o nome escrito. */
-  --estagio-backlog: #6b7890;
-  --estagio-a-fazer: #2563b0;
-  --estagio-andamento: #a37b00;
+  --borda-cartao: #cbd5e1;
+  /* Estágio de cada coluna (filete e ponto). Decorativo: a coluna sempre tem o nome escrito. */
+  --estagio-backlog: #64748b;
+  --estagio-a-fazer: #2563eb;
+  --estagio-andamento: #9a7b00;
   --estagio-aguardando: #b45309;
   --estagio-revisao: #4338ca;
-  --estagio-encerrado: #0a6a33;
+  --estagio-encerrado: #0a6230;
   /* Prioridade e prazos: fundo + texto, sempre em par. */
-  --urgente: #b42318;
+  --urgente: #b91c1c;
   --sobre-urgente: #ffffff;
-  --prioridade-media: #e3ebfa;
-  --sobre-prioridade-media: #0b2d6b;
-  --perigo-suave: #fdecea;
-  --sucesso-suave: #e6f4ec;
+  --prioridade-media: #e6eef7;
+  --sobre-prioridade-media: #133a68;
+  --perigo-suave: #fef2f2;
+  --sucesso-suave: #e8f4ed;
+  /* Menu lateral (Base30): azul-marinho com texto branco; o item ativo vai um degrau mais escuro, com filete dourado. */
+  --menu: #133a68;
+  --menu-ativo: #0c2645;
+  --sobre-menu: #ffffff;
+  --sobre-menu-fraco: #c9d4e3;
+  /* Cores fixas da marca (iguais nos dois temas): o logotipo é sempre azul-marinho, ouro e verde. */
+  --marca-azul: #133a68;
+  --marca-ouro: #ffd000;
+  --marca-verde: #0a6230;
+  /* Acento da paleta (filete do menu, destaque do botão no escuro) e avatar: mudam com a paleta. O amarelo de atenção (--destaque) é outro token. */
+  --acento: #ffd000;
+  --sobre-acento: #133a68;
+  --avatar: #133a68;
+  --sobre-avatar: #ffffff;
+  --marca-grafite: #18181b;
+  --marca-terracota: #9a3412;
+  --marca-indigo: #818cf8;
+  --marca-areia: #fdba74;
   /* Etiquetas (0015): 8 pares fundo + texto. O nome sempre vai escrito: a cor só reforça. */
   --etiqueta-cinza: #e8ecf2;
   --sobre-etiqueta-cinza: #3b475c;
-  --etiqueta-azul: #dce8fb;
-  --sobre-etiqueta-azul: #0b3f8c;
+  --etiqueta-azul: #e6eef7;
+  --sobre-etiqueta-azul: #133a68;
   --etiqueta-ciano: #d5f0ee;
   --sobre-etiqueta-ciano: #0b5852;
-  --etiqueta-verde: #ddf2e4;
-  --sobre-etiqueta-verde: #0a5a2b;
+  --etiqueta-verde: #e8f4ed;
+  --sobre-etiqueta-verde: #0a6230;
   --etiqueta-amarelo: #fff1b3;
-  --sobre-etiqueta-amarelo: #0b2d6b;
+  --sobre-etiqueta-amarelo: #133a68;
   --etiqueta-laranja: #fde4cf;
   --sobre-etiqueta-laranja: #8a3b05;
   --etiqueta-vermelho: #fbddda;
   --sobre-etiqueta-vermelho: #9b1c12;
   --etiqueta-roxo: #eae2fb;
   --sobre-etiqueta-roxo: #4c2a9e;
+  --sombra-cartao: 0 1px 2px rgb(15 23 42 / 0.04);
+  --sombra-cartao-alta: 0 4px 12px rgb(15 23 42 / 0.08);
   color-scheme: light;
 }
 
 :root[data-tema="escuro"] {
   --fundo: #081122;
-  --superficie: #0f1b33;
-  --texto: #f5f7fa;
-  --texto-fraco: #a9b4c6;
-  --borda: #26344f;
-  --borda-campo: #5e6f8c;
-  --primaria: #ffd200;
-  --sobre-primaria: #0b2d6b;
-  --destaque: #ffd200;
-  --sobre-destaque: #0b2d6b;
-  --sucesso: #2bb866;
-  --perigo: #f97066;
-  --link: #8db4ff;
-  --foco: #ffd200;
+  --superficie: #0c2645;
+  --texto: #f8fafc;
+  --texto-fraco: #b6c2d6;
+  --borda: #1f3a63;
+  --borda-campo: #7c8daa;
+  --primaria: #ffd000;
+  --sobre-primaria: #133a68;
+  --destaque: #ffd000;
+  --sobre-destaque: #133a68;
+  --sucesso: #4ade80;
+  --perigo: #ff8a80;
+  --link: #9dbfff;
+  --foco: #ffd000;
   --veu: #000000;
+  /* Três camadas nítidas: canvas (#081122) < trilho (#0c2645) < cartão (#133a68, o azul-marinho da marca). */
   --canvas: #081122;
-  --trilho: #111e38;
-  --cartao: #1b2d52;
-  --borda-cartao: #34497a;
-  --sombra-cartao: 0 1px 2px rgb(0 0 0 / 0.45);
-  --sombra-cartao-alta: 0 4px 12px rgb(0 0 0 / 0.55);
-  --estagio-backlog: #5e6f8c;
+  --trilho: #0c2645;
+  --cartao: #133a68;
+  --borda-cartao: #2c5088;
+  --estagio-backlog: #7c8daa;
   --estagio-a-fazer: #6ea8fe;
-  --estagio-andamento: #ffd200;
+  --estagio-andamento: #ffd000;
   --estagio-aguardando: #f59e0b;
   --estagio-revisao: #a5b4fc;
-  --estagio-encerrado: #2bb866;
-  --urgente: #b42318;
+  --estagio-encerrado: #4ade80;
+  --urgente: #b91c1c;
   --sobre-urgente: #ffffff;
   --prioridade-media: #22396b;
   --sobre-prioridade-media: #c9d8ff;
   --perigo-suave: #3a1418;
   --sucesso-suave: #0e2a1d;
+  --menu: #0c2645;
+  --menu-ativo: #081122;
+  --sobre-menu: #ffffff;
+  --sobre-menu-fraco: #b6c2d6;
+  --marca-azul: #133a68;
+  --marca-ouro: #ffd000;
+  --marca-verde: #0a6230;
+  /* Acento da paleta (filete do menu, destaque do botão no escuro) e avatar: mudam com a paleta. O amarelo de atenção (--destaque) é outro token. */
+  --acento: #ffd000;
+  --sobre-acento: #133a68;
+  --avatar: #2c5088;
+  --sobre-avatar: #ffffff;
+  --marca-grafite: #18181b;
+  --marca-terracota: #9a3412;
+  --marca-indigo: #818cf8;
+  --marca-areia: #fdba74;
   /* Etiquetas (0015): 8 pares fundo + texto. O nome sempre vai escrito: a cor só reforça. */
   --etiqueta-cinza: #2a3550;
   --sobre-etiqueta-cinza: #d5dce8;
@@ -114,6 +178,8 @@
   --sobre-etiqueta-vermelho: #ffc9c3;
   --etiqueta-roxo: #33245f;
   --sobre-etiqueta-roxo: #dccfff;
+  --sombra-cartao: 0 1px 2px rgb(0 0 0 / 0.45);
+  --sombra-cartao-alta: 0 4px 12px rgb(0 0 0 / 0.55);
   color-scheme: dark;
 }
 
@@ -121,38 +187,55 @@
   /* Mesmo bloco de cima (um teste confere que os dois são iguais). */
   :root:not([data-tema]) {
     --fundo: #081122;
-    --superficie: #0f1b33;
-    --texto: #f5f7fa;
-    --texto-fraco: #a9b4c6;
-    --borda: #26344f;
-    --borda-campo: #5e6f8c;
-    --primaria: #ffd200;
-    --sobre-primaria: #0b2d6b;
-    --destaque: #ffd200;
-    --sobre-destaque: #0b2d6b;
-    --sucesso: #2bb866;
-    --perigo: #f97066;
-    --link: #8db4ff;
-    --foco: #ffd200;
+    --superficie: #0c2645;
+    --texto: #f8fafc;
+    --texto-fraco: #b6c2d6;
+    --borda: #1f3a63;
+    --borda-campo: #7c8daa;
+    --primaria: #ffd000;
+    --sobre-primaria: #133a68;
+    --destaque: #ffd000;
+    --sobre-destaque: #133a68;
+    --sucesso: #4ade80;
+    --perigo: #ff8a80;
+    --link: #9dbfff;
+    --foco: #ffd000;
     --veu: #000000;
+    /* Três camadas nítidas: canvas (#081122) < trilho (#0c2645) < cartão (#133a68, o azul-marinho da marca). */
     --canvas: #081122;
-    --trilho: #111e38;
-    --cartao: #1b2d52;
-    --borda-cartao: #34497a;
-    --sombra-cartao: 0 1px 2px rgb(0 0 0 / 0.45);
-    --sombra-cartao-alta: 0 4px 12px rgb(0 0 0 / 0.55);
-    --estagio-backlog: #5e6f8c;
+    --trilho: #0c2645;
+    --cartao: #133a68;
+    --borda-cartao: #2c5088;
+    --estagio-backlog: #7c8daa;
     --estagio-a-fazer: #6ea8fe;
-    --estagio-andamento: #ffd200;
+    --estagio-andamento: #ffd000;
     --estagio-aguardando: #f59e0b;
     --estagio-revisao: #a5b4fc;
-    --estagio-encerrado: #2bb866;
-    --urgente: #b42318;
+    --estagio-encerrado: #4ade80;
+    --urgente: #b91c1c;
     --sobre-urgente: #ffffff;
     --prioridade-media: #22396b;
     --sobre-prioridade-media: #c9d8ff;
     --perigo-suave: #3a1418;
     --sucesso-suave: #0e2a1d;
+    --menu: #0c2645;
+    --menu-ativo: #081122;
+    --sobre-menu: #ffffff;
+    --sobre-menu-fraco: #b6c2d6;
+    --marca-azul: #133a68;
+    --marca-ouro: #ffd000;
+    --marca-verde: #0a6230;
+    /* Acento da paleta (filete do menu, destaque do botão no escuro) e avatar: mudam com a paleta. O amarelo de atenção (--destaque) é outro token. */
+    --acento: #ffd000;
+    --sobre-acento: #133a68;
+    --avatar: #2c5088;
+    --sobre-avatar: #ffffff;
+    --marca-grafite: #18181b;
+    --marca-terracota: #9a3412;
+    --marca-indigo: #818cf8;
+    --marca-areia: #fdba74;
+  --marca-indigo: #818cf8;
+  --marca-areia: #fdba74;
     /* Etiquetas (0015): 8 pares fundo + texto. O nome sempre vai escrito: a cor só reforça. */
     --etiqueta-cinza: #2a3550;
     --sobre-etiqueta-cinza: #d5dce8;
@@ -170,8 +253,149 @@
     --sobre-etiqueta-vermelho: #ffc9c3;
     --etiqueta-roxo: #33245f;
     --sobre-etiqueta-roxo: #dccfff;
+    --sombra-cartao: 0 1px 2px rgb(0 0 0 / 0.45);
+    --sombra-cartao-alta: 0 4px 12px rgb(0 0 0 / 0.55);
     color-scheme: dark;
   }
+}
+
+/* Paletas do Flow30 (Base30 > Temas). O atributo data-paleta no <html> vem de /assets/tema-inicial.js (sem piscar) e a
+   "marinho" é a base acima, sem bloco. Cada paleta sobrescreve só o que muda; o resto vem do tema claro ou escuro.
+   A especificidade garante que o claro não vença o escuro. Um teste confere o contraste das 4 paletas nos 2 modos. */
+
+/* Costenaro Floresta: o verde oficial da marca */
+
+:root[data-paleta="floresta"]:not([data-tema="escuro"]) {
+  --primaria: #0a6230;
+  --link: #0a6230;
+  --foco: #0a6230;
+  --menu: #0a6230;
+  --menu-ativo: #064722;
+  --sobre-menu-fraco: #d3e7da;
+  --prioridade-media: #e8f4ed;
+  --sobre-prioridade-media: #064722;
+  --avatar: #0a6230;
+  --trilho: #f1f6f3;
+  --borda-campo: #5f7a6b;
+}
+
+:root[data-paleta="floresta"][data-tema="escuro"] {
+  --fundo: #07140d;
+  --superficie: #0d2418;
+  --texto-fraco: #b5c7bc;
+  --borda: #1e4030;
+  --borda-campo: #7e9b8a;
+  --primaria: #ffd000;
+  --sobre-primaria: #064722;
+  --link: #86efac;
+  --foco: #ffd000;
+  --canvas: #07140d;
+  --trilho: #0d2418;
+  --cartao: #14392a;
+  --borda-cartao: #2a6148;
+  --menu: #0d2418;
+  --menu-ativo: #07140d;
+  --sobre-menu-fraco: #b5c7bc;
+  --prioridade-media: #1f4a36;
+  --sobre-prioridade-media: #cff0dc;
+  --avatar: #2a6148;
+  --sobre-acento: #064722;
+}
+
+/* Grafite: neutro contemporâneo com acento índigo sóbrio */
+
+:root[data-paleta="grafite"]:not([data-tema="escuro"]) {
+  --fundo: #f4f4f5;
+  --canvas: #f4f4f5;
+  --trilho: #ececef;
+  --texto: #18181b;
+  --texto-fraco: #52525b;
+  --borda-campo: #71717a;
+  --primaria: #18181b;
+  --link: #3730a3;
+  --foco: #4338ca;
+  --menu: #18181b;
+  --menu-ativo: #09090b;
+  --sobre-menu-fraco: #a1a1aa;
+  --prioridade-media: #e4e4e7;
+  --sobre-prioridade-media: #18181b;
+  --acento: #818cf8;
+  --sobre-acento: #0f0f12;
+  --avatar: #3f3f46;
+}
+
+:root[data-paleta="grafite"][data-tema="escuro"] {
+  --fundo: #0b0b0d;
+  --superficie: #131316;
+  --texto: #fafafa;
+  --texto-fraco: #a1a1aa;
+  --borda: #27272a;
+  --borda-campo: #71717a;
+  --primaria: #a5b4fc;
+  --sobre-primaria: #0f0f12;
+  --link: #a5b4fc;
+  --foco: #a5b4fc;
+  --canvas: #0b0b0d;
+  --trilho: #131316;
+  --cartao: #1c1c21;
+  --borda-cartao: #34343b;
+  --menu: #131316;
+  --menu-ativo: #0b0b0d;
+  --sobre-menu-fraco: #a1a1aa;
+  --prioridade-media: #2a2a31;
+  --sobre-prioridade-media: #e4e4e7;
+  --acento: #a5b4fc;
+  --sobre-acento: #0f0f12;
+  --avatar: #3f3f46;
+}
+
+/* Terracota: tons quentes sóbrios */
+
+:root[data-paleta="terracota"]:not([data-tema="escuro"]) {
+  --fundo: #faf7f4;
+  --canvas: #f6f1ec;
+  --trilho: #efe7df;
+  --texto: #1f1611;
+  --texto-fraco: #5c4a3f;
+  --borda-campo: #7a6657;
+  --primaria: #9a3412;
+  --link: #9a3412;
+  --foco: #9a3412;
+  --borda: #e8ded5;
+  --borda-cartao: #dccfc3;
+  --menu: #7c2d12;
+  --menu-ativo: #5f2210;
+  --sobre-menu-fraco: #f1d9ca;
+  --prioridade-media: #fbebdd;
+  --sobre-prioridade-media: #7c2d12;
+  --acento: #fdba74;
+  --sobre-acento: #431407;
+  --avatar: #7c2d12;
+}
+
+:root[data-paleta="terracota"][data-tema="escuro"] {
+  --fundo: #140e0a;
+  --superficie: #1f1611;
+  --texto: #fbf7f3;
+  --texto-fraco: #c9b8ab;
+  --borda: #3a2a20;
+  --borda-campo: #947d6c;
+  --primaria: #fdba74;
+  --sobre-primaria: #431407;
+  --link: #fdba74;
+  --foco: #fdba74;
+  --canvas: #140e0a;
+  --trilho: #1f1611;
+  --cartao: #2d1f17;
+  --borda-cartao: #4d3626;
+  --menu: #1f1611;
+  --menu-ativo: #140e0a;
+  --sobre-menu-fraco: #c9b8ab;
+  --prioridade-media: #4a2c1b;
+  --sobre-prioridade-media: #fbe0cc;
+  --acento: #fdba74;
+  --sobre-acento: #431407;
+  --avatar: #7c2d12;
 }
 
 /* Os tokens viram classes do Tailwind (bg-superficie, text-texto, border-borda-campo...). Sem a paleta padrão do
@@ -209,6 +433,21 @@
   --color-sobre-prioridade-media: var(--sobre-prioridade-media);
   --color-perigo-suave: var(--perigo-suave);
   --color-sucesso-suave: var(--sucesso-suave);
+  --color-menu: var(--menu);
+  --color-menu-ativo: var(--menu-ativo);
+  --color-sobre-menu: var(--sobre-menu);
+  --color-sobre-menu-fraco: var(--sobre-menu-fraco);
+  --color-marca-azul: var(--marca-azul);
+  --color-marca-ouro: var(--marca-ouro);
+  --color-marca-verde: var(--marca-verde);
+  --color-marca-grafite: var(--marca-grafite);
+  --color-marca-terracota: var(--marca-terracota);
+  --color-marca-indigo: var(--marca-indigo);
+  --color-marca-areia: var(--marca-areia);
+  --color-acento: var(--acento);
+  --color-sobre-acento: var(--sobre-acento);
+  --color-avatar: var(--avatar);
+  --color-sobre-avatar: var(--sobre-avatar);
   --color-etiqueta-cinza: var(--etiqueta-cinza);
   --color-sobre-etiqueta-cinza: var(--sobre-etiqueta-cinza);
   --color-etiqueta-azul: var(--etiqueta-azul);
@@ -227,13 +466,24 @@
   --color-sobre-etiqueta-roxo: var(--sobre-etiqueta-roxo);
   --color-transparent: transparent;
 
-  --font-sans: "Manrope Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --radius-campo: 4px;
-  --radius-painel: 6px;
+  --font-sans: "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Plus Jakarta Sans Variable", "Inter Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  /* Geometria editorial suíça: cantos firmes, nunca acima de 12px. */
+  --radius-campo: 4px; /* botão e badge */
+  --radius-input: 6px; /* campo de texto */
+  --radius-painel: 8px; /* cartão, painel, diálogo */
   --shadow-*: initial;
-  /* Única sombra do sistema: a do cartão da Mesa (sutil, para separar do trilho), e a do cartão em foco. */
+  /* Só duas sombras, ultra sutis: a do cartão e a do que flutua (menu, popover). */
   --shadow-cartao: var(--sombra-cartao);
   --shadow-cartao-alta: var(--sombra-cartao-alta);
+}
+
+/* A curva da identidade (transitions.dev): sempre emitida, porque o CSS abaixo a usa por var(). */
+@theme static {
+  --ease-suave: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-snappy: cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 
 @layer base {
@@ -246,9 +496,23 @@
     background: var(--fundo);
     color: var(--texto);
     font-family: var(--font-sans);
-    font-size: 1rem;
-    line-height: 1.5;
+    font-size: 0.875rem; /* corpo de 14px, o da identidade */
+    line-height: 1.6;
     -webkit-font-smoothing: antialiased;
+  }
+
+  /* Títulos em Plus Jakarta Sans (700/800), com o tracking levemente fechado da identidade. */
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
+  }
+
+  /* Números que alinham em coluna: Inter com algarismos tabulares. */
+  table,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 
   a {
@@ -261,26 +525,60 @@
     outline: 2px solid var(--foco);
     outline-offset: 2px;
   }
+
+  /* Barras de rolagem finas (6px), na cor das bordas de campo, que ficam mais vivas no hover. Chromium e Safari usam
+     o pseudo-elemento; o Firefox, as propriedades padrão (só quando o pseudo-elemento não existe, para não anular o de 6px). */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--borda-campo) transparent;
+    }
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--borda-campo);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--texto-fraco);
+  }
 }
 
-/* Movimento: só transição curta de cor e borda, e nenhuma com movimento reduzido. */
+/* Movimento: transição curta de cor, borda e deslocamento, com a curva suave da identidade; nenhuma com movimento
+   reduzido. */
 @utility transicao {
-  transition-property: color, background-color, border-color, opacity;
-  transition-duration: 130ms;
-  transition-timing-function: ease-out;
+  transition-property: color, background-color, border-color, opacity, translate, box-shadow;
+  transition-duration: 120ms;
+  transition-timing-function: var(--ease-suave);
 
   @media (prefers-reduced-motion: reduce) {
     transition: none;
   }
 }
 
-/* Etiqueta: caixa alta, 12px, peso 600, tracking. */
+/* Micro-label da identidade: caixa alta, 11px, peso 700, tracking de 0.08em. */
 @utility etiqueta {
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   line-height: 1rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+/* Filete de assinatura (3px) no topo de um bloco: a cor vem da classe de borda (border-t-destaque etc.). */
+@utility filete-topo {
+  border-top-width: 3px;
 }
 
 /* <progress> nativo do checklist, estilizado só por CSS (sem style= inline): trilho e preenchimento por token. */
@@ -342,6 +640,254 @@
     &[open],
     &[open]::backdrop {
       animation: none;
+    }
+  }
+}
+
+/* Gaveta lateral (Sheet): <dialog> nativo que desliza da direita. A entrada usa @starting-style e a saída usa
+   allow-discrete em display e overlay, tudo em CSS (sem style= inline, sem biblioteca). Com movimento reduzido,
+   aparece e some sem deslocamento. */
+@utility gaveta {
+  translate: 100% 0;
+  transition:
+    translate 240ms var(--ease-out-expo),
+    overlay 240ms allow-discrete,
+    display 240ms allow-discrete;
+
+  &[open] {
+    translate: 0 0;
+  }
+
+  &::backdrop {
+    background-color: rgb(8 17 34 / 0);
+    transition:
+      background-color 240ms var(--ease-out-expo),
+      overlay 240ms allow-discrete,
+      display 240ms allow-discrete;
+  }
+
+  &[open]::backdrop {
+    background-color: rgb(8 17 34 / 0.6);
+  }
+
+  @starting-style {
+    &[open] {
+      translate: 100% 0;
+    }
+    &[open]::backdrop {
+      background-color: rgb(8 17 34 / 0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    &::backdrop {
+      transition: none;
+    }
+  }
+}
+
+/* Paleta de comandos e outros <dialog> centrais leves: o mesmo surgir curto, sem o deslocamento do abre-suave. */
+@utility surge-rapido {
+  &[open] {
+    animation: velar 120ms var(--ease-suave);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &[open] {
+      animation: none;
+    }
+  }
+}
+
+/* Aviso temporário (toast): entra subindo um pouco e sai esmaecendo; o estado vem do atributo data-estado. */
+@keyframes aviso-entra {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@utility aviso-animado {
+  animation: aviso-entra 220ms var(--ease-suave);
+  transition:
+    opacity 180ms var(--ease-suave),
+    translate 180ms var(--ease-suave);
+
+  &[data-estado="saindo"] {
+    opacity: 0;
+    translate: 0 6px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* Esqueleto de carregamento: pulsa devagar e fica parado com movimento reduzido. */
+@keyframes esqueleto-pulsa {
+  50% {
+    opacity: 0.5;
+  }
+}
+@utility esqueleto {
+  background-color: var(--borda);
+  border-radius: var(--radius-campo);
+  animation: esqueleto-pulsa 1.6s var(--ease-suave) infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+/* View Transitions (alternar Quadro | Tabela): um esmaecer curto da página inteira. Sem a API, o navegador só troca;
+   com movimento reduzido, nem o esmaecer. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+  animation-timing-function: var(--ease-suave);
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none;
+  }
+}
+
+/* Malha geométrica da tela de entrada: linhas de 1px a cada 48px, só gradiente (sem imagem, sem style=). */
+@utility malha {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.06) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+/* Largura do menu lateral: 232px aberto, 64px recolhido, com transição suave (nada com movimento reduzido). */
+@utility largura-menu {
+  width: 14.5rem;
+  transition: width 220ms var(--ease-suave);
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+@utility largura-menu-curto {
+  width: 4rem;
+  transition: width 220ms var(--ease-suave);
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+/* Gaveta do menu no celular: a mesma ideia da gaveta do card, vinda da esquerda. */
+@utility gaveta-esquerda {
+  translate: -100% 0;
+  transition:
+    translate 240ms var(--ease-out-expo),
+    overlay 240ms allow-discrete,
+    display 240ms allow-discrete;
+
+  &[open] {
+    translate: 0 0;
+  }
+
+  &::backdrop {
+    background-color: rgb(8 17 34 / 0);
+    transition:
+      background-color 240ms var(--ease-out-expo),
+      overlay 240ms allow-discrete,
+      display 240ms allow-discrete;
+  }
+
+  &[open]::backdrop {
+    background-color: rgb(8 17 34 / 0.6);
+  }
+
+  @starting-style {
+    &[open] {
+      translate: -100% 0;
+    }
+    &[open]::backdrop {
+      background-color: rgb(8 17 34 / 0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    &::backdrop {
+      transition: none;
+    }
+  }
+}
+
+/* Painéis que surgem junto ao botão (Filtrar, módulos, conta, seletores, calendário): opacidade e escala de 0,97 a 1 em
+   180ms. A origem da escala (origin-top, origin-bottom...) vem da classe de posição do painel. */
+@keyframes popover-entra {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+@utility surge-popover {
+  animation: popover-entra 180ms var(--ease-out-expo);
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+/* Caixa de seleção própria (sem imagem: a CSP não aceita data: URI): a marca é feita de bordas e entra girando e
+   crescendo em 120ms. Continua um <input type="checkbox"> nativo (teclado, rótulo e leitor de tela). */
+@utility caixa-marca {
+  appearance: none;
+  position: relative;
+  box-sizing: border-box;
+  width: 1rem;
+  height: 1rem;
+  border: 1px solid var(--borda-campo);
+  border-radius: 4px;
+  background-color: var(--superficie);
+  transition:
+    background-color 120ms var(--ease-snappy),
+    border-color 120ms var(--ease-snappy);
+
+  &::after {
+    content: "";
+    position: absolute;
+    left: 4px;
+    top: 0;
+    width: 4px;
+    height: 8px;
+    border: solid var(--sobre-primaria);
+    border-width: 0 2px 2px 0;
+    rotate: 45deg;
+    scale: 0;
+    transition: scale 120ms var(--ease-snappy);
+  }
+
+  &:checked {
+    background-color: var(--primaria);
+    border-color: var(--primaria);
+  }
+
+  &:checked::after {
+    scale: 1;
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    &::after {
+      transition: none;
     }
   }
 }

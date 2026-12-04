@@ -279,9 +279,9 @@ as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COM
 | #31 | Identidade Base30, tokens, 4 paletas, fontes, menu lateral, seletor de módulos, Combobox, DatePicker, gaveta, avisos, esqueletos, paleta de comandos |
 | #32 | Anexos seguros com `Ctrl+V`, miniatura e visualizador (ADR 0006) |
 | #34 | Perfil: nome de exibição, foto de avatar e atalho de senha e passkey no IdP (ADR 0007) |
-| #35 | Central de notificações, `@menções` e "Seguir card" |
+| #35 | Central de notificações, `@menções` e "Seguir card" (ADR 0008) |
 | #36 | Worker, WhatsApp, resumo por e-mail e Google Calendar |
-| #37+ | Cronograma e calendário, vários checklists, exportação e impressão |
+| #37+ | Cronograma e calendário, vários checklists, exportação e impressão, filtro de cards por atividade e inatividade |
 
 O detalhe de cada um (e as exigências de segurança) está em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md).
 Atenção: o anexo de card passou pela revisão da regra 6 do `CLAUDE.md` no #32 (ADR 0006). O WhatsApp (#36) continua fora

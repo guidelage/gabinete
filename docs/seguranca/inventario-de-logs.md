@@ -41,7 +41,7 @@ Todo valor de texto é cortado em 200 caracteres. O JSON escapa a quebra de linh
 
 | Evento | Nível | Quando | Campos além dos fixos | Finalidade |
 | --- | --- | --- | --- | --- |
-| `http.requisicao` | info | Toda resposta, inclusive 404, 422 e 500 | `metodo`, `rota`, `status`, `duracao_ms`, `usuario_id` | Operação, latência e correlação com a auditoria |
+| `http.requisicao` | info (`debug` no sucesso do polling) | Toda resposta, inclusive 404, 422 e 500. **Exceção:** o `200` de `GET /mesa/notificacoes/contagem` sai em `debug` (ver abaixo) | `metodo`, `rota`, `status`, `duracao_ms`, `usuario_id` | Operação, latência e correlação com a auditoria |
 | `http.erro_nao_tratado` | error | Exceção que nenhuma rota tratou; o middleware responde 500 genérico | `erro` | Diagnóstico sem expor dado |
 | `readyz.banco_indisponivel` | warning | `/readyz` não fala com o banco | `erro` | Saúde do serviço |
 | `app.tela_sem_index` | warning | `GABINETE_WEB_DIST` sem `index.html` | — | Configuração |
@@ -72,6 +72,18 @@ nome de exibição, o nome institucional nem o conteúdo da foto; a pessoa só a
 | `perfil.avatar_commit_incerto` | error | O COMMIT da troca de foto falhou com resultado incerto: o objeto novo **fica** (apagá-lo poderia deixar a linha apontando para o nada) | — | Pede conferência da conciliação; deve ser raríssimo |
 | `perfil.avatar_integridade_falhou` | error | Ao servir a foto, o objeto sumiu do storage (`objeto_ausente`) ou o SHA-256 não fechou (`hash`); a resposta é 404 ou 500 genérica e nenhum byte sai | `motivo` | Sinal de adulteração ou de storage restaurado sem o banco |
 
+Notificações, @menções e Seguir card (PR #35, [ADR 0008](../adr/0008-notificacoes-mencoes-e-seguir-card.md)). **Nenhum evento
+de log novo**: as rotas novas aparecem só como `http.requisicao`, pelo **modelo** da rota (`/mesa/notificacoes/{notificacao_id}/lida`,
+`/mesa/cards/{card_id}/seguir`), sem id, sem título de card, sem texto de comentário, sem nome e sem a lista de mencionados.
+
+- **Polling.** A tela chama `GET /mesa/notificacoes/contagem` a cada 60 s em toda aba aberta. O **sucesso** (`200`) dessa rota
+  sai em `debug` (`ROTAS_DE_POLLING` em `logs.py`) para não afogar o `info` com uma linha por minuto por pessoa; qualquer
+  falha (`401` de sessão vencida, `5xx`) continua em `info`. A rota **não renova** a sessão (STRIDE S7), então a linha de
+  `401` também mostra a sessão que expirou por inatividade.
+- **Auditoria** (`auditoria.evento`, só ids): `tarefa.seguir` e `tarefa.deixar_de_seguir`, **só quando a pessoa** muda o
+  estado (o auto-seguir não gera evento), e `tarefa.comentar` ganha `n_mencionados` (só a contagem, nunca os ids nem o
+  texto). **Criar e ler notificação não se audita** (STRIDE R4).
+
 O pipeline da foto reaproveita o código dos anexos e, por isso, os eventos `anexo.antivirus_indisponivel`,
 `anexo.antivirus_detectou`, `anexo.processamento_falhou` e `anexo.storage_indisponivel` também aparecem para fotos.
 
@@ -101,6 +113,12 @@ O pipeline da foto reaproveita o código dos anexos e, por isso, os eventos `ane
   `test_objeto_ausente_no_storage_e_404_e_fica_registrado` e `test_foto_adulterada_no_storage_nao_sai`
   (`perfil.avatar_integridade_falhou`), `tests/unit/test_perfil.py::test_commit_com_resultado_incerto_mantem_os_dois_objetos_e_so_registra`
   (`perfil.avatar_commit_incerto`) e `test_falha_ao_apagar_o_antigo_nao_desfaz_a_troca` (`perfil.storage_limpeza_falhou`).
+- Notificações (PR #35): `tests/integration/test_notificacoes_banco.py::test_polling_com_sucesso_nao_ocupa_o_log_em_info_e_a_falha_aparece`
+  (o `200` da contagem não aparece em `info` e o `401` aparece; a listagem continua em `info`),
+  `test_contagem_responde_sem_cache_e_so_com_o_numero` e, no banco, `test_mencao_corta_em_dez_e_a_auditoria_leva_so_a_contagem`
+  e `test_seguir_e_deixar_de_seguir_sao_da_pessoa_e_auditados_so_com_ids` (auditoria só com ids). Que título e texto
+  nunca entram no log vale pela regra geral deste inventário (campos de lista fechada, rota pelo modelo) e pelo teste de
+  `test_logs_banco.py` que já cobre o título do card.
 - Semgrep `gabinete-log-evento-fixo` (fixtures em `.semgrep/testes`): barra f-string, `.format()`, `%`, `+`, variável e
   argumento posicional extra em chamadas de log.
 

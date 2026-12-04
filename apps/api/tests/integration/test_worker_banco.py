@@ -40,6 +40,7 @@ from psycopg import conninfo
 from pydantic import SecretStr
 
 from gabinete_api.arquivos.conciliar import _ler_avatares_do_banco, _ler_do_banco
+from gabinete_api.canais.email import FalhaDeEnvio, MensagemOperacional, ResumoDiario, TipoDeAviso
 from gabinete_api.worker import saude
 from gabinete_api.worker.app import criar_app
 from gabinete_api.worker.config import WorkerSettings
@@ -147,6 +148,7 @@ def _limpar(semente: Semente) -> None:
         conn.execute("RESET ROLE")
         conn.execute("SET session_replication_role = replica")  # sem gatilhos nem FKs: o teste só desfaz o que criou
         for tabela, coluna in (
+            ("mesa.saida_externa", "tarefa_id"),
             ("mesa.notificacao", "tarefa_id"),
             ("mesa.sla_alerta", "tarefa_id"),
             ("mesa.observador", "tarefa_id"),
@@ -154,6 +156,12 @@ def _limpar(semente: Semente) -> None:
             ("mesa.tarefa", "id"),
         ):
             conn.execute(f"DELETE FROM {tabela} WHERE {coluna} = ANY(%s::uuid[])", (semente.cards,))  # noqa: S608
+        conn.execute(
+            "DELETE FROM mesa.saida_externa WHERE chave_idempotencia LIKE 'teste-worker-%%'"
+        )  # resumos (sem card)
+        conn.execute("DELETE FROM core.preferencia_notificacao WHERE usuario_id = %s", (ESTAGIARIA,))
+        conn.execute("DELETE FROM core.preferencia_silencio WHERE usuario_id = %s", (ESTAGIARIA,))
+        conn.execute("UPDATE core.usuario SET ativo = true, desativado_em = NULL WHERE id = %s", (ESTAGIARIA,))
         conn.execute("DELETE FROM mesa.tipo_demanda WHERE id = ANY(%s::uuid[])", (semente.tipos,))
         conn.execute("DELETE FROM mesa.politica_sla WHERE id = ANY(%s::uuid[])", (semente.politicas,))
         for tabela in ("procrastinate_events", "procrastinate_periodic_defers", "procrastinate_jobs"):
@@ -346,8 +354,13 @@ def test_dois_workers_de_pe_geram_o_alerta_uma_vez_e_a_auditoria_fecha(
         "worker.alertas_gerados",
         "worker.retencao_concluida",
         "worker.jobs_antigos_removidos",
+        "worker.email_desligado",  # sem SMTP configurado o envio fica desligado (falha fechada), e o worker avisa
+        "worker.resumos_enfileirados",
+        "worker.saidas_processadas",
+        "worker.saida_falhou",
     }
     for w in (w1, w2):
+        assert w.eventos("worker.email_desligado")
         for sentinela in SENTINELAS:
             assert sentinela not in w.texto()
         proprios = {x["evento"] for x in w.linhas() if not x["evento"].startswith("terceiro.")}
@@ -582,3 +595,195 @@ def test_login_real_do_notificador_nao_le_tabela_da_aplicacao_nem_escreve_na_aud
     for ler in (_ler_do_banco, _ler_avatares_do_banco):
         with pytest.raises(PermissionError):
             ler(_url_notificador())
+
+
+# --- 6. e-mail da equipe (ADR 0010): o laço real, com o papel notificador e um provedor falso -------------------------
+class _ProvedorFalso:
+    """Grava o que o worker entrega. Seguro entre threads (dois workers usam o mesmo provedor)."""
+
+    def __init__(self, falhas: int = 0) -> None:
+        self.falhas = falhas
+        self.avisos: list[tuple[str, MensagemOperacional, uuid.UUID]] = []
+        self.resumos: list[tuple[str, ResumoDiario, uuid.UUID]] = []
+        self._trava = threading.Lock()
+
+    def enviar_aviso(self, destino: str, mensagem: MensagemOperacional, *, id_externo: uuid.UUID) -> None:
+        with self._trava:
+            if self.falhas > 0:
+                self.falhas -= 1
+                raise FalhaDeEnvio("tempo_esgotado")
+            self.avisos.append((destino, mensagem, id_externo))
+
+    def enviar_resumo(self, destino: str, resumo: ResumoDiario, *, id_externo: uuid.UUID) -> None:
+        with self._trava:
+            self.resumos.append((destino, resumo, id_externo))
+
+
+def _optar_e_sem_silencio(conn: psycopg.Connection[Any], *tipos: str) -> None:
+    """Opt-in de e-mail da estagiária, sem faixa de silêncio (início = fim), para o teste não depender da hora."""
+    for tipo in tipos:
+        conn.execute(
+            "INSERT INTO core.preferencia_notificacao (usuario_id, tipo, canal, ativo) VALUES (%s, %s, 'email', true)"
+            " ON CONFLICT (usuario_id, tipo, canal) DO UPDATE SET ativo = true",
+            (ESTAGIARIA, tipo),
+        )
+    conn.execute(
+        "INSERT INTO core.preferencia_silencio (usuario_id, inicio, fim, furar_se_urgente, resumo_hora,"
+        " resumo_so_dias_uteis) VALUES (%s, '00:00', '00:00', false, '07:30', true)"
+        " ON CONFLICT (usuario_id) DO UPDATE SET inicio = '00:00', fim = '00:00'",
+        (ESTAGIARIA,),
+    )
+
+
+def _enfileirar(conn: psycopg.Connection[Any], tipo: str, card: str | None, chave: str) -> str:
+    return str(
+        _um(
+            conn,
+            "INSERT INTO mesa.saida_externa (chave_idempotencia, canal, tipo, usuario_id, tarefa_id, disponivel_em,"
+            " proxima_tentativa_em, criado_em) VALUES (%s, 'email', %s, %s, %s, now() - interval '1 minute',"
+            " now() - interval '1 minute', now() - interval '1 minute') RETURNING id",
+            (chave, tipo, ESTAGIARIA, card),
+        )
+    )
+
+
+def _estado_da_saida(conn: psycopg.Connection[Any], saida: str) -> tuple[Any, ...]:
+    linha = conn.execute(
+        "SELECT estado, motivo, tentativas, reserva IS NULL, proxima_tentativa_em > now() FROM mesa.saida_externa"
+        " WHERE id = %s",
+        (saida,),
+    ).fetchone()
+    assert linha is not None
+    return tuple(linha)
+
+
+def _rodar_envio(provedor: _ProvedorFalso | None, **cfg: Any) -> None:
+    """A tarefa `enviar_saidas` de verdade: conexão real como `app_notificador`, provedor injetado."""
+    app = criar_app(WorkerSettings(notificador_database_url=SecretStr(_url_notificador()), pool_max=2, **cfg), provedor)
+
+    async def rodar() -> None:
+        async with app.open_async():
+            await app.tasks["enviar_saidas"].func(timestamp=0)
+
+    asyncio.run(rodar())
+
+
+def _email_da_estagiaria() -> str:
+    with _su() as conn:
+        return str(_um(conn, "SELECT email FROM core.usuario WHERE id = %s", (ESTAGIARIA,)))
+
+
+def test_o_worker_envia_o_aviso_e_conclui_com_auditoria_so_de_ids(semente: Callable[..., Semente]) -> None:
+    s = semente(1)
+    card = s.cards[0]
+    with _su() as conn:
+        _optar_e_sem_silencio(conn, "atribuicao")
+        saida = _enfileirar(conn, "atribuicao", card, f"teste-worker-aviso-{uuid.uuid4()}")
+    prov = _ProvedorFalso()
+    _rodar_envio(prov)
+
+    assert prov.avisos == [
+        (_email_da_estagiaria(), MensagemOperacional(TipoDeAviso.ATRIBUICAO, uuid.UUID(card)), uuid.UUID(saida))
+    ]
+    with _su() as conn:
+        assert _estado_da_saida(conn, saida) == ("enviado", None, 1, True, False)
+        auditoria = conn.execute(
+            "SELECT acao, detalhe::text, ator_tipo FROM auditoria.evento WHERE acao = 'saida.enviar' AND seq > %s",
+            (s.marca_da_auditoria,),
+        ).fetchall()
+    assert [a[0] for a in auditoria] == ["saida.enviar"]
+    for _acao, detalhe, _ator in auditoria:
+        assert TITULO not in detalhe and "exemplo.invalid" not in detalhe and "@" not in detalhe
+    _cadeia_fecha()
+
+
+def test_o_resumo_chega_como_tipo_fechado_e_so_com_ids_de_card(semente: Callable[..., Semente]) -> None:
+    s = semente(2, com_responsavel=2)
+    with _su() as conn:
+        _optar_e_sem_silencio(conn, "resumo_diario")
+        saida = _enfileirar(conn, "resumo_diario", None, f"teste-worker-resumo-{uuid.uuid4()}")
+    prov = _ProvedorFalso()
+    _rodar_envio(prov)
+
+    ((destino, resumo, id_externo),) = prov.resumos
+    assert destino == _email_da_estagiaria() and id_externo == uuid.UUID(saida)
+    assert resumo.atrasados >= 2 and set(map(str, resumo.cards)) >= set(s.cards)  # cards estourados, vencidos há meses
+    assert repr(resumo).count(TITULO) == 0
+    with _su() as conn:
+        assert _estado_da_saida(conn, saida)[0] == "enviado"
+
+
+def test_duas_tarefas_ao_mesmo_tempo_enviam_cada_item_uma_vez(semente: Callable[..., Semente]) -> None:
+    s = semente(1)
+    card = s.cards[0]
+    with _su() as conn:
+        _optar_e_sem_silencio(conn, "mencao")
+        saidas = [_enfileirar(conn, "mencao", card, f"teste-worker-conc-{i}-{uuid.uuid4()}") for i in range(12)]
+    prov = _ProvedorFalso()
+    fios = [threading.Thread(target=_rodar_envio, args=(prov,), kwargs={"lote_saidas": 3}) for _ in range(2)]
+    for f in fios:
+        f.start()
+    for f in fios:
+        f.join(timeout=60)
+    assert sorted(str(x[2]) for x in prov.avisos) == sorted(saidas)  # cada item, uma vez, nenhum perdido
+    with _su() as conn:
+        assert {_estado_da_saida(conn, x)[0] for x in saidas} == {"enviado"}
+
+
+def test_falha_do_provedor_deixa_o_item_com_backoff_e_a_proxima_rodada_reenvia(semente: Callable[..., Semente]) -> None:
+    s = semente(1)
+    with _su() as conn:
+        _optar_e_sem_silencio(conn, "status")
+        saida = _enfileirar(conn, "status", s.cards[0], f"teste-worker-retry-{uuid.uuid4()}")
+    prov = _ProvedorFalso(falhas=1)
+    _rodar_envio(prov)
+    with _su() as conn:
+        assert _estado_da_saida(conn, saida) == ("pendente", None, 1, True, True)  # reserva solta, backoff no futuro
+    _rodar_envio(prov)  # ainda dentro do backoff: nada sai
+    assert prov.avisos == []
+    with _su() as conn:
+        conn.execute("UPDATE mesa.saida_externa SET proxima_tentativa_em = now() WHERE id = %s", (saida,))
+    _rodar_envio(prov)
+    assert [str(x[2]) for x in prov.avisos] == [saida]
+    with _su() as conn:
+        assert _estado_da_saida(conn, saida) == ("enviado", None, 2, True, False)
+
+
+def test_sem_provedor_o_worker_nao_toca_no_outbox(semente: Callable[..., Semente]) -> None:
+    s = semente(1)
+    with _su() as conn:
+        _optar_e_sem_silencio(conn, "mencao")
+        saida = _enfileirar(conn, "mencao", s.cards[0], f"teste-worker-off-{uuid.uuid4()}")
+    _rodar_envio(None)  # envio desligado (falha fechada)
+    with _su() as conn:
+        assert _estado_da_saida(conn, saida) == ("pendente", None, 0, True, False)
+
+
+def test_a_revalidacao_na_hora_do_envio_descarta_quem_foi_desativado(semente: Callable[..., Semente]) -> None:
+    s = semente(1)
+    with _su() as conn:
+        _optar_e_sem_silencio(conn, "atribuicao")
+        saida = _enfileirar(conn, "atribuicao", s.cards[0], f"teste-worker-inativo-{uuid.uuid4()}")
+        conn.execute("UPDATE core.usuario SET ativo = false, desativado_em = now() WHERE id = %s", (ESTAGIARIA,))
+    prov = _ProvedorFalso()
+    _rodar_envio(prov)
+    assert prov.avisos == []
+    with _su() as conn:
+        assert _estado_da_saida(conn, saida)[:2] == ("descartado", "inativo")
+
+
+def test_o_log_do_envio_nao_leva_endereco_titulo_nem_id(
+    semente: Callable[..., Semente], capsys: pytest.CaptureFixture[str]
+) -> None:
+    from gabinete_api import logs
+
+    logs.configurar()
+    s = semente(1)
+    with _su() as conn:
+        _optar_e_sem_silencio(conn, "comentario")
+        _enfileirar(conn, "comentario", s.cards[0], f"teste-worker-log-{uuid.uuid4()}")
+    _rodar_envio(_ProvedorFalso(falhas=1))
+    _rodar_envio(_ProvedorFalso())
+    capturado = capsys.readouterr()
+    for texto in (capturado.out, capturado.err):
+        assert TITULO not in texto and _email_da_estagiaria() not in texto and s.cards[0] not in texto

@@ -28,7 +28,15 @@ from gabinete_api.worker.config import SEARCH_PATH_DA_FILA, WorkerSettings
 
 URL = "postgresql://app_notificador:SENTINELA-SENHA-DO-WORKER@127.0.0.1:1/gabinete"
 SENTINELA_ERRO = "SENTINELA-ERRO-123.456.789-09 pessoa@exemplo.invalid"
-TAREFAS = {"alertas_sla", "retencao_notificacoes", "limpar_jobs", "encerrar_jobs_parados"}
+TAREFAS = {
+    "alertas_sla",
+    "enfileirar_resumos",
+    "enviar_saidas",
+    "retencao_notificacoes",
+    "limpar_jobs",
+    "encerrar_jobs_parados",
+}
+NOTIFICADOR = {"alertas_sla", "enfileirar_resumos", "enviar_saidas"}
 BUILTIN = "procrastinate.builtin_tasks.remove_old_jobs"
 
 
@@ -88,8 +96,8 @@ def test_so_estas_tarefas_existem_e_cada_uma_tem_fila_e_trava_de_fila() -> None:
         tarefa = app.tasks[nome]
         assert tarefa.queue in FILAS
         assert tarefa.queueing_lock == nome, nome  # no máximo um job esperando por tarefa: sem montanha após uma pausa
-    assert app.tasks["alertas_sla"].queue == FILA_NOTIFICADOR
-    assert {app.tasks[n].queue for n in TAREFAS - {"alertas_sla"}} == {FILA_MANUTENCAO}
+    assert {app.tasks[n].queue for n in NOTIFICADOR} == {FILA_NOTIFICADOR}
+    assert {app.tasks[n].queue for n in TAREFAS - NOTIFICADOR} == {FILA_MANUTENCAO}
 
 
 def test_as_tarefas_periodicas_sao_agendadas_pelo_proprio_worker() -> None:
@@ -97,6 +105,8 @@ def test_as_tarefas_periodicas_sao_agendadas_pelo_proprio_worker() -> None:
     periodicas = {p.task.name: p.cron for p in app.periodic_registry.periodic_tasks.values()}
     assert periodicas == {
         "alertas_sla": "*/10 * * * *",
+        "enfileirar_resumos": "*/5 * * * *",
+        "enviar_saidas": "* * * * *",
         "retencao_notificacoes": "0 */6 * * *",
         "limpar_jobs": "30 3 * * *",
         "encerrar_jobs_parados": "*/5 * * * *",
@@ -156,7 +166,7 @@ class _ConectorQueConta:
 
     async def execute_query_one_async(self, consulta: str, **params: Any) -> dict[str, Any]:
         self.chamadas.append((consulta, params))
-        return {"n": 7, "notificacoes": 0, "alertas": 0}
+        return {"n": 7, "notificacoes": 0, "alertas": 0, "saidas": 0}
 
 
 def test_a_tarefa_de_alertas_chama_so_a_funcao_do_banco_e_loga_so_a_contagem(saida: io.StringIO) -> None:
@@ -180,7 +190,7 @@ def test_a_retencao_repete_o_lote_ate_esvaziar_e_para_no_limite_de_rodadas(saida
     class SempreCheio(_ConectorQueConta):
         async def execute_query_one_async(self, consulta: str, **params: Any) -> dict[str, Any]:
             await super().execute_query_one_async(consulta, **params)
-            return {"n": 0, "notificacoes": 10, "alertas": 1}
+            return {"n": 0, "notificacoes": 10, "alertas": 1, "saidas": 2}
 
     cheio = SempreCheio()
     app.connector = cheio  # type: ignore[assignment]
@@ -188,7 +198,11 @@ def test_a_retencao_repete_o_lote_ate_esvaziar_e_para_no_limite_de_rodadas(saida
     assert len(cheio.chamadas) == MAX_RODADAS_DE_RETENCAO  # nunca um laço sem fim
     ultima = [json.loads(x) for x in saida.getvalue().splitlines() if x.strip()][-1]
     assert ultima["evento"] == "worker.retencao_concluida"
-    assert (ultima["n_notificacoes"], ultima["n_alertas"]) == (10 * MAX_RODADAS_DE_RETENCAO, MAX_RODADAS_DE_RETENCAO)
+    assert (ultima["n_notificacoes"], ultima["n_alertas"], ultima["n_saidas"]) == (
+        10 * MAX_RODADAS_DE_RETENCAO,
+        MAX_RODADAS_DE_RETENCAO,
+        2 * MAX_RODADAS_DE_RETENCAO,
+    )
 
 
 # --- healthcheck sem HTTP ---------------------------------------------------------------------------------------------

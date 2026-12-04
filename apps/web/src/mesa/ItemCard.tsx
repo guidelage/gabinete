@@ -1,4 +1,4 @@
-import { AlignLeft, CalendarClock, Link2, ListChecks, Lock, MessageSquare } from "lucide-react";
+import { AlignLeft, CalendarClock, Link2, ListChecks, Lock, MessageSquare, Paperclip } from "lucide-react";
 import type { DragEvent } from "react";
 
 import { Avatar } from "../components/ui/avatar";
@@ -140,6 +140,13 @@ export function ItemCard({
               <MessageSquare aria-hidden="true" focusable="false" size={13} />
               {card.comentarios_total}
               <span className="sr-only"> {card.comentarios_total === 1 ? "comentário" : "comentários"}</span>
+            </span>
+          )}
+          {card.anexos_total > 0 && (
+            <span className="inline-flex items-center gap-0.5 text-xs text-texto-fraco tabular-nums" title="Anexos">
+              <Paperclip aria-hidden="true" focusable="false" size={13} />
+              {card.anexos_total}
+              <span className="sr-only"> {card.anexos_total === 1 ? "anexo" : "anexos"}</span>
             </span>
           )}
           {card.links_total > 0 && (

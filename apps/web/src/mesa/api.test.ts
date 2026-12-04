@@ -34,6 +34,7 @@ const CARD = {
   tem_descricao: false,
   comentarios_total: 0,
   links_total: 0,
+  anexos_total: 0,
   situacao_prazo: null,
   etiquetas: [],
 };

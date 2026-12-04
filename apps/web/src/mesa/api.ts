@@ -134,6 +134,8 @@ export interface CardLista {
   /** Contadores sutis do cartão (migration 0014): o texto e as URLs vêm só no detalhe. */
   comentarios_total: number;
   links_total: number;
+  /** Anexos do card (migration 0016): só a contagem; a lista e os arquivos vêm do detalhe. */
+  anexos_total: number;
   /** Situação de prazo (0015), a mesma regra do filtro. */
   situacao_prazo: SituacaoPrazo | null;
   etiquetas: EtiquetaCard[];
@@ -156,6 +158,27 @@ export interface LinkCard {
   titulo: string;
   url: string;
   dominio: string;
+  criado_por: string;
+  criado_em: string;
+}
+
+/** Os tipos que a API aceita em anexo (lista fechada; o tipo vale pelo CONTEÚDO, não pela extensão). */
+export const TIPOS_ANEXO = ["image/png", "image/jpeg", "image/webp", "application/pdf"] as const;
+export type TipoAnexo = (typeof TIPOS_ANEXO)[number];
+
+/**
+ * Anexo do card (mesa.anexo, 0016). Só os metadados: o arquivo e a miniatura vêm pelo BFF (`urlDoAnexo`), nunca por
+ * um endereço de storage. A chave do objeto, a DEK e o hash não saem da API.
+ */
+export interface Anexo {
+  id: string;
+  tarefa_id: string;
+  nome: string;
+  tipo_mime: TipoAnexo;
+  tamanho_bytes: number;
+  largura: number | null;
+  altura: number | null;
+  tem_miniatura: boolean;
   criado_por: string;
   criado_em: string;
 }
@@ -247,6 +270,23 @@ export function ehLinkCard(v: unknown): v is LinkCard {
   );
 }
 
+export function ehAnexo(v: unknown): v is Anexo {
+  return (
+    ehObjeto(v) &&
+    ehTexto(v.id) &&
+    ehTexto(v.tarefa_id) &&
+    ehTexto(v.nome) &&
+    typeof v.tipo_mime === "string" &&
+    (TIPOS_ANEXO as readonly string[]).includes(v.tipo_mime) &&
+    typeof v.tamanho_bytes === "number" &&
+    ehNumeroOuNulo(v.largura) &&
+    ehNumeroOuNulo(v.altura) &&
+    typeof v.tem_miniatura === "boolean" &&
+    ehTexto(v.criado_por) &&
+    ehTexto(v.criado_em)
+  );
+}
+
 export function ehTipoCard(v: unknown): v is TipoCard {
   return (
     ehObjeto(v) &&
@@ -290,6 +330,7 @@ export function ehCardLista(v: unknown): v is CardLista {
     ehSituacaoOuNula(v.sla_situacao) &&
     typeof v.comentarios_total === "number" &&
     typeof v.links_total === "number" &&
+    typeof v.anexos_total === "number" &&
     ehSituacaoPrazoOuNula(v.situacao_prazo) &&
     Array.isArray(v.etiquetas) &&
     v.etiquetas.every(ehEtiquetaCard)
@@ -350,22 +391,41 @@ function codigoDoErro(status: number, corpo: unknown): string {
   return `http_${status}`;
 }
 
+/**
+ * JSON por padrão. Com `arquivo`, o corpo é o próprio arquivo (sem multipart): `Content-Type` é o que o navegador
+ * declarou e o nome vai percent-encoded em `X-Nome-Arquivo` (cabeçalho é ASCII). A API só CONFERE o tipo declarado
+ * contra o conteúdo; quem decide é o conteúdo.
+ */
+function cabecalhos(corpo: unknown, arquivo: File | undefined): Record<string, string> {
+  if (arquivo !== undefined) {
+    return {
+      Accept: "application/json",
+      "Content-Type": arquivo.type || "application/octet-stream",
+      "X-Nome-Arquivo": encodeURIComponent(arquivo.name),
+    };
+  }
+  return corpo === undefined
+    ? { Accept: "application/json" }
+    : { Accept: "application/json", "Content-Type": "application/json" };
+}
+
 async function pedir<T>(
   buscar: Buscar,
   caminho: string,
   ehValido: (v: unknown) => v is T,
-  init: { metodo?: "GET" | "POST" | "PATCH" | "DELETE"; corpo?: unknown } = {},
+  init: { metodo?: "GET" | "POST" | "PATCH" | "DELETE"; corpo?: unknown; arquivo?: File } = {},
 ): Promise<Resultado<T>> {
   try {
     const r = await buscar(caminho, {
       method: init.metodo ?? "GET",
       credentials: "same-origin",
       cache: "no-store",
-      headers:
-        init.corpo === undefined
-          ? { Accept: "application/json" }
-          : { Accept: "application/json", "Content-Type": "application/json" },
-      ...(init.corpo === undefined ? {} : { body: JSON.stringify(init.corpo) }),
+      headers: cabecalhos(init.corpo, init.arquivo),
+      ...(init.arquivo !== undefined
+        ? { body: init.arquivo }
+        : init.corpo === undefined
+          ? {}
+          : { body: JSON.stringify(init.corpo) }),
     });
     const corpo: unknown = await r.json().catch(() => null);
     if (!r.ok) return { ok: false, status: r.status, codigo: codigoDoErro(r.status, corpo) };
@@ -382,6 +442,15 @@ const listaDe =
 
 const seg = encodeURIComponent;
 
+/**
+ * Endereço de um anexo no BFF, na mesma origem (a CSP `img-src 'self'` não muda; nada de blob: nem data:). `arquivo` é o
+ * original; `miniatura` é a imagem de até 96 px. `baixar` força o download (Content-Disposition: attachment).
+ */
+export function urlDoAnexo(cardId: string, anexoId: string, parte: "arquivo" | "miniatura", baixar = false): string {
+  const base = `/mesa/cards/${seg(cardId)}/anexos/${seg(anexoId)}/${parte}`;
+  return baixar && parte === "arquivo" ? `${base}?baixar=1` : base;
+}
+
 export function criarCliente(buscar: Buscar = fetch) {
   return {
     areas: () => pedir(buscar, "/mesa/areas", listaDe(ehArea)),
@@ -395,6 +464,13 @@ export function criarCliente(buscar: Buscar = fetch) {
       pedir(buscar, `/mesa/cards/${seg(cardId)}/links`, ehLinkCard, { metodo: "POST", corpo: link }),
     removerLink: (cardId: string, linkId: string) =>
       pedir(buscar, `/mesa/cards/${seg(cardId)}/links/${seg(linkId)}`, (v: unknown): v is null => v === null, {
+        metodo: "DELETE",
+      }),
+    anexos: (cardId: string) => pedir(buscar, `/mesa/cards/${seg(cardId)}/anexos`, listaDe(ehAnexo)),
+    enviarAnexo: (cardId: string, arquivo: File) =>
+      pedir(buscar, `/mesa/cards/${seg(cardId)}/anexos`, ehAnexo, { metodo: "POST", arquivo }),
+    removerAnexo: (cardId: string, anexoId: string) =>
+      pedir(buscar, `/mesa/cards/${seg(cardId)}/anexos/${seg(anexoId)}`, (v: unknown): v is null => v === null, {
         metodo: "DELETE",
       }),
     cards: (

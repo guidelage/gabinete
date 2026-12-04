@@ -66,7 +66,11 @@ export function Dialog({
       aria-labelledby={idTitulo}
       // Esc: quem fecha é o estado (aoFechar), para o React continuar dono do "aberto". Sem onClose de propósito: o
       // close() da limpeza do efeito (inclusive a dupla do StrictMode em dev) não pode fechar o diálogo de novo.
+      // O `cancel` nativo não borbulha no DOM, mas o onCancel do React borbulha pela árvore de componentes: um diálogo
+      // dentro de outro (o visualizador de imagem dentro do detalhe do card) fecharia os dois com um Esc só. Só reage
+      // quem é o alvo do evento.
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         aoFechar();
       }}

@@ -12,8 +12,9 @@ Regravar, depois de REVISAR cada linha nova:
 e olhe o `git diff` do JSON como se fosse um GRANT: é um GRANT.
 
 Além da igualdade, os testes abaixo afirmam as regras que importam, com mensagem legível, para que não dependam de
-alguém ler o JSON: o app_worker está FECHADO (sem comentário e sem card), o app_notificador só executa as duas funções
-do worker e mexe na fila, e nenhum papel tem superpoder, membro de outro papel, CREATE nem TEMP no banco.
+alguém ler o JSON: o app_worker está FECHADO (sem comentário e sem card), o app_notificador só executa as funções
+do worker (ADR 0009 e 0010) e mexe na fila, e nenhum papel tem superpoder, membro de outro papel, CREATE nem TEMP no
+banco.
 """
 
 from __future__ import annotations
@@ -170,19 +171,27 @@ def test_papeis_sem_superpoder_sem_membro_e_sem_create_nem_temp_no_banco(db: psy
             assert um(db, "SELECT has_database_privilege(%s, current_database(), %s)", (papel, priv)) is False, papel
 
 
-def test_notificador_so_executa_as_duas_funcoes_do_worker_e_mexe_na_fila(db: psycopg.Connection) -> None:
+def test_notificador_so_executa_as_funcoes_do_worker_e_mexe_na_fila(db: psycopg.Connection) -> None:
     matriz = _matriz(db, "app_notificador")
     fora_da_fila = [
         linha
         for linha in matriz
         if "procrastinate" not in linha and not linha.startswith(("schema public", "funcao pg_catalog"))
     ]
+    # Seis funções SECURITY DEFINER de `mesa` (as duas da 0019 e as quatro do outbox, 0020, ADR 0010): quem decide o
+    # que lê,
+    # grava e audita é o corpo delas. Nada em `core` (nem as preferências, nem o e-mail): o endereço só sai de
+    # `mesa.saida_preparar`, e só para o item que o worker reservou.
     assert fora_da_fila == [
+        "funcao mesa.resumo_enfileirar(p_limite integer): EXECUTE",
         "funcao mesa.retencao_manter(p_limite integer): EXECUTE",
+        "funcao mesa.saida_concluir(p_id uuid, p_token uuid, p_ok boolean): EXECUTE",
+        "funcao mesa.saida_preparar(p_id uuid, p_token uuid): EXECUTE",
+        "funcao mesa.saida_reservar(p_limite integer, p_lease_s integer): EXECUTE",
         "funcao mesa.sla_alertas_gerar(p_limite integer): EXECUTE",
         "schema mesa: USAGE",
     ], fora_da_fila
-    # Nenhuma tabela da aplicação, nenhuma função de auditoria, nenhuma política: ele só chama as duas funções.
+    # Nenhuma tabela da aplicação, nenhuma função de auditoria, nenhuma política: ele só chama as funções acima.
     assert not [
         linha for linha in matriz if linha.startswith(("politica", "tabela mesa", "tabela core", "funcao auditoria"))
     ]

@@ -448,7 +448,7 @@ def test_rodada_em_curso_em_outra_conexao_devolve_zero_sem_esperar(banco: None) 
         chama.execute("SET ROLE app_notificador")
         chama.execute("SET lock_timeout = '2s'")  # se esperasse o lock, estouraria aqui
         assert chama.execute("SELECT mesa.sla_alertas_gerar(500)").fetchone() == (0,)
-        assert chama.execute("SELECT * FROM mesa.retencao_manter(10)").fetchone() == (0, 0)
+        assert chama.execute("SELECT * FROM mesa.retencao_manter(10)").fetchone() == (0, 0, 0)
     finally:
         chama.rollback()
         segura.rollback()
@@ -592,7 +592,7 @@ def test_retencao_pula_a_linha_travada_por_outra_transacao_em_vez_de_esperar(ban
         assert len(travadas) == 2
         poda.execute("SET ROLE app_notificador")
         poda.execute("SET lock_timeout = '2s'")  # se esperasse o lock, estouraria aqui
-        assert poda.execute("SELECT * FROM mesa.retencao_manter(1000)").fetchone() == (4, 0)
+        assert poda.execute("SELECT * FROM mesa.retencao_manter(1000)").fetchone() == (4, 0, 0)
         poda.commit()
         restantes = {
             r[0] for r in cria.execute("SELECT id FROM mesa.notificacao WHERE tarefa_id = %s", (t,)).fetchall()

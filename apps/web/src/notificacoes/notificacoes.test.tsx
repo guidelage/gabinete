@@ -43,6 +43,7 @@ function notificacao(parcial: Partial<Notificacao> = {}): Notificacao {
     autor_nome: "Coordenadora Atend.",
     autor_avatar_versao: null,
     comentario_id: null,
+    relogio: null,
     criada_em: "2026-12-04T10:00:00+00:00",
     atualizada_em: "2026-12-04T10:05:00+00:00",
     lida: false,
@@ -128,6 +129,16 @@ describe("cliente: formato e erros", () => {
     expect(ehNotificacao({ ...notificacao(), autor_nome: 7 })).toBe(false);
     expect(ehNotificacao({ ...notificacao(), autor_id: null, autor_nome: null })).toBe(true);
   });
+
+  it("o alerta de SLA tem relógio e nenhum outro tipo tem: a resposta que quebra isso é recusada", () => {
+    const sla = { ...notificacao(), tipo: "sla_estourado", autor_id: null, autor_nome: null, relogio: "conclusao" };
+    expect(ehNotificacao(sla)).toBe(true);
+    expect(ehNotificacao({ ...sla, tipo: "sla_atencao", relogio: "primeira_acao" })).toBe(true);
+    expect(ehNotificacao({ ...sla, relogio: null })).toBe(false); // SLA sem relógio
+    expect(ehNotificacao({ ...sla, relogio: "outro" })).toBe(false);
+    expect(ehNotificacao({ ...sla, tipo: "comentario" })).toBe(false); // relógio num tipo que não é de SLA
+    expect(ehNotificacao({ ...notificacao(), relogio: undefined })).toBe(false);
+  });
 });
 
 describe("textos", () => {
@@ -140,6 +151,14 @@ describe("textos", () => {
     expect(textoDaNotificacao({ tipo: "status", contagem: 2, autor_nome: null })).toBe(
       "2 mudanças de status (a última de Alguém da equipe)",
     );
+  });
+
+  it("o alerta de SLA diz qual prazo e em que ponto está, sem autor e sem o título do card", () => {
+    const base = { contagem: 1, autor_nome: null } as const;
+    expect(textoDaNotificacao({ ...base, tipo: "sla_atencao", relogio: "conclusao" })).toBe("Prazo de conclusão em atenção");
+    expect(textoDaNotificacao({ ...base, tipo: "sla_estourado", relogio: "conclusao" })).toBe("Prazo de conclusão estourado");
+    expect(textoDaNotificacao({ ...base, tipo: "sla_atencao", relogio: "primeira_acao" })).toBe("Prazo da primeira ação em atenção");
+    expect(textoDaNotificacao({ ...base, tipo: "sla_estourado", relogio: "primeira_acao" })).toBe("Prazo da primeira ação estourado");
   });
 
   it("o contador não estoura o selo e o botão leva a contagem no nome", () => {
@@ -336,6 +355,29 @@ describe("Sininho", () => {
     expect(links[1]?.textContent).toContain("3 novos comentários (o último de Coordenadora Atend.)");
     expect(links[1]?.textContent).not.toContain("Não lida.");
     expect(links[1]?.querySelector("time")?.getAttribute("datetime")).toBe("2026-12-04T10:05:00+00:00");
+  });
+
+  it("o alerta de SLA aparece com texto, ícone de cor do selo (sem foto) e abre o card", async () => {
+    const sem_autor = { autor_id: null, autor_nome: null, autor_avatar_versao: null };
+    const atencao = notificacao({ ...sem_autor, tipo: "sla_atencao", relogio: "primeira_acao", tarefa_id: CARD_A });
+    const estourado = notificacao({ ...sem_autor, tipo: "sla_estourado", relogio: "conclusao", tarefa_id: CARD_B });
+    const cliente = clienteNotif({
+      contagem: async () => ok({ nao_lidas: 2 }),
+      listar: async () => ok({ itens: [estourado, atencao], proximo_cursor: null }),
+    });
+    await abrir(cliente);
+    const links = itensDaLista();
+    expect(links.map((l) => l.getAttribute("href"))).toEqual([`#/mesa/card/${CARD_B}`, `#/mesa/card/${CARD_A}`]);
+    expect(links[0]?.textContent).toContain("Prazo de conclusão estourado");
+    expect(links[1]?.textContent).toContain("Prazo da primeira ação em atenção");
+    expect(links[0]?.textContent).toContain("Responder o ofício"); // o título vem do card, ao vivo
+    // O ícone é decorativo (o texto diz tudo) e leva as cores do selo; nada de foto de ninguém.
+    const iconeEstourado = links[0]?.querySelector("span[aria-hidden='true']");
+    const iconeAtencao = links[1]?.querySelector("span[aria-hidden='true']");
+    expect(iconeEstourado?.className).toContain("text-perigo");
+    expect(iconeAtencao?.className).toContain("bg-destaque");
+    expect(links[0]?.querySelector("img")).toBeNull();
+    expect(links[0]?.querySelector("[style]")).toBeNull(); // CSP estrita: nenhum style= inline
   });
 
   it("clicar numa não lida marca como lida, desconta do contador e fecha o painel", async () => {

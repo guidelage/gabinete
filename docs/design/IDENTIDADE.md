@@ -280,10 +280,13 @@ as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COM
 | #32 | Anexos seguros com `Ctrl+V`, miniatura e visualizador (ADR 0006) |
 | #34 | Perfil: nome de exibição, foto de avatar e atalho de senha e passkey no IdP (ADR 0007) |
 | #35 | Central de notificações, `@menções` e "Seguir card" (ADR 0008) |
-| #36 | Worker, WhatsApp, resumo por e-mail e Google Calendar |
-| #37+ | Cronograma e calendário, vários checklists, exportação e impressão, filtro de cards por atividade e inatividade |
+| #36 | Worker, alertas de SLA no sininho e retenção por tempo (ADR 0009) |
+| #37 | Preferências por tipo de aviso, e-mail e resumo diário (ADR 0010) |
+| #38 | WhatsApp |
+| #39 | Google Calendar |
+| #40+ | Cronograma e calendário, vários checklists, exportação e impressão, filtro de cards por atividade e inatividade |
 
 O detalhe de cada um (e as exigências de segurança) está em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md).
-Atenção: o anexo de card passou pela revisão da regra 6 do `CLAUDE.md` no #32 (ADR 0006). O WhatsApp (#36) continua fora
-da Onda 0 e só entra depois de a regra ser revisada por decisão explícita, com o modelo de ameaças (STRIDE) e a
-revisão de segurança no mesmo PR.
+Atenção: o anexo de card passou pela revisão da regra 6 do `CLAUDE.md` no #32 (ADR 0006). O WhatsApp (#38) continua fora
+da Onda 0 e só entra depois de a regra ser revisada por decisão explícita (ADR 0010, no #37), com o modelo de ameaças
+(STRIDE) e a revisão de segurança no mesmo PR.

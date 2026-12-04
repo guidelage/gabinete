@@ -2,10 +2,12 @@
 // o que sai de um join ao vivo (título do card, nome e foto de quem agiu). Nunca vem texto de comentário. Quem vê o card
 // decide o banco; aqui só há o formato da resposta e o código de erro fixo.
 
-import { ehVersaoDeFotoOuNula, pedir, type Buscar } from "../mesa/api";
+import { ehVersaoDeFotoOuNula, pedir, type Buscar, type RelogioSla } from "../mesa/api";
 
-export const TIPOS_NOTIFICACAO = ["atribuicao", "mencao", "comentario", "status"] as const;
+// Os dois últimos são os alertas de SLA (80% do prazo e prazo vencido), gerados pelo worker, sem autor (PR #36, ADR 0009).
+export const TIPOS_NOTIFICACAO = ["atribuicao", "mencao", "comentario", "status", "sla_atencao", "sla_estourado"] as const;
 export type TipoNotificacao = (typeof TIPOS_NOTIFICACAO)[number];
+export const ehTipoDeSla = (t: TipoNotificacao): t is "sla_atencao" | "sla_estourado" => t === "sla_atencao" || t === "sla_estourado";
 
 export interface Notificacao {
   id: string;
@@ -18,6 +20,8 @@ export interface Notificacao {
   autor_nome: string | null;
   autor_avatar_versao: number | null;
   comentario_id: string | null;
+  /** Qual relógio do card o alerta de SLA mede. Nulo em todo tipo que não é de SLA. */
+  relogio: RelogioSla | null;
   criada_em: string;
   /** O evento mais recente: é ele que ordena a lista (uma notificação fundida volta ao topo). */
   atualizada_em: string;
@@ -37,12 +41,17 @@ const ehObjeto = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const ehTexto = (v: unknown): v is string => typeof v === "string";
 const ehTextoOuNulo = (v: unknown): v is string | null => v === null || typeof v === "string";
 
+const ehRelogioOuNulo = (v: unknown): v is RelogioSla | null => v === null || v === "primeira_acao" || v === "conclusao";
+
 export function ehNotificacao(v: unknown): v is Notificacao {
   return (
     ehObjeto(v) &&
     ehTexto(v.id) &&
     typeof v.tipo === "string" &&
     (TIPOS_NOTIFICACAO as readonly string[]).includes(v.tipo) &&
+    ehRelogioOuNulo(v.relogio) &&
+    // O banco garante (CHECK): alerta de SLA tem relógio; todo outro tipo não tem. Resposta que quebra isso é recusada.
+    ((v.tipo === "sla_atencao" || v.tipo === "sla_estourado") === (v.relogio !== null)) &&
     typeof v.contagem === "number" &&
     Number.isInteger(v.contagem) &&
     v.contagem >= 1 &&

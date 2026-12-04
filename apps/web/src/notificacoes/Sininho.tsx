@@ -1,4 +1,4 @@
-import { Bell, CheckCheck } from "lucide-react";
+import { Bell, CalendarClock, CheckCheck, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -8,9 +8,9 @@ import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { useAvisos } from "../components/ui/toast";
 import { cn } from "../lib/cn";
 import type { Falha } from "../mesa/api";
-import { dataHora, mensagemDeErro } from "../mesa/regras";
+import { CLASSE_SITUACAO_SLA, dataHora, mensagemDeErro } from "../mesa/regras";
 import { hashDoCard } from "../rota";
-import type { ClienteNotificacoes, EstadoLista, Notificacao } from "./api";
+import { ehTipoDeSla, type ClienteNotificacoes, type EstadoLista, type Notificacao } from "./api";
 import { contadorCurto, rotuloDoSininho, textoDaNotificacao } from "./texto";
 import { useContagemDeNotificacoes } from "./useContagem";
 
@@ -19,6 +19,25 @@ const ABAS: { estado: EstadoLista; rotulo: string }[] = [
   { estado: "todas", rotulo: "Todas" },
 ];
 const POR_PAGINA = 20;
+
+/**
+ * O ícone à esquerda de um alerta de SLA (sem autor, sem foto): o mesmo par de cores do selo do card, atenção ou
+ * estourado. É decorativo: quem diz o que aconteceu é o texto do item, que não depende de cor nem de ícone.
+ */
+function IconeDoAlertaDeSla({ estourado }: { estourado: boolean }) {
+  const Icone = estourado ? TriangleAlert : CalendarClock;
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "inline-flex size-8 shrink-0 items-center justify-center rounded-full border",
+        CLASSE_SITUACAO_SLA[estourado ? "estourado" : "atencao"],
+      )}
+    >
+      <Icone focusable="false" size={15} />
+    </span>
+  );
+}
 
 interface SininhoProps {
   cliente: ClienteNotificacoes;
@@ -33,7 +52,8 @@ interface SininhoProps {
  *   devolvem o foco ao botão. No celular o painel ocupa a largura da tela, sem estourar para fora dela.
  * - Abas "Não lidas" e "Todas" (setas, Home e End movem); "Marcar todas como lidas"; "Carregar mais" por cursor.
  * - Cada item é um link `#/mesa/card/<id>`: abre o card em cima do quadro, em qualquer área, filtro ou página, e marca a
- *   notificação como lida. O texto diz quem fez e quantas vezes; nunca o conteúdo do comentário.
+ *   notificação como lida. O texto diz quem fez e quantas vezes; nunca o conteúdo do comentário. O alerta de SLA (sem
+ *   autor, gerado pelo worker) diz qual prazo e em que ponto está, com um ícone decorativo nas cores do selo do card.
  * - Perdeu o acesso ao card: a notificação some da lista e da contagem (a API só devolve o que a pessoa ainda vê).
  */
 export function Sininho({ cliente, aleatorio }: SininhoProps) {
@@ -262,7 +282,9 @@ export function Sininho({ cliente, aleatorio }: SininhoProps) {
                         !n.lida && "bg-fundo",
                       )}
                     >
-                      {n.autor_nome !== null ? (
+                      {ehTipoDeSla(n.tipo) ? (
+                        <IconeDoAlertaDeSla estourado={n.tipo === "sla_estourado"} />
+                      ) : n.autor_nome !== null ? (
                         <Avatar nome={n.autor_nome} usuarioId={n.autor_id} versao={n.autor_avatar_versao} decorativo />
                       ) : (
                         <span

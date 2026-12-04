@@ -1,12 +1,23 @@
 import type { Notificacao } from "./api";
 
+/** O relógio de SLA no texto do alerta: "conclusão" é o padrão (e o único que um card antigo teria). */
+const PRAZO_DO_RELOGIO = { primeira_acao: "Prazo da primeira ação", conclusao: "Prazo de conclusão" } as const;
+
 /**
  * O que a notificação diz, só com o que a API devolve: quem fez, quantas vezes e o tipo. Nunca o texto do comentário
  * (ele nem chega aqui) e nunca o status novo: a notificação é um ponteiro, e quem quiser o detalhe abre o card.
+ * Os alertas de SLA não têm autor: dizem qual prazo e em que ponto está ("em atenção" ou "estourado", como o selo).
  */
-export function textoDaNotificacao(n: Pick<Notificacao, "tipo" | "contagem" | "autor_nome">): string {
+export function textoDaNotificacao(
+  n: Pick<Notificacao, "tipo" | "contagem" | "autor_nome"> & { relogio?: Notificacao["relogio"] },
+): string {
   const quem = n.autor_nome ?? "Alguém da equipe";
+  const prazo = PRAZO_DO_RELOGIO[n.relogio ?? "conclusao"];
   switch (n.tipo) {
+    case "sla_atencao":
+      return `${prazo} em atenção`;
+    case "sla_estourado":
+      return `${prazo} estourado`;
     case "atribuicao":
       return `${quem} atribuiu um card a você`;
     case "mencao":

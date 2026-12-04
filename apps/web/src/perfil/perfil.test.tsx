@@ -32,7 +32,7 @@ import {
   pagina,
 } from "../mesa/teste-apoio";
 import type { Usuario } from "../api";
-import { criarClientePerfil, ehPerfil, urlDoAvatar, type ClientePerfil, type Perfil } from "./api";
+import { criarClientePerfil, ehPerfil, urlDoAvatar, type ClientePerfil, type Perfil, type Preferencias } from "./api";
 import { PainelPerfil } from "./PainelPerfil";
 import {
   LIMITE_FOTO_BYTES,
@@ -384,12 +384,19 @@ const USUARIO: Usuario = {
   url_conta: "https://conta.exemplo.invalid/ui/",
 };
 
+const PREFERENCIAS: Preferencias = {
+  preferencias: [],
+  silencio: { inicio: "20:00", fim: "07:00", furar_se_urgente: false, resumo_hora: "07:30", resumo_so_dias_uteis: true },
+};
+
 type ClienteDePerfil = ClientePerfil & { alterarNome: ReturnType<typeof vi.fn> };
 function perfilFalso(sobrescrever: Partial<Record<keyof ClientePerfil, unknown>> = {}): ClienteDePerfil {
   const base = {
     alterarNome: vi.fn(async (_n: string | null): Promise<Resultado<Perfil>> => falha(500, "http_500")),
     enviarFoto: vi.fn(async (_f: File): Promise<Resultado<Perfil>> => falha(500, "http_500")),
     removerFoto: vi.fn(async (): Promise<Resultado<Perfil>> => falha(500, "http_500")),
+    preferencias: vi.fn(async (): Promise<Resultado<Preferencias>> => ok(PREFERENCIAS)),
+    salvarPreferencias: vi.fn(async (_p: Preferencias): Promise<Resultado<Preferencias>> => falha(500, "http_500")),
   };
   for (const [k, f] of Object.entries(sobrescrever)) (base as Record<string, unknown>)[k] = vi.fn(f as () => unknown);
   return base as unknown as ClienteDePerfil;

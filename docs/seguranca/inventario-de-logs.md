@@ -34,7 +34,8 @@ Quem precisa saber **quem fez o quê** consulta a trilha de auditoria (`auditori
 | `metodo`, `rota`, `status`, `duracao_ms` | em `http.requisicao` | `rota` é o **modelo** da rota (`/mesa/cards/{card_id}`); sem rota casada, `nao_roteada`. Nunca o caminho real nem a query |
 | `usuario_id` | em `http.requisicao`, com sessão | O UUID técnico do usuário. Nunca nome, e-mail ou `sub` |
 | `tipo_erro`, `status_idp`, `sqlstate`, `motivo`, `acao` | por evento | Códigos técnicos fixos |
-| `n`, `n_notificacoes`, `n_alertas`, `tarefa` | nos eventos do worker | **Contagens** (quantos alertas, quantas notificações e alertas apagados, quantos jobs encerrados) e o **nome fixo** da tarefa (`alertas_sla`, `retencao_notificacoes`, `limpar_jobs`, `encerrar_jobs_parados`). Nunca id de card nem de pessoa, nem argumento de job |
+| `n`, `n_notificacoes`, `n_alertas`, `n_saidas`, `n_enviadas`, `n_descartadas`, `n_falhas`, `tarefa` | nos eventos do worker | **Contagens** (quantos alertas, quantas notificações e alertas apagados, quantos jobs encerrados) e o **nome fixo** da tarefa (`alertas_sla`, `retencao_notificacoes`, `limpar_jobs`, `encerrar_jobs_parados`). Nunca id de card nem de pessoa, nem argumento de job |
+| `motivo` (no worker) | em `worker.saida_falhou` e `worker.email_desligado` | **Código fixo** (`tempo_esgotado`, `smtp`, `tls`, `autenticacao`, `destinatario_recusado`, `dns`, `destino_nao_permitido`, `destino_invalido`, `item_invalido`, `erro_inesperado`, `flag_desligada`). Nunca o endereço nem o texto do erro do SMTP |
 | `erro` | quando há exceção | Lista da cadeia (`__cause__` e `__context__`), cada elo com `tipo`, `sqlstate` (se for do psycopg) e `frames` (`arquivo:linha:função`). **Nunca o texto da exceção**, em nenhum elo |
 
 Todo valor de texto é cortado em 200 caracteres. O JSON escapa a quebra de linha, então ninguém injeta uma linha falsa.
@@ -95,7 +96,11 @@ comentário, nome, id de card ou de pessoa**: o que ele sabe é um número de al
 | `worker.iniciado` | info | O worker abriu a conexão e vai pegar jobs | `acao` (`iniciar`) | Operação |
 | `worker.encerrado` | info | O worker terminou o que fazia, tirou o registro da fila e vai sair (SIGTERM) | `acao` (`encerrar`) | Operação |
 | `worker.alertas_gerados` | info | Cada rodada de alertas de SLA (a cada 10 min); `n = 0` quando nada era novo | `n`, `duracao_ms` | Operação e correlação com o evento de auditoria `sla.alerta_gerar` |
-| `worker.retencao_concluida` | info | Cada execução da retenção das notificações (a cada 6 h) | `n_notificacoes`, `n_alertas`, `duracao_ms` | Conferir que a poda roda e quanto apaga |
+| `worker.retencao_concluida` | info | Cada execução da retenção das notificações e do outbox de e-mail (a cada 6 h) | `n_notificacoes`, `n_alertas`, `n_saidas`, `duracao_ms` | Conferir que a poda roda e quanto apaga |
+| `worker.resumos_enfileirados` | info | Cada execução do enfileirador do resumo matinal (a cada 5 min); `n = 0` quando ninguém estava na hora | `n`, `duracao_ms` | Conferir que o resumo do dia é enfileirado uma vez por pessoa |
+| `worker.saidas_processadas` | info | Cada execução do envio de e-mail (a cada minuto) **que tinha algo a processar** (sem item, não loga) | `n_enviadas`, `n_descartadas`, `n_falhas`, `duracao_ms` | Operação e correlação com os eventos de auditoria `saida.*` |
+| `worker.saida_falhou` | warning ou error | Um e-mail não saiu: o provedor falhou (warning, com o código) ou o item veio inválido ou houve erro inesperado (error, só tipo e frames) | `motivo` | Diagnóstico do relay sem expor o destinatário |
+| `worker.email_desligado` | warning | Uma vez, ao subir: o envio de e-mail está desligado (padrão fora de dev; a configuração só liga de propósito) | `motivo` (`flag_desligada`) | Lembrar que o outbox não está sendo esvaziado |
 | `worker.jobs_antigos_removidos` | info | A limpeza diária dos jobs terminados há mais de 7 dias | `duracao_ms` | Operação |
 | `worker.jobs_parados_encerrados` | warning | Só quando há job `doing` de um worker sem batimento (morreu por `kill -9` ou queda do host) | `n` | Sinal de que um worker caiu no meio de um job |
 | `worker.job_falhou` | error | Uma tarefa levantou exceção; o Procrastinate marca o job como falho | `tarefa`, `erro` (só tipo, `sqlstate` e frames; **nunca o texto**) | Diagnóstico sem expor dado: o `DETAIL` de um erro do Postgres pode trazer a linha |
@@ -104,6 +109,9 @@ comentário, nome, id de card ou de pessoa**: o que ele sabe é um número de al
 O healthcheck do worker (`python -m gabinete_api.worker.saude`) não usa o log: imprime em stderr só `worker.saude: falha (<TipoDoErro>)`
 ou `nenhum worker com batimento recente`, e nunca a URL, o texto do erro nem o papel do banco.
 
+- **Auditoria do e-mail da equipe** ([ADR 0010](../adr/0010-canais-de-saida-para-a-equipe.md)): `perfil.preferencias_alterar` (só `{usuario_id}`), `saida.enviar`,
+  `saida.falhar` e `saida.descartar` (só o id do item, o tipo, o motivo fixo, as tentativas e o papel do banco: nem pessoa nem card), gravados por `auditoria.registrar()`
+  **de dentro** das funções `SECURITY DEFINER` (o worker não tem `INSERT` na trilha). Nunca o endereço, o assunto nem o corpo.
 - **Auditoria** (`auditoria.evento`, só ids e contagem): um evento agregado `sla.alerta_gerar` por rodada com `n > 0`, com
   `{n, papel_banco}` e ator `servico`, gravado por `auditoria.registrar()` **de dentro** da função `SECURITY DEFINER`: o
   `app_notificador` não tem `INSERT` na trilha. Sem id de card nem de pessoa. Rodada com `n = 0` não grava nada. A retenção

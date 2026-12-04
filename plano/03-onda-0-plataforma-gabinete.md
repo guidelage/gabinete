@@ -130,7 +130,7 @@ O worker (PR #36): o processo que acorda sozinho para avisar do prazo no sininho
 
 | Item | Decisão |
 | --- | --- |
-| Fatiamento | #36 worker, alertas de SLA no sininho e retenção por tempo; #37 preferências por tipo de aviso, outbox, e-mail e resumo diário, com a revisão da regra 6 (ADR 0010); #38 WhatsApp; #39 Google Calendar. O restante do backlog vai de #40 em diante. Nenhuma semana da trilha crítica muda. |
+| Fatiamento | #36 worker, alertas de SLA no sininho e retenção por tempo; #37 preferências por tipo de aviso, outbox, e-mail e resumo diário, com a revisão da regra 6 (ADR 0010); #38 WhatsApp; #39 Google Calendar. O restante do backlog vai de #40 em diante. *(Fatiamento revisto no ajuste seguinte, de 04/12/2026: #38, #39 e #40 mudaram.)* Nenhuma semana da trilha crítica muda. |
 | Papéis | `app_notificador` é a identidade do processo `worker`: sem `SELECT` em tabela da aplicação, só `EXECUTE` em duas funções `SECURITY DEFINER` e acesso à fila. O `app_worker` segue sendo o papel do S5 (formulário e coletores) e fica **fechado em `mesa`** (sem comentário e sem card). A matriz de privilégios de todos os papéis é conferida em teste. |
 | Fila | Procrastinate 3.12.0, no PostgreSQL, em schema próprio (`procrastinate`, fora de `public` e de `mesa`). Exceção consciente à RLS, travada em teste: só o `app_notificador` acessa, e o `args` dos jobs não leva texto. |
 | Alertas | Em 80 % do prazo (responsável; sem responsável, coordenação da área) e ao estourar (responsável, coordenação e chefia), só para quem vê o card. Um livro com chave única garante um alerta mesmo com duas réplicas, retry ou `kill -9`. O alerta **não lido** some quando o card encerra, quando a primeira ação acontece ou quando o vencimento muda, e o de estourado substitui o de atenção não lido. |
@@ -140,6 +140,22 @@ O worker (PR #36): o processo que acorda sozinho para avisar do prazo no sininho
 | Cronograma | Nenhuma semana da trilha crítica muda. |
 
 Detalhes e riscos residuais: [ADR 0009](../docs/adr/0009-worker-alertas-de-sla-e-retencao.md).
+
+## Ajuste de 04/12/2026: canais de saída para a equipe (e-mail), preferências e resumo matinal
+
+O PR #37: avisar a equipe **fora do sistema**, só para quem pediu, sem chamar fora do expediente e sem nunca levar conteúdo de card. A **regra 6 do `CLAUDE.md` foi revisada** (a primeira vez desde os anexos e a foto): passa a autorizar **alerta operacional de saída para a equipe por e-mail**. Continuam fora IA, Instagram, CRM, qualquer outro upload e qualquer canal de **entrada**. O WhatsApp só entra como saída de alerta operacional, num PR futuro, depois do aval jurídico e da Meta (a política dele, citada nas decisões 9 e 10, segue valendo).
+
+| Item | Decisão |
+| --- | --- |
+| Escopo | Preferências por tipo de aviso e canal (sininho, e-mail), horário de silêncio no fuso de São Paulo, outbox no banco, `ProvedorDeEmail` (SMTP) e **resumo matinal** (uma vez por dia local, só dia útil por padrão, nunca vazio). Padrão: sininho ligado, e-mail desligado (opt-in). |
+| O que sai | **Só o tipo do aviso e o link do card.** Mensagem de tipo fechado, sem campo de texto: nunca título, texto de comentário, nome nem dado de cidadão; para card restrito, nem a área. O destino é só o e-mail do cadastro. A revalidação (pessoa ativa, preferência, card aberto e visível, silêncio) é feita **na hora do envio**. |
+| Entrega | Outbox com chave de idempotência, reserva por lease (`SKIP LOCKED`), backoff exponencial, teto de 5 tentativas e de 100 pendentes por pessoa. Pelo menos uma vez; `Message-ID` determinístico. O `app_notificador` continua sem `SELECT` em tabela: passa a executar seis funções `SECURITY DEFINER`. |
+| Rede | Host SMTP só da configuração, em lista de permitidos; fora de dev, endereço público e TLS verificado. Envio **desligado por padrão** fora de dev (falha fechada). Regra do Semgrep confina `smtplib` ao pacote de canais. |
+| Dev | Mailpit no compose, por digest, só em `127.0.0.1`, como exceção `dev-only` ao Trivy (7 achados HIGH do Alpine, inalcançáveis; o mesmo padrão do Azurite). |
+| Fatiamento revisto | **#38** filtro por atividade e inatividade, vários checklists nomeados e acabamentos de backend; **#39** visão Cronograma e Calendário; **#40** rodada dedicada de UX/UI (disponibilidade das telas, componentes, transições e animações, e a troca da paleta Terracota pela nova: laranja, azul-escuro, branco e amarelo sutil). **WhatsApp e Google Calendar** ficam condicionados aos gates externos (aval jurídico e da Meta; revisão do app no Google) e a PR próprio. |
+| Cronograma | Nenhuma semana da trilha crítica muda. O relay de produção, SPF, DKIM e DMARC entram na S4. |
+
+Detalhes e riscos residuais: [ADR 0010](../docs/adr/0010-canais-de-saida-para-a-equipe.md).
 
 ## Trilha crítica e trilha condicional
 

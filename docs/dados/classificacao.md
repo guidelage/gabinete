@@ -100,6 +100,7 @@ As views (`v_bandeiras_por_ciclo`, `v_autoavaliacao_blocos`, `v_esforco_bandeira
 | `observador` | Interno; **herda o nível do card** | Quem acompanha cada card: `tarefa_id`, `usuario_id`, `seguindo` (`false` = silenciado), `origem` (`manual`, `criador`, `responsavel`, `comentario`, `mencao`) e carimbos. **Só ids**, sem texto | ligada (`0018`). Cada pessoa lê e altera **só a própria linha** e só de card que vê; o `app_api` insere `(tarefa_id, usuario_id, seguindo)` e atualiza `seguindo`, nunca a origem; **sem `DELETE`**. Até 200 por card. Auditoria só com ids, e só quando a pessoa muda o estado |
 | `notificacao` | Interno; **herda o nível do card** | Um **ponteiro**: `usuario_id`, `tipo` (`atribuicao`, `mencao`, `comentario`, `status` e, desde a `0019`, `sla_atencao` e `sla_estourado`), `tarefa_id`, `autor_id`, `comentario_id`, `contagem`, `relogio` (`primeira_acao` ou `conclusao`, só nos de SLA), `sla_alerta_id` e carimbos. O alerta de SLA nunca tem autor nem comentário (`CHECK`). **Nunca** guarda título, texto, status nem área: isso vem de join ao vivo | ligada (`0018`). Cada pessoa lê as **próprias** e **só enquanto vê o card agora**; altera só `lida_em`, de `NULL` para agora; **sem `INSERT` e sem `DELETE`** para a aplicação (só `mesa.notificar()` e `mesa.notificar_sla()` gravam; a poda e o job de retenção apagam). Lida há mais de 30 dias ou qualquer uma com mais de 90 saem; no máximo 200 por pessoa. O alerta de SLA **não lido** some quando o card encerra, quando a primeira ação acontece e quando o vencimento muda; o de estourado substitui o de atenção não lido. Não é auditada (STRIDE R4) |
 | `sla_alerta` | Interno; **herda o nível do card** | O **livro** dos alertas de SLA já gerados: `tarefa_id`, `relogio`, `nivel` (`atencao` ou `estourado`), `vence_em` (o vencimento que valia) e `gerado_em`. **Só ids, datas e enums**, sem texto. `UNIQUE (tarefa_id, relogio, nivel, vence_em)`: é o que impede o alerta duplicado | ligada, **sem política e sem `GRANT` para papel nenhum** (`0019`): só as funções `SECURITY DEFINER` (dono das tabelas) leem e gravam. Some 180 dias depois do card encerrado (prazo **técnico**, não jurídico; as notificações que apontam para ele saem junto). A rodada que gera alertas grava um evento agregado `sla.alerta_gerar` (só a contagem) |
+| `saida_externa` | Interno; **herda o nível do card** | O **outbox** do e-mail da equipe ([ADR 0010](../adr/0010-canais-de-saida-para-a-equipe.md), `0020`): `chave_idempotencia`, `canal` (`email`), `tipo`, `usuario_id`, `tarefa_id` (nulo no resumo), `urgente`, `estado` (`pendente`, `enviado`, `descartado`, `falhou`), `motivo` (código fixo), tentativas, reserva (lease) e carimbos. **Só ids, enums e datas**: nenhuma coluna de texto livre, nem o endereço de e-mail (ele é lido de `core.usuario` na hora do envio) | ligada, **sem política e sem `GRANT` para papel nenhum**: só as funções `SECURITY DEFINER` (dono das tabelas) a alcançam. Pendente com mais de 2 dias expira; enviado e descartado saem com 30 dias e falhou com 90 (`mesa.retencao_manter`) |
 | `evento_tarefa` | Interno | Histórico de status (base do SLA) | ligada. Gravado só pelo gatilho; só quem vê o card; imutável |
 | `compartilhamento` | Interno | Que área vê qual card | ligada. Não mostra card restrito para quem não pode vê-lo; só card interno pode ser compartilhado |
 | `politica_sla` | Interno | Valores internos de SLA, não prazos legais | ligada. Escreve só a chefia |
@@ -108,6 +109,18 @@ As views (`v_bandeiras_por_ciclo`, `v_autoavaliacao_blocos`, `v_esforco_bandeira
 A coluna `mesa.tarefa.confidencialidade` (`interno` ou `restrito`) decide quem lê e quem escreve desde a migration
 `0005`. A regra de card restrito foi decidida em 29/11/2026, porque o plano listava o campo sem dizer quem o vê. Ela é
 testada pela matriz de autorização (`db/tests/test_matriz_autorizacao.py`).
+
+### `core` (preferências de notificação): Interno, com dado pessoal da equipe
+
+| Tabela | Nível | O que tem | RLS e acesso |
+| --- | --- | --- | --- |
+| `preferencia_notificacao` | Interno, **com dado pessoal da equipe** | O que a pessoa quer receber: `usuario_id`, `tipo` (6 avisos e o resumo diário), `canal` (`sininho` ou `email`) e `ativo`. **Só ids e enums**; o e-mail de destino não mora aqui | ligada (`0020`). Cada pessoa lê e grava só as **próprias** linhas; sem `DELETE`; nenhum outro papel alcança. Escrita pela função `core.preferencias_salvar`, que audita um evento só com o id. Sem linha valem os padrões (sininho ligado, e-mail desligado) |
+| `preferencia_silencio` | Interno, **com dado pessoal da equipe** | Faixa de silêncio (início e fim, horário de São Paulo), "furar se urgente", hora do resumo e "só dias úteis". Só horários e booleanos | ligada (`0020`). Mesma regra da anterior |
+
+[ADR 0010](../adr/0010-canais-de-saida-para-a-equipe.md) define o que **sai do sistema** por e-mail: o endereço é o de `core.usuario` (**dado pessoal da equipe**, fica no banco onde
+já estava), e a mensagem leva só o **tipo do aviso e o link do card**, que é Interno e leva ao login. Título de card,
+texto de comentário e dado de cidadão **nunca** saem; para card restrito, nem a área. O provedor SMTP e a caixa da pessoa
+passam a ver o tipo e o link; por isso o relay de produção passa por revisão de LGPD na S4.
 
 ### `procrastinate`: Interno (fila de jobs do worker)
 
@@ -158,6 +171,8 @@ para os papéis da aplicação. O CI não cria esse banco.
 | Chave do Azurite (`GABINETE_STORAGE_CHAVE` em `infra/.env`) | Segredo (só desta máquina) | Chave de emulador, gerada por `gerar_chaves_dev.py`, no `.gitignore`; em staging e produção não existe chave compartilhada (identidade gerenciada) |
 | Assinaturas do ClamAV (volume do compose) | Público | Banco de assinaturas baixado do espelho oficial; o container não recebe arquivo do gabinete em disco (o `clamd` lê pelo socket) |
 | Preferência de tema no navegador (`localStorage`, chave `gabinete.tema`) | Público | Só `claro`, `escuro` ou `sistema`; nenhum dado de pessoa. É o único armazenamento do `apps/web` (regra do Semgrep `gabinete-storage-so-tema`); o logout apaga (`Clear-Site-Data`) |
+| Mailpit (container `mailpit` do compose, interface em `127.0.0.1:8025`) | Interno (fictício) | Só dev: caixa de entrada de mentira, com os e-mails de teste dos dados sintéticos. Mensagens em `tmpfs`, perdidas ao recriar o container; no máximo 500. Não existe em staging nem em produção |
+| Credencial do relay SMTP (`GABINETE_SMTP_USUARIO` e `GABINETE_SMTP_SENHA`) | Segredo | Só em staging e produção, só em variável de ambiente do serviço `worker` (`SecretStr`, nunca em log nem em `repr`) e só com TLS verificado; os reais no Key Vault (S4) |
 | Logs da API (stdout) | Interno | Não podem carregar Restrito nem Segredo; a URL do banco é `SecretStr` (teste `test_senha_do_banco_nao_aparece_na_representacao_da_config`) |
 | Artefatos do CI (SBOM e SARIF) | Interno | Repositório privado; ficam 30 dias |
 
@@ -173,6 +188,10 @@ para os papéis da aplicação. O CI não cria esse banco.
 - **Perfil** (`core.perfil`, ADR 0007): retenção da foto e do nome de exibição de quem sai do gabinete (hoje a foto só sai
   do storage quando a própria pessoa a troca ou remove); remoção da foto por terceiros; o conteúdo da imagem não é
   moderado. Fora disso, nome e foto são visíveis a toda a equipe autenticada, inclusive os de quem foi desativado.
+- **E-mail da equipe** ([ADR 0010](../adr/0010-canais-de-saida-para-a-equipe.md)): a caixa de entrada e o provedor SMTP ficam fora do nosso controle; a mensagem leva só o
+  tipo do aviso e o link. Retenção do que o provedor guarda, escolha do relay de produção (região, contrato, operador) e
+  SPF, DKIM e DMARC: com o jurídico, na S4. O outbox expira sozinho (2, 30 e 90 dias), mas o que já foi entregue não se
+  recolhe.
 - **Notificações e observadores** (ADR 0008 e 0009): o job de retenção por tempo e o alerta de SLA **entraram no PR #36**
   (a poda oportunista continua como segunda barreira). A linha de uma notificação de card que a pessoa deixou de ver
   continua no banco (só ids) até a retenção, mas não aparece na lista nem na contagem. Observador nunca é apagado: quem deixa de seguir

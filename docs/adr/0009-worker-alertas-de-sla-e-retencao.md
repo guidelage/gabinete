@@ -159,8 +159,7 @@ Três restrições pesam mais do que o código em si:
 
 ## O que não entra
 
-- **E-mail, WhatsApp e Google Calendar:** #37, #38 e #39. Sem preferências por tipo de aviso, sem resumo diário, sem canal
-  externo nesta entrega.
+- **E-mail, WhatsApp e Google Calendar:** o e-mail, as preferências e o resumo entraram no #37 ([ADR 0010](0010-canais-de-saida-para-a-equipe.md)); WhatsApp e Google Calendar ficam condicionados a aval externo e a PR próprio. Nada disso nesta entrega.
 - **Texto de comentário ou título de card em qualquer mensagem de saída:** nunca. O título só aparece no sininho, lido ao vivo
   sob a RLS.
 - **Reaproveitar o `app_worker` para o notificador:** descartado (decisão 1).

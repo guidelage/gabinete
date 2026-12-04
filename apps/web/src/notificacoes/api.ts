@@ -1,0 +1,90 @@
+// Cliente de /mesa/notificacoes, na mesma origem (PR #35, ADR 0008). A notificação é um PONTEIRO: a API devolve só ids e
+// o que sai de um join ao vivo (título do card, nome e foto de quem agiu). Nunca vem texto de comentário. Quem vê o card
+// decide o banco; aqui só há o formato da resposta e o código de erro fixo.
+
+import { ehVersaoDeFotoOuNula, pedir, type Buscar } from "../mesa/api";
+
+export const TIPOS_NOTIFICACAO = ["atribuicao", "mencao", "comentario", "status"] as const;
+export type TipoNotificacao = (typeof TIPOS_NOTIFICACAO)[number];
+
+export interface Notificacao {
+  id: string;
+  tipo: TipoNotificacao;
+  /** Quantos eventos esta notificação junta (comentário e status não lidos se fundem; 1 = só um). */
+  contagem: number;
+  tarefa_id: string;
+  /** Quem fez o evento mais recente (nulo: o sistema, ou a pessoa foi removida). */
+  autor_id: string | null;
+  autor_nome: string | null;
+  autor_avatar_versao: number | null;
+  comentario_id: string | null;
+  criada_em: string;
+  /** O evento mais recente: é ele que ordena a lista (uma notificação fundida volta ao topo). */
+  atualizada_em: string;
+  lida: boolean;
+  /** O título de HOJE do card, lido sob a RLS de quem lê. */
+  tarefa_titulo: string;
+}
+
+export interface PaginaNotificacoes {
+  itens: Notificacao[];
+  proximo_cursor: string | null;
+}
+
+export type EstadoLista = "nao_lidas" | "todas";
+
+const ehObjeto = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+const ehTexto = (v: unknown): v is string => typeof v === "string";
+const ehTextoOuNulo = (v: unknown): v is string | null => v === null || typeof v === "string";
+
+export function ehNotificacao(v: unknown): v is Notificacao {
+  return (
+    ehObjeto(v) &&
+    ehTexto(v.id) &&
+    typeof v.tipo === "string" &&
+    (TIPOS_NOTIFICACAO as readonly string[]).includes(v.tipo) &&
+    typeof v.contagem === "number" &&
+    Number.isInteger(v.contagem) &&
+    v.contagem >= 1 &&
+    ehTexto(v.tarefa_id) &&
+    ehTextoOuNulo(v.autor_id) &&
+    ehTextoOuNulo(v.autor_nome) &&
+    ehVersaoDeFotoOuNula(v.autor_avatar_versao) &&
+    ehTextoOuNulo(v.comentario_id) &&
+    ehTexto(v.criada_em) &&
+    ehTexto(v.atualizada_em) &&
+    typeof v.lida === "boolean" &&
+    ehTexto(v.tarefa_titulo)
+  );
+}
+
+function ehPagina(v: unknown): v is PaginaNotificacoes {
+  return ehObjeto(v) && Array.isArray(v.itens) && v.itens.every(ehNotificacao) && ehTextoOuNulo(v.proximo_cursor);
+}
+
+function ehContagem(v: unknown): v is { nao_lidas: number } {
+  return ehObjeto(v) && typeof v.nao_lidas === "number" && Number.isInteger(v.nao_lidas) && v.nao_lidas >= 0;
+}
+
+function ehMarcadas(v: unknown): v is { marcadas: number } {
+  return ehObjeto(v) && typeof v.marcadas === "number" && Number.isInteger(v.marcadas) && v.marcadas >= 0;
+}
+
+const ehNulo = (v: unknown): v is null => v === null;
+const seg = encodeURIComponent;
+
+export function criarClienteNotificacoes(buscar: Buscar = fetch) {
+  return {
+    /** Só o número. É a única chamada que a tela faz sozinha (a cada 60 s) e a API não renova a sessão por ela. */
+    contagem: () => pedir(buscar, "/mesa/notificacoes/contagem", ehContagem),
+    listar: (opcoes: { estado: EstadoLista; cursor?: string | null; limite?: number }) => {
+      const q = new URLSearchParams({ estado: opcoes.estado, limite: String(opcoes.limite ?? 20) });
+      if (opcoes.cursor) q.set("cursor", opcoes.cursor);
+      return pedir(buscar, `/mesa/notificacoes?${q.toString()}`, ehPagina);
+    },
+    marcarLida: (id: string) => pedir(buscar, `/mesa/notificacoes/${seg(id)}/lida`, ehNulo, { metodo: "POST" }),
+    marcarTodasComoLidas: () => pedir(buscar, "/mesa/notificacoes/lidas", ehMarcadas, { metodo: "POST" }),
+  };
+}
+
+export type ClienteNotificacoes = ReturnType<typeof criarClienteNotificacoes>;

@@ -164,6 +164,19 @@ export interface Comentario {
   criado_em: string;
 }
 
+/** A pessoa na lista do autocomplete de `@` (migration 0018): só quem também vê o card, sem e-mail. */
+export interface Mencionavel {
+  id: string;
+  nome: string;
+  avatar_versao: number | null;
+}
+
+/** "Seguir" do card, para quem lê: se ela segue, e quantas pessoas seguem E ainda veem o card. */
+export interface EstadoSeguir {
+  seguindo: boolean;
+  total: number;
+}
+
 /** Link do card (mesa.link_tarefa): só https, sem credenciais; o domínio vem calculado pelo banco. */
 export interface LinkCard {
   id: string;
@@ -271,6 +284,16 @@ export function ehComentario(v: unknown): v is Comentario {
     ehVersaoDeFotoOuNula(v.autor_avatar_versao) &&
     ehTexto(v.texto) &&
     ehTexto(v.criado_em)
+  );
+}
+
+export function ehMencionavel(v: unknown): v is Mencionavel {
+  return ehObjeto(v) && ehTexto(v.id) && ehTexto(v.nome) && ehVersaoDeFotoOuNula(v.avatar_versao);
+}
+
+export function ehEstadoSeguir(v: unknown): v is EstadoSeguir {
+  return (
+    ehObjeto(v) && typeof v.seguindo === "boolean" && typeof v.total === "number" && Number.isInteger(v.total) && v.total >= 0
   );
 }
 
@@ -502,8 +525,16 @@ export function criarCliente(buscar: Buscar = fetch) {
     membros: (areaId: string) => pedir(buscar, `/mesa/areas/${seg(areaId)}/membros`, listaDe(ehMembro)),
     tipos: (areaId: string) => pedir(buscar, `/mesa/areas/${seg(areaId)}/tipos`, listaDe(ehTipoCard)),
     comentarios: (cardId: string) => pedir(buscar, `/mesa/cards/${seg(cardId)}/comentarios`, listaDe(ehComentario)),
-    comentar: (cardId: string, texto: string) =>
-      pedir(buscar, `/mesa/cards/${seg(cardId)}/comentarios`, ehComentario, { metodo: "POST", corpo: { texto } }),
+    /** `mencionados` são ids de pessoa (nunca nomes); o servidor limpa a lista em silêncio e nunca a devolve. */
+    comentar: (cardId: string, texto: string, mencionados?: string[]) =>
+      pedir(buscar, `/mesa/cards/${seg(cardId)}/comentarios`, ehComentario, {
+        metodo: "POST",
+        corpo: mencionados && mencionados.length > 0 ? { texto, mencionados } : { texto },
+      }),
+    seguir: (cardId: string) => pedir(buscar, `/mesa/cards/${seg(cardId)}/seguir`, ehEstadoSeguir),
+    definirSeguir: (cardId: string, seguindo: boolean) =>
+      pedir(buscar, `/mesa/cards/${seg(cardId)}/seguir`, ehEstadoSeguir, { metodo: "PUT", corpo: { seguindo } }),
+    mencionaveis: (cardId: string) => pedir(buscar, `/mesa/cards/${seg(cardId)}/mencionaveis`, listaDe(ehMencionavel)),
     links: (cardId: string) => pedir(buscar, `/mesa/cards/${seg(cardId)}/links`, listaDe(ehLinkCard)),
     incluirLink: (cardId: string, link: { titulo: string; url: string }) =>
       pedir(buscar, `/mesa/cards/${seg(cardId)}/links`, ehLinkCard, { metodo: "POST", corpo: link }),

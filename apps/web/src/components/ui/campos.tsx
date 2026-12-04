@@ -1,4 +1,4 @@
-import type { ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import type { ComponentPropsWithRef, ReactNode, SelectHTMLAttributes } from "react";
 
 import { cn } from "../../lib/cn";
 import { Label } from "./label";
@@ -11,8 +11,8 @@ export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectE
   return <select className={cn(CAMPO, "h-10 cursor-pointer", className)} {...props} />;
 }
 
-/** <textarea> nativo, redimensionável só na vertical. */
-export function Textarea({ className, rows = 3, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+/** <textarea> nativo, redimensionável só na vertical. Aceita `ref` (React 19: é uma propriedade comum). */
+export function Textarea({ className, rows = 3, ...props }: ComponentPropsWithRef<"textarea">) {
   return <textarea rows={rows} className={cn(CAMPO, "resize-y py-2", className)} {...props} />;
 }
 

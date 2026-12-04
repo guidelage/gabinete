@@ -275,6 +275,8 @@ const MENSAGEM: Record<string, string> = {
   comentario_invalido: "O comentário precisa ter texto, com até 2000 caracteres.",
   url_invalida: "O link precisa começar com https://, ter um endereço e não ter usuário, senha nem espaços.",
   limite_de_links: "Este card já tem 50 links, o máximo.",
+  mencionados_demais: "Um comentário menciona no máximo 10 pessoas.",
+  limite_de_observadores: "Este card já tem 200 pessoas seguindo, o máximo.",
   nome_invalido: "O nome da etiqueta precisa ter de 1 a 40 caracteres, sem caracteres de controle.",
   cor_invalida: "Escolha uma das 8 cores da lista.",
   etiqueta_duplicada: "Já existe uma etiqueta com esse nome aqui (maiúsculas e minúsculas contam como iguais).",

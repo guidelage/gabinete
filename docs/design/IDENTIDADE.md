@@ -278,7 +278,7 @@ as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COM
 | --- | --- |
 | #31 | Identidade Base30, tokens, 4 paletas, fontes, menu lateral, seletor de módulos, Combobox, DatePicker, gaveta, avisos, esqueletos, paleta de comandos |
 | #32 | Anexos seguros com `Ctrl+V`, miniatura e visualizador (ADR 0006) |
-| #33 | Perfil |
+| #33 | Perfil: nome de exibição, foto de avatar e atalho de senha e passkey no IdP (ADR 0007) |
 | #34 | Central de notificações, `@menções` e "Seguir card" |
 | #35 | Worker, WhatsApp, resumo por e-mail e Google Calendar |
 | #36+ | Cronograma e calendário, vários checklists, exportação e impressão |

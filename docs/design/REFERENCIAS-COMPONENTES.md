@@ -87,9 +87,14 @@ desenho está no [ADR 0006](../adr/0006-anexos-do-card-storage-e-politica-de-arq
   - Validação **real** do tipo (magic bytes, nunca só a extensão), limite de 10 MiB, imagem recodificada em processo
     filho (sem EXIF, GPS nem ICC), ClamAV obrigatório em staging e produção, download sob RLS (quem não vê o card não
     baixa o anexo) e auditoria do original em card restrito.
-- **PR #33: Perfil.**
-  - Editar o nome, a foto de avatar e o atalho para trocar a senha ou a passkey no IdP (a autorização continua no
-    PostgreSQL, nunca em claim). A foto de avatar reaproveita o pipeline de imagem do ADR 0006 (decisão a tomar no PR).
+- **PR #33: Perfil** (feito; ADR 0007).
+  - Gaveta de Perfil, aberta pelo menu da conta: foto (enviar, trocar, remover; PNG, JPEG ou WebP, até 2 MB, recorte
+    quadrado de 256 px, sem metadados), nome institucional somente leitura, nome de exibição único (sem caixa e sem
+    acento) e o atalho "Alterar senha ou passkey" para a conta no IdP, só `https://`. A autorização continua no
+    PostgreSQL, nunca em claim.
+  - Nome e foto iguais em todo lugar (`/me`, quadro, tabela, fila, detalhe, histórico, comentários, membros e
+    responsável). A foto vem do BFF por `/pessoas/{id}/avatar?v={versao}`; trocar ou remover muda a versão e a URL, e o
+    `Avatar` volta às iniciais se a imagem falhar. Ficam no backlog: remoção da foto por terceiros e retenção.
 - **PR #34: Central de notificações.**
   - Sininho na barra superior, com contagem e lista.
   - `@menções` nos comentários e "Seguir card" (observadores).

@@ -63,6 +63,18 @@ Todo valor de texto é cortado em 200 caracteres. O JSON escapa a quebra de linh
 | `anexo.processamento_falhou` | warning ou error | O processo filho de imagem estourou o tempo (`tempo`), morreu (`filho_morreu`) ou nem iniciou (`sem_processo`, error) | `motivo` | Saúde do decodificador e sinal de arquivo hostil |
 | `anexo.integridade_falhou` | error | No download, o objeto sumiu do storage (`objeto_ausente`) ou a tag GCM ou o SHA-256 não fecharam (`cifra_ou_hash`); a resposta é 404 ou 500 genérica e nenhum byte sai | `motivo` | Adulteração, troca de objeto ou restauração parcial (T10) |
 
+Eventos do perfil (PR #33, [ADR 0007](../adr/0007-perfil-nome-de-exibicao-foto-de-avatar-e-conta-no-idp.md)). Nenhum leva o
+nome de exibição, o nome institucional nem o conteúdo da foto; a pessoa só aparece pelo `usuario_id` da requisição:
+
+| Evento | Nível | Quando | Campos além dos fixos | Finalidade |
+| --- | --- | --- | --- | --- |
+| `perfil.storage_limpeza_falhou` | warning | Depois do COMMIT de uma troca ou remoção de foto, o objeto antigo não pôde ser apagado: sobra um **órfão** sob chave opaca | `acao` (`avatar_trocar`, `avatar_remover`) | A conciliação (`gabinete_api.arquivos.conciliar`) remove; serve para acompanhar a frequência |
+| `perfil.avatar_commit_incerto` | error | O COMMIT da troca de foto falhou com resultado incerto: o objeto novo **fica** (apagá-lo poderia deixar a linha apontando para o nada) | — | Pede conferência da conciliação; deve ser raríssimo |
+| `perfil.avatar_integridade_falhou` | error | Ao servir a foto, o objeto sumiu do storage (`objeto_ausente`) ou o SHA-256 não fechou (`hash`); a resposta é 404 ou 500 genérica e nenhum byte sai | `motivo` | Sinal de adulteração ou de storage restaurado sem o banco |
+
+O pipeline da foto reaproveita o código dos anexos e, por isso, os eventos `anexo.antivirus_indisponivel`,
+`anexo.antivirus_detectou`, `anexo.processamento_falhou` e `anexo.storage_indisponivel` também aparecem para fotos.
+
 ## 4. Como isso é verificado
 
 - `tests/unit/test_logs.py`, com valores-sentinela de e-mail, telefone, CPF, cookie, token, `code`, `state`, `DETAIL`
@@ -83,6 +95,12 @@ Todo valor de texto é cortado em 200 caracteres. O JSON escapa a quebra de linh
   (`anexo.integridade_falhou`), `test_storage_fora_na_remocao_deixa_orfao_cifrado_e_nao_desfaz_o_delete`
   (`anexo.storage_limpeza_falhou`) e `tests/unit/test_arquivos_imagem.py` (`anexo.processamento_falhou`); os campos
   novos ficam dentro da lista fechada `logs.CAMPOS`.
+- Perfil (PR #33): `tests/integration/test_perfil_banco.py::test_nome_nao_vai_para_log_nem_para_auditoria` (o nome de
+  exibição, também em minúsculas, não aparece em nenhuma linha de log, e o evento de auditoria leva só `usuario_id` e
+  `operacao`),
+  `test_objeto_ausente_no_storage_e_404_e_fica_registrado` e `test_foto_adulterada_no_storage_nao_sai`
+  (`perfil.avatar_integridade_falhou`), `tests/unit/test_perfil.py::test_commit_com_resultado_incerto_mantem_os_dois_objetos_e_so_registra`
+  (`perfil.avatar_commit_incerto`) e `test_falha_ao_apagar_o_antigo_nao_desfaz_a_troca` (`perfil.storage_limpeza_falhou`).
 - Semgrep `gabinete-log-evento-fixo` (fixtures em `.semgrep/testes`): barra f-string, `.format()`, `%`, `+`, variável e
   argumento posicional extra em chamadas de log.
 

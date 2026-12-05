@@ -546,7 +546,7 @@ def test_paginacao_estavel_com_cursor_e_empate_de_criado_em(cliente: TestClient)
         params: dict[str, Any] = {"responsavel_id": str(pessoa), "limite": 2}
         if cursor:
             params["cursor"] = cursor
-        r = cliente.get("/mesa/cards", params=params, headers=h)
+        r = cliente.get("/mesa/cards", params={**params, "area_id": str(_area("fiscalizacao"))}, headers=h)
         assert r.status_code == 200
         corpo = r.json()
         vistos += [i["id"] for i in corpo["itens"]]
@@ -567,7 +567,12 @@ def test_paginacao_estavel_com_cursor_e_empate_de_criado_em(cliente: TestClient)
     ids=["limite-acima", "limite-zero", "cursor-lixo", "cursor-sem-campos", "status-invalido"],
 )
 def test_parametros_invalidos_da_listagem(cliente: TestClient, params: dict[str, Any]) -> None:
-    assert cliente.get("/mesa/cards", params=params, headers=_h(COORD_ATEND)).status_code == 422
+    assert (
+        cliente.get(
+            "/mesa/cards", params={**params, "area_id": str(_area("atendimento"))}, headers=_h(COORD_ATEND)
+        ).status_code
+        == 422
+    )
 
 
 def test_minha_fila_so_traz_o_que_esta_aberto_comigo(cliente: TestClient) -> None:
@@ -676,7 +681,7 @@ def test_filtros_de_prioridade_responsavel_e_busca(cliente: TestClient) -> None:
     base: dict[str, Any] = {"area_id": str(_area("atendimento")), "busca": m, "limite": 200}
 
     def ids(**extra: Any) -> set[str]:
-        r = cliente.get("/mesa/cards", params={**base, **extra}, headers=h)
+        r = cliente.get("/mesa/cards", params={"area_id": str(_area("atendimento")), **base, **extra}, headers=h)
         assert r.status_code == 200, r.text
         return {i["id"] for i in r.json()["itens"]}
 
@@ -694,9 +699,13 @@ def test_busca_trata_curinga_como_texto(cliente: TestClient) -> None:
     com_curinga = _card("atendimento", COORD_ATEND, titulo=f"{m} 100% pronto_ok")
     _card("atendimento", COORD_ATEND, titulo=f"{m} 1000 prontoXok")
     h = _h(COORD_ATEND)
-    r = cliente.get("/mesa/cards", params={"busca": f"{m} 100%", "limite": 200}, headers=h)
+    r = cliente.get(
+        "/mesa/cards", params={"area_id": str(_area("atendimento")), "busca": f"{m} 100%", "limite": 200}, headers=h
+    )
     assert [i["id"] for i in r.json()["itens"]] == [str(com_curinga)]
-    r = cliente.get("/mesa/cards", params={"busca": "pronto_ok", "limite": 200}, headers=h)
+    r = cliente.get(
+        "/mesa/cards", params={"area_id": str(_area("atendimento")), "busca": "pronto_ok", "limite": 200}, headers=h
+    )
     assert str(com_curinga) in {i["id"] for i in r.json()["itens"]}
     assert all("pronto_ok" in i["titulo"] for i in r.json()["itens"])
 
@@ -712,7 +721,12 @@ def test_busca_trata_curinga_como_texto(cliente: TestClient) -> None:
     ids=["prioridade-fora-da-lista", "responsavel-desconhecido", "responsavel-injecao", "busca-longa"],
 )
 def test_filtros_invalidos_dao_422(cliente: TestClient, params: dict[str, str]) -> None:
-    assert cliente.get("/mesa/cards", params=params, headers=_h(COORD_ATEND)).status_code == 422
+    assert (
+        cliente.get(
+            "/mesa/cards", params={**params, "area_id": str(_area("atendimento"))}, headers=_h(COORD_ATEND)
+        ).status_code
+        == 422
+    )
     r = cliente.get(f"/mesa/areas/{_area('atendimento')}/resumo", params=params, headers=_h(COORD_ATEND))
     assert r.status_code == 422
 
@@ -726,7 +740,9 @@ def test_filtro_e_cursor_juntos_continuam_estaveis(cliente: TestClient) -> None:
         params: dict[str, Any] = {"busca": m, "prioridade": "alta", "limite": 2}
         if cursor:
             params["cursor"] = cursor
-        corpo = cliente.get("/mesa/cards", params=params, headers=_h(COORD_ATEND)).json()
+        corpo = cliente.get(
+            "/mesa/cards", params={**params, "area_id": str(_area("atendimento"))}, headers=_h(COORD_ATEND)
+        ).json()
         vistos += [i["id"] for i in corpo["itens"]]
         cursor = corpo["proximo_cursor"]
         if cursor is None:
@@ -806,7 +822,12 @@ def test_listagem_traz_contadores_e_nao_traz_descricao_nem_itens(cliente: TestCl
     _checklist_pelo_su(com, "Revisão", [("c", True)])  # os contadores somam os itens de TODOS os checklists
     sem = _card("atendimento", COORD_ATEND, titulo=f"{m} sem", descricao="   ")
     h = _h(COORD_ATEND)
-    por_id = {i["id"]: i for i in cliente.get("/mesa/cards", params={"busca": m}, headers=h).json()["itens"]}
+    por_id = {
+        i["id"]: i
+        for i in cliente.get(
+            "/mesa/cards", params={"area_id": str(_area("atendimento")), "busca": m}, headers=h
+        ).json()["itens"]
+    }
     assert (por_id[str(com)]["checklist_total"], por_id[str(com)]["checklist_feitos"]) == (3, 2)
     assert por_id[str(com)]["checklists_total"] == 2 and por_id[str(sem)]["checklists_total"] == 0
     assert por_id[str(com)]["tem_descricao"] is True and por_id[str(sem)]["tem_descricao"] is False
@@ -843,7 +864,9 @@ def test_prioridade_urgente_no_contrato_e_no_filtro(cliente: TestClient) -> None
     criado = cliente.post("/mesa/cards", json=corpo, headers=h).json()
     assert criado["prioridade"] == "urgente"
     _card("atendimento", COORD_ATEND, titulo=f"{m} alta", prioridade="alta")
-    r = cliente.get("/mesa/cards", params={"busca": m, "prioridade": "urgente"}, headers=h)
+    r = cliente.get(
+        "/mesa/cards", params={"area_id": str(_area("atendimento")), "busca": m, "prioridade": "urgente"}, headers=h
+    )
     assert [i["id"] for i in r.json()["itens"]] == [criado["id"]]
     r = cliente.patch(
         f"/mesa/cards/{criado['id']}", json={"versao": criado["versao"], "prioridade": "critica"}, headers=h
@@ -891,7 +914,9 @@ def test_card_com_tipo_traz_o_sla_calculado_pelo_banco(cliente: TestClient) -> N
     assert criado["sla_politica"] == "atendimento_demanda" and criado["sla_conclusao_du"] == 10
     assert criado["sla_pausado_du"] == 0 and criado["sla_resultado"] is None
     assert isinstance(criado["sla_calendario_confirmado"], bool)
-    (item,) = cliente.get("/mesa/cards", params={"busca": m}, headers=h).json()["itens"]
+    (item,) = cliente.get("/mesa/cards", params={"area_id": str(_area("atendimento")), "busca": m}, headers=h).json()[
+        "itens"
+    ]
     assert {k: item[k] for k in ("sla_vence_em", "sla_situacao", "sla_relogio")} == {
         k: criado[k] for k in ("sla_vence_em", "sla_situacao", "sla_relogio")
     }

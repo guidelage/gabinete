@@ -1,5 +1,5 @@
 import { CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Landmark, Lock, SlidersHorizontal, Timer, X } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Avatar } from "../components/ui/avatar";
@@ -49,6 +49,7 @@ import {
   dataCurta,
   mensagemDeErro,
 } from "./regras";
+import { RotulosDeArea, useRotuloDeArea } from "./rotulo-area";
 
 const POR_PAGINA_SEM_PRAZO = 50;
 const LARGURA_DA_GRADE = "(min-width: 48rem)";
@@ -86,7 +87,7 @@ function useConsulta(consulta: string, padrao: boolean): boolean {
 const useGradeLarga = () => useConsulta(LARGURA_DA_GRADE, true);
 
 /** O que o leitor de tela fala do chip: tipo, título, data, situação, prioridade e se é restrito. */
-export function descricaoDoChip(chip: Chip): string {
+export function descricaoDoChip(chip: Chip, areaDoCard: string | null = null): string {
   const { card, tipo } = chip;
   const situacao =
     tipo === "sla"
@@ -103,6 +104,7 @@ export function descricaoDoChip(chip: Chip): string {
     situacao,
     `prioridade ${ROTULO_PRIORIDADE[card.prioridade].toLowerCase()}`,
     card.confidencialidade === "restrito" ? "restrito" : null,
+    areaDoCard !== null ? `área ${areaDoCard}` : null,
   ]
     .filter((p): p is string => p !== null)
     .join(", ");
@@ -135,12 +137,13 @@ function ChipDePrazo({
 }) {
   const Icone = ICONE_TIPO[chip.tipo];
   const { card } = chip;
+  const areaDoCard = useRotuloDeArea(card.area_id); // só no modo "Todas as áreas"
   return (
     <button
       type="button"
       tabIndex={semFoco ? -1 : undefined}
-      aria-label={descricaoDoChip(chip)}
-      title={`${DESCRICAO_TIPO_PRAZO[chip.tipo]}: ${card.titulo}`}
+      aria-label={descricaoDoChip(chip, areaDoCard)}
+      title={`${DESCRICAO_TIPO_PRAZO[chip.tipo]}: ${card.titulo}${areaDoCard !== null ? ` (${areaDoCard})` : ""}`}
       onClick={() => aoAbrir(card.id)}
       className={cn(
         "flex min-h-6 w-full min-w-0 cursor-pointer items-start gap-1 rounded-campo border px-1.5 py-0.5 text-left text-xs transicao hover:border-texto max-md:min-h-10 max-md:items-center",
@@ -153,6 +156,11 @@ function ChipDePrazo({
       <span aria-hidden="true" className={cn("min-w-0 flex-1 leading-snug", completo ? "break-words" : "line-clamp-2 break-words")}>
         {card.titulo}
       </span>
+      {completo && areaDoCard !== null && (
+        <span aria-hidden="true" data-area-do-card="" className="etiqueta shrink-0 text-texto-fraco">
+          {areaDoCard}
+        </span>
+      )}
       {card.confidencialidade === "restrito" && (
         <Lock aria-hidden="true" focusable="false" size={11} className="shrink-0 text-texto-fraco" />
       )}
@@ -696,6 +704,7 @@ function GavetaSemPrazo({
   lateral: boolean;
 }) {
   const id = useId();
+  const rotulosDeArea = useContext(RotulosDeArea); // só no modo "Todas as áreas"
   const [escolha, setEscolha] = useState<boolean | null>(null);
   const aberta = escolha ?? lateral;
   const setAberta = (f: (v: boolean) => boolean) => setEscolha(f(aberta));
@@ -786,13 +795,18 @@ function GavetaSemPrazo({
                 <button
                   type="button"
                   onClick={() => aoAbrir(c.id)}
-                  aria-label={`${c.titulo}, ${ROTULO_STATUS[c.status]}, prioridade ${ROTULO_PRIORIDADE[c.prioridade].toLowerCase()}${c.confidencialidade === "restrito" ? ", restrito" : ""}`}
+                  aria-label={`${c.titulo}, ${ROTULO_STATUS[c.status]}, prioridade ${ROTULO_PRIORIDADE[c.prioridade].toLowerCase()}${c.confidencialidade === "restrito" ? ", restrito" : ""}${rotulosDeArea ? `, área ${rotulosDeArea.get(c.area_id) ?? "outra"}` : ""}`}
                   className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-campo border border-borda-cartao bg-cartao px-2 py-1.5 text-left text-sm transicao hover:border-texto"
                 >
                   <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", PONTO_DO_STATUS[c.status])} />
                   <span aria-hidden="true" className="line-clamp-2 min-w-0 flex-1 leading-snug break-words">
                     {c.titulo}
                   </span>
+                  {rotulosDeArea && (
+                    <span aria-hidden="true" data-area-do-card="" className="etiqueta shrink-0 text-texto-fraco">
+                      {rotulosDeArea.get(c.area_id) ?? "Outra área"}
+                    </span>
+                  )}
                   {c.confidencialidade === "restrito" && (
                     <Lock aria-hidden="true" focusable="false" size={12} className="shrink-0 text-texto-fraco" />
                   )}

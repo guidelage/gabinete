@@ -57,6 +57,13 @@ def cliente() -> TestClient:
     )
 
 
+def _area_atendimento() -> str:
+    with _su() as su:
+        linha = su.execute("SELECT id FROM core.area WHERE codigo = 'atendimento'").fetchone()
+    assert linha
+    return str(linha[0])
+
+
 _COOKIES: dict[UUID, dict[str, str]] = {}
 
 
@@ -436,7 +443,7 @@ def _atividade(card: UUID, ha: str) -> None:
 
 
 def _ids(cliente: TestClient, quem: UUID, **params: Any) -> set[str]:
-    r = cliente.get("/mesa/cards", params={**params, "limite": 200}, headers=_h(quem))
+    r = cliente.get("/mesa/cards", params={"area_id": _area_atendimento(), **params, "limite": 200}, headers=_h(quem))
     assert r.status_code == 200, r.text
     return {item["id"] for item in r.json()["itens"]}
 
@@ -509,7 +516,9 @@ def test_a_listagem_traz_a_ultima_atividade_e_ela_anda_com_o_trabalho(cliente: T
     _atividade(card, "5 days")
     h = _h(COORD_ATEND)
     antes = cliente.get(f"/mesa/cards/{card}", headers=h).json()["ultima_atividade_em"]
-    lista = cliente.get("/mesa/cards", params={"busca": "Card de checklist", "limite": 200}, headers=h).json()["itens"]
+    lista = cliente.get(
+        "/mesa/cards", params={"area_id": _area_atendimento(), "busca": "Card de checklist", "limite": 200}, headers=h
+    ).json()["itens"]
     assert next(i for i in lista if i["id"] == str(card))["ultima_atividade_em"] == antes
     lista_checklist = _novo_checklist(cliente, card)  # mexer no checklist É atividade
     depois = cliente.get(f"/mesa/cards/{card}", headers=h).json()["ultima_atividade_em"]
@@ -536,7 +545,10 @@ def test_o_filtro_so_alcanca_card_que_a_pessoa_ve(cliente: TestClient) -> None:
 )
 def test_faixa_fora_da_lista_e_422(cliente: TestClient, valor: str) -> None:
     h = _h(COORD_ATEND)
-    assert cliente.get("/mesa/cards", params={"atividade": valor}, headers=h).status_code == 422
+    assert (
+        cliente.get("/mesa/cards", params={"area_id": _area_atendimento(), "atividade": valor}, headers=h).status_code
+        == 422
+    )
     assert cliente.get("/mesa/minha-fila", params={"atividade": valor}, headers=h).status_code == 422
 
 
@@ -576,6 +588,6 @@ def test_leitura_e_filtro_nao_contam_como_atividade(cliente: TestClient) -> None
     _atividade(card, "20 days")
     h = _h(COORD_ATEND)
     cliente.get(f"/mesa/cards/{card}", headers=h)
-    cliente.get("/mesa/cards", params={"atividade": "parado_14d"}, headers=h)
+    cliente.get("/mesa/cards", params={"area_id": _area_atendimento(), "atividade": "parado_14d"}, headers=h)
     cliente.get(f"/mesa/cards/{card}/checklists", headers=h)
     assert str(card) in _ids(cliente, COORD_ATEND, atividade="parado_14d")

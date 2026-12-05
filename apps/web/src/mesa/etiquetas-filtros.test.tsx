@@ -181,7 +181,6 @@ describe("Quadro | Tabela", () => {
       prioridade: "alta",
       prazo_interno: "2020-01-01",
       situacao_prazo: "atrasado",
-      tamanho: "G",
       checklist_total: 4,
       checklist_feitos: 1,
       etiquetas: [noCard(OFICIO), noCard(IMPRENSA)],
@@ -196,7 +195,7 @@ describe("Quadro | Tabela", () => {
     await clicar(botao(tela.caixa, "Tabela"));
     const linha = [...tela.caixa.querySelectorAll("tbody tr")].find((tr) => tr.textContent?.includes("Ofício à"));
     const texto = linha?.textContent ?? "";
-    for (const esperado of ["Em andamento", "Alta", "01/01/2020", "vencido", "Ofício", "Imprensa", "1/4", "G · Complexo"]) {
+    for (const esperado of ["Em andamento", "Alta", "01/01/2020", "vencido", "Ofício", "Imprensa", "1/4"]) {
       expect(texto).toContain(esperado);
     }
     await clicar(botao(tela.caixa, "Carregar mais"));

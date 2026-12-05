@@ -11,7 +11,7 @@ import { Shell, type ItemAcao } from "./components/ui/shell";
 import { ThemeToggle } from "./components/ui/theme-toggle";
 import { ProvedorAvisos } from "./components/ui/toast";
 import { comTransicao } from "./lib/transicao";
-import { criarCliente, type Area, type Falha, type FiltrosQuadro } from "./mesa/api";
+import { TODAS_AS_AREAS, criarCliente, type Area, type Falha, type FiltrosQuadro } from "./mesa/api";
 import { Alert } from "./components/ui/alert";
 import { mensagemDeErro } from "./mesa/regras";
 import { MinhaFila } from "./mesa/MinhaFila";
@@ -88,6 +88,8 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   }, []);
 
   const autenticado = estado.tipo === "autenticado";
+  // Chefia e deputado enxergam a visão "Todas as áreas" (o servidor confere o papel de novo e recusa o resto).
+  const podeVerTodas = estado.tipo === "autenticado" && estado.usuario.papeis.some((p) => p === "chefia" || p === "deputado");
 
   // As áreas que a pessoa vê alimentam o menu lateral (trocar de área em um clique) e o Quadro.
   useEffect(() => {
@@ -112,19 +114,28 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const areaAtual = visiveis.find((a) => a.id === areaId);
   const podeGerirEtiquetas = Boolean(areaAtual?.gere_etiquetas || areaAtual?.gere_etiquetas_gabinete);
 
-  const itensAreas = useMemo<ItemAcao[]>(
-    () =>
-      visiveis.map((a) => ({
-        rotulo: a.nome,
-        // Em Minha fila (transversal às áreas) nenhuma área fica marcada, mas a escolhida não se perde.
-        atual: ehMesa && a.id === areaId,
-        aoClicar: () => {
-          setAreaId(a.id);
-          if (!ehMesa) window.location.hash = "#/mesa"; // trocar de área dentro do Flow30 mantém a visão
-        },
-      })),
-    [visiveis, ehMesa, areaId],
-  );
+  const itensAreas = useMemo<ItemAcao[]>(() => {
+    const itens = visiveis.map((a) => ({
+      rotulo: a.nome,
+      // Em Minha fila (transversal às áreas) nenhuma área fica marcada, mas a escolhida não se perde.
+      atual: ehMesa && a.id === areaId,
+      aoClicar: () => {
+        setAreaId(a.id);
+        if (!ehMesa) window.location.hash = "#/mesa"; // trocar de área dentro do Flow30 mantém a visão
+      },
+    }));
+    if (!podeVerTodas) return itens;
+    // "Todas as áreas" fica no topo da lista: só chefia e deputado a veem.
+    const todas: ItemAcao = {
+      rotulo: "Todas as áreas",
+      atual: ehMesa && areaId === TODAS_AS_AREAS,
+      aoClicar: () => {
+        setAreaId(TODAS_AS_AREAS);
+        if (!ehMesa) window.location.hash = "#/mesa";
+      },
+    };
+    return [todas, ...itens];
+  }, [visiveis, ehMesa, areaId, podeVerTodas]);
   const configuracoes = useMemo<ItemAcao[]>(
     () => [
       ...(podeGerirEtiquetas
@@ -191,6 +202,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
           areas={areas}
           areaId={areaId}
           aoMudarArea={setAreaId}
+          podeVerTodas={podeVerTodas}
           gerindo={gerindo}
           aoMudarGerindo={setGerindo}
           usuarioNome={usuario.nome}

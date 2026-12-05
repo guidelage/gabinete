@@ -60,7 +60,7 @@ _ULTIMA_ATIVIDADE = sql.SQL(
 )
 _COLUNAS_LISTA = sql.SQL(
     """t.id, t.titulo, t.area_id, a.codigo AS area_codigo, t.responsavel_id, t.tipo_demanda_id, t.origem,
-       t.iniciativa_id, t.demanda_id, t.rotina_descricao, t.rotina_administrativa, t.status, t.prioridade, t.tamanho,
+       t.iniciativa_id, t.demanda_id, t.rotina_descricao, t.rotina_administrativa, t.status, t.prioridade,
        t.prazo_interno, t.prazo_externo, t.prazo_externo_base_legal, t.prazo_externo_url,
        t.confidencialidade, t.versao, t.criado_por, t.criado_em, t.atualizado_em, t.concluido_em, t.cancelado_motivo,
        r.nome AS responsavel_nome, r.avatar_versao AS responsavel_avatar_versao,
@@ -179,6 +179,30 @@ def _erros_do_banco() -> Iterator[None]:
 
 def _nao_encontrado() -> NoReturn:
     raise HTTPException(status_code=404, detail="não encontrado")
+
+
+TODAS_AS_AREAS = "todas"
+
+
+def escopo_de_area(ctx: Contexto, request: Request, area_id: str | None) -> UUID | None:
+    """Resolve o `area_id` da query: um UUID (uma área) ou `None` (todas as áreas, a visão da chefia e do deputado).
+
+    `None` vem de `area_id` ausente ou de `"todas"`. Só `chefia` e `deputado` pedem a visão de todas as áreas; qualquer
+    outro papel recebe 403 auditado (`auth.acesso_negado`), igual para quem manda `"todas"` e para quem omite o
+    parâmetro. A RLS continua valendo por card (restrito, por exemplo): esta checagem só decide quem PEDE a visão ampla.
+    Um valor que não é UUID nem `"todas"` é 422."""
+    if area_id is None or area_id == TODAS_AS_AREAS:
+        linha = ctx.conn.execute("SELECT app.tem_papel('chefia') OR app.tem_papel('deputado')").fetchone()
+        if linha is None or not linha[0]:
+            registrar_evento_seguranca(
+                request.app.state.settings, request, "auth.acesso_negado", "todas_as_areas", ctx.usuario_id
+            )
+            raise HTTPException(status_code=403, detail="acesso negado")
+        return None
+    try:
+        return UUID(area_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="area_invalida") from None
 
 
 def _json(valor: Any) -> Any:
@@ -428,7 +452,8 @@ def _filtros_do_quadro(
 @router.get("/cards")
 def listar_cards(
     ctx: Ctx,
-    area_id: UUID | None = None,
+    request: Request,
+    area_id: Annotated[str | None, Query(max_length=36)] = None,
     status: Annotated[list[Status] | None, Query()] = None,
     prioridade: Prioridades = None,
     responsavel_id: FiltroResponsavel = None,
@@ -440,12 +465,51 @@ def listar_cards(
     cursor: Cursor = None,
 ) -> dict[str, Any]:
     """Os cards que a RLS deixa a pessoa ver, com filtros opcionais: entre filtros, E; dentro de prioridade, etiqueta
-    e prazo, OU."""
-    filtros, params = _filtros_do_quadro(area_id, prioridade, responsavel_id, busca, etiqueta, prazo, atividade)
+    e prazo, OU.
+
+    Sem `area_id` (ou com `"todas"`): a visão de todas as áreas, só de chefia e deputado (403 para o resto)."""
+    area = escopo_de_area(ctx, request, area_id)
+    filtros, params = _filtros_do_quadro(area, prioridade, responsavel_id, busca, etiqueta, prazo, atividade)
     if status:
         filtros.append(sql.SQL("t.status = ANY (%s)"))
         params.append(list(dict.fromkeys(status)))
     return _listar(ctx, filtros, params, limite, cursor)
+
+
+def _resumo(
+    ctx: Contexto, area: UUID | None, filtros_do_quadro: tuple[list[sql.Composable], list[Any]]
+) -> dict[str, Any]:
+    filtros, params = filtros_do_quadro
+    onde = sql.SQL(" AND ").join(filtros) if filtros else sql.SQL("true")
+    consulta = sql.SQL("SELECT t.status, count(*) FROM mesa.tarefa t WHERE {} GROUP BY t.status").format(onde)
+    contagem = {status: 0 for status in get_args(Status)}
+    for status, total in ctx.conn.execute(consulta, params).fetchall():
+        contagem[status] = int(total)
+    return {
+        "area_id": str(area) if area is not None else TODAS_AS_AREAS,
+        "por_status": contagem,
+        "total": sum(contagem.values()),
+    }
+
+
+@router.get("/resumo")
+def resumo(
+    ctx: Ctx,
+    request: Request,
+    area_id: Annotated[str | None, Query(max_length=36)] = None,
+    prioridade: Prioridades = None,
+    responsavel_id: FiltroResponsavel = None,
+    busca: Busca = None,
+    etiqueta: Etiquetas = None,
+    prazo: Prazos = None,
+    atividade: FaixaDeAtividade = None,
+) -> dict[str, Any]:
+    """O resumo por status de uma área (`area_id`) ou de todas (ausente ou `"todas"`: só chefia e deputado, 403 para o
+    resto). Conta sob a RLS: card que a pessoa não vê não entra. Área inexistente: 404."""
+    area = escopo_de_area(ctx, request, area_id)
+    if area is not None and ctx.conn.execute("SELECT 1 FROM core.area WHERE id = %s", (area,)).fetchone() is None:
+        _nao_encontrado()
+    return _resumo(ctx, area, _filtros_do_quadro(area, prioridade, responsavel_id, busca, etiqueta, prazo, atividade))
 
 
 @router.get("/areas/{area_id}/resumo")
@@ -463,14 +527,9 @@ def resumo_da_area(
     (restrito, de outra área) não entra, então a contagem não revela que ele existe. Área inexistente: 404."""
     if ctx.conn.execute("SELECT 1 FROM core.area WHERE id = %s", (area_id,)).fetchone() is None:
         _nao_encontrado()
-    filtros, params = _filtros_do_quadro(area_id, prioridade, responsavel_id, busca, etiqueta, prazo, atividade)
-    consulta = sql.SQL("SELECT t.status, count(*) FROM mesa.tarefa t WHERE {} GROUP BY t.status").format(
-        sql.SQL(" AND ").join(filtros)
+    return _resumo(
+        ctx, area_id, _filtros_do_quadro(area_id, prioridade, responsavel_id, busca, etiqueta, prazo, atividade)
     )
-    contagem = {status: 0 for status in get_args(Status)}
-    for status, total in ctx.conn.execute(consulta, params).fetchall():
-        contagem[status] = int(total)
-    return {"area_id": str(area_id), "por_status": contagem, "total": sum(contagem.values())}
 
 
 @router.get("/minha-fila")

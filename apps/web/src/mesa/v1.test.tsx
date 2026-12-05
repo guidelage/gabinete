@@ -8,7 +8,7 @@ import { DetalheCard } from "./DetalheCard";
 import { ItemCard } from "./ItemCard";
 import { NovoCard } from "./NovoCard";
 import { Quadro } from "./Quadro";
-import { ROTULO_ESFORCO, TRANSICOES, urlSegura } from "./regras";
+import { TRANSICOES, urlSegura } from "./regras";
 import { AREA_ATEND, EU, area, botao, card, clicar, clienteFalso, digitar, esperar, montar, ok } from "./teste-apoio";
 
 let tela: ReturnType<typeof montar>;
@@ -80,21 +80,19 @@ describe("fluxo livre entre as colunas abertas", () => {
   });
 });
 
-describe("esforço", () => {
-  it("rótulos claros no Novo card e no detalhe", async () => {
-    expect(ROTULO_ESFORCO).toEqual({ P: "P · Rápido", M: "M · Moderado", G: "G · Complexo" });
+describe("esforço removido (PR #42)", () => {
+  it("o Novo card não tem o campo Esforço nem manda tamanho para a API", async () => {
     tela = montar();
     await tela.render(
       <NovoCard cliente={clienteFalso()} area={ATEND} membros={[]} aoFechar={() => undefined} aoCriar={() => undefined} />,
     );
-    expect(document.querySelector("label[for='nc-tamanho']")?.textContent).toBe("Esforço");
-    const opcoes = [...(document.querySelector<HTMLSelectElement>("#nc-tamanho")?.options ?? [])].map((o) => o.text);
-    expect(opcoes).toEqual(["P · Rápido", "M · Moderado", "G · Complexo"]);
+    expect(document.querySelector("#nc-tamanho")).toBeNull();
+    expect(document.body.textContent).not.toContain("Esforço");
   });
 
-  it("não aparece na face do cartão; comentários e links aparecem como contadores sutis", () => {
+  it("o cartão mostra comentários e links aparecem como contadores sutis", () => {
     const html = renderToString(
-      <ItemCard card={card({ tamanho: "G", comentarios_total: 3, links_total: 1 })} aoAbrir={() => undefined} />,
+      <ItemCard card={card({ comentarios_total: 3, links_total: 1 })} aoAbrir={() => undefined} />,
     );
     expect(html).not.toContain("Complexo");
     expect(html).not.toContain("Esforço");

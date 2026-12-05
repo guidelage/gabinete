@@ -124,6 +124,13 @@ def cliente(storage: StorageEspiao, antivirus: AntivirusFalso) -> TestClient:
     return TestClient(app, base_url="https://testserver", raise_server_exceptions=False)
 
 
+def _area_atendimento() -> str:
+    with _su() as su:
+        linha = su.execute("SELECT id FROM core.area WHERE codigo = 'atendimento'").fetchone()
+    assert linha
+    return str(linha[0])
+
+
 _COOKIES: dict[UUID, dict[str, str]] = {}
 
 
@@ -251,7 +258,9 @@ def test_contagem_de_anexos_aparece_na_lista_de_cards(cliente: TestClient) -> No
     h = _h(COORD_ATEND)
     for _ in range(2):
         assert _enviar(cliente, card, amostras.png()).status_code == 201
-    (item,) = cliente.get("/mesa/cards", params={"busca": marcador}, headers=h).json()["itens"]
+    (item,) = cliente.get("/mesa/cards", params={"area_id": _area_atendimento(), "busca": marcador}, headers=h).json()[
+        "itens"
+    ]
     assert item["anexos_total"] == 2
 
 

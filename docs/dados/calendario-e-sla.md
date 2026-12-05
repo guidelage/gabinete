@@ -108,12 +108,26 @@ tela, e abre com `target="_blank" rel="noopener noreferrer"`.
 escrever um GUC `app.*`, mas o `app_api` loga como ele mesmo, e o valor é ignorado
 (`test_relogio_simulado_nao_vale_para_o_app_api`).
 
+## 6. Quem lê o calendário: o Cronograma (PR #39)
+
+A tela **Cronograma** do Flow30 mostra os prazos dos cards num calendário de Mês e Semana, com os feriados e pontos
+facultativos desta tabela ([ADR 0012](../adr/0012-cronograma-e-calendario-da-mesa.md)). Nada aqui muda: a rota
+`GET /mesa/calendario` só **lê**.
+
+- Cada dia traz natureza (feriado, ponto facultativo ou dia útil excepcional), abrangência, descrição e a norma com o link
+  de origem. A tela só cria o link se for `https`.
+- `hoje` é `core.data_local(app.agora())` (o dia de São Paulo, o mesmo do SLA); o navegador não decide.
+- Três datas de card entram: `prazo_externo` (com a base legal), `prazo_interno` e, se a pessoa ligar "Mostrar SLA", o
+  vencimento do relógio que vale. SLA é sobreposição opcional; nunca entra no critério de "sem prazo".
+- Um ano sem carga em `core.calendario_ano` vira o aviso "o calendário oficial ainda não foi carregado para parte deste
+  período". Nenhum dia é presumido. Hoje só 2026 e 2027 têm carga.
+
 ## Fora do escopo (próximos PRs)
 
 - Alertas proativos de 80% e 100% e o worker (Procrastinate).
 - Logs estruturados.
 - Métricas e relatórios de SLA.
-- Telas para editar a política ou o calendário.
+- Telas para editar a política ou o calendário (a tela Cronograma só mostra).
 - Feriados de outros municípios.
 - SLA por hora.
 - Filtro "estourado" no quadro.

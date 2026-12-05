@@ -39,7 +39,7 @@ Regras para todos:
 | `Campo` | `campos.tsx` | props `rotulo`, `dica`, `erro` | Rótulo, controle, dica e erro em ordem. Ids `${id}-dica` e `${id}-erro`; `descritoPor()` monta o `aria-describedby`, e quem usa põe `aria-invalid`. Ao enviar com erro, o foco vai ao primeiro campo inválido |
 | `Alert` | `alert.tsx` | `perigo`, `atencao`, `sucesso`, `neutro`; `acoes` | Erro e atenção são `role="alert"` (anunciados na hora); sucesso e neutro, `role="status"`. Atenção é amarelo com texto azul-marinho. Ações (botões) ficam dentro do aviso |
 | `Combobox` | `combobox.tsx` | props `valor`, `opcoes` (`valor`, `rotulo`, `avatar?`, `avatarId?`, `avatarVersao?`, `palavras?`), `aoMudar`, `emLinha` | Botão `role="combobox"` (`aria-expanded`, `aria-controls`) que abre um painel com busca (`role="searchbox"`) e `role="listbox"`. Seta para baixo ou Enter abre e leva o foco à busca; setas, Home e End movem a opção ativa (`aria-activedescendant`); Enter escolhe; Esc fecha só o painel e devolve o foco ao botão; clique fora fecha. A busca ignora acento e maiúscula. Sem resultado: "Nada encontrado." O avatar vem de `Avatar`, com a foto quando a opção traz `avatarId` e `avatarVersao` |
-| `DatePicker` | `date-picker.tsx` | props `valor` (`AAAA-MM-DD` ou vazio), `aoMudar`, `hoje` (injeção para teste) | Botão que abre um calendário mensal em português (`role="dialog"`, grade com `role="grid"`). Setas movem ±1 dia e ±7; PageUp e PageDown, o mês; Home e End, a semana; Esc fecha só o calendário. Hoje é marcado (`aria-current="date"`), o escolhido tem `aria-selected`. Botões "Limpar" e "Hoje". Sem `<input type=date>`: o valor é sempre `AAAA-MM-DD` |
+| `DatePicker` | `date-picker.tsx` | props `valor` (`AAAA-MM-DD` ou vazio), `aoMudar`, `hoje` (injeção para teste) | Botão que abre um calendário mensal em português (`role="dialog"`, grade com `role="grid"`). A semana começa na **segunda-feira** (as funções de data moram em `lib/datas.ts`, as mesmas do Cronograma). Setas movem ±1 dia e ±7; PageUp e PageDown, o mês; Home e End, a segunda e o domingo da semana; Esc fecha só o calendário. Hoje é marcado (`aria-current="date"`), o escolhido tem `aria-selected`. Botões "Limpar" e "Hoje". Sem `<input type=date>`: o valor é sempre `AAAA-MM-DD` |
 | `ProvedorAvisos`, `useAvisos` | `toast.tsx` | `avisar(texto, tipo?)` com `sucesso`, `erro` ou `neutro` | Avisos no canto inferior direito, até 4, por 4 segundos, num `popover` manual (fica acima dos diálogos modais). Uma região `sr-only` `role="status"` `aria-live="polite"` anuncia o texto. Sem o provedor, `avisar` não faz nada |
 | `Esqueleto`, `Carregando`, `EsqueletoTexto` | `esqueleto.tsx` | — | Bloco que pulsa por classe (`esqueleto`), `aria-hidden`. `Carregando` envolve com `role="status"`, `aria-busy="true"` e "Carregando…" em `sr-only`. Substitui o texto "Carregando…" solto |
 | `ProvedorShell`, `useRegistrarComandos`, `useTrecho` | `comandos.tsx` | `Comando` (`id`, `rotulo`, `grupo`, `palavras?`, `atalho?`, `executar`) | Contexto do shell: cada tela registra seus comandos por chave e o trecho da trilha. A lista passada precisa ser estável (`useMemo`), senão registra de novo a cada desenho. `Ctrl+K` e `Cmd+K` alternam a paleta |
@@ -59,7 +59,7 @@ Regras para todos:
 
 - **Quadro:** uma barra compacta `role="search"` numa faixa só: busca no título (espera de 300 ms), o botão "Filtrar"
   (com o contador de filtros ativos) e "Limpar" quando há filtro; à direita, o total e "Novo card". Dentro do shell, as
-  **áreas, as visões (Quadro | Tabela) e as etiquetas moram no menu lateral**: a barra não repete nenhuma delas (o `Quadro`
+  **áreas, as visões (Quadro | Tabela | Cronograma) e as etiquetas moram no menu lateral**: a barra não repete nenhuma delas (o `Quadro`
   recebe `areas`, `areaId`, `modo` e `gerindo` por props). Só no celular, com o menu fechado, o seletor compacto de área
   aparece na barra. Fora do shell (nos testes), o `Quadro` carrega as áreas e mostra o seletor e o alternador "Quadro |
   Tabela" (dois botões `aria-pressed` num grupo "Visão") como antes. Prioridade, responsável, etiquetas e prazo ficam no painel do "Filtrar", nunca na barra. Abaixo, o `--canvas` com 6 colunas em `--trilho`: filete de 2px e ponto na cor do estágio, contador em pílula
@@ -157,8 +157,28 @@ Regras para todos:
   status, prioridade, responsável, prazo e SLA (a situação em pílula), etiquetas, checklist, **última atividade** e esforço
   (este só em tela larga). `<caption>` em `sr-only`; cabeçalhos com `scope="col"`. A linha inteira abre o detalhe e, para o teclado, o
   título é um botão. Só o contêiner da tabela rola na horizontal, nunca a página.
+- **Cronograma (`Cronograma`, `agenda.ts`; PR #39, ADR 0012):** terceiro modo do `Quadro`, rota `#/cronograma` (item "Cronograma" no
+  menu lateral e comandos na paleta), com a mesma área e os mesmos filtros, por `GET /mesa/calendario`. Barra própria:
+  Anterior, Hoje, Próximo, o título do período (`aria-live`), **Mês | Semana** (`aria-pressed`), "Mostrar SLA" e "Mostrar
+  encerrados". Legenda com ícone e texto. Três tipos de prazo, sempre com **rótulo escrito + ícone + borda** (a cor nunca é
+  o único sinal): Externo (`Landmark`, filete de 4px em `--marca-azul`), Interno (`CalendarClock`, chip plano) e SLA (`Timer`,
+  borda tracejada); atrasado e atenção usam os pares de cor de `CLASSE_SITUACAO_PRAZO` e `CLASSE_SITUACAO_SLA`. O amarelo
+  não marca "hoje": é o texto "Hoje" com borda e peso. Feriado e ponto facultativo são texto na célula (fundo `--cartao`).
+  - **Grade larga (≥ 48 rem):** `role="grid"` de 7 colunas (segunda a domingo). Um botão por dia com tabindex móvel
+    (`data-dia`); setas ±1 e ±7, Home e End, PageUp e PageDown (mês ou semana); clique ou Enter abre o **painel do dia**
+    (região na página, não `<dialog>`; mostra feriado com a fonte e todos os prazos), Esc fecha e devolve o foco ao dia. No
+    mês, até 3 chips por dia e "+N mais"; na semana, todos. Os chips só atendem o mouse (`tabindex=-1`): o teclado entra
+    pelo painel.
+  - **Tela estreita (375 px):** a mesma estrutura vira **agenda por dia** (só os dias com prazo, feriado ou hoje, com o dia da
+    semana escrito); todos os chips ficam visíveis e no Tab, e não há painel do dia.
+  - **Gaveta "Sem prazo (N)":** botão com `aria-expanded`; ao abrir, lista paginada ("Carregar mais") dos abertos sem prazo
+    interno nem externo.
+  - **Avisos:** `Alert` quando a janela vem truncada (500 cards: refinar os filtros ou usar Semana) e quando o calendário
+    oficial não cobre o período.
+  - Clicar num chip abre o detalhe **em memória** (sem trocar de rota). Estado (escala, dia em foco, chaves) só em memória.
+  - Chave de cada chip: `${card.id}-${tipo}`. Tudo por classe: zero `style=`.
 - **Texto padrão:** card sem responsável é sempre "Sem responsável".
-- **Transição Quadro e Tabela:** `comTransicao()` (`lib/transicao.ts`) usa a View Transitions API (`flushSync` dentro de
+- **Transição Quadro, Tabela e Cronograma:** `comTransicao()` (`lib/transicao.ts`) usa a View Transitions API (`flushSync` dentro de
   `document.startViewTransition`) e cai para a troca direta, sem erro, quando a API não existe ou o movimento é
   reduzido.
 - **Avisos:** mover card ("Card movido para X"), concluir, criar, salvar e comentar mostram um aviso curto; o erro

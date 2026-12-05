@@ -121,8 +121,12 @@ desenho está no [ADR 0006](../adr/0006-anexos-do-card-storage-e-politica-de-arq
     próprio na tela da fila**: fica para a rodada de UX (#40).
   - **Vários checklists nomeados por card**, com `<progress>` só por classe e confirmação de remoção em linha.
   - **Moderação da foto pela chefia** ("Fotos da equipe" no Perfil), fechando o que o PR #34 deixou de fora.
-- **PR #39: Cronograma e Calendário.**
-  - Visão **Cronograma** e visão **Calendário** (estilo Planejador) dos prazos e audiências do quadro.
+- **PR #39: Cronograma e Calendário** (feito; ADR 0012).
+  - Visão **Cronograma** (terceiro modo do Quadro, rota `#/cronograma`): prazo externo, prazo interno e, se ligado, o vencimento
+    do SLA, num calendário de **Mês e Semana** (segunda a domingo), com feriados e pontos facultativos do calendário oficial
+    (`0011`), o painel do dia, a gaveta "Sem prazo" e, em 375 px, uma agenda por dia. `GET /mesa/calendario`, sem migration.
+  - Ficaram para o #40: acabamento das barras, densidade, abas unificadas de visão, "novo card nesta data" e arrastar para
+    reagendar.
 - **PR #40: Rodada dedicada de UX/UI** (`Impeccable Critique & Polish`).
   - Disponibilidade e acabamento de cada tela, revisão dos componentes, transições e animações.
   - **Troca da paleta Terracota pela paleta NOVO**: laranja, azul-escuro, branco e amarelo sutil. Refaz a tabela de

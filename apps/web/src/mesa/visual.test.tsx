@@ -160,7 +160,8 @@ describe("colunas e cartões", () => {
     );
     expect(html).toContain("bg-urgente");
     expect(html).toContain("text-perigo"); // prazo vencido
-    expect(html).toMatch(/border-sucesso[^"]*"[^>]*>.*3<!-- -->\/<!-- -->3/); // checklist completo em verde
+    expect(html).toMatch(/text-sucesso[^"]*"[^>]*>.*3<!-- -->\/<!-- -->3/); // checklist completo em verde
+    expect(html).toContain("completo"); // a mini-barra também
     expect(html).toContain("Tem descrição");
     expect(html).toContain('title="Ana Maria Souza"');
     expect(html).toContain(">AS<");

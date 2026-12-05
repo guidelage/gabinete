@@ -26,6 +26,7 @@ import {
   CLASSE_PRIORIDADE,
   ROTULO_ESFORCO,
   ROTULO_ACAO,
+  proximoPasso,
   ROTULO_PRIORIDADE,
   ROTULO_STATUS,
   TRANSICOES,
@@ -125,6 +126,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, in
   const [erroTitulo, setErroTitulo] = useState<string | undefined>(undefined);
   const cardAtual = useRef<Card | null>(null);
   const intencaoFeita = useRef(false);
+  const [outrasAbertas, setOutrasAbertas] = useState(false);
   const retorno = useRef<HTMLDivElement>(null);
 
   // O aviso fica no alto do painel; quem clicou lá embaixo (status, salvar) precisa vê-lo. Rola até ele e, se for
@@ -507,35 +509,67 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, in
                 )}
                 {editavel && (
                   <>
-                    <div className="flex flex-col gap-2">
-                      {TRANSICOES[card.status]
-                        .filter((s) => s !== "concluido" || area?.pode_concluir)
-                        .map((s) =>
-                          s === "cancelado" ? (
+                    {(() => {
+                      const permitidas = TRANSICOES[card.status].filter((s) => s !== "concluido" || area?.pode_concluir);
+                      const proximo = proximoPasso(card.status, Boolean(area?.pode_concluir));
+                      const principal = proximo !== null && permitidas.includes(proximo) ? proximo : null;
+                      const outras = permitidas.filter((s) => s !== principal);
+                      return (
+                        <>
+                          {principal !== null && (
                             <Button
-                              key={s}
-                              variante="perigo"
+                              variante="primaria"
                               tamanho="compacto"
-                              className="justify-start"
-                              aria-expanded={cancelando}
-                              onClick={() => setCancelando((v) => !v)}
+                              className="w-full justify-center"
+                              onClick={() => void mover(principal)}
                               disabled={ocupado}
                             >
-                              {ROTULO_ACAO[s]}
+                              {ROTULO_ACAO[principal]}
                             </Button>
-                          ) : (
-                            <Button
-                              key={s}
-                              tamanho="compacto"
-                              className="justify-start"
-                              onClick={() => void mover(s)}
-                              disabled={ocupado}
+                          )}
+                          {outras.length > 0 && (
+                            // Os mesmos botões de sempre, só recolhidos: teclado e leitor de tela chegam a todos.
+                            <details
+                              open={outrasAbertas || cancelando}
+                              onToggle={(e) => setOutrasAbertas(e.currentTarget.open)}
+                              className="mt-2"
                             >
-                              {ROTULO_ACAO[s]}
-                            </Button>
-                          ),
-                        )}
-                    </div>
+                              <summary className="cursor-pointer rounded-campo px-1 py-1 text-sm font-semibold text-texto-fraco hover:text-texto">
+                                Outras mudanças de status
+                              </summary>
+                              <div className="mt-2 flex flex-col gap-2">
+                                {outras.map((s) =>
+                                  s === "cancelado" ? (
+                                    <Button
+                                      key={s}
+                                      variante="perigo"
+                                      tamanho="compacto"
+                                      className="justify-start"
+                                      aria-expanded={cancelando}
+                                      onClick={() => setCancelando((v) => !v)}
+                                      disabled={ocupado}
+                                    >
+                                      {ROTULO_ACAO[s]}
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      key={s}
+                                      variante="secundaria"
+                                      tamanho="compacto"
+                                      className="justify-start"
+                                      onClick={() => void mover(s)}
+                                      disabled={ocupado}
+                                    >
+                                      {ROTULO_ACAO[s]}
+                                    </Button>
+                                  ),
+                                )}
+                              </div>
+                            </details>
+                          )}
+                        </>
+                      );
+                    })()}
                     {cancelando ? (
                       <div className="mt-3 rounded-campo border border-borda p-3">
                         <Campo id="motivo-cancelamento" rotulo="Motivo do cancelamento">
@@ -672,7 +706,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, in
                     <dt className="text-texto-fraco">Prioridade</dt>
                     <dd className="m-0">
                       <span
-                        className={cn("etiqueta inline-flex rounded-full border px-2 py-0", CLASSE_PRIORIDADE[card.prioridade])}
+                        className={cn("etiqueta inline-flex rounded-campo border px-2 py-0", CLASSE_PRIORIDADE[card.prioridade])}
                       >
                         {ROTULO_PRIORIDADE[card.prioridade]}
                       </span>

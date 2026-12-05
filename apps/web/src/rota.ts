@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 
-// Rotas da tela por hash (#/mesa, #/cronograma, #/fila, #/eu): o BFF só serve "/", e o hash nunca vai ao servidor. Sem biblioteca.
-export const ROTAS = ["mesa", "cronograma", "fila", "eu"] as const;
+import { comTransicao } from "./lib/transicao";
+
+// Rotas da tela por hash (#/mesa é o Quadro, #/tabela, #/cronograma, #/fila, #/eu): o BFF só serve "/", e o hash nunca vai ao servidor. Sem biblioteca.
+export const ROTAS = ["mesa", "tabela", "cronograma", "fila", "eu"] as const;
 export type Rota = (typeof ROTAS)[number];
 export const ROTA_PADRAO: Rota = "mesa";
 
@@ -17,7 +19,8 @@ export function useRota(): Rota {
   useEffect(() => {
     const mudou = () => {
       const nova = rotaDoHash(window.location.hash);
-      if (nova !== null) setRota(nova); // "#conteudo" (pular para o conteúdo) mantém a rota atual
+      // "#conteudo" (pular para o conteúdo) mantém a rota atual. Trocar de visão passa pela View Transition (quando há).
+      if (nova !== null) comTransicao(() => setRota(nova));
     };
     window.addEventListener("hashchange", mudou);
     return () => window.removeEventListener("hashchange", mudou);

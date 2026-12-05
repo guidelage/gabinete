@@ -12,11 +12,11 @@ const MODOS: { valor: Escolha; rotulo: string; Icone: LucideIcon }[] = [
 ];
 
 /** Nome, descrição e as duas cores de amostra (tokens fixos: a amostra não muda com a paleta em uso). */
-export const DADOS_PALETA: Record<Paleta, { nome: string; descricao: string; base: string; acento: string }> = {
-  marinho: { nome: "Costenaro Marinho", descricao: "Identidade oficial: azul-marinho com acento ouro.", base: "bg-marca-azul", acento: "bg-marca-ouro" },
-  floresta: { nome: "Costenaro Floresta", descricao: "Variação verde oficial da marca, com acento ouro.", base: "bg-marca-verde", acento: "bg-marca-ouro" },
-  grafite: { nome: "Grafite", descricao: "Neutro contemporâneo, com acento índigo sóbrio.", base: "bg-marca-grafite", acento: "bg-marca-indigo" },
-  terracota: { nome: "Terracota", descricao: "Tons quentes sóbrios, com superfícies limpas.", base: "bg-marca-terracota", acento: "bg-marca-areia" },
+export const DADOS_PALETA: Record<Paleta, { nome: string; descricao: string; base: string; acento: string; superficie: string }> = {
+  marinho: { nome: "Costenaro Marinho", descricao: "Identidade oficial: azul-marinho com acento ouro.", base: "bg-marca-azul", acento: "bg-marca-ouro", superficie: "bg-marca-sup-marinho" },
+  floresta: { nome: "Costenaro Floresta", descricao: "Variação verde oficial da marca, com acento ouro.", base: "bg-marca-verde", acento: "bg-marca-ouro", superficie: "bg-marca-sup-floresta" },
+  grafite: { nome: "Grafite", descricao: "Neutro contemporâneo, com acento índigo sóbrio.", base: "bg-marca-grafite", acento: "bg-marca-indigo", superficie: "bg-marca-sup-grafite" },
+  novo: { nome: "NOVO", descricao: "Laranja sobre azul-profundo e branco. O laranja destaca e preenche; status segue em verde, âmbar e vermelho.", base: "bg-marca-novo-azul", acento: "bg-marca-novo-laranja", superficie: "bg-marca-sup-novo" },
 };
 
 interface PainelTemasProps {
@@ -84,8 +84,9 @@ export function PainelTemas({ escolha, paleta, aoMudarEscolha, aoMudarPaleta, ao
                   className="sr-only"
                 />
                 <span aria-hidden="true" className="mt-0.5 flex shrink-0 overflow-hidden rounded-campo border border-borda-cartao">
-                  <span className={cn("block h-9 w-7", d.base)} />
-                  <span className={cn("block h-9 w-3", d.acento)} />
+                  <span className={cn("block h-9 w-4", d.base)} />
+                  <span className={cn("block h-9 w-4", d.acento)} />
+                  <span className={cn("block h-9 w-4", d.superficie)} />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block font-display text-sm font-bold">{d.nome}</span>

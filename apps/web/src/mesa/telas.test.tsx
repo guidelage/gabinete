@@ -37,14 +37,14 @@ const OCULTA = area({ id: "a0000000-0000-4000-8000-000000000009", codigo: "comun
 
 function colunas(): { titulo: string; contagem: string; cards: string[] }[] {
   return [...tela.caixa.querySelectorAll("section[aria-labelledby^='col-']")].map((s) => ({
-    titulo: s.querySelector("h2 span.flex-1")?.textContent ?? "",
+    titulo: s.querySelector("h2 [data-titulo-coluna]")?.textContent ?? "",
     // O número visível (sem o texto só para leitor de tela).
     contagem: [...(s.querySelector("h2 .etiqueta")?.childNodes ?? [])]
       .filter((no) => no.nodeType === Node.TEXT_NODE)
       .map((no) => no.textContent)
       .join(""),
-    // O título do cartão (a primeira linha são as pílulas de prioridade e status).
-    cards: [...s.querySelectorAll("li button")].map((b) => b.querySelector(".font-semibold")?.textContent ?? ""),
+    // O título do cartão (sem o texto que só o leitor de tela ouve).
+    cards: [...s.querySelectorAll("li button[data-card-id]")].map((b) => b.querySelector("[data-titulo-card]")?.textContent ?? ""),
   }));
 }
 
@@ -404,5 +404,47 @@ describe("Dialog", () => {
     tela.desmontar();
     expect(document.activeElement).toBe(abridor);
     abridor.remove();
+  });
+});
+
+describe("Detalhe: botão primário do próximo passo (#40, DT-01)", () => {
+  const principal = () => document.querySelector("section[aria-labelledby='t-status'] > button.w-full");
+
+  it("a fazer: 'Iniciar' em destaque; as outras mudanças, inclusive Cancelar card, ficam em 'Outras mudanças de status'", async () => {
+    const c = card({ status: "a_fazer" });
+    const cliente = clienteFalso({ card: async () => ok(c), mover: async () => ok({ ...c, status: "em_andamento" as const }) });
+    tela = montar();
+    await tela.render(detalhe(cliente));
+    expect(principal()?.textContent).toBe("Iniciar (em andamento)");
+    const resumo = document.querySelector("details summary");
+    expect(resumo?.textContent).toBe("Outras mudanças de status");
+    const dentro = [...(resumo?.parentElement?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
+    expect(dentro).toEqual(["Voltar ao backlog", "Cancelar card"]);
+    expect(resumo?.parentElement?.hasAttribute("open")).toBe(false);
+    // Os mesmos botões reais: clicar no principal move.
+    await clicar(principal());
+    expect(cliente.mover).toHaveBeenCalledWith(c.id, { para: "em_andamento", versao: 1 });
+  });
+
+  it("em andamento: 'Concluir' em destaque para quem conclui; sem permissão, 'Enviar para revisão'", async () => {
+    const c = card({ status: "em_andamento" });
+    const cliente = clienteFalso({ card: async () => ok(c) });
+    tela = montar();
+    await tela.render(detalhe(cliente));
+    expect(principal()?.textContent).toBe("Concluir");
+    tela.desmontar();
+    tela = montar();
+    await tela.render(detalhe(cliente, [{ ...ATEND, pode_concluir: false, coordena: false }], ESTAGIARIA));
+    expect(principal()?.textContent).toBe("Enviar para revisão");
+  });
+
+  it("Cancelar card abre o bloco 'Outras mudanças' e mostra o motivo, sem esconder o formulário", async () => {
+    const c = card({ status: "a_fazer" });
+    const cliente = clienteFalso({ card: async () => ok(c) });
+    tela = montar();
+    await tela.render(detalhe(cliente));
+    await clicar(botao(document.body, "Cancelar card"));
+    expect(document.querySelector("details")?.hasAttribute("open")).toBe(true);
+    expect(document.getElementById("motivo-cancelamento")).not.toBeNull();
   });
 });

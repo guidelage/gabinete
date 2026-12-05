@@ -1,11 +1,12 @@
-import { CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Landmark, Lock, Timer, X } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Landmark, Lock, SlidersHorizontal, Timer, X } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Avatar } from "../components/ui/avatar";
 import { Button } from "../components/ui/button";
 import { useRegistrarComandos, type Comando } from "../components/ui/comandos";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
+import { Interruptor } from "../components/ui/interruptor";
 import { cn } from "../lib/cn";
 import {
   DIAS_ABREVIADOS,
@@ -40,6 +41,7 @@ import {
 import {
   CLASSE_SITUACAO_PRAZO,
   CLASSE_SITUACAO_SLA,
+  PONTO_DO_STATUS,
   ROTULO_PRIORIDADE,
   ROTULO_SITUACAO_PRAZO,
   ROTULO_SITUACAO_SLA,
@@ -50,6 +52,8 @@ import {
 
 const POR_PAGINA_SEM_PRAZO = 50;
 const LARGURA_DA_GRADE = "(min-width: 48rem)";
+/** A partir de 1280px (o `xl` do Tailwind) o painel "Sem prazo" fica na lateral, aberto. Em px: é só a abertura padrão. */
+const LARGURA_DO_PAINEL = "(min-width: 1280px)";
 
 const ICONE_TIPO = { externo: Landmark, interno: CalendarClock, sla: Timer } as const;
 // Além do ícone e do rótulo escrito (a cor nunca é o único sinal): externo tem filete grosso à esquerda, interno é
@@ -60,20 +64,26 @@ const CLASSE_BASE_TIPO: Record<TipoPrazo, string> = {
   sla: "border-dashed border-borda-campo bg-transparent text-texto-fraco",
 };
 
-/** Tela larga (grade de 7 colunas) ou estreita (agenda por dia). Sem `matchMedia` (testes), vale larga. */
-function useGradeLarga(): boolean {
-  const assinar = useCallback((aviso: () => void) => {
-    if (typeof window.matchMedia !== "function") return () => undefined;
-    const consulta = window.matchMedia(LARGURA_DA_GRADE);
-    consulta.addEventListener("change", aviso);
-    return () => consulta.removeEventListener("change", aviso);
-  }, []);
+/** A consulta de mídia vale agora? Sem `matchMedia` (testes), vale `padrao`. */
+function useConsulta(consulta: string, padrao: boolean): boolean {
+  const assinar = useCallback(
+    (aviso: () => void) => {
+      if (typeof window.matchMedia !== "function") return () => undefined;
+      const lista = window.matchMedia(consulta);
+      lista.addEventListener("change", aviso);
+      return () => lista.removeEventListener("change", aviso);
+    },
+    [consulta],
+  );
   return useSyncExternalStore(
     assinar,
-    () => (typeof window.matchMedia === "function" ? window.matchMedia(LARGURA_DA_GRADE).matches : true),
-    () => true,
+    () => (typeof window.matchMedia === "function" ? window.matchMedia(consulta).matches : padrao),
+    () => padrao,
   );
 }
+
+/** Tela larga (grade de 7 colunas) ou estreita (agenda por dia). Sem `matchMedia` (testes), vale larga. */
+const useGradeLarga = () => useConsulta(LARGURA_DA_GRADE, true);
 
 /** O que o leitor de tela fala do chip: tipo, título, data, situação, prioridade e se é restrito. */
 export function descricaoDoChip(chip: Chip): string {
@@ -133,15 +143,14 @@ function ChipDePrazo({
       title={`${DESCRICAO_TIPO_PRAZO[chip.tipo]}: ${card.titulo}`}
       onClick={() => aoAbrir(card.id)}
       className={cn(
-        "flex w-full min-w-0 cursor-pointer items-center gap-1 rounded-campo border px-1.5 py-0.5 text-left text-xs transicao hover:border-texto",
+        "flex min-h-6 w-full min-w-0 cursor-pointer items-start gap-1 rounded-campo border px-1.5 py-0.5 text-left text-xs transicao hover:border-texto max-md:min-h-10 max-md:items-center",
         classeDoChip(chip),
       )}
     >
-      <Icone aria-hidden="true" focusable="false" size={12} className="shrink-0" />
-      <span aria-hidden="true" className="shrink-0 font-semibold">
-        {ROTULO_TIPO_PRAZO[chip.tipo]}
-      </span>
-      <span aria-hidden="true" className={cn("min-w-0 flex-1", completo ? "break-words" : "truncate")}>
+      {/* O tipo é o ícone e o filete (externo grosso, interno plano, SLA tracejado); o rótulo escrito é para o leitor de tela. */}
+      <Icone aria-hidden="true" focusable="false" size={12} className="mt-0.5 shrink-0" />
+      <span className="sr-only">{ROTULO_TIPO_PRAZO[chip.tipo]}: </span>
+      <span aria-hidden="true" className={cn("min-w-0 flex-1 leading-snug", completo ? "break-words" : "line-clamp-2 break-words")}>
         {card.titulo}
       </span>
       {card.confidencialidade === "restrito" && (
@@ -179,6 +188,8 @@ interface CronogramaProps {
   aoAbrir: (id: string) => void;
   /** Muda quando algo foi salvo (detalhe, novo card): o cronograma pede a janela de novo. */
   recarga: number;
+  /** Controles do Quadro que entram na barra desta visão (Filtrar, Limpar, Novo card). */
+  barra?: ReactNode;
   /** Troca o "hoje" local até o servidor responder (testes). */
   hoje?: () => Dia;
 }
@@ -190,7 +201,7 @@ interface CronogramaProps {
  * ARIA com tabindex móvel (setas, PageUp e PageDown, Home e End; Enter abre o painel do dia; Esc fecha); em tela
  * estreita vira uma agenda por dia, na mesma estrutura. Tudo por classe: zero `style=`.
  */
-export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, hoje = hojeLocal }: CronogramaProps) {
+export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, hoje = hojeLocal }: CronogramaProps) {
   const base = useId();
   const larga = useGradeLarga();
   const [escala, setEscala] = useState<Escala>("mes");
@@ -201,6 +212,8 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, hoje = 
   const [falha, setFalha] = useState<Falha | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [diaAberto, setDiaAberto] = useState<Dia | null>(null);
+  const [opcoesAbertas, setOpcoesAbertas] = useState(false);
+  const painelLateral = useConsulta(LARGURA_DO_PAINEL, false);
   const grade = useRef<HTMLDivElement>(null);
   const painel = useRef<HTMLElement>(null);
   const devolverFoco = useRef(false);
@@ -347,24 +360,25 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, hoje = 
         Cronograma de prazos: {titulo}
       </h2>
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      {/* Barra única da visão. Em 375px só aparecem ‹ Hoje › e o título; o resto abre em "Opções" (a mesma árvore, sem cópia). */}
+      <div className="relative flex flex-wrap items-center gap-x-3 gap-y-2">
         <div role="group" aria-label="Período" className="inline-flex items-center gap-1">
           <Button
             variante="secundaria"
             tamanho="compacto"
-            className="h-9 w-9 px-0"
+            className="h-9 w-9 px-0 max-lg:h-10 max-lg:w-10"
             aria-label={escala === "mes" ? "Mês anterior" : "Semana anterior"}
             onClick={() => irPara(deslocar(foco, escala, -1))}
           >
             <ChevronLeft aria-hidden="true" focusable="false" size={16} />
           </Button>
-          <Button variante="secundaria" tamanho="compacto" className="h-9" onClick={irParaHoje}>
+          <Button variante="secundaria" tamanho="compacto" className="h-9 max-lg:h-10" onClick={irParaHoje}>
             Hoje
           </Button>
           <Button
             variante="secundaria"
             tamanho="compacto"
-            className="h-9 w-9 px-0"
+            className="h-9 w-9 px-0 max-lg:h-10 max-lg:w-10"
             aria-label={escala === "mes" ? "Próximo mês" : "Próxima semana"}
             onClick={() => irPara(deslocar(foco, escala, 1))}
           >
@@ -374,69 +388,84 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, hoje = 
         <p aria-live="polite" className="m-0 min-w-0 font-display text-lg font-bold first-letter:uppercase">
           {titulo}
         </p>
-        <div
-          role="group"
-          aria-label="Escala"
-          className="inline-flex h-9 items-center rounded-campo border border-borda-campo bg-superficie p-0.5"
+        <button
+          type="button"
+          aria-expanded={opcoesAbertas}
+          aria-controls={`${base}-opcoes`}
+          onClick={() => setOpcoesAbertas((v) => !v)}
+          className="ml-auto inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-campo border border-borda-campo bg-superficie px-3 text-sm font-medium text-texto transicao md:hidden"
         >
-          {(
-            [
-              ["mes", "Mês"],
-              ["semana", "Semana"],
-            ] as const
-          ).map(([valor, rotulo]) => (
-            <button
-              key={valor}
-              type="button"
-              aria-pressed={escala === valor}
-              onClick={() => mudarEscala(valor)}
-              className={cn(
-                "inline-flex h-7 cursor-pointer items-center rounded-campo border px-2.5 text-sm font-medium transicao",
-                escala === valor
-                  ? "border-primaria bg-primaria text-sobre-primaria"
-                  : "border-transparent bg-transparent text-texto-fraco hover:text-texto",
-              )}
-            >
-              {rotulo}
-            </button>
-          ))}
+          <SlidersHorizontal aria-hidden="true" focusable="false" size={16} />
+          Opções
+        </button>
+        <div
+          id={`${base}-opcoes`}
+          className={cn(
+            "z-20 basis-full flex-col items-start gap-3 rounded-painel border border-borda-campo bg-superficie p-3 shadow-cartao-alta md:contents",
+            opcoesAbertas ? "flex" : "hidden",
+          )}
+        >
+          <div
+            role="group"
+            aria-label="Escala"
+            className="inline-flex h-9 items-center rounded-campo border border-borda-campo bg-superficie p-0.5"
+          >
+            {(
+              [
+                ["mes", "Mês"],
+                ["semana", "Semana"],
+              ] as const
+            ).map(([valor, rotulo]) => (
+              <button
+                key={valor}
+                type="button"
+                aria-pressed={escala === valor}
+                onClick={() => mudarEscala(valor)}
+                className={cn(
+                  "inline-flex h-7 cursor-pointer items-center rounded-campo border px-2.5 text-sm font-medium transicao",
+                  escala === valor
+                    ? "border-primaria bg-primaria text-sobre-primaria"
+                    : "border-transparent bg-transparent text-texto-fraco hover:text-texto",
+                )}
+              >
+                {rotulo}
+              </button>
+            ))}
+          </div>
+          <Interruptor checked={mostrarSla} onChange={(e) => setMostrarSla(e.target.checked)}>
+            Mostrar SLA
+          </Interruptor>
+          <Interruptor checked={mostrarEncerrados} onChange={(e) => setMostrarEncerrados(e.target.checked)}>
+            Mostrar encerrados
+          </Interruptor>
+          {barra !== undefined && <div className="flex flex-wrap items-center gap-2 md:ml-auto">{barra}</div>}
         </div>
-        <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={mostrarSla}
-            onChange={(e) => setMostrarSla(e.target.checked)}
-            className="caixa-marca cursor-pointer"
-          />
-          Mostrar SLA
-        </label>
-        <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={mostrarEncerrados}
-            onChange={(e) => setMostrarEncerrados(e.target.checked)}
-            className="caixa-marca cursor-pointer"
-          />
-          Mostrar encerrados
-        </label>
-        <p className="etiqueta m-0 ml-auto text-texto-fraco tabular-nums" aria-live="polite">
+        <p className="sr-only" aria-live="polite">
           {carregando && dados === null ? "Carregando…" : `${total} ${total === 1 ? "prazo" : "prazos"} na janela`}
         </p>
       </div>
 
-      <ul aria-label="Legenda" className="m-0 flex list-none flex-wrap items-center gap-x-4 gap-y-1 p-0 text-xs text-texto-fraco">
-        {(["externo", "interno", "sla"] as const)
-          .filter((t) => t !== "sla" || mostrarSla)
-          .map((t) => {
-            const Icone = ICONE_TIPO[t];
-            return (
-              <li key={t} className="inline-flex items-center gap-1">
-                <Icone aria-hidden="true" focusable="false" size={12} />
-                {DESCRICAO_TIPO_PRAZO[t]}
-              </li>
-            );
-          })}
-      </ul>
+      <details className="text-xs text-texto-fraco">
+        <summary className="inline-flex cursor-pointer items-center gap-1 rounded-campo px-1 py-0.5 font-semibold hover:text-texto">
+          Legenda
+        </summary>
+        <ul aria-label="Legenda" className="m-0 mt-1 flex list-none flex-wrap items-center gap-x-4 gap-y-1 p-0">
+          {(["externo", "interno", "sla"] as const)
+            .filter((t) => t !== "sla" || mostrarSla)
+            .map((t) => {
+              const Icone = ICONE_TIPO[t];
+              return (
+                <li key={t} className="inline-flex items-center gap-1">
+                  <Icone aria-hidden="true" focusable="false" size={12} />
+                  {DESCRICAO_TIPO_PRAZO[t]}
+                  <span className="text-texto-fraco">
+                    {t === "externo" ? " (filete azul à esquerda)" : t === "sla" ? " (borda tracejada)" : ""}
+                  </span>
+                </li>
+              );
+            })}
+        </ul>
+      </details>
 
       {falha && <Alert variante="perigo">{mensagemDeErro(falha)}</Alert>}
       {dados?.truncado && (
@@ -451,6 +480,8 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, hoje = 
         </Alert>
       )}
 
+      <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-start">
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
       {dados === null && !falha ? (
         <Carregando>
           <Esqueleto className="h-96 w-full" />
@@ -508,8 +539,7 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, hoje = 
                       "flex min-w-0 flex-col gap-1 border-b border-borda p-1.5",
                       larga && "border-r border-borda last:border-r-0",
                       larga && (escala === "semana" ? "min-h-72" : "min-h-28"),
-                      foraDoMes && "bg-trilho",
-                      doDia.length > 0 && !foraDoMes && "bg-cartao",
+                      foraDoMes ? "bg-canvas" : indice >= 5 ? "bg-trilho" : doDia.length > 0 && "bg-cartao",
                     )}
                   >
                     <button
@@ -523,25 +553,26 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, hoje = 
                       onClick={() => (larga ? abrirDia(dia) : irPara(dia))}
                       className={cn(
                         "inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-campo border px-1.5 py-0.5 text-sm tabular-nums transicao hover:border-borda-campo",
-                        ehHoje ? "border-borda-campo font-bold" : "border-transparent",
+                        "border-transparent",
+                        ehHoje && "font-bold",
                         foraDoMes && "text-texto-fraco",
                       )}
                     >
                       {!larga && <span className="font-medium">{DIAS_ABREVIADOS[indice]}</span>}
-                      <span aria-hidden="true">{dia.d}</span>
+                      <span
+                        aria-hidden="true"
+                        className={cn(ehHoje && "rounded-campo bg-acento px-1.5 text-sobre-acento")}
+                      >
+                        {dia.d}
+                      </span>
                       {(dia.d === 1 || !larga) && (
                         <span aria-hidden="true" className="etiqueta text-texto-fraco">
                           {(MESES[dia.m] ?? "").slice(0, 3)}
                         </span>
                       )}
-                      {ehHoje && (
-                        <span aria-hidden="true" className="etiqueta rounded-full border border-borda-campo px-1.5">
-                          Hoje
-                        </span>
-                      )}
                     </button>
                     {doDia.map((f) => (
-                      <p key={f.data + f.descricao} className="m-0 text-xs text-texto-fraco">
+                      <p key={f.data + f.descricao} title={rotuloDoFeriado(f)} className="etiqueta m-0 truncate text-texto-fraco">
                         {rotuloDoFeriado(f)}
                       </p>
                     ))}
@@ -623,6 +654,8 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, hoje = 
         </section>
       )}
 
+      </div>
+
       <GavetaSemPrazo
         cliente={cliente}
         areaId={areaId}
@@ -631,7 +664,9 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, hoje = 
         aoAbrir={aoAbrir}
         recarga={recarga}
         larga={larga}
+        lateral={painelLateral}
       />
+      </div>
     </section>
   );
 }
@@ -648,6 +683,7 @@ function GavetaSemPrazo({
   aoAbrir,
   recarga,
   larga,
+  lateral,
 }: {
   cliente: ClienteMesa;
   areaId: string;
@@ -656,9 +692,13 @@ function GavetaSemPrazo({
   aoAbrir: (id: string) => void;
   recarga: number;
   larga: boolean;
+  /** A partir de 1280px: painel de 17rem ao lado da grade, aberto por padrão (a pessoa ainda pode recolher). */
+  lateral: boolean;
 }) {
   const id = useId();
-  const [aberta, setAberta] = useState(false);
+  const [escolha, setEscolha] = useState<boolean | null>(null);
+  const aberta = escolha ?? lateral;
+  const setAberta = (f: (v: boolean) => boolean) => setEscolha(f(aberta));
   const [itens, setItens] = useState<CardLista[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
@@ -703,7 +743,10 @@ function GavetaSemPrazo({
   }
 
   return (
-    <section aria-labelledby={`${id}-titulo`} className="rounded-painel border border-borda-cartao bg-superficie">
+    <section
+      aria-labelledby={`${id}-titulo`}
+      className="min-w-0 rounded-painel border border-borda-cartao bg-superficie xl:w-[17rem] xl:shrink-0"
+    >
       <h3 id={`${id}-titulo`} className="m-0">
         <button
           type="button"
@@ -737,7 +780,7 @@ function GavetaSemPrazo({
           {!carregando && itens.length === 0 && !falha && (
             <p className="m-0 py-2 text-sm text-texto-fraco">Nenhum card sem prazo.</p>
           )}
-          <ul className={cn("m-0 grid list-none gap-1.5 p-0", larga && "sm:grid-cols-2 lg:grid-cols-3")}>
+          <ul className={cn("m-0 grid list-none gap-1.5 p-0", larga && !lateral && "sm:grid-cols-2 lg:grid-cols-3")}>
             {itens.map((c) => (
               <li key={c.id} className="min-w-0">
                 <button
@@ -746,15 +789,25 @@ function GavetaSemPrazo({
                   aria-label={`${c.titulo}, ${ROTULO_STATUS[c.status]}, prioridade ${ROTULO_PRIORIDADE[c.prioridade].toLowerCase()}${c.confidencialidade === "restrito" ? ", restrito" : ""}`}
                   className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-campo border border-borda-cartao bg-cartao px-2 py-1.5 text-left text-sm transicao hover:border-texto"
                 >
-                  <span aria-hidden="true" className="min-w-0 flex-1 truncate">
+                  <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", PONTO_DO_STATUS[c.status])} />
+                  <span aria-hidden="true" className="line-clamp-2 min-w-0 flex-1 leading-snug break-words">
                     {c.titulo}
                   </span>
                   {c.confidencialidade === "restrito" && (
                     <Lock aria-hidden="true" focusable="false" size={12} className="shrink-0 text-texto-fraco" />
                   )}
-                  <span aria-hidden="true" className="etiqueta shrink-0 text-texto-fraco">
+                  <span aria-hidden="true" className="etiqueta shrink-0 text-texto-fraco max-xl:inline xl:hidden">
                     {ROTULO_STATUS[c.status]}
                   </span>
+                  {c.responsavel_nome && (
+                    <Avatar
+                      nome={c.responsavel_nome}
+                      tamanho="pequeno"
+                      decorativo
+                      usuarioId={c.responsavel_id ?? undefined}
+                      versao={c.responsavel_avatar_versao}
+                    />
+                  )}
                 </button>
               </li>
             ))}

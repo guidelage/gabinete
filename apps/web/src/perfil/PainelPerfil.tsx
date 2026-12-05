@@ -2,6 +2,7 @@ import { ExternalLink, ImagePlus, Trash } from "lucide-react";
 import { useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
 import type { Usuario } from "../api";
+import { Abas, PainelDeAba } from "../components/ui/abas";
 import { Alert } from "../components/ui/alert";
 import { Avatar } from "../components/ui/avatar";
 import { Button, ButtonLink } from "../components/ui/button";
@@ -55,6 +56,10 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
   const [salvando, setSalvando] = useState(false);
   const [erroFoto, setErroFoto] = useState<string | null>(null);
   const [fotoOcupada, setFotoOcupada] = useState<"enviando" | "removendo" | null>(null);
+  const [aba, setAba] = useState<"conta" | "notificacoes" | "equipe">("conta");
+  // O formulário de Notificações mora na aba; o botão "Salvar" vai para o rodapé do diálogo e o aponta pelo `form`.
+  const [estadoNotif, setEstadoNotif] = useState({ mudou: false, salvando: false });
+  const idFormNotif = `${base}-form-notificacoes`;
 
   const urlConta = urlSegura(usuario.url_conta);
   const atual = usuario.nome_exibicao ?? "";
@@ -121,8 +126,45 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
   const idNome = `${base}-nome`;
   const erroVisivel = erroNome ?? (formatoInvalido ? mensagemDoPerfil({ status: 422, codigo: "nome_invalido" }) : undefined);
 
+  const ehChefia = usuario.papeis.includes("chefia");
+  const abas = [
+    { id: "conta", rotulo: "Conta", naoSalvo: mudou && !salvando },
+    { id: "notificacoes", rotulo: "Notificações", naoSalvo: estadoNotif.mudou },
+    ...(ehChefia ? [{ id: "equipe", rotulo: "Equipe" }] : []),
+  ];
+  const idAbas = `${base}-perfil`;
+
   return (
-    <Dialog aberto aoFechar={aoFechar} variante="gaveta" sobretitulo="Conta" titulo="Perfil" className="w-[min(28rem,100vw)]">
+    <Dialog
+      aberto
+      aoFechar={aoFechar}
+      variante="gaveta"
+      sobretitulo="Conta"
+      titulo="Perfil"
+      className="w-[min(28rem,100vw)]"
+      rodape={
+        aba === "notificacoes" ? (
+          <Button
+            type="submit"
+            form={idFormNotif}
+            variante="primaria"
+            tamanho="compacto"
+            disabled={estadoNotif.salvando || !estadoNotif.mudou}
+          >
+            {estadoNotif.salvando ? "Salvando…" : "Salvar notificações"}
+          </Button>
+        ) : undefined
+      }
+    >
+      <Abas
+        rotulo="Seções do perfil"
+        base={idAbas}
+        abas={abas}
+        atual={aba}
+        aoMudar={(id) => setAba(id as typeof aba)}
+        className="-mt-1 mb-4"
+      />
+      <PainelDeAba base={idAbas} id="conta" atual={aba}>
       <section aria-labelledby={`${base}-foto`}>
         <h3 id={`${base}-foto`} className="etiqueta m-0 mb-3 text-texto-fraco">
           Foto
@@ -202,27 +244,6 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
         </form>
       </section>
 
-      <Separator />
-
-      <section aria-labelledby={`${base}-avisos`}>
-        <h3 id={`${base}-avisos`} className="etiqueta m-0 mb-3 text-texto-fraco">
-          Notificações
-        </h3>
-        <PreferenciasNotificacao cliente={cliente} />
-      </section>
-
-      {usuario.papeis.includes("chefia") && (
-        <>
-          <Separator />
-          <section aria-labelledby={`${base}-fotos`}>
-            <h3 id={`${base}-fotos`} className="etiqueta m-0 mb-3 text-texto-fraco">
-              Fotos da equipe
-            </h3>
-            <FotosDaEquipe cliente={cliente} usuarioId={usuario.id} />
-          </section>
-        </>
-      )}
-
       {urlConta !== null && (
         <>
           <Separator />
@@ -241,6 +262,27 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
             </ButtonLink>
           </section>
         </>
+      )}
+      </PainelDeAba>
+
+      <PainelDeAba base={idAbas} id="notificacoes" atual={aba}>
+        <section aria-labelledby={`${base}-avisos`}>
+          <h3 id={`${base}-avisos`} className="etiqueta m-0 mb-3 text-texto-fraco">
+            Notificações
+          </h3>
+          <PreferenciasNotificacao cliente={cliente} idForm={idFormNotif} aoEstado={setEstadoNotif} />
+        </section>
+      </PainelDeAba>
+
+      {ehChefia && (
+        <PainelDeAba base={idAbas} id="equipe" atual={aba}>
+          <section aria-labelledby={`${base}-fotos`}>
+            <h3 id={`${base}-fotos`} className="etiqueta m-0 mb-3 text-texto-fraco">
+              Fotos da equipe
+            </h3>
+            <FotosDaEquipe cliente={cliente} usuarioId={usuario.id} />
+          </section>
+        </PainelDeAba>
       )}
     </Dialog>
   );

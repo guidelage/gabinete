@@ -8,15 +8,6 @@ import { AppSwitcher } from "./app-switcher";
 import { MarcaBase30 } from "./marca-base30";
 import { ThemeToggle } from "./theme-toggle";
 
-export interface ItemNavegacao {
-  rotulo: string;
-  href: string;
-  atual: boolean;
-  icone: LucideIcon;
-  /** Roda antes da navegação por hash (ex.: escolher Quadro ou Tabela). */
-  aoClicar?: () => void;
-}
-
 /** Item do menu que faz algo em vez de navegar (trocar de área, abrir Etiquetas ou Temas): um botão. */
 export interface ItemAcao {
   rotulo: string;
@@ -50,8 +41,8 @@ export function NomeModulo({ base, tom = "menu", ativo = false, className }: Nom
 interface ShellProps {
   temaEfetivo: TemaEfetivo;
   aoAlternarTema: () => void;
-  /** Visões do Flow30 (Quadro, Tabela, Minha fila). Sem sessão, o menu nem aparece. */
-  itensFlow?: ItemNavegacao[];
+  /** Com sessão: mostra o menu lateral (áreas e configurações). As visões (Quadro, Tabela, Cronograma, Minha fila) moram nas abas do cabeçalho de cada tela. */
+  comMenu?: boolean;
   /** Áreas (quadros) que a pessoa vê: trocar de área é um clique. */
   areas?: ItemAcao[];
   /** Configurações do quadro: Etiquetas (quem pode) e Temas. */
@@ -60,13 +51,16 @@ interface ShellProps {
   trilha?: string[];
   /** Ações à direita da barra, depois do tema (o menu da conta). */
   acoes?: ReactNode;
-  /** "larga" para o quadro da Mesa (até 1600px); o resto fica na largura de leitura. */
+  /** "larga" para o Flow30 (até 1600px, página do tamanho da janela e só o miolo rola); o resto fica na largura de leitura. */
   largura?: "padrao" | "larga";
   children: ReactNode;
 }
 
 const ITEM_BASE =
   "flex h-10 w-full cursor-pointer items-center gap-3 border-0 border-l-4 bg-transparent px-4 text-left text-sm font-semibold no-underline transicao outline-offset-[-2px] focus-visible:outline-acento";
+
+/** Dica do item com o menu recolhido (CSS puro: o texto vem de data-rotulo, sem title nem JavaScript). */
+const DICA = "dica-menu";
 
 const ATIVO = "border-acento bg-menu-ativo text-sobre-menu";
 const INATIVO = "border-transparent text-sobre-menu-fraco hover:bg-menu-ativo/60 hover:text-sobre-menu";
@@ -83,12 +77,12 @@ function ItemBotao({ item, recolhido, aoNavegar }: { item: ItemAcao; recolhido: 
       <button
         type="button"
         aria-current={item.atual ? "true" : undefined}
-        title={recolhido ? item.rotulo : undefined}
+        data-rotulo={recolhido ? item.rotulo : undefined}
         onClick={() => {
           item.aoClicar();
           aoNavegar?.();
         }}
-        className={cn(ITEM_BASE, item.atual ? ATIVO : INATIVO)}
+        className={cn(ITEM_BASE, DICA, item.atual ? ATIVO : INATIVO)}
       >
         {Icone ? (
           <Icone aria-hidden="true" focusable="false" size={18} className="shrink-0" />
@@ -102,41 +96,6 @@ function ItemBotao({ item, recolhido, aoNavegar }: { item: ItemAcao; recolhido: 
         )}
         <span className={recolhido ? "sr-only" : "truncate"}>{item.rotulo}</span>
       </button>
-    </li>
-  );
-}
-
-function ItemMenu({
-  item,
-  recolhido,
-  aninhado = false,
-  aoNavegar,
-}: {
-  item: ItemNavegacao;
-  recolhido: boolean;
-  aninhado?: boolean;
-  aoNavegar?: () => void;
-}) {
-  const Icone = item.icone;
-  return (
-    <li>
-      <a
-        href={item.href}
-        aria-current={item.atual ? "page" : undefined}
-        title={recolhido ? item.rotulo : undefined}
-        onClick={() => {
-          item.aoClicar?.();
-          aoNavegar?.();
-        }}
-        className={cn(
-          ITEM_BASE,
-          item.atual ? ATIVO : INATIVO,
-          aninhado && !recolhido && "pl-6",
-        )}
-      >
-        <Icone aria-hidden="true" focusable="false" size={18} className="shrink-0" />
-        <span className={recolhido ? "sr-only" : "truncate"}>{item.rotulo}</span>
-      </a>
     </li>
   );
 }
@@ -155,13 +114,11 @@ function Secao({ id, titulo, recolhido, children }: { id: string; titulo: string
 }
 
 function ConteudoMenu({
-  itensFlow,
   areas,
   configuracoes,
   recolhido,
   aoNavegar,
 }: {
-  itensFlow: ItemNavegacao[];
   areas: ItemAcao[];
   configuracoes: ItemAcao[];
   recolhido: boolean;
@@ -171,11 +128,6 @@ function ConteudoMenu({
   const nav = aoNavegar ? { aoNavegar } : {};
   return (
     <>
-      <Secao id={`${base}-visoes`} titulo="Visões" recolhido={recolhido}>
-        {itensFlow.map((i) => (
-          <ItemMenu key={i.href + i.rotulo} item={i} recolhido={recolhido} {...nav} />
-        ))}
-      </Secao>
       {areas.length > 0 && (
         <Secao id={`${base}-areas`} titulo="Áreas" recolhido={recolhido}>
           {areas.map((a) => (
@@ -208,7 +160,7 @@ function digitando(alvo: EventTarget | null): boolean {
 export function Shell({
   temaEfetivo,
   aoAlternarTema,
-  itensFlow = [],
+  comMenu = false,
   areas = [],
   configuracoes = [],
   trilha = [],
@@ -217,7 +169,7 @@ export function Shell({
   children,
 }: ShellProps) {
   const limite = largura === "larga" ? "max-w-[1600px]" : "max-w-7xl";
-  const comMenu = itensFlow.length > 0;
+  const ocupa = largura === "larga";
   const { abrirPaleta, trecho } = useShell();
   const [recolhido, setRecolhido] = useState(false);
   const [gaveta, setGaveta] = useState(false);
@@ -284,27 +236,21 @@ export function Shell({
       {comMenu && (
         <aside
           className={cn(
-            "sticky top-0 hidden h-screen shrink-0 flex-col overflow-hidden bg-menu text-sobre-menu lg:flex",
+            "sticky top-0 hidden h-screen shrink-0 flex-col overflow-hidden border-r border-sobre-menu-fraco/20 bg-menu text-sobre-menu lg:flex",
             recolhido ? "largura-menu-curto" : "largura-menu",
           )}
         >
           <div className={cn("relative flex h-[52px] shrink-0 items-center border-b border-sobre-menu-fraco/20", recolhido ? "justify-center" : "justify-between pr-2 pl-4")}>
             <MarcaBase30 variante={recolhido ? "compacta" : "completa"} sobreMarca />
-            {!recolhido && (
-              <span className="flex items-center">
-                <AppSwitcher className="static" painelClassName="inset-x-2" />
-                <BotaoRecolher recolhido={recolhido} aoAlternar={() => setRecolhido(true)} controla={idMenu} />
-              </span>
-            )}
+            {!recolhido && <AppSwitcher className="static" painelClassName="inset-x-2" />}
           </div>
-          {recolhido && (
-            <div className="flex justify-center border-b border-sobre-menu-fraco/20 py-1">
-              <BotaoRecolher recolhido={recolhido} aoAlternar={() => setRecolhido(false)} controla={idMenu} />
-            </div>
-          )}
           <nav id={idMenu} aria-label="Principal" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            <ConteudoMenu itensFlow={itensFlow} areas={areas} configuracoes={configuracoes} recolhido={recolhido} />
+            <ConteudoMenu areas={areas} configuracoes={configuracoes} recolhido={recolhido} />
           </nav>
+          {/* O botão de recolher mora no rodapé: some a linha extra sob o logotipo. */}
+          <div className={cn("shrink-0 border-t border-sobre-menu-fraco/20 py-1", recolhido ? "flex justify-center" : "px-2")}>
+            <BotaoRecolher recolhido={recolhido} aoAlternar={() => setRecolhido((v) => !v)} controla={idMenu} />
+          </div>
         </aside>
       )}
 
@@ -339,7 +285,6 @@ export function Shell({
           <nav aria-label="Principal (celular)" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             {gaveta && (
               <ConteudoMenu
-                itensFlow={itensFlow}
                 areas={areas}
                 configuracoes={configuracoes}
                 recolhido={false}
@@ -350,7 +295,7 @@ export function Shell({
         </dialog>
       )}
 
-      <div className="flex min-h-screen min-w-0 flex-1 flex-col overflow-x-clip">
+      <div className={cn("flex min-w-0 flex-1 flex-col overflow-x-clip", ocupa ? "h-dvh" : "min-h-screen")}>
         <header className="sticky top-0 z-10 flex h-[52px] shrink-0 items-center gap-3 border-b border-borda bg-superficie px-3 lg:px-6">
           {comMenu && (
             <button
@@ -358,7 +303,7 @@ export function Shell({
               type="button"
               aria-label="Abrir o menu"
               onClick={() => setGaveta(true)}
-              className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-campo border border-borda-campo bg-transparent text-texto-fraco transicao hover:border-texto hover:text-texto lg:hidden"
+              className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-campo border border-borda-campo bg-transparent text-texto-fraco transicao hover:border-texto hover:text-texto max-lg:size-10 lg:hidden"
             >
               <Menu aria-hidden="true" focusable="false" size={18} />
             </button>
@@ -368,9 +313,12 @@ export function Shell({
             <nav aria-label="Trilha" className="min-w-0">
               <ol className="m-0 flex list-none items-center gap-1.5 p-0 text-sm text-texto-fraco">
                 {migalhas.map((m, i) => (
-                  <li key={`${m}-${i}`} className="flex min-w-0 items-center gap-1.5">
+                  <li
+                    key={`${m}-${i}`}
+                    className={cn("flex min-w-0 items-center gap-1.5", i < migalhas.length - 1 && "max-sm:hidden")}
+                  >
                     {i > 0 && (
-                      <span aria-hidden="true" className="text-borda-campo">
+                      <span aria-hidden="true" className="text-texto-fraco max-sm:hidden">
                         /
                       </span>
                     )}
@@ -392,7 +340,7 @@ export function Shell({
                 onClick={abrirPaleta}
                 aria-label="Busca rápida (Ctrl K)"
                 title="Busca rápida (Ctrl K)"
-                className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-input border border-borda-campo bg-superficie px-2.5 text-sm text-texto-fraco transicao hover:border-texto hover:text-texto"
+                className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-input border border-borda-campo bg-superficie px-2.5 text-sm text-texto-fraco transicao hover:border-texto hover:text-texto max-lg:h-10"
               >
                 <Search aria-hidden="true" focusable="false" size={16} />
                 <span className="hidden sm:inline">Buscar</span>
@@ -403,7 +351,15 @@ export function Shell({
             {acoes}
           </div>
         </header>
-        <main id="conteudo" tabIndex={-1} className={cn("mx-auto w-full min-w-0 flex-1 px-4 py-6 outline-none lg:px-6", limite)}>
+        <main
+          id="conteudo"
+          tabIndex={-1}
+          className={cn(
+            "mx-auto w-full min-w-0 flex-1 px-4 py-6 outline-none lg:px-6",
+            ocupa && "flex min-h-0 flex-col overflow-y-auto py-4 lg:py-5",
+            limite,
+          )}
+        >
           {children}
         </main>
       </div>
@@ -418,13 +374,18 @@ function BotaoRecolher({ recolhido, aoAlternar, controla }: { recolhido: boolean
     <button
       type="button"
       aria-label={texto}
-      title={texto}
       aria-expanded={!recolhido}
       aria-controls={controla}
       onClick={aoAlternar}
-      className="inline-flex size-9 cursor-pointer items-center justify-center rounded-campo border border-transparent bg-transparent text-sobre-menu-fraco transicao hover:bg-menu-ativo/60 hover:text-sobre-menu focus-visible:outline-acento"
+      data-rotulo={recolhido ? "Expandir o menu" : undefined}
+      className={cn(
+        "inline-flex h-9 cursor-pointer items-center gap-3 rounded-campo border border-transparent bg-transparent text-sm font-semibold text-sobre-menu-fraco transicao hover:bg-menu-ativo/60 hover:text-sobre-menu focus-visible:outline-acento",
+        DICA,
+        recolhido ? "w-10 justify-center" : "w-full px-2",
+      )}
     >
       <Icone aria-hidden="true" focusable="false" size={18} />
+      {!recolhido && <span aria-hidden="true">Recolher o menu</span>}
     </button>
   );
 }

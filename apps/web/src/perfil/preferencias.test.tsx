@@ -93,7 +93,7 @@ describe("seção Notificações", () => {
     expect(salvar()?.disabled).toBe(true);
   });
 
-  it("não usa style= nem texto livre: só caixas de marcar e horários", async () => {
+  it("não usa style= nem texto livre: só interruptores e horários", async () => {
     await abrir(clienteFalso());
     expect(document.querySelectorAll("[style]")).toHaveLength(0);
     const tipos = new Set([...document.querySelectorAll("input")].map((i) => i.type));
@@ -106,7 +106,7 @@ describe("seção Notificações", () => {
     await clicar(caixa("Prazo estourado, E-mail"));
     await clicar(caixa("Resumo do dia (só por e-mail), E-mail"));
     await digitar(horas()[0], "21:30");
-    await clicar(document.querySelector("input.caixa-marca:not([aria-label])"));
+    await clicar(document.querySelector("input.interruptor:not([aria-label])"));
     expect(salvar()?.disabled).toBe(false);
     await clicar(salvar());
     const enviado = cliente.salvarPreferencias.mock.calls[0]?.[0] as Preferencias;

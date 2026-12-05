@@ -635,6 +635,8 @@ export async function pedir<T>(
     corpo?: unknown;
     arquivo?: File;
     semNomeDoArquivo?: boolean;
+    /** Cancela o pedido (a tela trocou de área, por exemplo). Cancelado devolve o código "cancelado", que ninguém mostra. */
+    signal?: AbortSignal;
   } = {},
 ): Promise<Resultado<T>> {
   try {
@@ -642,6 +644,7 @@ export async function pedir<T>(
       method: init.metodo ?? "GET",
       credentials: "same-origin",
       cache: "no-store",
+      ...(init.signal !== undefined ? { signal: init.signal } : {}),
       headers: cabecalhos(init.corpo, init.arquivo, init.semNomeDoArquivo ?? false),
       ...(init.arquivo !== undefined
         ? { body: init.arquivo }
@@ -653,6 +656,7 @@ export async function pedir<T>(
     if (!r.ok) return { ok: false, status: r.status, codigo: codigoDoErro(r.status, corpo) };
     return ehValido(corpo) ? { ok: true, dados: corpo } : { ok: false, status: r.status, codigo: "resposta_invalida" };
   } catch {
+    if (init.signal?.aborted) return { ok: false, status: 0, codigo: "cancelado" };
     return { ok: false, status: 0, codigo: "sem_conexao" };
   }
 }
@@ -764,9 +768,9 @@ export function criarCliente(buscar: Buscar = fetch) {
       pedir(buscar, `/mesa/cards/${seg(cardId)}/etiquetas/${seg(etiquetaId)}`, (v: unknown): v is null => v === null, {
         metodo: "DELETE",
       }),
-    resumo: (areaId: string, filtros: FiltrosQuadro = {}) => {
+    resumo: (areaId: string, filtros: FiltrosQuadro = {}, signal?: AbortSignal) => {
       const q = new URLSearchParams(parametrosDosFiltros(filtros)).toString();
-      return pedir(buscar, `/mesa/areas/${seg(areaId)}/resumo${q ? `?${q}` : ""}`, ehResumo);
+      return pedir(buscar, `/mesa/areas/${seg(areaId)}/resumo${q ? `?${q}` : ""}`, ehResumo, signal ? { signal } : {});
     },
     minhaFila: (cursor?: string | null, atividade?: FaixaDeAtividade | null) => {
       const q = new URLSearchParams({ limite: "50" });

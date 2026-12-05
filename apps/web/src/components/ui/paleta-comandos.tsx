@@ -1,4 +1,4 @@
-import { CornerDownLeft, Search } from "lucide-react";
+import { CornerDownLeft, FolderKanban, Command, Eye, FileText, MoveRight, Palette, Plus, Search, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { cn } from "../../lib/cn";
@@ -21,6 +21,35 @@ export function filtrarComandos(comandos: Comando[], consulta: string): Comando[
 
 const LIMITE = 60;
 
+/** Ordem fixa dos grupos (CK-01): Ações, Ir para, Áreas e, no fim, os Cards. Grupo desconhecido fica antes dos Cards. */
+const ORDEM_DOS_GRUPOS = ["Ações", "Ir para", "Áreas", "Visão", "Tela", "Cards"];
+/** Cards só aparecem com 2 ou mais caracteres digitados, e no máximo 8: o resto é ruído numa lista vazia de busca. */
+export const MIN_CARACTERES_PARA_CARDS = 2;
+export const MAX_CARDS_NA_PALETA = 8;
+
+const ICONE_DO_GRUPO: Record<string, LucideIcon> = {
+  Ações: Plus,
+  "Ir para": MoveRight,
+  Áreas: FolderKanban,
+  Visão: Eye,
+  Tela: Palette,
+  Cards: FileText,
+};
+
+/** Filtra, esconde Cards até haver busca (e limita a 8) e põe os grupos na ordem fixa. A ordem relativa dentro do grupo se mantém. */
+export function prepararComandos(comandos: Comando[], consulta: string): Comando[] {
+  const buscando = normalizar(consulta).trim().length >= MIN_CARACTERES_PARA_CARDS;
+  let cards = 0;
+  const lista = filtrarComandos(comandos, consulta).filter(
+    (c) => c.grupo !== "Cards" || (buscando && (cards += 1) <= MAX_CARDS_NA_PALETA),
+  );
+  const posto = (grupo: string) => {
+    const i = ORDEM_DOS_GRUPOS.indexOf(grupo);
+    return i < 0 ? ORDEM_DOS_GRUPOS.length - 2 : i;
+  };
+  return [...lista].sort((a, b) => posto(a.grupo) - posto(b.grupo));
+}
+
 /**
  * Paleta de comandos (Ctrl+K ou Cmd+K) num <dialog> nativo: o navegador prende o foco e o Esc fecha. Setas movem, Enter
  * executa. A lista vem do que cada tela registrou (áreas, visões, novo card, tema, cards carregados).
@@ -33,7 +62,7 @@ export function PaletaComandos() {
   const [consulta, setConsulta] = useState("");
   const [ativo, setAtivo] = useState(0);
 
-  const achados = useMemo(() => filtrarComandos(comandos, consulta).slice(0, LIMITE), [comandos, consulta]);
+  const achados = useMemo(() => prepararComandos(comandos, consulta).slice(0, LIMITE), [comandos, consulta]);
 
   useEffect(() => {
     const el = ref.current;
@@ -148,7 +177,13 @@ export function PaletaComandos() {
                     i === ativo ? "border-borda-campo bg-trilho text-texto" : "text-texto",
                   )}
                 >
-                  <span className="min-w-0 truncate">{c.rotulo}</span>
+                  <span className="flex min-w-0 items-center gap-2">
+                    {(() => {
+                      const Icone = c.icone ?? ICONE_DO_GRUPO[c.grupo] ?? Command;
+                      return <Icone aria-hidden="true" focusable="false" size={16} className="shrink-0 text-texto-fraco" />;
+                    })()}
+                    <span className="min-w-0 truncate">{c.rotulo}</span>
+                  </span>
                   {c.atalho ? (
                     <kbd className="shrink-0 rounded-campo border border-borda px-1.5 py-0.5 font-mono text-[0.6875rem] text-texto-fraco">
                       {c.atalho}

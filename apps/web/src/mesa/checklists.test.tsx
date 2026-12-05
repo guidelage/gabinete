@@ -328,3 +328,127 @@ describe("cliente: rotas dos checklists", () => {
     ]);
   });
 });
+
+describe("editar o texto de um item (#40, DT-03)", () => {
+  const tecla = async (el: Element | null, key: string) => {
+    await act(async () => {
+      el?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    });
+    await esperar();
+  };
+  const campoDeEdicao = () => tela.caixa.querySelector<HTMLInputElement>("input[id$='-edicao']");
+
+  function comItem() {
+    const inicial = checklist({ titulo: "Documentos", itens: [{ texto: "Ler" }, { texto: "Responder" }] });
+    const mudarItem = vi.fn(async (_id: string, m: { texto?: string }) =>
+      ok({ ...inicial, itens: inicial.itens.map((i, n) => (n === 0 ? { ...i, texto: m.texto ?? i.texto } : i)) }),
+    );
+    const c = montarChecklists([inicial], { mudarItem });
+    return { inicial, ...c, mudarItem };
+  }
+
+  it("o lápis abre o campo com o texto, Enter grava só o texto (PATCH do item), avisa e devolve o foco ao lápis", async () => {
+    const { inicial, cliente, no } = comItem();
+    tela = montar();
+    await tela.render(no);
+    const lapis = botao(tela.caixa, "Editar item: Ler");
+    expect(lapis?.getAttribute("aria-keyshortcuts")).toBe("F2");
+    await clicar(lapis);
+    expect(campoDeEdicao()?.value).toBe("Ler");
+    expect(document.activeElement).toBe(campoDeEdicao());
+    await digitar(campoDeEdicao(), "  Ler a minuta  ");
+    await enter(campoDeEdicao());
+    expect(cliente.mudarItem).toHaveBeenCalledWith(inicial.itens[0]?.id, { texto: "Ler a minuta" });
+    expect(cliente.editar).not.toHaveBeenCalled(); // a versão do card não é tocada
+    expect(campoDeEdicao()).toBeNull();
+    expect(tela.caixa.textContent).toContain("Ler a minuta");
+    expect(tela.caixa.querySelector("[role='status']")?.textContent).toBe("Item atualizado");
+    expect(document.activeElement).toBe(botao(tela.caixa, "Editar item: Ler a minuta"));
+  });
+
+  it("F2 na linha abre a edição; o botão Salvar item também grava; texto igual não vai ao servidor", async () => {
+    const { cliente, no } = comItem();
+    tela = montar();
+    await tela.render(no);
+    const linha = tela.caixa.querySelector("li") as HTMLElement;
+    await tecla(linha.querySelector("input[type=checkbox]"), "F2");
+    expect(campoDeEdicao()?.value).toBe("Ler");
+    await clicar(botao(tela.caixa, "Salvar item"));
+    expect(cliente.mudarItem).not.toHaveBeenCalled(); // nada mudou
+    expect(campoDeEdicao()).toBeNull();
+    await tecla(tela.caixa.querySelector("li"), "F2");
+    await digitar(campoDeEdicao(), "Outro texto");
+    await clicar(botao(tela.caixa, "Salvar item"));
+    expect(cliente.mudarItem).toHaveBeenCalledTimes(1);
+  });
+
+  it("Esc cancela só a edição (não chega ao diálogo), mantém o texto e devolve o foco ao lápis", async () => {
+    const { cliente, no } = comItem();
+    tela = montar();
+    await tela.render(no);
+    const naoChegou = vi.fn();
+    // No document, acima da raiz do React: o stopPropagation do componente tem de impedir que o Esc chegue até aqui.
+    const espiar = (e: KeyboardEvent) => {
+      if (e.key === "Escape") naoChegou();
+    };
+    document.addEventListener("keydown", espiar);
+    await clicar(botao(tela.caixa, "Editar item: Ler"));
+    await digitar(campoDeEdicao(), "Rascunho descartado");
+    await tecla(campoDeEdicao(), "Escape");
+    expect(campoDeEdicao()).toBeNull();
+    document.removeEventListener("keydown", espiar);
+    expect(naoChegou).not.toHaveBeenCalled();
+    expect(cliente.mudarItem).not.toHaveBeenCalled();
+    expect(tela.caixa.textContent).toContain("Ler");
+    expect(tela.caixa.textContent).not.toContain("Rascunho descartado");
+    expect(document.activeElement).toBe(botao(tela.caixa, "Editar item: Ler"));
+  });
+
+  it("texto vazio, comprido demais ou com caractere de controle mostra a mensagem texto_invalido e não envia", async () => {
+    const { cliente, no } = comItem();
+    tela = montar();
+    await tela.render(no);
+    await clicar(botao(tela.caixa, "Editar item: Ler"));
+    await digitar(campoDeEdicao(), "   ");
+    await enter(campoDeEdicao());
+    expect(tela.caixa.querySelector("[role='alert']")?.textContent).toBe(mensagemDeErro({ status: 422, codigo: "texto_invalido" }));
+    await digitar(campoDeEdicao(), "com\u0007controle");
+    await enter(campoDeEdicao());
+    expect(cliente.mudarItem).not.toHaveBeenCalled();
+    expect(campoDeEdicao()).not.toBeNull(); // continua editando
+  });
+
+  it("o servidor recusando (422 texto_invalido) mantém o campo aberto com a mensagem fixa", async () => {
+    const { cliente, no } = comItem();
+    cliente.mudarItem.mockImplementationOnce(async () => falha(422, "texto_invalido"));
+    tela = montar();
+    await tela.render(no);
+    await clicar(botao(tela.caixa, "Editar item: Ler"));
+    await digitar(campoDeEdicao(), "Novo");
+    await enter(campoDeEdicao());
+    expect(tela.caixa.querySelector("[role='alert']")?.textContent).toContain("1 a 200 caracteres");
+    expect(campoDeEdicao()?.value).toBe("Novo");
+  });
+
+  it("quem não escreve na área não vê o lápis nem abre a edição com F2", async () => {
+    const { no } = montarChecklists(undefined, {}, false);
+    tela = montar();
+    await tela.render(no);
+    expect(botao(tela.caixa, "Editar item: Ler")).toBeUndefined();
+    await tecla(tela.caixa.querySelector("li"), "F2");
+    expect(campoDeEdicao()).toBeNull();
+  });
+
+  it("as ações do item aparecem no hover e no foco (e ficam sempre visíveis no toque); sem moldura interna", async () => {
+    const { no } = comItem();
+    tela = montar();
+    await tela.render(no);
+    const acoes = botao(tela.caixa, "Editar item: Ler")?.parentElement;
+    expect(acoes?.className).toContain("group-focus-within:opacity-100");
+    expect(acoes?.className).toContain("group-hover:opacity-100");
+    expect(acoes?.className).toContain("[@media(hover:hover)]:opacity-0");
+    const secao = tela.caixa.querySelector("section section");
+    expect(secao?.className).not.toMatch(/\bborder\b(?!-)/); // só o divisor de cima, nunca a caixa inteira
+    expect(secao?.className).not.toContain("rounded-campo");
+  });
+});

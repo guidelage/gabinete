@@ -157,7 +157,8 @@ export function Quadro({
   const [moverDe, setMoverDe] = useState<string | null>(null);
   /** A área cujo resumo já respondeu: só então os KPIs dela saem, sem competir com o desenho das colunas. */
   const [prontaDe, setProntaDe] = useState("");
-  const movendo = useRef(false);
+  /** Cards com um movimento em voo: trava por card (dois cards diferentes movem ao mesmo tempo). */
+  const movendo = useRef<Set<string>>(new Set());
   const rolagemRef = useRef<HTMLDivElement>(null);
   const ancoraMenu = useRef<HTMLLIElement | null>(null);
   const autoRolagem = useRef({ raf: 0, direcao: 0 });
@@ -266,7 +267,10 @@ export function Quadro({
         return {
           ...atual,
           [status]: {
-            itens: cursor ? [...antes.itens, ...r.dados.itens] : r.dados.itens,
+            // Um card movido na tela (otimista) pode reaparecer na página seguinte: nunca duplica.
+            itens: cursor
+              ? [...antes.itens, ...r.dados.itens.filter((novo) => !antes.itens.some((i) => i.id === novo.id))]
+              : r.dados.itens,
             cursor: r.dados.proximo_cursor,
             carregando: false,
             falha: null,
@@ -382,30 +386,100 @@ export function Quadro({
   }
   useEffect(() => pararAutoRolagem, []);
 
-  /** Move o card para a coluna: a mesma execução do arrastar e do menu "Mover para…" (uma regra só). */
+  // --- movimento otimista ----------------------------------------------------------------------------------------
+  /** O card já na coluna nova, antes da resposta: o total das colunas e o resumo acompanham. */
+  function aplicarMovimento(card: CardLista, para: Status) {
+    setPorStatus((atual) => ({
+      ...atual,
+      [card.status]: { ...atual[card.status], itens: atual[card.status].itens.filter((i) => i.id !== card.id) },
+      [para]: { ...atual[para], itens: [{ ...card, status: para }, ...atual[para].itens.filter((i) => i.id !== card.id)] },
+    }));
+    setResumo((r) =>
+      r
+        ? {
+            ...r,
+            por_status: {
+              ...r.por_status,
+              [card.status]: Math.max(0, r.por_status[card.status] - 1),
+              [para]: r.por_status[para] + 1,
+            },
+          }
+        : r,
+    );
+  }
+
+  /** O servidor aceitou: o card da resposta (com a versão nova) toma o lugar do otimista. */
+  function confirmarMovimento(card: CardLista, para: Status, confirmado: CardLista) {
+    setPorStatus((atual) => ({
+      ...atual,
+      [para]: { ...atual[para], itens: atual[para].itens.map((i) => (i.id === card.id ? confirmado : i)) },
+    }));
+  }
+
+  /** O servidor recusou: o card volta à coluna e à versão de antes, como se nada tivesse acontecido. */
+  function desfazerMovimento(card: CardLista, para: Status) {
+    setPorStatus((atual) => ({
+      ...atual,
+      [para]: { ...atual[para], itens: atual[para].itens.filter((i) => i.id !== card.id) },
+      [card.status]: {
+        ...atual[card.status],
+        itens: [card, ...atual[card.status].itens.filter((i) => i.id !== card.id)],
+      },
+    }));
+    setResumo((r) =>
+      r
+        ? {
+            ...r,
+            por_status: {
+              ...r.por_status,
+              [card.status]: r.por_status[card.status] + 1,
+              [para]: Math.max(0, r.por_status[para] - 1),
+            },
+          }
+        : r,
+    );
+  }
+
+  /**
+   * Move o card: a mesma execução do arrastar, do menu "Mover para…" e do "Concluir". A coluna muda na hora; o servidor
+   * confirma (versão nova, KPIs relidos) ou recusa (volta à coluna de antes e um aviso diz o motivo, sem abrir o detalhe).
+   * O detalhe só abre num caso: o limite de WIP para quem coordena a área, que segue ali com a exceção e o motivo.
+   * Versão desatualizada ou card que sumiu: o aviso vem junto com a releitura do quadro.
+   */
+  async function executarMovimento(card: CardLista, para: Status) {
+    if (movendo.current.has(card.id)) return;
+    movendo.current.add(card.id);
+    aplicarMovimento(card, para);
+    setAnuncio(`"${card.titulo}" movido para ${ROTULO_STATUS[para]}.`);
+    const r = await cliente.mover(card.id, { para, versao: card.versao });
+    movendo.current.delete(card.id);
+    if (r.ok) {
+      confirmarMovimento(card, para, r.dados);
+      avisar(para === "concluido" ? "Card concluído" : `Card movido para ${ROTULO_STATUS[para]}`);
+      setRecarga((n) => n + 1); // KPIs (e a tabela, se estiver aberta) leem de novo
+      return;
+    }
+    desfazerMovimento(card, para);
+    if (r.codigo === "limite_wip" && area?.coordena) {
+      setAnuncio(`"${card.titulo}" voltou para ${ROTULO_STATUS[card.status]}: limite de cards em andamento.`);
+      setAberto({ id: card.id, intencao: para });
+      return;
+    }
+    setAnuncio(`"${card.titulo}" voltou para ${ROTULO_STATUS[card.status]}.`);
+    avisar(mensagemDeErro(r), "erro");
+    if (r.codigo === "versao_desatualizada" || r.status === 404) recarregar();
+  }
+
   async function moverPara(card: CardLista, col: Coluna) {
-    if (movendo.current) return;
     const opcoes = destinos(card, col);
-    if (opcoes.length === 0) return;
+    const para = opcoes[0];
+    if (!para) return;
     if (col.id === "encerrado") {
       // Concluir ou cancelar? Cancelar pede o motivo, no detalhe.
       setEncerrar(card);
       return;
     }
-    const para = opcoes[0];
-    if (!para) return;
-    movendo.current = true;
-    const r = await cliente.mover(card.id, { para, versao: card.versao });
-    movendo.current = false;
-    if (r.ok) {
-      setAnuncio(`"${card.titulo}" movido para ${ROTULO_STATUS[para]}.`);
-      avisar(`Card movido para ${ROTULO_STATUS[para]}`);
-      recarregar();
-      return;
-    }
-    // Limite de WIP, versão desatualizada ou outra regra: o detalhe abre e segue o movimento com a saída certa
-    // (exceção com motivo para quem coordena, recarregar a versão, mensagem clara).
-    setAberto({ id: card.id, intencao: para });
+    await executarMovimento(card, para);
   }
 
   async function aoSoltar(col: Coluna, e: DragEvent<HTMLElement>) {
@@ -453,16 +527,9 @@ export function Quadro({
     setColunaVisivel(i < 0 ? colunas.length - 1 : i);
   }
 
-  async function concluirDireto(card: CardLista) {
+  function concluirDireto(card: CardLista) {
     setEncerrar(null);
-    const r = await cliente.mover(card.id, { para: "concluido", versao: card.versao });
-    if (r.ok) {
-      setAnuncio(`"${card.titulo}" concluído.`);
-      avisar("Card concluído");
-      recarregar();
-    } else {
-      setAberto({ id: card.id, intencao: "concluido" });
-    }
+    return executarMovimento(card, "concluido");
   }
 
   // Comandos da paleta (Ctrl+K) que só esta tela sabe: pular de área, trocar a visão, novo card, limpar filtros e abrir

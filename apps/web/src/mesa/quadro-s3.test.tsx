@@ -78,12 +78,20 @@ describe("tecla M: menu Mover para…", () => {
     const menu = tela.caixa.querySelector("[role='menu']");
     expect(menu).not.toBeNull();
     const itens = [...(menu?.querySelectorAll("[role='menuitem']") ?? [])];
-    expect(itens.map((i) => i.textContent)).toEqual(["Backlog", "Em andamento", "Encerrados"]);
+    expect(itens.map((i) => i.textContent)).toEqual([
+      "Backlog",
+      "Em andamento",
+      "Aguardando terceiro",
+      "Em revisão",
+      "Encerrados",
+    ]);
     expect(document.activeElement).toBe(itens[0]); // o foco entra no primeiro item
     await teclar(document.activeElement as HTMLElement, "ArrowDown");
     expect(document.activeElement).toBe(itens[1]);
-    await teclar(document.activeElement as HTMLElement, "ArrowDown");
-    await teclar(document.activeElement as HTMLElement, "ArrowDown"); // dá a volta
+    await teclar(document.activeElement as HTMLElement, "ArrowUp");
+    await teclar(document.activeElement as HTMLElement, "ArrowUp"); // dá a volta para trás
+    expect(document.activeElement).toBe(itens[4]);
+    await teclar(document.activeElement as HTMLElement, "ArrowDown"); // e para a frente
     expect(document.activeElement).toBe(itens[0]);
     await teclar(document.activeElement as HTMLElement, "ArrowDown");
     await clicar(document.activeElement); // Enter em botão nativo é o clique

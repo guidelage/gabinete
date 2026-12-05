@@ -44,9 +44,18 @@ async function teclar(el: Element | null | undefined, opcoes: KeyboardEventInit)
   await esperar();
 }
 
-describe("fluxo: backlog direto para em andamento", () => {
-  it("a regra da tela espelha o banco (0014)", () => {
-    expect(TRANSICOES.backlog).toEqual(["a_fazer", "em_andamento", "cancelado"]);
+describe("fluxo livre entre as colunas abertas", () => {
+  it("a regra da tela espelha o banco (0014 e 0023)", () => {
+    expect(TRANSICOES.backlog).toEqual(["a_fazer", "em_andamento", "aguardando_terceiro", "em_revisao", "cancelado"]);
+    expect(TRANSICOES.aguardando_terceiro).toEqual(["backlog", "a_fazer", "em_andamento", "em_revisao", "cancelado"]);
+    // Concluir só de em andamento e de em revisão; encerrado é terminal.
+    expect(TRANSICOES.em_andamento).toContain("concluido");
+    expect(TRANSICOES.em_revisao).toContain("concluido");
+    for (const de of ["backlog", "a_fazer", "aguardando_terceiro"] as const) expect(TRANSICOES[de]).not.toContain("concluido");
+    expect(TRANSICOES.concluido).toEqual([]);
+    expect(TRANSICOES.cancelado).toEqual([]);
+    // Total de pares do catálogo do banco: 20 entre abertas, 5 para cancelado e 2 para concluído.
+    expect(Object.values(TRANSICOES).reduce((n, lista) => n + lista.length, 0)).toBe(27);
   });
 
   it("arrastar do Backlog para Em andamento move pela API", async () => {

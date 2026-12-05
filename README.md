@@ -30,6 +30,7 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
   migrations/sql/0020_preferencias_e_saida_externa.sql  preferências de notificação e silêncio, outbox `mesa.saida_externa`, resumo matinal e as funções do worker de e-mail (ADR 0010)
   migrations/sql/0021_checklists_nomeados.sql  checklists nomeados em tabelas (`mesa.checklist`, `mesa.checklist_item`), tetos de 10, 50 e 200, posição pelo banco, auditoria só com ids (ADR 0011)
   migrations/sql/0022_atividade_e_moderacao_de_foto.sql  marca de atividade do card (`mesa.tarefa_atividade`), moderação da foto pela chefia e índice da listagem (ADR 0011)
+  migrations/sql/0023_fluxo_livre_kanban.sql  fluxo livre entre as colunas abertas do quadro (`mesa.transicao_permitida`: 27 pares; concluir só de em andamento e em revisão; encerrado segue terminal)
   migrations/sql/vendor/          o SQL do Procrastinate 3.12.0, byte a byte (um teste compara com o pacote instalado)
   seeds/0000_referencia.sql        SLA e tipos de card (propostas internas, a calibrar)
   seeds/0003_calendario_2026.sql   calendário oficial de 2026 (cada data com a norma e o link)

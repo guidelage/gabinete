@@ -419,7 +419,7 @@ describe("Detalhe: botão primário do próximo passo (#40, DT-01)", () => {
     const resumo = document.querySelector("details summary");
     expect(resumo?.textContent).toBe("Outras mudanças de status");
     const dentro = [...(resumo?.parentElement?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
-    expect(dentro).toEqual(["Voltar ao backlog", "Cancelar card"]);
+    expect(dentro).toEqual(["Voltar ao backlog", "Aguardar terceiro", "Enviar para revisão", "Cancelar card"]);
     expect(resumo?.parentElement?.hasAttribute("open")).toBe(false);
     // Os mesmos botões reais: clicar no principal move.
     await clicar(principal());

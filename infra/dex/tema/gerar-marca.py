@@ -20,11 +20,11 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
-import resvg_py
-import uharfbuzz as hb
-from fontTools.pens.svgPathPen import SVGPathPen
-from fontTools.pens.transformPen import TransformPen
-from fontTools.ttLib import TTFont
+import resvg_py  # type: ignore[import-not-found]
+import uharfbuzz as hb  # type: ignore[import-not-found]
+from fontTools.pens.svgPathPen import SVGPathPen  # type: ignore[import-not-found]
+from fontTools.pens.transformPen import TransformPen  # type: ignore[import-not-found]
+from fontTools.ttLib import TTFont  # type: ignore[import-not-found]
 
 RAIZ = Path(__file__).resolve().parents[3]
 FONTES = RAIZ / "apps/web/node_modules/@fontsource-variable"
@@ -47,7 +47,9 @@ def carregar(arquivo: str) -> tuple[hb.Font, TTFont]:
     return font, ttf
 
 
-def texto_em_caminho(font: hb.Font, texto: str, x0: float, baseline: float, espaco: float) -> tuple[str, float]:
+def texto_em_caminho(
+    font: hb.Font, texto: str, x0: float, baseline: float, espaco: float
+) -> tuple[str, float]:
     upem = font.face.upem
     escala = TAMANHO / upem
     buf = hb.Buffer()
@@ -59,7 +61,9 @@ def texto_em_caminho(font: hb.Font, texto: str, x0: float, baseline: float, espa
     for info, pos in zip(buf.glyph_infos, buf.glyph_positions, strict=True):
         pen = SVGPathPen(None, ntos=lambda v: f"{v:.2f}".rstrip("0").rstrip("."))
         # y para baixo; origem na linha de base
-        tp = TransformPen(pen, (escala, 0, 0, -escala, x + pos.x_offset * escala, baseline))
+        tp = TransformPen(
+            pen, (escala, 0, 0, -escala, x + pos.x_offset * escala, baseline)
+        )
         font.draw_glyph_with_pen(info.codepoint, tp)
         partes.append(pen.getCommands())
         x += pos.x_advance * escala + espaco
@@ -67,7 +71,9 @@ def texto_em_caminho(font: hb.Font, texto: str, x0: float, baseline: float, espa
 
 
 def main() -> None:
-    jakarta, tj = carregar("plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2")
+    jakarta, tj = carregar(
+        "plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2"
+    )
     mono, _ = carregar("jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2")
     hhea = tj["hhea"]
     asc, desc = hhea.ascent / jakarta.face.upem, -hhea.descent / jakarta.face.upem
@@ -109,7 +115,9 @@ def main() -> None:
         + f'<path fill="{BRANCO}" d="{d_base}"/><path fill="{OURO}" d="{d_30}"/></svg>'
     )
     (SAIDA / "base30/marca.svg").write_text(fixo + "\n", encoding="utf-8")
-    (SAIDA / "base30/logo.png").write_bytes(bytes(resvg_py.svg_to_bytes(svg_string=fixo, height=64)))
+    (SAIDA / "base30/logo.png").write_bytes(
+        bytes(resvg_py.svg_to_bytes(svg_string=fixo, height=64))
+    )
 
     icone = (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">'
@@ -118,8 +126,19 @@ def main() -> None:
         + bojos.format(b=f'stroke="{BRANCO}"')
         + "</svg>"
     )
-    (SAIDA / "base30/favicon.png").write_bytes(bytes(resvg_py.svg_to_bytes(svg_string=icone, width=64, height=64)))
-    print("largura", largura, "baseline", round(baseline, 2), "Base:", len(d_base), "30:", len(d_30))
+    (SAIDA / "base30/favicon.png").write_bytes(
+        bytes(resvg_py.svg_to_bytes(svg_string=icone, width=64, height=64))
+    )
+    print(
+        "largura",
+        largura,
+        "baseline",
+        round(baseline, 2),
+        "Base:",
+        len(d_base),
+        "30:",
+        len(d_30),
+    )
 
 
 if __name__ == "__main__":

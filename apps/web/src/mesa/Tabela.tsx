@@ -17,6 +17,7 @@ import {
   ROTULO_SITUACAO_PRAZO,
   ROTULO_STATUS,
   dataCurta,
+  dataHora,
 } from "./regras";
 
 export const POR_PAGINA_TABELA = 50;
@@ -125,8 +126,8 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
       {falha && <Alert variante="perigo">Não foi possível carregar a tabela. Tente de novo.</Alert>}
 
       {/* Só este contêiner rola na horizontal, e só em tela estreita. */}
-      <div className="min-w-0 overflow-x-auto rounded-painel border border-borda-cartao bg-cartao">
-        <table aria-describedby={`${id}-desc`} className="w-full min-w-[54rem] border-collapse text-left text-sm">
+      <div className="relative min-w-0 overflow-x-auto rounded-painel border border-borda-cartao bg-cartao">
+        <table aria-describedby={`${id}-desc`} className="w-full min-w-[64rem] border-collapse text-left text-sm">
           <caption id={`${id}-desc`} className="sr-only">
             Cards da área em tabela, dos mais novos para os mais antigos. Ative a linha ou o título para abrir o card.
           </caption>
@@ -152,6 +153,9 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
               </th>
               <th scope="col" className="etiqueta px-3 py-2 font-semibold">
                 Checklist
+              </th>
+              <th scope="col" className="etiqueta px-3 py-2 font-semibold">
+                Última atividade
               </th>
               <th scope="col" className="etiqueta hidden px-3 py-2 font-semibold xl:table-cell">
                 Esforço
@@ -248,6 +252,9 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
                     ) : (
                       <span className="text-texto-fraco">—</span>
                     )}
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap text-texto-fraco tabular-nums">
+                    {dataHora(c.ultima_atividade_em)}
                   </td>
                   <td className="hidden px-3 py-2 whitespace-nowrap text-texto-fraco xl:table-cell">
                     {ROTULO_ESFORCO[c.tamanho]}

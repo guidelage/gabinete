@@ -14,7 +14,7 @@ import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Separator } from "../components/ui/separator";
 import { cn } from "../lib/cn";
-import type { Area, Card, ClienteMesa, Evento, Falha, ItemChecklist, Membro, Prioridade, Status, Tamanho } from "./api";
+import type { Area, Card, ClienteMesa, Evento, Falha, Membro, Prioridade, Status, Tamanho } from "./api";
 import { AnexosCard } from "./AnexosCard";
 import { ChecklistCard } from "./ChecklistCard";
 import { ComentariosCard } from "./ComentariosCard";
@@ -269,8 +269,6 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, in
     void salvar(dados);
   }
 
-  const salvarChecklist = (itens: ItemChecklist[]) => salvar({ checklist: itens });
-
   function repetirComExcecao() {
     const p = erro?.pendente;
     if (!p) return;
@@ -418,15 +416,16 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, in
                 </div>
               )}
 
+              {/* Checklists, etiquetas, links, anexos e comentários gravam em tabelas próprias: não trocam a versão do card
+                  nem tocam no rascunho. Valem também em card encerrado (registro pós-entrega), como links e anexos. */}
               <ChecklistCard
-                itens={card.checklist}
-                somenteLeitura={!editavel}
-                ocupado={ocupado}
-                aoSalvar={salvarChecklist}
+                cliente={cliente}
+                cardId={card.id}
+                iniciais={card.checklists}
+                podeEditar={podeEscrever}
+                aoMudar={aoMudar}
               />
 
-              {/* Etiquetas, links e comentários gravam em tabelas próprias: não recarregam o card nem tocam no rascunho. Valem
-                  também em card encerrado (registro pós-entrega). */}
               <Separator />
               <EtiquetasCard
                 cliente={cliente}

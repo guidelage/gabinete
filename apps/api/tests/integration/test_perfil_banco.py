@@ -709,3 +709,124 @@ def test_papeis_sem_a_ver_com_perfil_nao_ganham_nada_com_ele(cliente: TestClient
     with _su() as su:
         linha = su.execute("SELECT nome FROM core.usuario WHERE id = %s", (ESTAGIARIA,)).fetchone()
     assert linha and linha[0] == "Estagiária Atend."  # core.usuario não mudou
+
+
+# --- moderação da foto pela chefia (migration 0022, ADR 0011) ---------------------------------------------------------
+def _moderar(cliente: TestClient, quem: UUID, alvo: UUID, motivo: str = "conteudo_inadequado", **extra: Any) -> Any:
+    return cliente.post(f"/pessoas/{alvo}/avatar/moderar", json={"motivo": motivo}, headers=_h(quem, **extra))
+
+
+def test_chefia_remove_a_foto_de_outra_pessoa(cliente: TestClient, storage: StorageEspiao) -> None:
+    assert _foto(cliente, ESTAGIARIA).status_code == 200
+    (chave,) = storage.objetos
+    r = _moderar(cliente, CHEFIA, ESTAGIARIA, "nao_e_a_pessoa")
+    assert (r.status_code, r.json()) == (200, {"removida": True})
+    linha = _linha_do_perfil(ESTAGIARIA)
+    assert linha and linha[0] is None and linha[1] == 2  # sem foto, e a versão subiu (a URL antiga morre)
+    assert chave not in storage.objetos and storage.objetos == {}
+    assert (
+        cliente.get(f"/pessoas/{ESTAGIARIA}/avatar", headers=_h(COORD_ATEND), follow_redirects=False).status_code == 404
+    )
+    assert cliente.get("/me", headers=_h(ESTAGIARIA)).json()["avatar_versao"] is None
+    assert _eventos("perfil.avatar_moderar")[-1] == {"usuario_id": str(ESTAGIARIA), "motivo": "nao_e_a_pessoa"}
+
+
+def test_moderacao_confirma_o_banco_antes_de_apagar_o_objeto(cliente: TestClient, storage: StorageEspiao) -> None:
+    assert _foto(cliente, ESTAGIARIA).status_code == 200
+    (chave,) = storage.objetos
+    vistos: list[Any] = []
+    storage.ao_remover = lambda c: vistos.append((c == chave, _linha_do_perfil(ESTAGIARIA)))
+    assert _moderar(cliente, CHEFIA, ESTAGIARIA).status_code == 200
+    (apagou_a_foto, linha) = vistos[0]
+    assert apagou_a_foto and linha is not None and linha[0] is None  # quando o objeto sai, a chave já é nula no banco
+
+
+def test_moderacao_com_storage_fora_vale_e_deixa_o_orfao_para_a_conciliacao(
+    cliente: TestClient, storage: StorageEspiao, saida: io.StringIO
+) -> None:
+    assert _foto(cliente, ESTAGIARIA).status_code == 200
+    storage.falhar_ao_remover = True
+    r = _moderar(cliente, CHEFIA, ESTAGIARIA)
+    assert (r.status_code, r.json()) == (200, {"removida": True})
+    linha = _linha_do_perfil(ESTAGIARIA)
+    assert linha and linha[0] is None and len(storage.objetos) == 1  # o órfão fica, sob chave opaca
+    assert "perfil.storage_limpeza_falhou" in saida.getvalue()
+
+
+@pytest.mark.parametrize("quem", [COORD_ATEND, ASSESSOR_FISC, DEPUTADO, ESTAGIARIA])
+def test_quem_nao_e_chefia_recebe_403_e_a_foto_fica(cliente: TestClient, storage: StorageEspiao, quem: UUID) -> None:
+    alvo = COORD_ATEND if quem != COORD_ATEND else ESTAGIARIA
+    assert _foto(cliente, alvo).status_code == 200
+    moderacoes = len(_eventos("perfil.avatar_moderar"))
+    with _su() as su:
+        antes = su.execute("SELECT count(*) FROM auditoria.evento WHERE acao = 'auth.acesso_negado'").fetchone()
+    r = _moderar(cliente, quem, alvo)
+    assert (r.status_code, r.json()) == (403, {"detail": "acesso negado"})
+    linha = _linha_do_perfil(alvo)
+    assert linha and linha[0] is not None and len(storage.objetos) == 1
+    with _su() as su:
+        depois = su.execute("SELECT count(*) FROM auditoria.evento WHERE acao = 'auth.acesso_negado'").fetchone()
+    assert antes and depois and depois[0] == antes[0] + 1  # a tentativa deixa rastro
+    assert len(_eventos("perfil.avatar_moderar")) == moderacoes  # e nada foi moderado
+
+
+@pytest.mark.parametrize("quem", [COORD_ATEND, ASSESSOR_FISC, DEPUTADO, ESTAGIARIA])
+def test_a_lista_de_fotos_da_equipe_e_so_da_chefia(cliente: TestClient, quem: UUID) -> None:
+    r = cliente.get("/perfil/fotos-da-equipe", headers=_h(quem))
+    assert (r.status_code, r.json()) == (403, {"detail": "acesso negado"})
+
+
+def test_a_chefia_lista_so_ativos_com_foto_sem_contato(cliente: TestClient) -> None:
+    assert _foto(cliente, ESTAGIARIA).status_code == 200
+    assert _foto(cliente, COORD_ATEND).status_code == 200
+    assert _nome(cliente, ASSESSOR_FISC, "Sem Foto Nenhuma").status_code == 200
+    r = cliente.get("/perfil/fotos-da-equipe", headers=_h(CHEFIA))
+    assert r.status_code == 200
+    lista = r.json()
+    assert {item["id"] for item in lista} == {str(ESTAGIARIA), str(COORD_ATEND)}
+    assert all(set(item) == {"id", "nome", "avatar_versao"} and item["avatar_versao"] == 1 for item in lista)
+    assert "@" not in r.text  # nenhum e-mail
+
+
+@pytest.mark.parametrize(
+    "corpo",
+    [{}, {"motivo": "porque sim"}, {"motivo": None}, {"motivo": "outro", "extra": 1}, {"motivo": ["outro"]}],
+)
+def test_motivo_so_da_lista_fechada_e_nada_mais_no_corpo(cliente: TestClient, corpo: dict[str, Any]) -> None:
+    assert _foto(cliente, ESTAGIARIA).status_code == 200
+    r = cliente.post(f"/pessoas/{ESTAGIARIA}/avatar/moderar", json=corpo, headers=_h(CHEFIA))
+    assert r.status_code == 422
+    linha = _linha_do_perfil(ESTAGIARIA)
+    assert linha and linha[0] is not None
+
+
+def test_moderar_quem_nao_tem_foto_nao_faz_nada(cliente: TestClient, storage: StorageEspiao) -> None:
+    moderacoes = len(_eventos("perfil.avatar_moderar"))
+    r = _moderar(cliente, CHEFIA, ESTAGIARIA)
+    assert (r.status_code, r.json()) == (200, {"removida": False})
+    assert storage.objetos == {} and len(_eventos("perfil.avatar_moderar")) == moderacoes
+
+
+def test_depois_da_moderacao_a_pessoa_pode_enviar_outra_foto(cliente: TestClient) -> None:
+    assert _foto(cliente, ESTAGIARIA).status_code == 200
+    assert _moderar(cliente, CHEFIA, ESTAGIARIA).status_code == 200
+    r = _foto(cliente, ESTAGIARIA, amostras.webp())
+    assert r.status_code == 200 and r.json()["avatar_versao"] == 3
+
+
+@pytest.mark.parametrize(
+    "cabecalhos", [{"Sec-Fetch-Site": "cross-site"}, {"Origin": "https://outro.exemplo.invalid"}, {}]
+)
+def test_moderacao_passa_pela_guarda_de_csrf(cliente: TestClient, cabecalhos: dict[str, str]) -> None:
+    assert _foto(cliente, ESTAGIARIA).status_code == 200
+    headers = {"Cookie": _h(CHEFIA)["Cookie"], **cabecalhos}
+    r = cliente.post(f"/pessoas/{ESTAGIARIA}/avatar/moderar", json={"motivo": "outro"}, headers=headers)
+    assert r.status_code == 403 and r.json() == {"detail": "origem não permitida"}
+    linha = _linha_do_perfil(ESTAGIARIA)
+    assert linha and linha[0] is not None
+
+
+def test_moderacao_sem_sessao_e_401(cliente: TestClient) -> None:
+    r = cliente.post(f"/pessoas/{ESTAGIARIA}/avatar/moderar", json={"motivo": "outro"}, headers=MESMA_ORIGEM)
+    assert r.status_code == 401
+    assert cliente.get("/perfil/fotos-da-equipe", headers=MESMA_ORIGEM).status_code == 401

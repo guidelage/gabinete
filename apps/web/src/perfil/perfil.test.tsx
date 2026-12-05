@@ -32,7 +32,16 @@ import {
   pagina,
 } from "../mesa/teste-apoio";
 import type { Usuario } from "../api";
-import { criarClientePerfil, ehPerfil, urlDoAvatar, type ClientePerfil, type Perfil, type Preferencias } from "./api";
+import {
+  criarClientePerfil,
+  ehPerfil,
+  urlDoAvatar,
+  type ClientePerfil,
+  type FotoDaEquipe,
+  type MotivoDeModeracao,
+  type Perfil,
+  type Preferencias,
+} from "./api";
 import { PainelPerfil } from "./PainelPerfil";
 import {
   LIMITE_FOTO_BYTES,
@@ -395,6 +404,10 @@ function perfilFalso(sobrescrever: Partial<Record<keyof ClientePerfil, unknown>>
     alterarNome: vi.fn(async (_n: string | null): Promise<Resultado<Perfil>> => falha(500, "http_500")),
     enviarFoto: vi.fn(async (_f: File): Promise<Resultado<Perfil>> => falha(500, "http_500")),
     removerFoto: vi.fn(async (): Promise<Resultado<Perfil>> => falha(500, "http_500")),
+    fotosDaEquipe: vi.fn(async (): Promise<Resultado<FotoDaEquipe[]>> => ok([])),
+    moderarFoto: vi.fn(
+      async (_id: string, _m: MotivoDeModeracao): Promise<Resultado<{ removida: boolean }>> => falha(500, "http_500"),
+    ),
     preferencias: vi.fn(async (): Promise<Resultado<Preferencias>> => ok(PREFERENCIAS)),
     salvarPreferencias: vi.fn(async (_p: Preferencias): Promise<Resultado<Preferencias>> => falha(500, "http_500")),
   };
@@ -754,5 +767,87 @@ describe("cobertura: o mesmo nome e a mesma foto em todo lugar", () => {
     const gatilho = document.getElementById("ed-responsavel");
     expect(gatilho?.textContent).toContain("Ex Membro");
     expect(gatilho?.querySelector("img")?.getAttribute("src")).toBe(`/pessoas/${ID}/avatar?v=8`);
+  });
+});
+
+// --- fotos da equipe: moderação pela chefia (ADR 0011) ------------------------------------------------------------------
+const OUTRA = "00000000-0000-4000-8000-0000000000bb";
+const FOTOS: FotoDaEquipe[] = [
+  { id: OUTRA, nome: "Bruno Lima", avatar_versao: 3 },
+  { id: ID, nome: "Ana Maria Souza", avatar_versao: 1 }, // a própria chefia: sai da lista (a foto dela se remove em "Foto")
+];
+const CHEFE: Usuario = { ...USUARIO, papeis: ["chefia"] };
+
+describe("Fotos da equipe (só chefia)", () => {
+  it("quem não é chefia não vê o bloco e a API de moderação nem é chamada", async () => {
+    const cliente = perfilFalso({ fotosDaEquipe: async () => ok(FOTOS) });
+    await abrirPerfil({ ...USUARIO, papeis: ["coordenador", "auditor"] }, cliente);
+    expect(document.body.textContent).not.toContain("Fotos da equipe");
+    expect(cliente.fotosDaEquipe).not.toHaveBeenCalled();
+  });
+
+  it("a chefia vê quem tem foto (sem a própria) e remove com motivo da lista fechada e confirmação", async () => {
+    const cliente = perfilFalso({
+      fotosDaEquipe: async () => ok(FOTOS),
+      moderarFoto: async () => ok({ removida: true }),
+    });
+    await abrirPerfil(CHEFE, cliente);
+    expect(document.body.textContent).toContain("Fotos da equipe");
+    expect(document.body.textContent).toContain("Bruno Lima");
+    expect(document.querySelectorAll("li img").length).toBeLessThanOrEqual(1);
+
+    await clicar(botao(document.body, "Remover foto de Bruno Lima"));
+    const confirmar = botao(document.body, "Confirmar remoção");
+    expect(confirmar?.disabled).toBe(true); // sem motivo escolhido não confirma
+    const seletor = document.querySelector<HTMLSelectElement>("select");
+    expect([...(seletor?.options ?? [])].map((o) => o.value)).toEqual([
+      "",
+      "conteudo_inadequado",
+      "nao_e_a_pessoa",
+      "pedido_da_pessoa",
+      "outro",
+    ]);
+    await digitar(seletor, "nao_e_a_pessoa");
+    expect(botao(document.body, "Confirmar remoção")?.disabled).toBe(false);
+    await clicar(botao(document.body, "Confirmar remoção"));
+
+    expect(cliente.moderarFoto).toHaveBeenCalledWith(OUTRA, "nao_e_a_pessoa");
+    expect(document.body.textContent).not.toContain("Bruno Lima");
+    expect(document.body.textContent).toContain("Nenhuma outra pessoa da equipe tem foto.");
+  });
+
+  it("Cancelar não remove; falha mostra a mensagem fixa e mantém a pessoa na lista", async () => {
+    const cliente = perfilFalso({
+      fotosDaEquipe: async () => ok(FOTOS),
+      moderarFoto: async () => falha(403, "http_403"),
+    });
+    await abrirPerfil(CHEFE, cliente);
+    await clicar(botao(document.body, "Remover foto de Bruno Lima"));
+    await clicar(botao(document.body, "Cancelar"));
+    expect(cliente.moderarFoto).not.toHaveBeenCalled();
+    expect(document.querySelector("select")).toBeNull();
+
+    await clicar(botao(document.body, "Remover foto de Bruno Lima"));
+    await digitar(document.querySelector("select"), "outro");
+    await clicar(botao(document.body, "Confirmar remoção"));
+    expect(alertas().join(" ")).toContain("Você não tem permissão para esta ação.");
+    expect(document.body.textContent).toContain("Bruno Lima");
+  });
+
+  it("o cliente chama as rotas certas: lista por GET e remoção por POST só com o motivo", async () => {
+    const chamadas: { url: string; method: string; body: unknown }[] = [];
+    const buscar = (async (url: string, init?: RequestInit) => {
+      chamadas.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      return new Response(JSON.stringify(init?.method === "POST" ? { removida: true } : FOTOS), { status: 200 });
+    }) as unknown as typeof fetch;
+    const c = criarClientePerfil(buscar);
+    const lista = await c.fotosDaEquipe();
+    const r = await c.moderarFoto(OUTRA, "pedido_da_pessoa");
+    expect(lista.ok && lista.dados).toHaveLength(2);
+    expect(r).toEqual({ ok: true, dados: { removida: true } });
+    expect(chamadas).toEqual([
+      { url: "/perfil/fotos-da-equipe", method: "GET", body: undefined },
+      { url: `/pessoas/${OUTRA}/avatar/moderar`, method: "POST", body: { motivo: "pedido_da_pessoa" } },
+    ]);
   });
 });

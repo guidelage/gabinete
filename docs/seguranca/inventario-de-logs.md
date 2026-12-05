@@ -71,7 +71,7 @@ nome de exibição, o nome institucional nem o conteúdo da foto; a pessoa só a
 
 | Evento | Nível | Quando | Campos além dos fixos | Finalidade |
 | --- | --- | --- | --- | --- |
-| `perfil.storage_limpeza_falhou` | warning | Depois do COMMIT de uma troca ou remoção de foto, o objeto antigo não pôde ser apagado: sobra um **órfão** sob chave opaca | `acao` (`avatar_trocar`, `avatar_remover`) | A conciliação (`gabinete_api.arquivos.conciliar`) remove; serve para acompanhar a frequência |
+| `perfil.storage_limpeza_falhou` | warning | Depois do COMMIT de uma troca ou remoção de foto, o objeto antigo não pôde ser apagado: sobra um **órfão** sob chave opaca | `acao` (`avatar_trocar`, `avatar_remover`, `avatar_moderar`) | A conciliação (`gabinete_api.arquivos.conciliar`) remove; serve para acompanhar a frequência |
 | `perfil.avatar_commit_incerto` | error | O COMMIT da troca de foto falhou com resultado incerto: o objeto novo **fica** (apagá-lo poderia deixar a linha apontando para o nada) | — | Pede conferência da conciliação; deve ser raríssimo |
 | `perfil.avatar_integridade_falhou` | error | Ao servir a foto, o objeto sumiu do storage (`objeto_ausente`) ou o SHA-256 não fechou (`hash`); a resposta é 404 ou 500 genérica e nenhum byte sai | `motivo` | Sinal de adulteração ou de storage restaurado sem o banco |
 
@@ -86,6 +86,18 @@ de log novo**: as rotas novas aparecem só como `http.requisicao`, pelo **modelo
 - **Auditoria** (`auditoria.evento`, só ids): `tarefa.seguir` e `tarefa.deixar_de_seguir`, **só quando a pessoa** muda o
   estado (o auto-seguir não gera evento), e `tarefa.comentar` ganha `n_mencionados` (só a contagem, nunca os ids nem o
   texto). **Criar e ler notificação não se audita** (STRIDE R4).
+
+Checklists, atividade e moderação de foto (PR #38, [ADR 0011](../adr/0011-checklists-nomeados-atividade-do-card-e-moderacao-de-foto.md)).
+**Nenhum evento de log novo.** As rotas novas (`/mesa/cards/{card_id}/checklists`, `/mesa/checklists/{checklist_id}`,
+`/mesa/checklist-itens/{item_id}`, `/perfil/fotos-da-equipe` e `/pessoas/{usuario_id}/avatar/moderar`) aparecem só em
+`http.requisicao`, pelo **modelo da rota**, sem id, título nem texto. A moderação reaproveita `perfil.storage_limpeza_falhou`
+(com `acao` = `avatar_moderar`) quando o objeto da foto não pôde ser apagado depois do COMMIT.
+
+- **Auditoria** (`auditoria.evento`, **só ids e totais**, nunca título nem texto): `tarefa.checklist_criar`,
+  `tarefa.checklist_renomear`, `tarefa.checklist_remover` (com o total de itens apagados), `tarefa.checklist_reordenar`,
+  `tarefa.checklist_item_incluir`, `tarefa.checklist_item_marcar`, `tarefa.checklist_item_editar`,
+  `tarefa.checklist_item_remover` e `perfil.avatar_moderar` (os dois ids e o **motivo da lista fechada**). Marcar de novo sem
+  mudar o valor não gera evento. A atividade do card (`mesa.tarefa_atividade`) é uma tabela, não um log: guarda só quando.
 
 Worker, alertas de SLA e retenção (PR #36, [ADR 0009](../adr/0009-worker-alertas-de-sla-e-retencao.md)). O worker é outro
 processo (`python -m gabinete_api.worker`), com o mesmo formato JSON. **Nenhum evento leva título de card, texto de
@@ -160,6 +172,11 @@ O pipeline da foto reaproveita o código dos anexos e, por isso, os eventos `ane
   banco levanta erro com CPF e e-mail; só o tipo, o `sqlstate` e o nome da tarefa saem) e, nos testes de dois workers e de
   `kill -9`, que nenhuma linha do log do worker contém título de card, nome de pessoa nem CPF e que só aparecem eventos da
   lista acima. A auditoria agregada: `db/tests/test_worker_alertas_sla.py::test_auditoria_agregada_so_com_n_maior_que_zero_pelo_corpo_da_funcao_e_a_cadeia_fecha`.
+- Checklists e moderação (PR #38): `db/tests/test_checklists_nomeados.py::test_auditoria_so_com_ids_e_nunca_o_texto`,
+  `test_remover_checklist_grava_um_evento_com_o_total_de_itens` e `test_marcar_de_novo_sem_mudar_nada_nao_gera_evento`;
+  `tests/integration/test_checklists_banco.py::test_titulo_e_texto_nunca_chegam_a_auditoria`; e, na moderação,
+  `db/tests/test_atividade_e_moderacao.py::test_chefia_remove_a_foto_de_outra_pessoa_e_deixa_rastro_so_com_ids` e
+  `test_motivo_so_da_lista_fechada`.
 - Semgrep `gabinete-log-evento-fixo` (fixtures em `.semgrep/testes`): barra f-string, `.format()`, `%`, `+`, variável e
   argumento posicional extra em chamadas de log. Vale também para `apps/api/src/gabinete_api/worker/`.
 

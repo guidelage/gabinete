@@ -115,10 +115,12 @@ desenho está no [ADR 0006](../adr/0006-anexos-do-card-storage-e-politica-de-arq
     Só caixas de marcar e horários, com as primitivas que já existem; zero `style=`.
   - E-mail da equipe e resumo matinal **sem título de card, sem texto de comentário e sem dado de cidadão** (só o tipo do
     aviso e o link). Revisão da regra 6 do `CLAUDE.md`; Mailpit no compose para ver o que sai.
-- **PR #38: Atividade, checklists e acabamentos de backend.**
-  - **Filtro por atividade recente e por inatividade** (cards parados), no quadro, na fila e na tabela.
-  - **Vários checklists nomeados por card** (hoje há um só, livre).
-  - Acabamentos de backend que ficaram pelo caminho nos PRs #32 a #37.
+- **PR #38: Atividade, checklists e acabamentos de backend** (feito; ADR 0011).
+  - **Filtro por atividade recente e por inatividade** (cards parados): grupo "Atividade" no "Filtrar" do quadro e da
+    tabela, coluna "Última atividade" na tabela e o mesmo filtro na API da fila (`/minha-fila`). Ainda **sem controle
+    próprio na tela da fila**: fica para a rodada de UX (#40).
+  - **Vários checklists nomeados por card**, com `<progress>` só por classe e confirmação de remoção em linha.
+  - **Moderação da foto pela chefia** ("Fotos da equipe" no Perfil), fechando o que o PR #34 deixou de fora.
 - **PR #39: Cronograma e Calendário.**
   - Visão **Cronograma** e visão **Calendário** (estilo Planejador) dos prazos e audiências do quadro.
 - **PR #40: Rodada dedicada de UX/UI** (`Impeccable Critique & Polish`).

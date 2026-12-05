@@ -2,6 +2,7 @@ import type {
   CardLista,
   CorEtiqueta,
   Falha,
+  FaixaDeAtividade,
   Prioridade,
   RelogioSla,
   ResultadoSla,
@@ -239,6 +240,15 @@ export const CLASSE_SITUACAO_PRAZO: Record<SituacaoPrazo, string> = {
   em_dia: "border-borda-cartao bg-transparent text-texto-fraco",
 };
 
+// --- atividade recente (migration 0022) ----------------------------------------------------------------------------
+export const ROTULO_ATIVIDADE: Record<FaixaDeAtividade, string> = {
+  ativos_24h: "Com atividade nas últimas 24 horas",
+  ativos_7d: "Com atividade nos últimos 7 dias",
+  parado_7d: "Parados há mais de 7 dias",
+  parado_14d: "Parados há mais de 14 dias",
+  parado_30d: "Parados há mais de 30 dias",
+};
+
 /** "2027-03-01" -> "01/03/2027". Só a data, sem fuso (o prazo interno é uma data). */
 export function dataCurta(iso: string | null): string {
   if (!iso) return "";
@@ -266,11 +276,15 @@ const MENSAGEM: Record<string, string> = {
   responsavel_fora_da_area: "Essa pessoa não pode ser responsável por cards desta área.",
   prazo_externo_sem_base_legal: "Prazo externo só com a base legal e o link da fonte.",
   origem_invalida: "Confira a origem do card: rotina pede a descrição; iniciativa, o identificador.",
-  titulo_invalido: "O título está vazio ou passou do tamanho máximo (200 no card, 120 no link).",
+  titulo_invalido: "O título está vazio ou passou do tamanho máximo (200 no card, 120 no link, 80 no checklist).",
   referencia_invalida: "Algum item escolhido não existe mais. Recarregue e tente de novo.",
   nada_a_alterar: "Nenhuma alteração para salvar.",
   campo_nao_anulavel: "Um campo obrigatório ficou vazio.",
-  checklist_invalido: "Cada item do checklist precisa ter de 1 a 200 caracteres, e o checklist, no máximo 50 itens.",
+  texto_invalido: "O item precisa ter de 1 a 200 caracteres, sem caracteres de controle.",
+  limite_de_checklists: "Este card já tem 10 checklists, o máximo.",
+  limite_de_itens: "Este checklist já tem 50 itens, o máximo.",
+  limite_de_itens_no_card: "Este card já tem 200 itens de checklist no total, o máximo.",
+  ordem_invalida: "A ordem não confere com os checklists do card. Recarregue e tente de novo.",
   tipo_de_outra_area: "Esse tipo de card é de outra área. Escolha um tipo da área do card.",
   comentario_invalido: "O comentário precisa ter texto, com até 2000 caracteres.",
   url_invalida: "O link precisa começar com https://, ter um endereço e não ter usuário, senha nem espaços.",

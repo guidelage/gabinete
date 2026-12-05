@@ -12,6 +12,7 @@ import { Separator } from "../components/ui/separator";
 import { useAvisos } from "../components/ui/toast";
 import { urlSegura } from "../mesa/regras";
 import type { ClientePerfil, Perfil } from "./api";
+import { FotosDaEquipe } from "./FotosDaEquipe";
 import { PreferenciasNotificacao } from "./PreferenciasNotificacao";
 import {
   ACEITA_FOTO,
@@ -40,6 +41,8 @@ interface PainelPerfilProps {
  *   equipe no lugar dele; vazio volta ao institucional. A unicidade (sem caixa e sem acento) é do banco.
  * - NOTIFICAÇÕES (ADR 0010): matriz de avisos por canal (sininho, e-mail), silêncio do e-mail e resumo do dia, em
  *   `PreferenciasNotificacao`. Só marcação e horário; o e-mail sai do cadastro e nunca traz texto de card.
+ * - FOTOS DA EQUIPE (ADR 0011): só para o papel `chefia`; remove a foto de outra pessoa, com motivo de lista fechada e
+ *   confirmação. O banco confere o papel de novo; para os outros papéis o bloco nem existe na tela.
  * - SENHA E PASSKEY: moram no provedor de identidade. O botão leva à página de conta dele, só se o endereço configurado
  *   for https; sem ele (Dex local), o botão não aparece.
  */
@@ -207,6 +210,18 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
         </h3>
         <PreferenciasNotificacao cliente={cliente} />
       </section>
+
+      {usuario.papeis.includes("chefia") && (
+        <>
+          <Separator />
+          <section aria-labelledby={`${base}-fotos`}>
+            <h3 id={`${base}-fotos`} className="etiqueta m-0 mb-3 text-texto-fraco">
+              Fotos da equipe
+            </h3>
+            <FotosDaEquipe cliente={cliente} usuarioId={usuario.id} />
+          </section>
+        </>
+      )}
 
       {urlConta !== null && (
         <>

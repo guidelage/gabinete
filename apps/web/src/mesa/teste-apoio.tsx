@@ -7,14 +7,17 @@ import type {
   Anexo,
   Area,
   Card,
+  Checklist,
   ClienteMesa,
   Comentario,
   CorEtiqueta,
   Etiqueta,
   EtiquetaCard,
   EstadoSeguir,
+  FaixaDeAtividade,
   Falha,
   FiltrosQuadro,
+  ItemChecklist,
   LinkCard,
   Membro,
   Mencionavel,
@@ -93,7 +96,8 @@ export function card(parcial: Partial<Card> = {}): Card {
     criado_por: EU,
     criado_em: `2026-11-29T10:00:${String(n % 60).padStart(2, "0")}+00:00`,
     cancelado_motivo: null,
-    checklist: [],
+    checklists: [],
+    ultima_atividade_em: "2026-11-29T10:00:00+00:00",
     sla_vence_em: null,
     sla_primeira_acao_vence_em: null,
     sla_situacao: null,
@@ -104,9 +108,34 @@ export function card(parcial: Partial<Card> = {}): Card {
     situacao_prazo: null,
     etiquetas: [],
     ...parcial,
-    checklist_total: parcial.checklist_total ?? parcial.checklist?.length ?? 0,
-    checklist_feitos: parcial.checklist_feitos ?? parcial.checklist?.filter((i) => i.feito).length ?? 0,
+    checklists_total: parcial.checklists_total ?? parcial.checklists?.length ?? 0,
+    checklist_total: parcial.checklist_total ?? parcial.checklists?.reduce((t, c) => t + c.itens.length, 0) ?? 0,
+    checklist_feitos:
+      parcial.checklist_feitos ?? parcial.checklists?.reduce((t, c) => t + c.itens.filter((i) => i.feito).length, 0) ?? 0,
     tem_descricao: parcial.tem_descricao ?? Boolean(parcial.descricao?.trim()),
+  };
+}
+
+let nc = 0;
+/** Checklist para os testes: `itens` aceita só o texto e o `feito` (os ids saem sozinhos). */
+export function checklist(
+  parcial: Partial<Omit<Checklist, "itens">> & { itens?: { texto: string; feito?: boolean }[] } = {},
+): Checklist {
+  nc += 1;
+  const { itens = [], ...resto } = parcial;
+  return {
+    id: `d0000000-0000-4000-8000-${String(nc).padStart(12, "0")}`,
+    tarefa_id: "c0000000-0000-4000-8000-000000000001",
+    titulo: `Checklist ${nc}`,
+    posicao: nc,
+    itens: itens.map(
+      (i, j): ItemChecklist => ({
+        id: `d1000000-0000-4000-8000-${String(nc * 100 + j).padStart(12, "0")}`,
+        texto: i.texto,
+        feito: i.feito ?? false,
+      }),
+    ),
+    ...resto,
   };
 }
 
@@ -160,6 +189,22 @@ export function clienteFalso(sobrescrever: Partial<Record<keyof ClienteMesa, unk
       async (_card: string, _l: { titulo: string; url: string }): Promise<Resultado<LinkCard>> => falha(500, "http_500"),
     ),
     removerLink: vi.fn(async (_card: string, _link: string): Promise<Resultado<null>> => ok(null)),
+    checklists: vi.fn(async (_card: string) => ok<Checklist[]>([])),
+    criarChecklist: vi.fn(
+      async (_card: string, _titulo: string): Promise<Resultado<Checklist>> => falha(500, "http_500"),
+    ),
+    reordenarChecklists: vi.fn(
+      async (_card: string, _ids: string[]): Promise<Resultado<Checklist[]>> => falha(500, "http_500"),
+    ),
+    renomearChecklist: vi.fn(
+      async (_id: string, _titulo: string): Promise<Resultado<Checklist>> => falha(500, "http_500"),
+    ),
+    removerChecklist: vi.fn(async (_id: string): Promise<Resultado<null>> => ok(null)),
+    incluirItem: vi.fn(async (_id: string, _texto: string): Promise<Resultado<Checklist>> => falha(500, "http_500")),
+    mudarItem: vi.fn(
+      async (_id: string, _m: { texto?: string; feito?: boolean }): Promise<Resultado<Checklist>> => falha(500, "http_500"),
+    ),
+    removerItem: vi.fn(async (_id: string): Promise<Resultado<null>> => ok(null)),
     anexos: vi.fn(async (_card: string) => ok<Anexo[]>([])),
     enviarAnexo: vi.fn(async (_card: string, _arquivo: File): Promise<Resultado<Anexo>> => falha(500, "http_500")),
     removerAnexo: vi.fn(async (_card: string, _anexo: string): Promise<Resultado<null>> => ok(null)),
@@ -180,7 +225,7 @@ export function clienteFalso(sobrescrever: Partial<Record<keyof ClienteMesa, unk
     ),
     // Sem resumo por padrão: a coluna cai para a contagem do que carregou (com "+").
     resumo: vi.fn(async (_area: string, _f?: FiltrosQuadro): Promise<Resultado<Resumo>> => falha(404, "http_404")),
-    minhaFila: vi.fn(async (_c?: string | null) => pagina([])),
+    minhaFila: vi.fn(async (_c?: string | null, _a?: FaixaDeAtividade | null) => pagina([])),
     card: vi.fn(async (_id: string): Promise<Resultado<Card>> => falha(404, "http_404")),
     criar: vi.fn(async (_d: Record<string, unknown>): Promise<Resultado<Card>> => ok(card())),
     editar: vi.fn(async (_id: string, _d: Record<string, unknown>): Promise<Resultado<Card>> => ok(card())),

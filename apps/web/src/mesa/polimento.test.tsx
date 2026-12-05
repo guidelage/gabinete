@@ -4,7 +4,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { Shell } from "../components/ui/shell";
-import type { FiltrosQuadro, ItemChecklist, Resumo, Status } from "./api";
+import type { FiltrosQuadro, Resumo, Status } from "./api";
 import { DetalheCard } from "./DetalheCard";
 import { ESPERA_BUSCA_MS, Quadro } from "./Quadro";
 import {
@@ -179,14 +179,7 @@ function detalhe(c: ReturnType<typeof clienteFalso>, areas = [ATEND], usuarioId 
   );
 }
 
-function itensNaTela(): { texto: string; feito: boolean }[] {
-  return [...document.querySelectorAll<HTMLInputElement>("dialog input[type=checkbox]")].map((c) => ({
-    texto: document.querySelector(`label[for="${c.id}"]`)?.textContent ?? "",
-    feito: c.checked,
-  }));
-}
-
-describe("Detalhe: duas colunas, checklist e motivo", () => {
+describe("Detalhe: duas colunas e motivo", () => {
   it("abre largo, com coluna principal e lateral, e diz Sem responsável", async () => {
     const cliente = clienteFalso({ card: async () => ok(card({ status: "a_fazer" })) });
     tela = montar();
@@ -195,85 +188,6 @@ describe("Detalhe: duas colunas, checklist e motivo", () => {
     expect(document.querySelector("dialog aside[aria-label='Status e propriedades']")).not.toBeNull();
     expect(document.querySelector("dialog aside")?.textContent).toContain("Sem responsável");
     expect(document.body.textContent).not.toContain("Ninguém");
-  });
-
-  it("checklist: adicionar (Enter), marcar e remover gravam a lista inteira com a versão", async () => {
-    let atual = card({ versao: 1, checklist: [{ texto: "Ligar", feito: false }] });
-    const pedidos: Record<string, unknown>[] = [];
-    const cliente = clienteFalso({
-      card: async () => ok(atual),
-      editar: async (_id: string, d: Record<string, unknown>) => {
-        pedidos.push(d);
-        atual = { ...atual, checklist: d.checklist as ItemChecklist[], versao: atual.versao + 1 };
-        return ok(atual);
-      },
-    });
-    tela = montar();
-    await tela.render(detalhe(cliente));
-    expect(document.body.textContent).toContain("0 de 1");
-
-    const novo = document.querySelector<HTMLInputElement>("dialog input[placeholder='Novo item']");
-    await digitar(novo, "  Enviar ofício  ");
-    await act(async () => {
-      novo?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    });
-    await esperar();
-    expect(pedidos.at(-1)).toEqual({
-      checklist: [
-        { texto: "Ligar", feito: false },
-        { texto: "Enviar ofício", feito: false },
-      ],
-      versao: 1,
-    });
-    expect(novo?.value).toBe("");
-
-    await clicar(document.querySelector("dialog input[type=checkbox]"));
-    expect(pedidos.at(-1)).toEqual({
-      checklist: [
-        { texto: "Ligar", feito: true },
-        { texto: "Enviar ofício", feito: false },
-      ],
-      versao: 2,
-    });
-    expect(document.body.textContent).toContain("1 de 2");
-
-    await clicar(botao(document.body, "Remover item: Ligar"));
-    expect(pedidos.at(-1)).toEqual({ checklist: [{ texto: "Enviar ofício", feito: false }], versao: 3 });
-    expect(itensNaTela()).toEqual([{ texto: "Enviar ofício", feito: false }]);
-  });
-
-  it("checklist: item vazio não é enviado; quem só lê não marca nem adiciona", async () => {
-    const cliente = clienteFalso({ card: async () => ok(card({ checklist: [{ texto: "a", feito: true }] })) });
-    tela = montar();
-    await tela.render(detalhe(cliente));
-    await clicar(botao(document.body, "Adicionar"));
-    expect(cliente.editar).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain("Escreva o item antes de adicionar.");
-    tela.desmontar();
-
-    tela = montar();
-    await tela.render(detalhe(cliente, [{ ...ATEND, pode_escrever: false }]));
-    expect(document.querySelector<HTMLInputElement>("dialog input[type=checkbox]")?.disabled).toBe(true);
-    expect(document.querySelector("dialog input[placeholder='Novo item']")).toBeNull();
-    expect(botao(document.body, "Remover item: a")).toBeUndefined();
-  });
-
-  it("gravar o checklist não apaga o que a pessoa digitou no título e ainda não salvou", async () => {
-    let atual = card({ titulo: "Original", versao: 1 });
-    const cliente = clienteFalso({
-      card: async () => ok(atual),
-      editar: async (_id: string, d: Record<string, unknown>) => {
-        atual = { ...atual, checklist: d.checklist as ItemChecklist[], versao: atual.versao + 1 };
-        return ok(atual);
-      },
-    });
-    tela = montar();
-    await tela.render(detalhe(cliente));
-    await digitar(document.getElementById("ed-titulo"), "Título em edição");
-    const novo = document.querySelector<HTMLInputElement>("dialog input[placeholder='Novo item']");
-    await digitar(novo, "item");
-    await clicar(botao(document.body, "Adicionar"));
-    expect((document.getElementById("ed-titulo") as HTMLInputElement).value).toBe("Título em edição");
   });
 
   it("motivo fica recolhido: Adicionar motivo abre o campo, e ele vai com a próxima mudança", async () => {
@@ -293,6 +207,6 @@ describe("Detalhe: duas colunas, checklist e motivo", () => {
     tela = montar();
     await tela.render(detalhe(cliente, [{ ...ATEND, pode_concluir: false, coordena: false }], ESTAGIARIA));
     expect(botao(document.body, "Concluir")).toBeUndefined();
-    expect(document.querySelector("dialog input[placeholder='Novo item']")).not.toBeNull();
+    expect(document.querySelector("dialog input[placeholder^='Novo checklist']")).not.toBeNull();
   });
 });

@@ -25,6 +25,27 @@ export function ehPerfil(v: unknown): v is Perfil {
   );
 }
 
+/** Motivos da remoção de foto pela chefia (lista fechada, ADR 0011): só o código vai para a auditoria. */
+export const MOTIVOS_DE_MODERACAO = ["conteudo_inadequado", "nao_e_a_pessoa", "pedido_da_pessoa", "outro"] as const;
+export type MotivoDeModeracao = (typeof MOTIVOS_DE_MODERACAO)[number];
+
+/** Quem tem foto hoje, para a chefia moderar: só id, nome e a versão da foto (nunca e-mail nem o arquivo). */
+export interface FotoDaEquipe {
+  id: string;
+  nome: string;
+  avatar_versao: number;
+}
+
+export function ehFotoDaEquipe(v: unknown): v is FotoDaEquipe {
+  if (typeof v !== "object" || v === null) return false;
+  const f = v as Record<string, unknown>;
+  return typeof f.id === "string" && typeof f.nome === "string" && ehVersaoDeFotoOuNula(f.avatar_versao) && f.avatar_versao !== null;
+}
+
+const ehListaDeFotos = (v: unknown): v is FotoDaEquipe[] => Array.isArray(v) && v.every(ehFotoDaEquipe);
+const ehRemocao = (v: unknown): v is { removida: boolean } =>
+  typeof v === "object" && v !== null && typeof (v as Record<string, unknown>).removida === "boolean";
+
 /** Os tipos de aviso e os canais (ADR 0010). O resumo diário só existe por e-mail. */
 export const TIPOS_DE_AVISO = [
   "atribuicao",
@@ -108,6 +129,11 @@ export function criarClientePerfil(buscar: Buscar = fetch) {
     enviarFoto: (arquivo: File) =>
       pedir(buscar, "/perfil/avatar", ehPerfil, { metodo: "PUT", arquivo, semNomeDoArquivo: true }),
     removerFoto: () => pedir(buscar, "/perfil/avatar", ehPerfil, { metodo: "DELETE" }),
+    /** Só a chefia (o banco decide; os outros papéis recebem 403 auditado). */
+    fotosDaEquipe: () => pedir(buscar, "/perfil/fotos-da-equipe", ehListaDeFotos),
+    /** A chefia remove a foto de OUTRA pessoa, com o motivo da lista fechada. `removida` é false se a pessoa já não tinha foto. */
+    moderarFoto: (usuarioId: string, motivo: MotivoDeModeracao) =>
+      pedir(buscar, `/pessoas/${encodeURIComponent(usuarioId)}/avatar/moderar`, ehRemocao, { metodo: "POST", corpo: { motivo } }),
     /** A matriz tipo x canal e o silêncio da própria pessoa (padrões do banco quando nada foi gravado). */
     preferencias: () => pedir(buscar, "/perfil/preferencias", ehPreferencias),
     salvarPreferencias: (novas: Preferencias) =>

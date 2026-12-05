@@ -14,6 +14,7 @@ import type {
   Etiqueta,
   EtiquetaCard,
   EstadoSeguir,
+  FaixaDeAtividade,
   Falha,
   FiltrosQuadro,
   LinkCard,
@@ -224,7 +225,7 @@ export function clienteFalso(sobrescrever: Partial<Record<keyof ClienteMesa, unk
     ),
     // Sem resumo por padrão: a coluna cai para a contagem do que carregou (com "+").
     resumo: vi.fn(async (_area: string, _f?: FiltrosQuadro): Promise<Resultado<Resumo>> => falha(404, "http_404")),
-    minhaFila: vi.fn(async (_c?: string | null) => pagina([])),
+    minhaFila: vi.fn(async (_c?: string | null, _a?: FaixaDeAtividade | null) => pagina([])),
     card: vi.fn(async (_id: string): Promise<Resultado<Card>> => falha(404, "http_404")),
     criar: vi.fn(async (_d: Record<string, unknown>): Promise<Resultado<Card>> => ok(card())),
     editar: vi.fn(async (_id: string, _d: Record<string, unknown>): Promise<Resultado<Card>> => ok(card())),

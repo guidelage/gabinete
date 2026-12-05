@@ -2,6 +2,7 @@ import type {
   CardLista,
   CorEtiqueta,
   Falha,
+  FaixaDeAtividade,
   Prioridade,
   RelogioSla,
   ResultadoSla,
@@ -237,6 +238,15 @@ export const CLASSE_SITUACAO_PRAZO: Record<SituacaoPrazo, string> = {
   atencao: "border-destaque bg-destaque text-sobre-destaque",
   sem_prazo: "border-borda-cartao bg-transparent text-texto-fraco",
   em_dia: "border-borda-cartao bg-transparent text-texto-fraco",
+};
+
+// --- atividade recente (migration 0022) ----------------------------------------------------------------------------
+export const ROTULO_ATIVIDADE: Record<FaixaDeAtividade, string> = {
+  ativos_24h: "Com atividade nas últimas 24 horas",
+  ativos_7d: "Com atividade nos últimos 7 dias",
+  parado_7d: "Parados há mais de 7 dias",
+  parado_14d: "Parados há mais de 14 dias",
+  parado_30d: "Parados há mais de 30 dias",
 };
 
 /** "2027-03-01" -> "01/03/2027". Só a data, sem fuso (o prazo interno é uma data). */

@@ -33,7 +33,9 @@ from gabinete_api.auth.contexto import Contexto, contexto_do_usuario, registrar_
 from gabinete_api.mesa.esquemas import (
     ANULAVEIS,
     CAMPOS_EDITAVEIS,
+    JANELA_DA_ATIVIDADE,
     MAXIMO_ETIQUETAS_NO_FILTRO,
+    Atividade,
     CardEdicao,
     CardNovo,
     Movimento,
@@ -77,7 +79,7 @@ _COLUNAS_LISTA = sql.SQL(
                                                      'ativa', e.ativa) ORDER BY lower(e.nome), e.id), '[]'::jsonb)
           FROM mesa.tarefa_etiqueta te JOIN mesa.etiqueta e ON e.id = te.etiqueta_id
          WHERE te.tarefa_id = t.id) AS etiquetas"""
-)
+).format(ultima=_ULTIMA_ATIVIDADE)
 # Detalhe: tudo da listagem, mais a descrição, os checklists e o relógio do SLA por inteiro (calculado no banco,
 # migration 0011: a API só lê). calendario_confirmado = falso quando o vencimento cai num ano sem calendário carregado.
 _COLUNAS = sql.SQL(
@@ -340,6 +342,8 @@ Busca = Annotated[str | None, Query(max_length=80)]
 # Etiquetas: OU (card com qualquer uma). Situação de prazo: OU, calculada no banco (mesa.situacao_prazo, 0015).
 Etiquetas = Annotated[list[UUID] | None, Query(max_length=MAXIMO_ETIQUETAS_NO_FILTRO)]
 Prazos = Annotated[list[SituacaoPrazo] | None, Query()]
+# Faixa de atividade (0022): uma só por vez. `ativos_*`: houve atividade na janela; `parado_*`: nenhuma, só card aberto.
+FaixaDeAtividade = Annotated[Atividade | None, Query()]
 
 
 def _como_padrao_ilike(termo: str) -> str:
@@ -354,6 +358,7 @@ def _filtros_do_quadro(
     busca: str | None,
     etiqueta: list[UUID] | None = None,
     prazo: list[SituacaoPrazo] | None = None,
+    atividade: Atividade | None = None,
 ) -> tuple[list[sql.Composable], list[Any]]:
     """Os filtros da listagem e do resumo: UMA função para os dois, então o total de cada coluna é o da lista."""
     filtros: list[sql.Composable] = []
@@ -385,6 +390,18 @@ def _filtros_do_quadro(
     if prazo:
         filtros.append(sql.SQL("mesa.situacao_prazo(t) = ANY (%s)"))
         params.append(list(dict.fromkeys(prazo)))
+    if atividade is not None:
+        # Janela em dias corridos, contada com app.agora() (o relógio do SLA, simulável nos testes). Card encerrado
+        # nunca está "parado": a inatividade só interessa a quem ainda precisa andar.
+        janela = JANELA_DA_ATIVIDADE[atividade]
+        if atividade.startswith("ativos"):
+            filtros.append(sql.SQL("{} >= app.agora() - %s::interval").format(_ULTIMA_ATIVIDADE))
+            params.append(janela)
+        else:
+            filtros.append(
+                sql.SQL("{} < app.agora() - %s::interval AND NOT (t.status = ANY (%s))").format(_ULTIMA_ATIVIDADE)
+            )
+            params.extend([janela, list(FINAIS)])
     return filtros, params
 
 
@@ -398,12 +415,13 @@ def listar_cards(
     busca: Busca = None,
     etiqueta: Etiquetas = None,
     prazo: Prazos = None,
+    atividade: FaixaDeAtividade = None,
     limite: Limite = LIMITE_PADRAO,
     cursor: Cursor = None,
 ) -> dict[str, Any]:
     """Os cards que a RLS deixa a pessoa ver, com filtros opcionais: entre filtros, E; dentro de prioridade, etiqueta
     e prazo, OU."""
-    filtros, params = _filtros_do_quadro(area_id, prioridade, responsavel_id, busca, etiqueta, prazo)
+    filtros, params = _filtros_do_quadro(area_id, prioridade, responsavel_id, busca, etiqueta, prazo, atividade)
     if status:
         filtros.append(sql.SQL("t.status = ANY (%s)"))
         params.append(list(dict.fromkeys(status)))
@@ -419,12 +437,13 @@ def resumo_da_area(
     busca: Busca = None,
     etiqueta: Etiquetas = None,
     prazo: Prazos = None,
+    atividade: FaixaDeAtividade = None,
 ) -> dict[str, Any]:
     """Total de cards por status na área, com os mesmos filtros do quadro. Conta sob a RLS: card que a pessoa não vê
     (restrito, de outra área) não entra, então a contagem não revela que ele existe. Área inexistente: 404."""
     if ctx.conn.execute("SELECT 1 FROM core.area WHERE id = %s", (area_id,)).fetchone() is None:
         _nao_encontrado()
-    filtros, params = _filtros_do_quadro(area_id, prioridade, responsavel_id, busca, etiqueta, prazo)
+    filtros, params = _filtros_do_quadro(area_id, prioridade, responsavel_id, busca, etiqueta, prazo, atividade)
     consulta = sql.SQL("SELECT t.status, count(*) FROM mesa.tarefa t WHERE {} GROUP BY t.status").format(
         sql.SQL(" AND ").join(filtros)
     )
@@ -435,13 +454,15 @@ def resumo_da_area(
 
 
 @router.get("/minha-fila")
-def minha_fila(ctx: Ctx, limite: Limite = LIMITE_PADRAO, cursor: Cursor = None) -> dict[str, Any]:
-    """Cards em que a pessoa da sessão é a responsável, fora os concluídos e cancelados."""
-    filtros: list[sql.Composable] = [
-        sql.SQL("t.responsavel_id = app.usuario_atual()"),
-        sql.SQL("NOT (t.status = ANY (%s))"),
-    ]
-    return _listar(ctx, filtros, [list(FINAIS)], limite, cursor)
+def minha_fila(
+    ctx: Ctx, atividade: FaixaDeAtividade = None, limite: Limite = LIMITE_PADRAO, cursor: Cursor = None
+) -> dict[str, Any]:
+    """Cards em que a pessoa da sessão é a responsável, fora os concluídos e cancelados. O filtro de atividade é o
+    mesmo do quadro (a regra mora em `_filtros_do_quadro`)."""
+    filtros, params = _filtros_do_quadro(None, None, "meus", None, None, None, atividade)
+    filtros.append(sql.SQL("NOT (t.status = ANY (%s))"))
+    params.append(list(FINAIS))
+    return _listar(ctx, filtros, params, limite, cursor)
 
 
 @router.get("/cards/{card_id}")

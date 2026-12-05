@@ -4,9 +4,17 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button } from "../components/ui/button";
 import { Combobox } from "../components/ui/combobox";
 import { cn } from "../lib/cn";
-import { contarFiltros, type Etiqueta, type FiltroPrazo, type FiltrosQuadro, type Membro, type Prioridade } from "./api";
+import {
+  FAIXAS_DE_ATIVIDADE,
+  contarFiltros,
+  type Etiqueta,
+  type FiltroPrazo,
+  type FiltrosQuadro,
+  type Membro,
+  type Prioridade,
+} from "./api";
 import { EtiquetaPilula } from "./EtiquetaPilula";
-import { ROTULO_PRIORIDADE, ROTULO_SITUACAO_PRAZO } from "./regras";
+import { ROTULO_ATIVIDADE, ROTULO_PRIORIDADE, ROTULO_SITUACAO_PRAZO } from "./regras";
 
 const PRIORIDADES: Prioridade[] = ["urgente", "alta", "media", "baixa"];
 const PRAZOS: FiltroPrazo[] = ["atrasado", "atencao", "sem_prazo"];
@@ -35,6 +43,16 @@ function Grupo({ titulo, children }: { titulo: string; children: ReactNode }) {
   );
 }
 
+/** Uma opção só (a faixa de atividade): botão de rádio nativo, o mesmo acento da cor da etiqueta. */
+function Opcao({ nome, marcada, aoMudar, children }: { nome: string; marcada: boolean; aoMudar: () => void; children: ReactNode }) {
+  return (
+    <label className="flex min-w-0 cursor-pointer items-center gap-2 py-0.5 text-sm">
+      <input type="radio" name={nome} checked={marcada} onChange={aoMudar} className="shrink-0 cursor-pointer accent-primaria" />
+      {children}
+    </label>
+  );
+}
+
 function Caixa({ marcada, aoMudar, children }: { marcada: boolean; aoMudar: () => void; children: ReactNode }) {
   return (
     <label className="flex min-w-0 cursor-pointer items-center gap-2 py-0.5 text-sm">
@@ -48,7 +66,7 @@ function Caixa({ marcada, aoMudar, children }: { marcada: boolean; aoMudar: () =
  * Botão "Filtrar" com o número de filtros ligados e o painel dos filtros avançados. Padrão *disclosure*, igual ao
  * MenuConta: `aria-expanded` e `aria-controls`; Esc fecha e devolve o foco ao botão; clique fora fecha. O painel é
  * posicionado por classes (nada de style=). Cada mudança vale na hora, no quadro e na tabela. Dentro de prioridade,
- * etiqueta e prazo vale OU; entre os grupos, E (o servidor aplica, e o resumo da área usa a mesma regra).
+ * etiqueta e prazo vale OU; a atividade é uma faixa só; entre os grupos, E (o servidor aplica, e o resumo da área usa a mesma regra).
  */
 export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiquetas }: FiltrosMesaProps) {
   const [aberto, setAberto] = useState(false);
@@ -173,12 +191,31 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
             ))}
           </Grupo>
 
+          <Grupo titulo="Atividade">
+            <Opcao nome={`${id}-atividade`} marcada={!filtros.atividade} aoMudar={() => aoMudar({ ...filtros, atividade: null })}>
+              Qualquer
+            </Opcao>
+            {FAIXAS_DE_ATIVIDADE.map((f) => (
+              <Opcao
+                key={f}
+                nome={`${id}-atividade`}
+                marcada={filtros.atividade === f}
+                aoMudar={() => aoMudar({ ...filtros, atividade: f })}
+              >
+                {ROTULO_ATIVIDADE[f]}
+              </Opcao>
+            ))}
+            <p className="m-0 mt-1 text-xs text-texto-fraco">
+              Atividade é qualquer mudança no card ou no que está nele. Card encerrado não conta como parado.
+            </p>
+          </Grupo>
+
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-borda pt-3">
             <Button
               variante="fantasma"
               tamanho="compacto"
               disabled={total === 0}
-              onClick={() => aoMudar({ ...filtros, prioridades: [], etiquetas: [], prazos: [], responsavel: null })}
+              onClick={() => aoMudar({ ...filtros, prioridades: [], etiquetas: [], prazos: [], responsavel: null, atividade: null })}
             >
               Limpar estes filtros
             </Button>

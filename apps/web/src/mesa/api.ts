@@ -113,6 +113,8 @@ export interface FiltrosQuadro {
   responsavel?: string | null;
   etiquetas?: string[];
   prazos?: FiltroPrazo[];
+  /** Uma faixa só (ou nenhuma). Vale também em "Minha fila". */
+  atividade?: FaixaDeAtividade | null;
 }
 
 export interface Resumo {
@@ -469,13 +471,14 @@ export function parametrosDosFiltros(f: FiltrosQuadro): [string, string][] {
   if (busca) q.push(["busca", busca]);
   for (const e of new Set(f.etiquetas ?? [])) q.push(["etiqueta", e]);
   for (const p of new Set(f.prazos ?? [])) q.push(["prazo", p]);
+  if (f.atividade) q.push(["atividade", f.atividade]);
   return q;
 }
 
 /** Quantos filtros do painel "Filtrar" estão ligados (a busca rápida fica de fora: ela está à vista na barra). */
 export function contarFiltros(f: FiltrosQuadro): number {
   return (
-    (f.prioridades?.length ?? 0) + (f.etiquetas?.length ?? 0) + (f.prazos?.length ?? 0) + (f.responsavel ? 1 : 0)
+    (f.prioridades?.length ?? 0) + (f.etiquetas?.length ?? 0) + (f.prazos?.length ?? 0) + (f.responsavel ? 1 : 0) + (f.atividade ? 1 : 0)
   );
 }
 
@@ -639,8 +642,12 @@ export function criarCliente(buscar: Buscar = fetch) {
       const q = new URLSearchParams(parametrosDosFiltros(filtros)).toString();
       return pedir(buscar, `/mesa/areas/${seg(areaId)}/resumo${q ? `?${q}` : ""}`, ehResumo);
     },
-    minhaFila: (cursor?: string | null) =>
-      pedir(buscar, `/mesa/minha-fila?${new URLSearchParams(cursor ? { limite: "50", cursor } : { limite: "50" }).toString()}`, ehPagina),
+    minhaFila: (cursor?: string | null, atividade?: FaixaDeAtividade | null) => {
+      const q = new URLSearchParams({ limite: "50" });
+      if (cursor) q.set("cursor", cursor);
+      if (atividade) q.set("atividade", atividade);
+      return pedir(buscar, `/mesa/minha-fila?${q.toString()}`, ehPagina);
+    },
     card: (id: string) => pedir(buscar, `/mesa/cards/${seg(id)}`, ehCard),
     criar: (dados: Record<string, unknown>) => pedir(buscar, "/mesa/cards", ehCard, { metodo: "POST", corpo: dados }),
     editar: (id: string, dados: Record<string, unknown>) =>

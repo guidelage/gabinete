@@ -156,6 +156,7 @@
   "politica mesa.tarefa: tarefa_ler (SELECT)",
   "politica mesa.tarefa_etiqueta: tarefa_etiqueta_aplicar (INSERT)",
   "politica mesa.tarefa_etiqueta: tarefa_etiqueta_ler (SELECT)",
+  "politica mesa.tarefa_atividade: tarefa_atividade_ler (SELECT)",
   "politica mesa.tarefa_etiqueta: tarefa_etiqueta_remover (DELETE)",
   "schema app: USAGE",
   "schema atendimento: USAGE",

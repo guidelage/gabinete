@@ -75,10 +75,12 @@ describe("arrastar e soltar (HTML5 nativo)", () => {
 
     await arrastar(cartao("Mover"), "dragstart");
     expect(cartao("Mover")?.className).toContain("opacity-50");
-    // Revisão não é transição de "A fazer": a coluna não fica marcada como alvo, e soltar não faz nada.
-    expect(coluna("em_revisao")?.className).not.toContain("border-dashed");
-    expect(coluna("em_andamento")?.className).toContain("border-dashed");
-    await arrastar(coluna("em_revisao"), "drop");
+    // Fluxo livre (0023): toda outra coluna aberta é alvo; a coluna em que o card já está não é, e soltar nela não faz nada.
+    for (const id of ["backlog", "em_andamento", "aguardando_terceiro", "em_revisao"]) {
+      expect(coluna(id)?.className).toContain("border-dashed");
+    }
+    expect(coluna("a_fazer")?.className).not.toContain("border-dashed");
+    await arrastar(coluna("a_fazer"), "drop");
     expect(cliente.mover).not.toHaveBeenCalled();
 
     await arrastar(cartao("Mover"), "dragstart");
@@ -91,7 +93,8 @@ describe("arrastar e soltar (HTML5 nativo)", () => {
 
   it("soltar em Encerrados pergunta: Concluir vai direto; Cancelar abre o detalhe pedindo o motivo", async () => {
     const c = card({ titulo: "Fechar", status: "em_revisao", versao: 2 });
-    const cliente = await quadroCom([c]);
+    const outro = card({ titulo: "Cancelar este", status: "em_revisao", versao: 5 });
+    const cliente = await quadroCom([c, outro]);
 
     await arrastar(cartao("Fechar"), "dragstart");
     await arrastar(coluna("encerrado"), "drop");
@@ -99,7 +102,7 @@ describe("arrastar e soltar (HTML5 nativo)", () => {
     await clicar(botao(document.body, "Concluir"));
     expect(cliente.mover).toHaveBeenCalledWith(c.id, { para: "concluido", versao: 2 });
 
-    await arrastar(cartao("Fechar"), "dragstart");
+    await arrastar(cartao("Cancelar este"), "dragstart");
     await arrastar(coluna("encerrado"), "drop");
     await clicar(botao(document.body, "Cancelar card (pede o motivo)"));
     expect(cliente.mover).toHaveBeenCalledTimes(1); // cancelar não sai sem motivo

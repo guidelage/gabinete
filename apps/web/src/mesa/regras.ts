@@ -11,6 +11,7 @@ import type {
   Status,
   Tamanho,
 } from "./api";
+import { STATUS } from "./api";
 
 export const ROTULO_STATUS: Record<Status, string> = {
   backlog: "Backlog",
@@ -72,19 +73,27 @@ export const PONTO_DO_STATUS = Object.fromEntries(COLUNAS.flatMap((c) => c.statu
   string
 >;
 
+/** As colunas abertas do quadro: entre quaisquer duas delas o card anda livre, para frente ou para trás (migration 0023). */
+export const STATUS_ABERTOS: readonly Status[] = ["backlog", "a_fazer", "em_andamento", "aguardando_terceiro", "em_revisao"];
+/** De onde um card pode ser concluído: só de quem está sendo feito ou já está em revisão (0023 mantém a regra da 0001). */
+const CONCLUEM_DE: readonly Status[] = ["em_andamento", "em_revisao"];
+
 /**
- * Espelho de mesa.transicao_permitida (migration 0001), só para decidir quais botões mostrar. Quem decide é o banco:
- * um botão a mais aqui só daria um erro "transicao_invalida" lá.
+ * Espelho de mesa.transicao_permitida (migrations 0001, 0014 e 0023), só para decidir quais botões e colunas mostrar.
+ * Quem decide é o banco: um botão a mais aqui só daria um erro "transicao_invalida" lá. Desde a 0023: toda coluna aberta
+ * vai a qualquer outra coluna aberta e a "cancelado" (o motivo continua obrigatório); "concluido" só de em andamento e em
+ * revisão; concluído e cancelado são terminais. A regra vem de duas listas, não de 27 pares escritos à mão.
  */
-export const TRANSICOES: Record<Status, Status[]> = {
-  backlog: ["a_fazer", "em_andamento", "cancelado"], // direto para andamento desde a 0014
-  a_fazer: ["backlog", "em_andamento", "cancelado"],
-  em_andamento: ["a_fazer", "aguardando_terceiro", "em_revisao", "concluido", "cancelado"],
-  aguardando_terceiro: ["em_andamento", "cancelado"],
-  em_revisao: ["em_andamento", "concluido", "cancelado"],
-  concluido: [],
-  cancelado: [],
-};
+export const TRANSICOES: Record<Status, Status[]> = Object.fromEntries(
+  STATUS.map((de) => [
+    de,
+    STATUS.filter((para) => {
+      if (!STATUS_ABERTOS.includes(de) || para === de) return false;
+      if (para === "concluido") return CONCLUEM_DE.includes(de);
+      return true; // outra coluna aberta ou "cancelado"
+    }),
+  ]),
+) as Record<Status, Status[]>;
 
 /**
  * O próximo passo natural do card (o botão primário do detalhe): começar o que está parado, e concluir o que está andando

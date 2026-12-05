@@ -785,7 +785,7 @@ export function criarCliente(buscar: Buscar = fetch) {
     mover: (
       id: string,
       mov: { para: Status; versao: number; motivo?: string; cancelado_motivo?: string; excecao_wip?: boolean },
-    ) => pedir(buscar, `/mesa/cards/${seg(id)}/mover`, ehCard, { metodo: "POST", corpo: mov }),
+    ) => pedir(buscar, `/mesa/cards/${seg(id)}/mover`, ehCardLista, { metodo: "POST", corpo: mov }),
   };
 }
 

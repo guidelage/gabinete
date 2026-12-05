@@ -81,7 +81,9 @@ Componentes usam **só** os tokens (classes do Tailwind ligadas a eles: `bg-fund
 | `--foco` | `#133A68` | `#FFD000` | Anel de foco |
 | `--veu` | `#081122` | `#000000` | Véu atrás do `<dialog>` (a 60%) |
 | `--marca-azul`, `--marca-ouro`, `--marca-verde` | `#133A68`, `#FFD000`, `#0A6230` | iguais | Cores fixas da marca (a `MarcaBase30` e as amostras do painel Temas); não mudam com o tema nem com a paleta |
-| `--marca-grafite`, `--marca-terracota`, `--marca-indigo`, `--marca-areia` | `#18181B`, `#9A3412`, `#818CF8`, `#FDBA74` | iguais | Só as amostras de cor do painel Temas |
+| `--marca-grafite`, `--marca-indigo`, `--marca-novo-azul`, `--marca-novo-laranja` | `#18181B`, `#818CF8`, `#0B2545`, `#F36C21` | iguais | Só as amostras de cor do painel Temas |
+| `--marca-sup-marinho`, `--marca-sup-floresta`, `--marca-sup-grafite`, `--marca-sup-novo` | `#E6EEF7`, `#E8F4ED`, `#E4E4E7`, `#FFF1E8` | iguais | A 3ª faixa (superfície) da amostra de cada paleta no painel Temas |
+| `--selecao` | `#E6EEF7` (Marinho) | `#173A73` (Marinho) | Fundo de item selecionado ou marcado (filtro, lista, aba de visão). Um valor por paleta e modo; texto e link sobre ele passam de 4,5:1 |
 | `--acento` / `--sobre-acento` | `#FFD000` / `#133A68` | `#FFD000` / `#133A68` | O acento da paleta: filete de 4px do item ativo do menu, o "30" do item ativo, foco do menu. **Muda com a paleta** (o amarelo de atenção, `--destaque`, é outro token e não muda) |
 | `--avatar` / `--sobre-avatar` | `#133A68` / `#FFFFFF` | `#2C5088` / `#FFFFFF` | Fundo do avatar com iniciais. No escuro é azul elevado, nunca o amarelo |
 
@@ -153,7 +155,14 @@ base descrita acima e não tem bloco; as outras sobrescrevem só o que muda, em 
 | **Costenaro Marinho** (padrão) | claro / escuro | `#133A68` / `#0C2645` (primária no escuro: ouro) | `#F8F9FA` e `#FFFFFF` / `#081122` e `#0C2645` | `#FFD000` |
 | **Costenaro Floresta** | claro / escuro | `#0A6230` / `#0D2418` (primária no escuro: ouro) | `#F8F9FA` e `#FFFFFF` / `#07140D` e `#0D2418` | `#FFD000` |
 | **Grafite** | claro / escuro | `#18181B` / `#131316` (primária no escuro: índigo claro) | `#F4F4F5` e `#FFFFFF` / `#0B0B0D` e `#131316` | `#818CF8` / `#A5B4FC` |
-| **Terracota** | claro / escuro | `#7C2D12` / `#1F1611` (primária: `#9A3412` / `#FDBA74`) | `#FAF7F4` e `#FFFFFF` / `#140E0A` e `#1F1611` | `#FDBA74` |
+| **NOVO** | claro / escuro | `#0B2545` / `#0A1426` (primária: `#F36C21` nos dois, com texto azul-marinho) | `#F8F9FA` e `#FFFFFF` / `#070D1A` e `#0E1A30` | `#E85D0C` / `#F36C21` |
+
+**NOVO (PR #40, no lugar da Terracota).** Laranja vibrante, azul-profundo e branco. O laranja **só marca ação, seleção, aba
+ativa e foco, nunca status**: prazo, SLA e prioridade seguem em vermelho, âmbar e verde. Texto branco sobre `#F36C21`
+reprova (3,01:1), então o laranja é **fundo com texto azul-marinho** (`#0B2545` sobre `#F36C21` = 5,11:1). Texto ou link
+laranja sobre claro é `#B93C0A` (5,65:1 sobre branco); no escuro, `#FFA877` (9,2:1). O laranja como **linha** sobre claro
+(filete, aba ativa) é `--acento` `#E85D0C` e o texto sobre ele é `#071A33` (4,98:1; o `#0B2545` do brief daria 4,40:1, por
+isso o desvio). Quem tinha `terracota` salvo cai silenciosamente no Marinho (valor inválido é ignorado).
 
 O teste `identidade.test.ts` roda **todos os pares de contraste** (texto, links, foco, menu, avatar, acento, SLA e as 8
 etiquetas) nas **4 paletas × 2 modos**: 8 combinações, todas em AA ou melhor. Etiquetas, estágios e SLA usam os mesmos
@@ -161,7 +170,7 @@ valores em todas as paletas (o significado não muda com a paleta).
 
 ### Contraste (WCAG 2.2 AA ou melhor), medido
 
-A tabela abaixo é a da paleta Marinho. O `apps/web/src/identidade.test.ts` refaz a conta de todos os pares nas 4 paletas e nos dois temas e reprova abaixo do mínimo.
+A tabela abaixo é a da paleta Marinho (a NOVO está logo depois). O `apps/web/src/identidade.test.ts` refaz a conta de todos os pares nas 4 paletas e nos dois temas e reprova abaixo do mínimo.
 
 | Par | Claro | Escuro |
 | --- | --- | --- |
@@ -204,6 +213,11 @@ A tabela abaixo é a da paleta Marinho. O `apps/web/src/identidade.test.ts` refa
 | `--sobre-etiqueta-vermelho` sobre `--etiqueta-vermelho` | 6,4:1 | 9,6:1 |
 | `--sobre-etiqueta-roxo` sobre `--etiqueta-roxo` | 7,9:1 | 9,2:1 |
 
+Pares novos do #40, medidos na paleta **NOVO**: `--sobre-primaria` sobre `--primaria` 5,11:1 (claro) e 5,77:1 (escuro);
+`--link` sobre `--superficie` 5,65:1 e 9,2:1; `--sobre-acento` sobre `--acento` 4,98:1 (claro); `--foco` sobre `--fundo`
+14,6:1 e 13,2:1; `--texto` sobre `--selecao` 15,6:1 e 13,3:1; `--link` sobre `--selecao` (claro) 5,12:1. O `--acento` sobre
+branco (3,50:1) só serve como linha, nunca como texto. O mesmo teste cobre o `--selecao` das 4 paletas nos dois modos.
+
 Item marcado do checklist: `--texto` com `opacity-60` e riscado; não use `--texto-fraco` com opacidade, que cai
 abaixo de AA.
 
@@ -237,8 +251,11 @@ O sistema completo (curvas `--ease-suave`, `--ease-out-expo` e `--ease-snappy`, 
 as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md). Em resumo:
 
 - Tudo é CSS por classe: transição de 120ms em hover e press, popover de 180ms (`scale` 0,97 → 1 com opacidade), gaveta
-  de 240ms (`@starting-style`), View Transitions na troca Quadro ↔ Tabela, de tema e de paleta. Sem mola, sem parallax,
+  de 220ms na abertura e 150ms no fechamento (`@starting-style`), View Transitions na troca Quadro ↔ Tabela, de tema e de paleta. Sem mola, sem parallax,
   sem biblioteca de animação ou de posicionamento (elas injetam `style=`, que a CSP bloqueia).
+- Tokens de duração do #40: `--dur-toque` (150 ms: interruptor, aba, tooltip), `--dur-popover` (180 ms) e `--dur-gaveta`
+  (220 ms ao abrir, 150 ms ao fechar). Utilitários só de classe: `dica-menu` (tooltip CSS do menu recolhido),
+  `aba-visao` (filete de 2px que cresce da esquerda, `scaleX` 0 → 1) e `interruptor`.
 - `prefers-reduced-motion: reduce` desliga tudo.
 
 ## 7. Tema claro e escuro
@@ -251,7 +268,7 @@ as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COM
   primeiro desenho. Não há script inline.
 - A escolha fica no `localStorage`, na chave `gabinete.tema`: o botão grava `claro` ou `escuro` e o painel **Temas** também
   grava `sistema` (qualquer outro valor é ignorado). A paleta fica em `gabinete.paleta`, só com `marinho`, `floresta`,
-  `grafite` ou `terracota`. É a única exceção de armazenamento no navegador (ver STRIDE T7
+  `grafite` ou `novo`. É a única exceção de armazenamento no navegador (ver STRIDE T7
   e a regra do Semgrep `gabinete-storage-so-tema`). O logout manda `Clear-Site-Data: "storage"` e apaga a escolha.
 
 ## 8. Estrutura da tela
@@ -259,13 +276,15 @@ as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COM
 - **Menu lateral fixo** (232px, recolhe para 64px com o botão ou `Ctrl+B`, com transição), focado só no Flow30:
   - no topo, o logotipo (monograma **B**) e, ao lado, o **seletor de módulos** (grade 3×3), que abre um painel com o
     Flow30 em uso e os módulos planejados (Atende30, Fiscal30, Radar30, Eixo30), desativados e com "Em breve";
-  - **Visões:** Quadro, Tabela e Minha fila;
   - **Áreas:** as áreas que a pessoa vê, em lista; um clique troca de área e a ativa leva o filete;
   - no rodapé, **Configurações do quadro:** Etiquetas (só para quem gere etiquetas) e Temas.
   O item ativo tem filete de 4px em `--acento` e fundo `--menu-ativo`. Abaixo de 1024px o menu vira gaveta acessível
-  (`<dialog>`), e é nela que ficam as visões e as áreas no celular. "Quem sou eu" fica só no menu do avatar.
+  (`<dialog>`), e é nela que ficam as áreas e as configurações no celular. As visões (Quadro, Tabela, Cronograma e Minha fila) vivem nas abas do cabeçalho do Flow30 (`CabecalhoFlow`), cada uma com endereço próprio (`#/mesa`, `#/tabela`, `#/cronograma`, `#/fila`); no celular as abas rolam na horizontal, com alvos de 40 px. "Quem sou eu" fica só no menu do avatar.
 - **Barra superior** de 52px: trilha (`Flow30 / Área`), botão "Buscar" com `Ctrl K`, alternador de tema e o menu da
   conta no avatar (com o acesso a Temas).
+- **Cabeçalho do Flow30** (`CabecalhoFlow`): H1 com o nome da área (em Minha fila, sempre "Minha fila", porque a fila é
+  transversal às áreas), as 4 abas de visão e, no Quadro e na Tabela, a faixa de KPIs da área (`KpisArea`, com
+  `AbortController`, 4 chamadas ao `resumo` sem filtro).
 - **Barra do quadro**, enxuta: busca no título, "Filtrar" (com contador), "Limpar" (quando há filtro), o total de
   cards e o botão principal "Novo card". O alternador Quadro | Tabela e o seletor de área ficam só no menu lateral; no
   celular, onde o menu está fechado, o seletor compacto de área aparece na barra.
@@ -284,7 +303,7 @@ as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COM
 | #37 | Preferências por tipo de aviso, e-mail e resumo diário (ADR 0010) |
 | #38 | Vários checklists nomeados, filtro por atividade e inatividade e moderação da foto pela chefia (ADR 0011) |
 | #39 | Cronograma e calendário |
-| #40 | Rodada de UX e UI (inclui a troca da paleta Terracota) |
+| #40 | Rodada de UX e UI (Impeccable Critique & Polish): paleta NOVO no lugar da Terracota, cabeçalho com abas de visão, quadro, cartão e Tabela refeitos, Minha fila e Cronograma, `Abas` e `Interruptor`, Perfil em abas, sininho, Etiquetas, `Ctrl+K` e Temas |
 | Sem número | WhatsApp e Google Calendar (gates externos), exportação e impressão |
 
 O detalhe de cada um (e as exigências de segurança) está em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md).

@@ -18,9 +18,10 @@ Inspirado em [transitions.dev](https://transitions.dev). Curvas nomeadas e dura�
 
 | Situação | Duração | Como |
 | --- | --- | --- |
+| Interruptor, aba de visão, tooltip do menu | **150ms** (`--dur-toque`) | `interruptor`, `aba-visao` (`scaleX` 0 → 1 do filete) e `dica-menu`, só CSS |
 | Hover, foco, press | **120ms** | utilitário `transicao`; card com `-translate-y-px` no hover e `active:scale-[0.99]` |
 | Popover (Filtrar, módulos, conta, seletores, calendário) | **180ms** | utilitário `surge-popover`: `opacity` 0 → 1 e `scale` 0,97 → 1, com a origem da escala em `origin-top`, `origin-top-right` ou `origin-bottom` conforme o lado em que abre |
-| Gaveta (detalhe do card, menu no celular) | **240ms** | utilitários `gaveta` e `gaveta-esquerda`, com `@starting-style` e `transition-behavior: allow-discrete` no `<dialog>` |
+| Gaveta (detalhe do card, menu no celular) | **220ms** ao abrir, **150ms** ao fechar (`--dur-gaveta`) | utilitários `gaveta` e `gaveta-esquerda`, com `@starting-style` e `transition-behavior: allow-discrete` no `<dialog>` |
 | Aviso (toast) | 220ms | `aviso-animado` |
 | Troca Quadro ↔ Tabela, de tema e de paleta | 180ms | View Transitions API, via `comTransicao()` (`lib/transicao.ts`) |
 
@@ -71,6 +72,13 @@ Antes de abrir o PR de interface, confira cada item. Qualquer "sim" reprova.
 - [ ] Texto fino em amarelo sobre fundo claro?
 - [ ] A cor é o único sinal de algo (status, erro, módulo)? Sempre há texto ou ícone com nome.
 - [ ] Tela conferida só em um tema, ou só em uma paleta? São 4 paletas × 2 modos.
+- [ ] O **laranja da NOVO** marca status (prazo, SLA, prioridade)? Ele é só ação, seleção, aba ativa e foco; texto branco
+      sobre `#F36C21` reprova (3,01:1): fundo laranja leva texto azul-marinho.
+- [ ] Um cartão com **mais de 3 sinais coloridos**, ou prazo e SLA como dois sinais? Prazo e SLA viram um só (`sinalDePrazo`).
+- [ ] Coluna do quadro com **menos de 17rem**, ou página com rolagem horizontal em 375 px?
+- [ ] Cantos acima de 12px, ou `rounded-full` fora do avatar e do ponto?
+- [ ] Caixa de seleção crua numa matriz de opções, onde cabe um `Interruptor`?
+- [ ] Célula "vazia" preenchida com `—` ou com pílula de "nada" (Sem prazo, Sem checklist)? Célula vazia é vazia, com `sr-only`.
 
 ## 4. Backlog vivo: paridade com o Trello e integrações
 
@@ -127,10 +135,16 @@ desenho está no [ADR 0006](../adr/0006-anexos-do-card-storage-e-politica-de-arq
     (`0011`), o painel do dia, a gaveta "Sem prazo" e, em 375 px, uma agenda por dia. `GET /mesa/calendario`, sem migration.
   - Ficaram para o #40: acabamento das barras, densidade, abas unificadas de visão, "novo card nesta data" e arrastar para
     reagendar.
-- **PR #40: Rodada dedicada de UX/UI** (`Impeccable Critique & Polish`).
+- **PR #40: Rodada dedicada de UX/UI** (`Impeccable Critique & Polish`; feito, sem migration nem mudança de API; registro de design em [BRIEF-PR40-POLISH.md](BRIEF-PR40-POLISH.md)).
   - Disponibilidade e acabamento de cada tela, revisão dos componentes, transições e animações.
-  - **Troca da paleta Terracota pela paleta NOVO**: laranja, azul-escuro, branco e amarelo sutil. Refaz a tabela de
-    contraste da IDENTIDADE e o `identidade.test.ts`, nos dois temas.
+  - **Troca da paleta Terracota pela paleta NOVO**: laranja, azul-escuro, branco e amarelo sutil. Refez a tabela de
+    contraste da IDENTIDADE e o `identidade.test.ts`, nos dois temas, com o novo token `--selecao` por paleta.
+  - **Feito:** abas de visão no `CabecalhoFlow` e faixa de KPIs; Quadro (colunas de 17rem, cartão em 3 níveis, atalho `M`,
+    arrasto com rolagem automática); Tabela; Minha fila com Pulso e filtro de atividade; Cronograma com barra única;
+    primitivos `Abas` e `Interruptor`; Perfil em abas; sininho agrupado; detalhe com próximo passo; edição de item de
+    checklist; Etiquetas; `Ctrl+K` unificado; Temas com amostra de 3 faixas.
+  - **Backlog que sobra:** "novo card nesta data" e arrastar para reagendar no Cronograma; o indicador amarelo da aba nas
+    paletas claras Marinho e Floresta é fraco como linha (revisar `--acento` de aba).
 - **Condicionados a gate externo, sem número de PR:** **WhatsApp** (só saída de alerta operacional para a equipe, depois do
   aval jurídico e da Meta, sem conteúdo `Restrito` nem dado de cidadão) e **Google Calendar** (sincronização seletiva de
   prazos e audiências, depois da revisão do app no Google), cada um com a própria revisão de LGPD e de supply chain.

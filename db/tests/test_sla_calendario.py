@@ -505,12 +505,12 @@ def test_evento_grava_o_mesmo_carimbo_do_card(db: psycopg.Connection) -> None:
 
 # --- paridade: gatilho passo a passo x recálculo a partir dos eventos -------------------------------------------------
 _PROXIMOS = {
-    "a_fazer": ["em_andamento", "backlog", "cancelado"],
-    "backlog": ["a_fazer", "cancelado"],
-    "em_andamento": ["aguardando_terceiro", "aguardando_terceiro", "em_revisao", "a_fazer", "cancelado"],
-    "aguardando_terceiro": ["em_andamento", "em_andamento", "cancelado"],
-    "em_revisao": ["em_andamento", "concluido"],
-}
+    "backlog": ["a_fazer", "em_andamento", "aguardando_terceiro", "em_revisao", "cancelado"],
+    "a_fazer": ["backlog", "em_andamento", "aguardando_terceiro", "em_revisao", "cancelado"],
+    "em_andamento": ["aguardando_terceiro", "aguardando_terceiro", "em_revisao", "a_fazer", "backlog", "cancelado"],
+    "aguardando_terceiro": ["em_andamento", "em_andamento", "a_fazer", "backlog", "em_revisao", "cancelado"],
+    "em_revisao": ["em_andamento", "concluido", "aguardando_terceiro", "a_fazer", "backlog"],
+}  # o fluxo livre da 0023: todo par entre as colunas abertas, e só em_andamento e em_revisao concluem
 
 
 @pytest.mark.parametrize("semente", range(24))

@@ -214,6 +214,26 @@ def _ler_card(ctx: Contexto, card_id: UUID) -> dict[str, Any] | None:
     return _card(linha) if linha else None
 
 
+def _card_completo(ctx: Contexto, card_id: UUID) -> dict[str, Any] | None:
+    """O card no formato do detalhe: a linha do card, o histórico e os checklists. É o que o GET devolve e também o que
+    o POST de criar, o PATCH e o mover devolvem: a tela valida todas essas respostas com o mesmo contrato, e um campo
+    que só o GET trouxesse faria a escrita parecer falha (o banco gravou, a tela descartava a resposta)."""
+    card = _ler_card(ctx, card_id)
+    if card is None:
+        return None
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """SELECT e.de, e.para, e.quem, q.nome AS quem_nome, q.avatar_versao AS quem_avatar_versao,
+                      e.quando, e.motivo
+                 FROM mesa.evento_tarefa e LEFT JOIN core.pessoa q ON q.id = e.quem
+                WHERE e.tarefa_id = %s ORDER BY e.quando, e.id""",
+            (card_id,),
+        )
+        card["historico"] = [_card(linha) for linha in cur.fetchall()]
+    card["checklists"] = _checklists_do_card(ctx, card_id)
+    return card
+
+
 # --- cursor -----------------------------------------------------------------------------------------------------------
 def _cursor_para(criado_em: datetime, card_id: UUID) -> str:
     bruto = json.dumps({"c": criado_em.isoformat(), "i": str(card_id)}, separators=(",", ":")).encode()
@@ -467,19 +487,9 @@ def minha_fila(
 
 @router.get("/cards/{card_id}")
 def ver_card(card_id: UUID, ctx: Ctx) -> dict[str, Any]:
-    card = _ler_card(ctx, card_id)
+    card = _card_completo(ctx, card_id)
     if card is None:
         _nao_encontrado()
-    with ctx.conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            """SELECT e.de, e.para, e.quem, q.nome AS quem_nome, q.avatar_versao AS quem_avatar_versao,
-                      e.quando, e.motivo
-                 FROM mesa.evento_tarefa e LEFT JOIN core.pessoa q ON q.id = e.quem
-                WHERE e.tarefa_id = %s ORDER BY e.quando, e.id""",
-            (card_id,),
-        )
-        card["historico"] = [_card(linha) for linha in cur.fetchall()]
-    card["checklists"] = _checklists_do_card(ctx, card_id)
     return card
 
 
@@ -493,7 +503,7 @@ def criar_card(novo: CardNovo, ctx: Ctx, response: Response) -> dict[str, Any]:
     )
     with _erros_do_banco():
         linha = ctx.conn.execute(comando, [dados[c] for c in colunas]).fetchone()
-    card = _ler_card(ctx, linha[0]) if linha else None
+    card = _card_completo(ctx, linha[0]) if linha else None
     if card is None:  # criou, mas não vê: não acontece pela RLS de inserir; falha fechado
         _nao_encontrado()
     response.headers["Location"] = f"/mesa/cards/{card['id']}"
@@ -535,7 +545,7 @@ def editar_card(card_id: UUID, edicao: CardEdicao, ctx: Ctx, request: Request) -
             ctx.conn.execute("SELECT set_config('app.excecao_wip', 'on', true)")
         ctx.conn.execute(comando, [*valores.values(), card_id])
         ctx.conn.execute("SELECT set_config('app.excecao_wip', '', true)")
-    card = _ler_card(ctx, card_id)
+    card = _card_completo(ctx, card_id)
     if card is None:  # a edição tirou o card da vista de quem editou (ex.: virou restrito): falha fechado
         _nao_encontrado()
     return card
@@ -555,7 +565,7 @@ def mover_card(card_id: UUID, movimento: Movimento, ctx: Ctx) -> dict[str, Any]:
                 movimento.excecao_wip,
             ),
         )
-    card = _ler_card(ctx, card_id)
+    card = _card_completo(ctx, card_id)
     if card is None:
         _nao_encontrado()
     return card

@@ -933,3 +933,24 @@ def test_sla_nao_entra_pela_api(cliente: TestClient, campo: str) -> None:
     assert r.status_code == 422
     corpo = {"titulo": "x", "area_id": str(_area("atendimento")), "origem": "rotina", "rotina_descricao": "r"}
     assert cliente.post("/mesa/cards", json={**corpo, campo: "2030-01-01"}, headers=h).status_code == 422
+
+
+# --- contrato: a escrita devolve o mesmo formato do detalhe ------------------------------------------------------
+def test_escrita_devolve_o_mesmo_formato_do_detalhe(cliente: TestClient) -> None:
+    """A tela valida a resposta do criar, do editar e do mover com o mesmo contrato do detalhe (`checklists` e
+    `historico` inclusive). Se a escrita devolver menos que o GET, o banco grava e a tela trata como falha."""
+    h = _h(COORD_ATEND)
+    corpo = {"titulo": "contrato", "area_id": str(_area("atendimento")), "origem": "rotina", "rotina_descricao": "r"}
+    criado = cliente.post("/mesa/cards", json=corpo, headers=h)
+    assert criado.status_code == 201
+    card = criado.json()["id"]
+    detalhe = cliente.get(f"/mesa/cards/{card}", headers=h).json()
+    assert isinstance(detalhe["checklists"], list) and isinstance(detalhe["historico"], list)
+
+    assert set(criado.json()) == set(detalhe)
+    editado = cliente.patch(f"/mesa/cards/{card}", json={"versao": 1, "titulo": "contrato 2"}, headers=h)
+    assert editado.status_code == 200 and set(editado.json()) == set(detalhe)
+    movido = cliente.post(f"/mesa/cards/{card}/mover", json={"para": "em_andamento", "versao": 2}, headers=h)
+    assert movido.status_code == 200 and set(movido.json()) == set(detalhe)
+    assert movido.json()["status"] == "em_andamento" and movido.json()["versao"] == 3
+    assert [(e["de"], e["para"]) for e in movido.json()["historico"]][-1] == ("backlog", "em_andamento")

@@ -5,6 +5,7 @@ import { Avatar } from "../components/ui/avatar";
 import { cn } from "../lib/cn";
 import type { CardLista } from "./api";
 import { EtiquetaPilula } from "./EtiquetaPilula";
+import { useRotuloDeArea } from "./rotulo-area";
 import { CLASSE_PRIORIDADE, ROTULO_PRIORIDADE, ROTULO_STATUS, sinalDePrazo } from "./regras";
 
 interface ItemCardProps {
@@ -52,6 +53,7 @@ export function ItemCard({
   descritoPor,
 }: ItemCardProps) {
   const sinal = sinalDePrazo(card);
+  const rotuloArea = useRotuloDeArea(card.area_id);
   const prioridadeForte = card.prioridade === "urgente" || card.prioridade === "alta";
   const temEtiquetas = card.etiquetas.length > 0;
   const completo = card.checklist_total > 0 && card.checklist_feitos === card.checklist_total;
@@ -97,6 +99,14 @@ export function ItemCard({
           data-sinal="alerta"
           className={cn("absolute inset-y-0 left-0 w-[3px]", sinal.nivel === "perigo" ? "bg-perigo" : "bg-destaque")}
         />
+      )}
+
+      {/* Só no modo "Todas as áreas": a área do card, num micro-rótulo discreto acima do título. */}
+      {rotuloArea !== null && (
+        <span data-area-do-card="" className="etiqueta mb-1 block truncate text-texto-fraco">
+          <span className="sr-only">Área: </span>
+          {rotuloArea}
+        </span>
       )}
 
       {/* N1: o título. */}
@@ -148,7 +158,7 @@ export function ItemCard({
               <span className="sr-only"> itens do checklist feitos</span>
             </span>
           )}
-          {/* Contadores (sem pílula, sem cor): comentários, anexos e links. O esforço fica fora da face do cartão. */}
+          {/* Contadores (sem pílula, sem cor): comentários, anexos e links. */}
           {card.comentarios_total > 0 && (
             <span className="inline-flex items-center gap-0.5 tabular-nums" title="Comentários">
               <MessageSquare aria-hidden="true" focusable="false" size={12} />

@@ -239,6 +239,8 @@ services:
       - "127.0.0.1:5556:5556"
     volumes:
       - ./dex/config.dev.yaml:/etc/dex/config.yaml:ro
+      # Tema Base30 da tela de login (só CSS e PNG, somente leitura): o Dex segue read_only, sem root e sem capacidades.
+      - ./dex/tema/base30:/srv/dex/web/themes/base30:ro
     read_only: true
     # O entrypoint da imagem renderiza a config como template e grava a cópia em /tmp: sem isto o Dex não sobe.
     tmpfs:

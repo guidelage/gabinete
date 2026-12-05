@@ -1,0 +1,272 @@
+/*
+ * Tema Base30 (paleta NOVO) para a tela de login do Dex DE DEV. Só aparência: o fluxo OIDC com PKCE não muda.
+ * Regras do projeto: só fonte do sistema (nada de fonte, imagem ou CSS de fora), cantos de 4 a 8px, laranja só em ação
+ * (o botão, com texto azul-marinho), e tema claro ou escuro pelo sistema (prefers-color-scheme), resolvido só em CSS:
+ * não há script, então a tela não pisca. Os pares de cor abaixo foram medidos (WCAG AA ou melhor).
+ */
+
+.theme-body {
+  color-scheme: light dark;
+  /* Claro. Texto/fundo 16,4:1; texto fraco/fundo 7,2:1; link/fundo 5,4:1; botão: #0B2545 sobre #F36C21 5,1:1. */
+  --b30-fundo: #f8f9fa;
+  --b30-superficie: #ffffff;
+  --b30-texto: #0b1b33;
+  --b30-fraco: #475569;
+  --b30-borda: #cbd5e1;
+  --b30-borda-campo: #64748b;
+  --b30-primaria: #f36c21;
+  --b30-sobre-primaria: #0b2545;
+  --b30-primaria-hover: #ff8444;
+  --b30-link: #b93c0a;
+  --b30-foco: #0b2545;
+  --b30-barra: #0b2545;
+  --b30-erro-fundo: #fdecec;
+  --b30-erro-texto: #8f1d1d;
+  --b30-erro-borda: #b42318;
+  /* Os mesmos nomes que o main.css do Dex lê na página inicial. */
+  --dex-fg: var(--b30-texto);
+  --dex-fg-muted: var(--b30-fraco);
+  --dex-border: var(--b30-borda);
+  --dex-accent: var(--b30-link);
+
+  background-color: var(--b30-fundo);
+  color: var(--b30-texto);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  min-height: 100vh;
+}
+
+@media (prefers-color-scheme: dark) {
+  .theme-body {
+    /* Escuro. Texto/fundo 18,1:1; texto fraco/fundo 10,6:1; foco amarelo sobre a superfície 11,8:1; botão 5,8:1. */
+    --b30-fundo: #070d1a;
+    --b30-superficie: #0e1a30;
+    --b30-texto: #f5f7fb;
+    --b30-fraco: #b4c0d4;
+    --b30-borda: #2a3f66;
+    --b30-borda-campo: #7c8daa;
+    --b30-primaria: #f36c21;
+    --b30-sobre-primaria: #0b1a33;
+    --b30-primaria-hover: #ff8444;
+    --b30-link: #ffa877;
+    --b30-foco: #ffd000;
+    --b30-barra: #0a1426;
+    --b30-erro-fundo: #3b1219;
+    --b30-erro-texto: #ffd9d9;
+    --b30-erro-borda: #f87171;
+  }
+}
+
+/* Barra de marca: azul-profundo nos dois temas; o logo é claro com o "B" laranja. */
+.theme-navbar {
+  align-items: center;
+  background-color: var(--b30-barra);
+  border-bottom: 1px solid var(--b30-borda);
+  box-sizing: border-box;
+  display: flex;
+  height: 56px;
+  overflow: hidden;
+  padding: 0 16px;
+}
+
+.theme-navbar__logo-wrap {
+  align-items: center;
+  display: flex;
+  height: 100%;
+  padding: 0;
+  width: auto;
+}
+
+.theme-navbar__logo {
+  display: block;
+  height: 32px;
+  max-height: none;
+  width: auto;
+}
+
+.dex-container {
+  margin: 48px auto;
+  max-width: 440px;
+}
+
+/* Painel: borda nítida de 1px, canto de 8px e uma sombra quase invisível. */
+.theme-panel {
+  background-color: var(--b30-superficie);
+  border: 1px solid var(--b30-borda);
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(11, 37, 69, 0.08);
+  padding: 32px;
+  text-align: left;
+}
+
+.theme-heading {
+  color: var(--b30-texto);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin: 0 0 20px;
+}
+
+.theme-form-row {
+  display: block;
+  margin: 16px 0;
+}
+
+/* Micro-rótulo: caixa alta, 11px, negrito, espaçamento de 0,08em. */
+.theme-form-label {
+  color: var(--b30-fraco);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin: 0 0 6px;
+  text-align: left;
+  text-transform: uppercase;
+  width: auto;
+}
+
+.theme-form-input {
+  background-color: var(--b30-superficie);
+  border: 1px solid var(--b30-borda-campo);
+  border-radius: 4px;
+  box-sizing: border-box;
+  color: var(--b30-texto);
+  display: block;
+  font: inherit;
+  font-size: 16px;
+  height: 44px;
+  margin: 0;
+  padding: 8px 12px;
+  transition: border-color 120ms ease-out;
+  width: 100%;
+}
+
+.theme-form-input::placeholder {
+  color: var(--b30-fraco);
+  opacity: 1;
+}
+
+.theme-form-input:focus,
+.theme-form-input:active {
+  border-color: var(--b30-foco);
+  box-shadow: none;
+  outline: 2px solid var(--b30-foco);
+  outline-offset: 1px;
+}
+
+.theme-remember-me {
+  color: var(--b30-texto);
+  font-size: 14px;
+  margin: 4px 0;
+  width: auto;
+}
+
+/* Botão principal: laranja só aqui, com o texto azul-marinho. */
+.dex-btn {
+  border-radius: 4px;
+  transition: background-color 120ms ease-out, outline-color 120ms ease-out;
+}
+
+.dex-btn:active {
+  transform: none;
+}
+
+.dex-btn:focus-visible {
+  outline: 2px solid var(--b30-foco);
+  outline-offset: 2px;
+}
+
+.theme-btn--primary {
+  background-color: var(--b30-primaria);
+  border: 0;
+  color: var(--b30-sobre-primaria);
+  font-size: 16px;
+  font-weight: 700;
+  min-height: 44px;
+  min-width: 0;
+  padding: 10px 16px;
+  width: 100%;
+}
+
+.theme-btn--primary:hover {
+  background-color: var(--b30-primaria-hover);
+  color: var(--b30-sobre-primaria);
+}
+
+.theme-btn--success {
+  background-color: var(--b30-primaria);
+  color: var(--b30-sobre-primaria);
+  width: 100%;
+}
+
+.theme-btn--success:hover {
+  background-color: var(--b30-primaria-hover);
+}
+
+/* Botões de provedor (tela "escolha como entrar"): contorno, sem cor de marca. */
+.theme-btn-provider {
+  background-color: var(--b30-superficie);
+  border: 1px solid var(--b30-borda-campo);
+  color: var(--b30-texto);
+  max-width: 100%;
+  width: 100%;
+}
+
+.theme-btn-provider:hover {
+  background-color: var(--b30-fundo);
+  border-color: var(--b30-texto);
+  color: var(--b30-texto);
+}
+
+.dex-error-box {
+  background-color: var(--b30-erro-fundo);
+  border: 1px solid var(--b30-erro-borda);
+  border-radius: 4px;
+  color: var(--b30-erro-texto);
+  font-size: 14px;
+  font-weight: 600;
+  margin: 16px 0;
+  max-width: none;
+  padding: 10px 12px;
+  text-align: left;
+}
+
+.theme-link-back {
+  margin-top: 12px;
+}
+
+.dex-subtle-text,
+.dex-subtle-text a,
+a.dex-subtle-text {
+  color: var(--b30-link);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.dex-home__link,
+.dex-separator,
+.dex-list {
+  color: var(--b30-fraco);
+}
+
+.dex-home__link {
+  color: var(--b30-link);
+}
+
+@media (max-width: 480px) {
+  .dex-container {
+    margin: 24px auto;
+  }
+
+  .theme-panel {
+    padding: 24px 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-form-input,
+  .dex-btn {
+    transition: none;
+  }
+}

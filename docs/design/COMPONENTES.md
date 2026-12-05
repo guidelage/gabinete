@@ -103,9 +103,18 @@ Regras para todos:
   nada. Rótulo curto ("1ª ação · Estourado", "SLA · Atenção") e a frase completa no `title` e em `sr-only`. O bloco
   "Prazos" do detalhe mostra os dois relógios, os dias de pausa, o resultado e o prazo externo; o link da base legal
   passa por `urlSegura()` (só `https`) e abre com `target="_blank" rel="noopener noreferrer"`.
-- **Novo card:** campo "Tipo" (`<select>` nativo, "Sem tipo (sem SLA)" por padrão) com a dica do SLA do tipo, e
-  "Esforço" (`P · Rápido`, `M · Moderado`, `G · Complexo`): estimativa de trabalho, que soma pontos no GIP. O esforço
-  aparece no Novo card e no detalhe, **nunca na face do cartão do quadro**.
+- **Novo card:** campo "Tipo" (`<select>` nativo, "Sem tipo (sem SLA)" por padrão) com a dica do SLA do tipo. O "Esforço"
+  (`P · Rápido`, `M · Moderado`, `G · Complexo`) **saiu da interface e da API no #42**: a coluna `tamanho` fica no banco,
+  deprecada, só para as views do GIP. Em **"Todas as áreas"** o diálogo abre com o campo obrigatório "Área" (`<select>`
+  nativo, só as áreas em que a pessoa escreve; o erro "Escolha a área do card." aparece junto do campo e leva o foco), e a
+  lista de responsáveis e os tipos passam a ser os da área escolhida.
+- **"Todas as áreas" (#42):** valor `"todas"` do `areaId` do `Quadro` (prop `podeVerTodas`, vinda do `/me`: `chefia` ou
+  `deputado`). Entra como primeiro item da lista de áreas da sidebar e como primeira opção do `Combobox` de área (celular).
+  Quem monta a tela passa o mapa id → nome pelo contexto `RotulosDeArea` (`mesa/rotulo-area.tsx`); só com o contexto
+  presente o `ItemCard` mostra o micro-rótulo `data-area-do-card` (caixa alta, 11px, `text-texto-fraco`, antes do título), a
+  `Tabela` ganha a coluna "Área", e o chip, o painel do dia e a gaveta "Sem prazo" do Cronograma levam o nome da área (no chip
+  estreito, só no `aria-label` e no `title`). Fora do modo o contexto é `null` e nada muda. `podeMover`, `destinos` e a exceção de
+  WIP leem a área do PRÓPRIO card (`areaDoCard`), nunca a da tela.
 - **Seletor de área (Quadro):** é um `Combobox` ("Buscar área…"). o micro-rótulo "Flow30 · área" em cima e o controle com a mesma altura (`h-9`) e o mesmo
   corpo (`text-sm`) dos outros controles da barra, em `font-semibold`. Com uma área só, o nome no mesmo alinhamento.
 - **Contadores do cartão:** comentários, links e anexos (ícone de clipe, `title="Anexos"`) como ícone + número em

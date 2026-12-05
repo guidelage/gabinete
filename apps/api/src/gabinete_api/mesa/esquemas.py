@@ -18,7 +18,6 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 Status = Literal["backlog", "a_fazer", "em_andamento", "aguardando_terceiro", "em_revisao", "concluido", "cancelado"]
 # "urgente" desde a migration 0010.
 Prioridade = Literal["baixa", "media", "alta", "urgente"]
-Tamanho = Literal["P", "M", "G"]
 Confidencialidade = Literal["interno", "restrito"]
 
 Titulo = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -51,7 +50,6 @@ class CardNovo(_Entrada):
     responsavel_id: UUID | None = None
     status: Literal["backlog", "a_fazer"] = "backlog"
     prioridade: Prioridade = "media"
-    tamanho: Tamanho = "M"
     prazo_interno: date | None = None
     prazo_externo: date | None = None
     prazo_externo_base_legal: TextoCurto | None = None
@@ -67,7 +65,6 @@ class CardEdicao(_Entrada):
     descricao: Descricao | None = None
     responsavel_id: UUID | None = None
     prioridade: Prioridade | None = None
-    tamanho: Tamanho | None = None
     prazo_interno: date | None = None
     prazo_externo: date | None = None
     prazo_externo_base_legal: TextoCurto | None = None
@@ -87,7 +84,6 @@ CAMPOS_EDITAVEIS = (
     "descricao",
     "responsavel_id",
     "prioridade",
-    "tamanho",
     "prazo_interno",
     "prazo_externo",
     "prazo_externo_base_legal",

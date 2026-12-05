@@ -8,11 +8,14 @@ import { DatePicker } from "../components/ui/date-picker";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import type { Area, Card, ClienteMesa, Falha, Membro, TipoCard } from "./api";
-import { ROTULO_ESFORCO, mensagemDeErro } from "./regras";
+import { mensagemDeErro } from "./regras";
 
 interface NovoCardProps {
   cliente: ClienteMesa;
-  area: Area;
+  /** A área do card (visão de uma área). Sem ela, vale `areasDestino`: a pessoa escolhe a área antes de salvar. */
+  area?: Area;
+  /** Modo "Todas as áreas": as áreas em que a pessoa pode criar card; a escolha é obrigatória e começa vazia. */
+  areasDestino?: Area[];
   membros: Membro[];
   /** Coluna de onde veio o "+ Adicionar card" (Backlog ou A fazer). */
   statusInicial?: "backlog" | "a_fazer";
@@ -22,10 +25,23 @@ interface NovoCardProps {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type Erros = Partial<Record<"titulo" | "rotina" | "iniciativa", string>>;
+type Erros = Partial<Record<"area" | "titulo" | "rotina" | "iniciativa", string>>;
 
 /** Formulário de card novo. A validação aqui só adianta o aviso; quem decide é a API e o banco. */
-export function NovoCard({ cliente, area, membros, statusInicial = "backlog", aoFechar, aoCriar }: NovoCardProps) {
+export function NovoCard({
+  cliente,
+  area: areaDaTela,
+  areasDestino = [],
+  membros: membrosDaTela,
+  statusInicial = "backlog",
+  aoFechar,
+  aoCriar,
+}: NovoCardProps) {
+  const [areaEscolhida, setAreaEscolhida] = useState("");
+  const escolhendo = areaDaTela === undefined;
+  const area = areaDaTela ?? areasDestino.find((a) => a.id === areaEscolhida);
+  const [membrosEscolhidos, setMembrosEscolhidos] = useState<Membro[]>([]);
+  const membros = escolhendo ? membrosEscolhidos : membrosDaTela;
   const [titulo, setTitulo] = useState("");
   const [descricao, setDescricao] = useState("");
   const [origem, setOrigem] = useState<"rotina" | "iniciativa">("rotina");
@@ -33,7 +49,6 @@ export function NovoCard({ cliente, area, membros, statusInicial = "backlog", ao
   const [iniciativa, setIniciativa] = useState("");
   const [responsavel, setResponsavel] = useState("");
   const [prioridade, setPrioridade] = useState("media");
-  const [tamanho, setTamanho] = useState("M");
   const [prazo, setPrazo] = useState("");
   const [status, setStatus] = useState<string>(statusInicial);
   const [confidencialidade, setConfidencialidade] = useState("interno");
@@ -44,15 +59,44 @@ export function NovoCard({ cliente, area, membros, statusInicial = "backlog", ao
   const [ocupado, setOcupado] = useState(false);
 
   // Tipos da área (catálogo). Sem tipo, o card não tem SLA; a política vem do banco, nunca da tela.
+  const areaIdAlvo = area?.id;
   useEffect(() => {
+    if (areaIdAlvo === undefined) {
+      setTipos([]);
+      return;
+    }
     let vivo = true;
-    void cliente.tipos(area.id).then((r) => {
+    void cliente.tipos(areaIdAlvo).then((r) => {
       if (vivo) setTipos(r.ok ? r.dados : []);
     });
     return () => {
       vivo = false;
     };
-  }, [cliente, area.id]);
+  }, [cliente, areaIdAlvo]);
+  // No modo "Todas as áreas" quem pode ser responsável depende da área escolhida.
+  useEffect(() => {
+    if (!escolhendo || areaIdAlvo === undefined) {
+      setMembrosEscolhidos([]);
+      return;
+    }
+    let vivo = true;
+    void cliente.membros(areaIdAlvo).then((r) => {
+      if (vivo) setMembrosEscolhidos(r.ok ? r.dados : []);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [cliente, escolhendo, areaIdAlvo]);
+  function escolherArea(id: string) {
+    setAreaEscolhida(id);
+    setTipo("");
+    setResponsavel("");
+    setErros((atuais) => {
+      const resto = { ...atuais };
+      delete resto.area;
+      return resto;
+    });
+  }
   const escolhido = tipos.find((t) => t.id === tipo);
   const dicaTipo = !escolhido
     ? "Sem tipo, o card não tem SLA."
@@ -67,6 +111,7 @@ export function NovoCard({ cliente, area, membros, statusInicial = "backlog", ao
 
   function validar(): Erros {
     const e: Erros = {};
+    if (area === undefined) e.area = "Escolha a área do card.";
     const t = titulo.trim();
     if (t.length === 0) e.titulo = "Informe o título.";
     else if (t.length > 200) e.titulo = "O título tem no máximo 200 caracteres.";
@@ -81,10 +126,11 @@ export function NovoCard({ cliente, area, membros, statusInicial = "backlog", ao
     setErros(e);
     if (Object.keys(e).length > 0) {
       // Foco no primeiro campo com erro, pela ordem do formulário (o campo já existe; o aria-invalid vem no render).
-      const primeiro = (["titulo", "rotina", "iniciativa"] as const).find((k) => e[k] !== undefined);
+      const primeiro = (["area", "titulo", "rotina", "iniciativa"] as const).find((k) => e[k] !== undefined);
       if (primeiro) document.getElementById(`nc-${primeiro}`)?.focus();
       return;
     }
+    if (area === undefined) return; // `validar` já barrou: a área é obrigatória
     setOcupado(true);
     setFalha(null);
     const r = await cliente.criar({
@@ -96,7 +142,6 @@ export function NovoCard({ cliente, area, membros, statusInicial = "backlog", ao
       tipo_demanda_id: tipo || null,
       responsavel_id: responsavel || null,
       prioridade,
-      tamanho,
       prazo_interno: prazo || null,
       status,
       confidencialidade,
@@ -110,9 +155,28 @@ export function NovoCard({ cliente, area, membros, statusInicial = "backlog", ao
   }
 
   return (
-    <Dialog aberto aoFechar={aoFechar} sobretitulo={area.nome} titulo="Novo card">
+    <Dialog aberto aoFechar={aoFechar} sobretitulo={area?.nome ?? "Todas as áreas"} titulo="Novo card">
       {falha && <Alert variante="perigo">{mensagemDeErro(falha)}</Alert>}
       <form onSubmit={(e) => void aoEnviar(e)} noValidate aria-label="Novo card">
+        {escolhendo && (
+          <Campo id="nc-area" rotulo="Área" erro={erros.area} dica="Em qual área o card nasce.">
+            <Select
+              id="nc-area"
+              value={areaEscolhida}
+              required
+              aria-invalid={erros.area !== undefined}
+              aria-describedby={descritoPor("nc-area", erros.area, "dica")}
+              onChange={(e) => escolherArea(e.target.value)}
+            >
+              <option value="">Escolha a área…</option>
+              {areasDestino.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.nome}
+                </option>
+              ))}
+            </Select>
+          </Campo>
+        )}
         <Campo id="nc-titulo" rotulo="Título" erro={erros.titulo}>
           <Input
             id="nc-titulo"
@@ -194,20 +258,6 @@ export function NovoCard({ cliente, area, membros, statusInicial = "backlog", ao
               <option value="media">Média</option>
               <option value="alta">Alta</option>
               <option value="urgente">Urgente</option>
-            </Select>
-          </Campo>
-          <Campo id="nc-tamanho" rotulo="Esforço" dica="Estimativa de trabalho, não o tamanho do card na tela.">
-            <Select
-              id="nc-tamanho"
-              value={tamanho}
-              aria-describedby="nc-tamanho-dica"
-              onChange={(e) => setTamanho(e.target.value)}
-            >
-              {(["P", "M", "G"] as const).map((t) => (
-                <option key={t} value={t}>
-                  {ROTULO_ESFORCO[t]}
-                </option>
-              ))}
             </Select>
           </Campo>
           <Campo id="nc-status" rotulo="Começa em">

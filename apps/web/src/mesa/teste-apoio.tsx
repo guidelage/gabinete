@@ -91,7 +91,6 @@ export function card(parcial: Partial<Card> = {}): Card {
     rotina_descricao: "r",
     status: "a_fazer",
     prioridade: "media",
-    tamanho: "M",
     prazo_interno: null,
     confidencialidade: "interno",
     versao: 1,

@@ -184,8 +184,10 @@ def test_janela_invalida_area_inexistente_e_data_ruim(cliente: TestClient) -> No
         cliente.get("/mesa/calendario", params={**base, "de": "ontem", "ate": "2026-12-09"}, headers=h).status_code
         == 422
     )
+    # Sem `area_id` o calendário é o de todas as áreas (PR #42): `h` é da chefia, então 200; para os outros papéis, 403
+    # (a matriz está em `test_todas_areas_banco.py`).
     assert (
-        cliente.get("/mesa/calendario", params={"de": "2026-12-01", "ate": "2026-12-09"}, headers=h).status_code == 422
+        cliente.get("/mesa/calendario", params={"de": "2026-12-01", "ate": "2026-12-09"}, headers=h).status_code == 200
     )
     inexistente = cliente.get(
         "/mesa/calendario",

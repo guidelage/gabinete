@@ -204,7 +204,9 @@ def test_aplicar_listar_e_remover(cliente: TestClient) -> None:
     assert r.status_code == 201 and [x["id"] for x in r.json()] == [e["id"]]
     r = cliente.post(f"/mesa/cards/{card}/etiquetas", json={"etiqueta_id": e["id"]}, headers=h)
     assert (r.status_code, r.json()["detail"]) == (409, "etiqueta_ja_aplicada")
-    (item,) = cliente.get("/mesa/cards", params={"busca": marcador}, headers=h).json()["itens"]
+    (item,) = cliente.get("/mesa/cards", params={"area_id": _area("atendimento"), "busca": marcador}, headers=h).json()[
+        "itens"
+    ]
     assert [x["nome"] for x in item["etiquetas"]] == [e["nome"]]
     assert cliente.delete(f"/mesa/cards/{card}/etiquetas/{e['id']}", headers=h).status_code == 204
     assert cliente.delete(f"/mesa/cards/{card}/etiquetas/{e['id']}", headers=h).status_code == 404
@@ -346,5 +348,5 @@ def test_listagem_traz_a_situacao_de_prazo(cliente: TestClient, cenario: dict[st
 )
 def test_filtro_invalido_e_422_na_lista_e_no_resumo(cliente: TestClient, params: dict[str, Any]) -> None:
     h = _h(CHEFIA)
-    assert cliente.get("/mesa/cards", params=params, headers=h).status_code == 422
+    assert cliente.get("/mesa/cards", params={**params, "area_id": _area("atendimento")}, headers=h).status_code == 422
     assert cliente.get(f"/mesa/areas/{_area('atendimento')}/resumo", params=params, headers=h).status_code == 422

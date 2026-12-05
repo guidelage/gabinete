@@ -54,6 +54,13 @@ def cliente() -> TestClient:
     return TestClient(criar_app(Settings(database_url=SecretStr(_url()))), base_url="https://testserver")
 
 
+def _area_atendimento() -> str:
+    with _su() as su:
+        linha = su.execute("SELECT id FROM core.area WHERE codigo = 'atendimento'").fetchone()
+    assert linha
+    return str(linha[0])
+
+
 _COOKIES: dict[UUID, dict[str, str]] = {}
 
 
@@ -115,7 +122,9 @@ def test_comentar_listar_e_contar_sem_vazar_no_log(cliente: TestClient, saida: i
     assert criado["texto"] == TEXTO and criado["autor_id"] == str(COORD_ATEND) and criado["autor_nome"]
     lista = cliente.get(f"/mesa/cards/{card}/comentarios", headers=h).json()
     assert [c["id"] for c in lista] == [criado["id"]]
-    (item,) = cliente.get("/mesa/cards", params={"busca": marcador}, headers=h).json()["itens"]
+    (item,) = cliente.get("/mesa/cards", params={"area_id": _area_atendimento(), "busca": marcador}, headers=h).json()[
+        "itens"
+    ]
     assert item["comentarios_total"] == 1 and item["links_total"] == 0
     assert "SENTINELA" not in saida.getvalue()
 

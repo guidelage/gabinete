@@ -320,7 +320,11 @@ def test_nome_e_foto_aparecem_no_quadro_na_fila_no_detalhe_no_historico_nos_come
         return {k: item[k] for k in esperado}
 
     # quadro e tabela (listagem)
-    itens = {i["id"]: i for i in cliente.get("/mesa/cards", params={"busca": marcador}, headers=h).json()["itens"]}
+    with _su() as su:
+        area = su.execute("SELECT id FROM core.area WHERE codigo = 'atendimento'").fetchone()
+    assert area
+    pedido = {"busca": marcador, "area_id": str(area[0])}
+    itens = {i["id"]: i for i in cliente.get("/mesa/cards", params=pedido, headers=h).json()["itens"]}
     assert so_o_responsavel(itens[str(card)]) == esperado
     assert so_o_responsavel(itens[str(sem_responsavel)]) == {
         "responsavel_nome": None,

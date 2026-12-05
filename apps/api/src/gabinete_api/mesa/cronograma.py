@@ -16,10 +16,10 @@ Datas de prazo são `date` (sem fuso). Os vencimentos de SLA também são `date`
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, get_args
+from typing import Annotated, Any, get_args
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query, Request
 from psycopg import sql
 from psycopg.rows import dict_row
 
@@ -39,6 +39,7 @@ from gabinete_api.mesa.rotas import (
     _filtros_do_quadro,
     _listar,
     _nao_encontrado,
+    escopo_de_area,
 )
 
 router = APIRouter(prefix="/mesa", tags=["mesa"])
@@ -72,17 +73,24 @@ _SEM_PRAZO = (
 )
 
 
-def _exigir_area(ctx: Ctx, area_id: UUID) -> None:
-    if ctx.conn.execute("SELECT 1 FROM core.area WHERE id = %s", (area_id,)).fetchone() is None:
+AreaOuTodas = Annotated[str | None, Query(max_length=36)]
+
+
+def _area_do_pedido(ctx: Ctx, request: Request, area_id: str | None) -> UUID | None:
+    """`None` = todas as áreas (só chefia e deputado: 403 para o resto); um UUID de área inexistente é 404."""
+    area = escopo_de_area(ctx, request, area_id)
+    if area is not None and ctx.conn.execute("SELECT 1 FROM core.area WHERE id = %s", (area,)).fetchone() is None:
         _nao_encontrado()
+    return area
 
 
 @router.get("/calendario")
 def calendario(
     ctx: Ctx,
-    area_id: UUID,
+    request: Request,
     de: date,
     ate: date,
+    area_id: AreaOuTodas = None,
     incluir_sla: bool = False,
     encerrados: bool = False,
     prioridade: Prioridades = None,
@@ -94,6 +102,8 @@ def calendario(
 ) -> dict[str, Any]:
     """Cards da área com alguma data de prazo em `de`..`ate` (inclusive), os feriados da janela e o total sem prazo.
 
+    `area_id` ausente ou `"todas"`: todas as áreas, só para chefia e deputado (403 para o resto).
+
     Janela invertida ou maior que 62 dias: 422. Área inexistente: 404. Passou de 500 cards: `truncado`, na ordem da
     data mais cedo. `incluir_sla=false` não toca em `sla_vence_em` nem calcula a situação do relógio.
     """
@@ -101,9 +111,9 @@ def calendario(
         raise HTTPException(status_code=422, detail="janela_invertida")
     if (ate - de).days + 1 > JANELA_MAXIMA_DIAS:
         raise HTTPException(status_code=422, detail="janela_grande_demais")
-    _exigir_area(ctx, area_id)
+    area = _area_do_pedido(ctx, request, area_id)
 
-    filtros, params = _filtros_do_quadro(area_id, prioridade, responsavel_id, busca, etiqueta, prazo, atividade)
+    filtros, params = _filtros_do_quadro(area, prioridade, responsavel_id, busca, etiqueta, prazo, atividade)
     status = _STATUS if encerrados else _ABERTOS
     datas: list[sql.Composable] = [
         sql.SQL("t.prazo_interno BETWEEN %s AND %s"),
@@ -141,7 +151,7 @@ def calendario(
         contexto = cur.fetchone()
         # Mesmos filtros (inclusive a RLS): o total da gaveta é o da lista de /calendario/sem-prazo.
         filtros_gaveta, params_gaveta = _filtros_do_quadro(
-            area_id, prioridade, responsavel_id, busca, etiqueta, prazo, atividade
+            area, prioridade, responsavel_id, busca, etiqueta, prazo, atividade
         )
         cur.execute(
             sql.SQL("SELECT count(*)::integer AS total FROM mesa.tarefa t WHERE {}").format(
@@ -167,7 +177,8 @@ def calendario(
 @router.get("/calendario/sem-prazo")
 def sem_prazo(
     ctx: Ctx,
-    area_id: UUID,
+    request: Request,
+    area_id: AreaOuTodas = None,
     prioridade: Prioridades = None,
     responsavel_id: FiltroResponsavel = None,
     busca: Busca = None,
@@ -178,8 +189,8 @@ def sem_prazo(
     cursor: Cursor = None,
 ) -> dict[str, Any]:
     """Os cards abertos da área sem prazo interno nem externo (a gaveta "Sem prazo"), paginados como o quadro."""
-    _exigir_area(ctx, area_id)
-    filtros, params = _filtros_do_quadro(area_id, prioridade, responsavel_id, busca, etiqueta, prazo, atividade)
+    area = _area_do_pedido(ctx, request, area_id)
+    filtros, params = _filtros_do_quadro(area, prioridade, responsavel_id, busca, etiqueta, prazo, atividade)
     filtros.extend(_SEM_PRAZO)
     params.append(list(_ABERTOS))
     return _listar(ctx, filtros, params, limite, cursor)

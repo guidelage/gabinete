@@ -1,5 +1,5 @@
 import { ListChecks, Lock } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Avatar } from "../components/ui/avatar";
@@ -12,7 +12,6 @@ import { STATUS, type CardLista, type ClienteMesa, type Falha, type FiltrosQuadr
 import {
   CLASSE_PRIORIDADE,
   PONTO_DO_STATUS,
-  ROTULO_ESFORCO,
   ROTULO_PRIORIDADE,
   ROTULO_STATUS,
   dataCurta,
@@ -21,6 +20,7 @@ import {
   sinalDePrazo,
   tempoRelativo,
 } from "./regras";
+import { RotulosDeArea } from "./rotulo-area";
 
 export const POR_PAGINA_TABELA = 50;
 /** Sem os encerrados: a tabela abre no trabalho em curso. */
@@ -53,6 +53,7 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
   const [carregando, setCarregando] = useState(true);
   const [falha, setFalha] = useState<Falha | null>(null);
   const [encerrados, setEncerrados] = useState(false);
+  const rotulosDeArea = useContext(RotulosDeArea); // só no modo "Todas as áreas"
 
   const status = encerrados ? STATUS : STATUS_ABERTOS;
 
@@ -128,13 +129,18 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
       <div className="relative max-h-[calc(100dvh-15rem)] min-h-40 min-w-0 overflow-x-auto overflow-y-auto rounded-painel border border-borda-cartao bg-cartao">
         <table aria-describedby={`${id}-desc`} className="w-full min-w-[56rem] border-separate border-spacing-0 text-left text-sm">
           <caption id={`${id}-desc`} className="sr-only">
-            Cards da área em tabela, dos mais novos para os mais antigos. Ative a linha ou o título para abrir o card.
+            {rotulosDeArea ? "Cards de todas as áreas" : "Cards da área"} em tabela, dos mais novos para os mais antigos. Ative a linha ou o título para abrir o card.
           </caption>
           <thead>
             <tr>
               <th scope="col" className={cn(CABECALHO, "min-w-[22rem]")}>
                 Título
               </th>
+              {rotulosDeArea && (
+                <th scope="col" className={CABECALHO}>
+                  Área
+                </th>
+              )}
               <th scope="col" className={CABECALHO}>
                 Status
               </th>
@@ -152,9 +158,6 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
               </th>
               <th scope="col" className={CABECALHO}>
                 Atividade
-              </th>
-              <th scope="col" className={cn(CABECALHO, "hidden xl:table-cell")}>
-                Esforço
               </th>
             </tr>
           </thead>
@@ -203,6 +206,11 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
                       </p>
                     )}
                   </td>
+                  {rotulosDeArea && (
+                    <td className={cn(CELULA, "whitespace-nowrap text-texto-fraco")} data-area-do-card="">
+                      {rotulosDeArea.get(c.area_id) ?? "Outra área"}
+                    </td>
+                  )}
                   <td className={cn(CELULA, "whitespace-nowrap")}>
                     <span className="inline-flex items-center gap-2">
                       <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", PONTO_DO_STATUS[c.status])} />
@@ -269,9 +277,6 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
                     <time dateTime={c.ultima_atividade_em} title={dataHora(c.ultima_atividade_em)}>
                       {tempoRelativo(c.ultima_atividade_em)}
                     </time>
-                  </td>
-                  <td className={cn(CELULA, "hidden whitespace-nowrap text-texto-fraco xl:table-cell")}>
-                    {ROTULO_ESFORCO[c.tamanho]}
                   </td>
                 </tr>
               );

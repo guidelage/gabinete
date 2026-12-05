@@ -13,7 +13,7 @@ import { useAvisos } from "../components/ui/toast";
 import { cn } from "../lib/cn";
 import { comTransicao } from "../lib/transicao";
 import type { Area, CardLista, ClienteMesa, Etiqueta, Falha, FiltrosQuadro, Membro, Resumo, Status } from "./api";
-import { STATUS, contarFiltros } from "./api";
+import { STATUS, TODAS_AS_AREAS, contarFiltros } from "./api";
 import { DetalheCard } from "./DetalheCard";
 import { FiltrosMesa } from "./FiltrosMesa";
 import { GerirEtiquetas } from "./GerirEtiquetas";
@@ -25,6 +25,7 @@ import { KpisArea, type KpiId } from "./KpisArea";
 import { MenuMover } from "./MenuMover";
 import { Tabela } from "./Tabela";
 import { COLUNAS, ROTULO_STATUS, TRANSICOES, mensagemDeErro, type Coluna } from "./regras";
+import { RotulosDeArea } from "./rotulo-area";
 
 const POR_PAGINA = 20;
 /** Espera depois da última tecla na busca antes de perguntar ao servidor. */
@@ -75,6 +76,11 @@ interface QuadroProps {
   areas?: Area[];
   areaId?: string;
   aoMudarArea?: (id: string) => void;
+  /**
+   * Chefia e deputado (o `/me` diz): ganham a visão "Todas as áreas" (`areaId === "todas"`) no seletor de área, no Quadro,
+   * na Tabela e no Cronograma. O servidor confere o papel de novo (403 para qualquer outro).
+   */
+  podeVerTodas?: boolean;
   /** Gestão de etiquetas aberta de fora (item do menu lateral). Sem isso, abre pelo painel "Filtrar". */
   gerindo?: boolean;
   aoMudarGerindo?: (aberto: boolean) => void;
@@ -116,6 +122,7 @@ export function Quadro({
   areas: areasDeFora,
   areaId: areaIdDeFora,
   aoMudarArea,
+  podeVerTodas = false,
   gerindo: gerindoDeFora,
   aoMudarGerindo,
   usuarioNome,
@@ -131,6 +138,7 @@ export function Quadro({
   const areas = areasDeFora ?? areasInternas;
   const areaId = areaIdDeFora ?? areaIdInterno;
   const menuControla = areasDeFora !== undefined;
+  const todas = areaId === TODAS_AS_AREAS && podeVerTodas;
   const [membros, setMembros] = useState<Membro[]>([]);
   const [porStatus, setPorStatus] = useState<Record<Status, EstadoStatus>>(vazio);
   const [resumo, setResumo] = useState<Resumo | null>(null);
@@ -180,7 +188,7 @@ export function Quadro({
         return;
       }
       const { areaId: atual, areas: lista } = doLink.current;
-      if (r.dados.area_id !== atual && (lista ?? []).some((a) => a.id === r.dados.area_id && a.ve_cards)) {
+      if (atual !== TODAS_AS_AREAS && r.dados.area_id !== atual && (lista ?? []).some((a) => a.id === r.dados.area_id && a.ve_cards)) {
         (aoMudarArea ?? setAreaId)(r.dados.area_id);
       }
       setAberto({ id: r.dados.id });
@@ -248,8 +256,15 @@ export function Quadro({
   }
 
   const visiveis = (areas ?? []).filter((a) => a.ve_cards);
-  const area = visiveis.find((a) => a.id === areaId);
-  useTrecho(area?.nome);
+  const area = todas ? undefined : visiveis.find((a) => a.id === areaId);
+  useTrecho(todas ? "Todas as áreas" : area?.nome);
+  /** A área do card: na visão de uma área é a dela; em "Todas as áreas", a do próprio card (quem pode o quê vem do banco, por área). */
+  const areaDoCard = (card: CardLista): Area | undefined =>
+    todas ? visiveis.find((a) => a.id === card.area_id) : area;
+  const rotulosDeArea = useMemo(
+    () => (todas ? new Map((areas ?? []).map((a) => [a.id, a.nome] as const)) : null),
+    [todas, areas],
+  );
   // Os comandos da paleta chamam sempre a versão mais recente destas funções (sem refazer a lista a cada desenho).
   const limparTudoRef = useRef(limparTudo);
   limparTudoRef.current = limparTudo;
@@ -309,6 +324,10 @@ export function Quadro({
   // Catálogo de etiquetas da área (ativas e desativadas: o filtro também acha card antigo com a desativada).
   useEffect(() => {
     if (!areaId) return;
+    if (todas) {
+      setEtiquetas([]); // o catálogo é por área: em "Todas as áreas" o filtro por etiqueta não se oferece
+      return;
+    }
     let vivo = true;
     void cliente.etiquetas(areaId, true).then((r) => {
       if (vivo) setEtiquetas(r.ok ? r.dados : []);
@@ -316,10 +335,14 @@ export function Quadro({
     return () => {
       vivo = false;
     };
-  }, [areaId, cliente, versaoEtiquetas]);
+  }, [areaId, todas, cliente, versaoEtiquetas]);
 
   useEffect(() => {
     if (!areaId) return;
+    if (todas) {
+      setMembros([]);
+      return;
+    }
     let vivo = true;
     void cliente.membros(areaId).then((r) => {
       if (vivo) setMembros(r.ok ? r.dados : []);
@@ -327,15 +350,15 @@ export function Quadro({
     return () => {
       vivo = false;
     };
-  }, [areaId, cliente]);
+  }, [areaId, todas, cliente]);
 
   // --- arrastar e soltar e a tecla M -------------------------------------------------------------------------------
-  const podeMover = (card: CardLista) => Boolean(area?.pode_escrever) && TRANSICOES[card.status].length > 0;
+  const podeMover = (card: CardLista) => Boolean(areaDoCard(card)?.pode_escrever) && TRANSICOES[card.status].length > 0;
 
   /** Para onde o card pode ir, nesta coluna (a mesma regra dos botões do detalhe; o banco confere de novo). */
   const destinos = (card: CardLista, col: Coluna): Status[] =>
     col.status.filter(
-      (s) => TRANSICOES[card.status].includes(s) && (s !== "concluido" || Boolean(area?.pode_concluir)),
+      (s) => TRANSICOES[card.status].includes(s) && (s !== "concluido" || Boolean(areaDoCard(card)?.pode_concluir)),
     );
 
   /** As colunas para onde o card pode ir: as opções do arrastar e do menu "Mover para…" (a mesma lista). */
@@ -460,7 +483,7 @@ export function Quadro({
       return;
     }
     desfazerMovimento(card, para);
-    if (r.codigo === "limite_wip" && area?.coordena) {
+    if (r.codigo === "limite_wip" && areaDoCard(card)?.coordena) {
       setAnuncio(`"${card.titulo}" voltou para ${ROTULO_STATUS[card.status]}: limite de cards em andamento.`);
       setAberto({ id: card.id, intencao: para });
       return;
@@ -534,7 +557,8 @@ export function Quadro({
 
   // Comandos da paleta (Ctrl+K) que só esta tela sabe: pular de área, trocar a visão, novo card, limpar filtros e abrir
   // um card já carregado. Ids e títulos vêm da própria tela (nada novo é pedido ao servidor).
-  const podeCriar = Boolean(area?.pode_escrever);
+  const areasParaCriar = visiveis.filter((a) => a.pode_escrever);
+  const podeCriar = todas ? areasParaCriar.length > 0 : Boolean(area?.pode_escrever);
   const cardsCarregados = useMemo(
     () => (modo === "quadro" ? STATUS.flatMap((st) => porStatus[st].itens) : []),
     [modo, porStatus],
@@ -544,6 +568,9 @@ export function Quadro({
       { id: "limpar", rotulo: "Limpar busca e filtros", grupo: "Visão", executar: () => limparTudoRef.current() },
     ];
     if (podeCriar) lista.push({ id: "novo-card", rotulo: "Novo card", grupo: "Ações", palavras: "criar adicionar demanda", executar: () => setCriando("backlog") });
+    if (podeVerTodas) {
+      lista.push({ id: "area-todas", rotulo: "Área: Todas as áreas", grupo: "Áreas", palavras: "mesa flow", executar: () => trocarAreaRef.current(TODAS_AS_AREAS) });
+    }
     for (const a of visiveis) {
       lista.push({ id: `area-${a.id}`, rotulo: `Área: ${a.nome}`, grupo: "Áreas", palavras: "mesa flow", executar: () => trocarAreaRef.current(a.id) });
     }
@@ -553,7 +580,7 @@ export function Quadro({
     return lista;
     // mudarModo muda a cada desenho, mas só lê `modo` e as props de controle: a lista refaz quando elas mudam.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modo, podeCriar, visiveis.map((a) => a.id).join(","), cardsCarregados]);
+  }, [modo, podeCriar, podeVerTodas, visiveis.map((a) => a.id).join(","), cardsCarregados]);
   useRegistrarComandos("quadro", comandos);
 
   if (falhaAreas) return <Alert variante="perigo">{mensagemDeErro(falhaAreas)}</Alert>;
@@ -585,7 +612,7 @@ export function Quadro({
     );
   }
 
-  const umaArea = visiveis.length === 1;
+  const umaArea = visiveis.length === 1 && !podeVerTodas;
   const comAbas = aoMudarModo !== undefined; // no shell, as visões são as abas do cabeçalho; fora dele, o grupo "Visão"
   const ligados = new Set<KpiId>();
   if (!filtrando) ligados.add("aberto");
@@ -615,7 +642,10 @@ export function Quadro({
       <Combobox
         id="area"
         valor={areaId}
-        opcoes={visiveis.map((a) => ({ valor: a.id, rotulo: a.nome }))}
+        opcoes={[
+          ...(podeVerTodas ? [{ valor: TODAS_AS_AREAS, rotulo: "Todas as áreas" }] : []),
+          ...visiveis.map((a) => ({ valor: a.id, rotulo: a.nome })),
+        ]}
         aoMudar={trocarArea}
         buscaPlaceholder="Buscar área…"
         className="min-w-48 font-semibold max-lg:h-10"
@@ -663,7 +693,7 @@ export function Quadro({
       Limpar
     </Button>
   ) : null;
-  const botaoNovoCard = area?.pode_escrever ? (
+  const botaoNovoCard = podeCriar ? (
     <Button variante="primaria" tamanho="compacto" className="h-9 max-lg:h-10" onClick={() => setCriando("backlog")}>
       <Plus aria-hidden="true" focusable="false" size={16} />
       Novo card
@@ -671,6 +701,7 @@ export function Quadro({
   ) : null;
 
   return (
+    <RotulosDeArea.Provider value={rotulosDeArea}>
     <section
       aria-labelledby="t-quadro"
       className={cn("flex min-w-0 flex-col", modo === "cronograma" ? "shrink-0" : "min-h-0 flex-1")}
@@ -682,7 +713,7 @@ export function Quadro({
       {resumo && modo !== "cronograma" && (
         <p className="sr-only" aria-live="polite">
           {resumo.total} {resumo.total === 1 ? "card" : "cards"}
-          {filtrando ? " com estes filtros" : " na área"}
+          {filtrando ? " com estes filtros" : todas ? " em todas as áreas" : " na área"}
         </p>
       )}
 
@@ -693,7 +724,7 @@ export function Quadro({
         titulo={
           <>
             {menuControla && <span className="sr-only">Flow30: </span>}
-            {area?.nome}
+            {todas ? "Todas as áreas" : area?.nome}
           </>
         }
         tituloClasse={umaArea ? undefined : menuControla ? "max-lg:sr-only" : "sr-only"}
@@ -985,7 +1016,7 @@ export function Quadro({
                         </Button>
                       )}
                     </div>
-                    {nasce && area?.pode_escrever && (
+                    {nasce && podeCriar && (
                       <div className="px-2 pb-2">
                         <Button
                           variante="fantasma"
@@ -1056,10 +1087,10 @@ export function Quadro({
           aoMudar={recarregar}
         />
       )}
-      {criando && area && (
+      {criando && (area || todas) && (
         <NovoCard
           cliente={cliente}
-          area={area}
+          {...(area ? { area } : { areasDestino: areasParaCriar })}
           membros={membros}
           statusInicial={criando}
           aoFechar={() => setCriando(null)}
@@ -1072,5 +1103,6 @@ export function Quadro({
         />
       )}
     </section>
+    </RotulosDeArea.Provider>
   );
 }

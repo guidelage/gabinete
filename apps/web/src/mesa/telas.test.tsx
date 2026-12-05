@@ -175,7 +175,6 @@ describe("Novo card", () => {
       rotina_descricao: "rotina semanal",
       responsavel_id: ESTAGIARIA,
       prioridade: "media",
-      tamanho: "M",
       prazo_interno: null,
       status: "backlog",
       confidencialidade: "interno",
@@ -375,7 +374,7 @@ describe("Detalhe do card", () => {
     const novo = { ...antes, descricao: "d2", prioridade: "alta" as const, versao: 2 };
     const r = mesclarRascunho(
       antes,
-      { titulo: "Meu", descricao: "d1", responsavel_id: "", prioridade: "baixa", tamanho: "M", prazo_interno: "", confidencialidade: "interno" },
+      { titulo: "Meu", descricao: "d1", responsavel_id: "", prioridade: "baixa", prazo_interno: "", confidencialidade: "interno" },
       novo,
     );
     expect(r).toMatchObject({ titulo: "Meu", descricao: "d2", prioridade: "alta" });

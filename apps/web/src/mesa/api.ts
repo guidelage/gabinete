@@ -3,8 +3,9 @@
 
 export const STATUS = ["backlog", "a_fazer", "em_andamento", "aguardando_terceiro", "em_revisao", "concluido", "cancelado"] as const;
 export type Status = (typeof STATUS)[number];
+/** O `area_id` da visão "Todas as áreas" (só chefia e deputado; o servidor devolve 403 para os outros papéis). */
+export const TODAS_AS_AREAS = "todas";
 export type Prioridade = "baixa" | "media" | "alta" | "urgente";
-export type Tamanho = "P" | "M" | "G";
 export type Confidencialidade = "interno" | "restrito";
 
 export interface Area {
@@ -148,7 +149,6 @@ export interface CardLista {
   rotina_descricao: string | null;
   status: Status;
   prioridade: Prioridade;
-  tamanho: Tamanho;
   prazo_interno: string | null;
   confidencialidade: Confidencialidade;
   versao: number;
@@ -770,7 +770,11 @@ export function criarCliente(buscar: Buscar = fetch) {
       }),
     resumo: (areaId: string, filtros: FiltrosQuadro = {}, signal?: AbortSignal) => {
       const q = new URLSearchParams(parametrosDosFiltros(filtros)).toString();
-      return pedir(buscar, `/mesa/areas/${seg(areaId)}/resumo${q ? `?${q}` : ""}`, ehResumo, signal ? { signal } : {});
+      const rota =
+        areaId === TODAS_AS_AREAS
+          ? `/mesa/resumo?${new URLSearchParams([["area_id", TODAS_AS_AREAS], ...new URLSearchParams(q)]).toString()}`
+          : `/mesa/areas/${seg(areaId)}/resumo${q ? `?${q}` : ""}`;
+      return pedir(buscar, rota, ehResumo, signal ? { signal } : {});
     },
     minhaFila: (cursor?: string | null, atividade?: FaixaDeAtividade | null) => {
       const q = new URLSearchParams({ limite: "50" });

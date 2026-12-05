@@ -94,10 +94,10 @@ describe("cliente da Mesa", () => {
 });
 
 describe("rotas por hash", () => {
-  it("só #/mesa, #/fila e #/eu são rota; o link de pular (#conteudo) não muda a tela", () => {
+  it("só #/mesa, #/tabela, #/cronograma e #/fila são rota; #/eu (link salvo) abre o Perfil e não é rota; o link de pular não muda a tela", () => {
     expect(rotaDoHash("#/mesa")).toBe("mesa");
     expect(rotaDoHash("#/fila")).toBe("fila");
-    expect(rotaDoHash("#/eu")).toBe("eu");
+    expect(rotaDoHash("#/eu")).toBeNull();
     expect(rotaDoHash("#conteudo")).toBeNull();
     expect(rotaDoHash("#/admin")).toBeNull();
     expect(rotaDoHash("")).toBeNull();

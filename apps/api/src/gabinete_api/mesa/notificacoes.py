@@ -148,9 +148,10 @@ def seguir(card_id: UUID, mudanca: ObservadorMudanca, ctx: Ctx) -> dict[str, Any
 # --- @menções --------------------------------------------------------------------------------------------------------
 @router.get("/cards/{card_id}/mencionaveis")
 def mencionaveis(card_id: UUID, ctx: Ctx) -> list[dict[str, Any]]:
-    """Quem pode ser mencionado: só quem TAMBÉM vê o card (até 200, sem e-mail). Para quem não vê o card, 404 igual ao
+    """Quem pode ser mencionado: só quem TAMBÉM vê o card (até 200, sem e-mail), com o @handle (nulo para quem ainda
+    nunca entrou). Para quem não vê o card, 404 igual ao
     de card inexistente. O servidor não filtra por texto: a tela filtra a lista enquanto a pessoa digita."""
     _exigir_card_visivel(ctx, card_id)
     with ctx.conn.cursor(row_factory=dict_row) as cur:
-        cur.execute("SELECT id, nome, avatar_versao FROM mesa.mencionaveis(%s)", (card_id,))
+        cur.execute("SELECT id, nome, avatar_versao, handle FROM mesa.mencionaveis(%s)", (card_id,))
         return [_card(linha) for linha in cur.fetchall()]

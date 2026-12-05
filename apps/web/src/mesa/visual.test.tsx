@@ -201,10 +201,10 @@ describe("regras visuais", () => {
 });
 
 describe("menu da conta", () => {
-  it("abre pelo avatar, mostra nome, áreas, papéis e o link Quem sou eu; Esc fecha e devolve o foco", async () => {
+  it("abre pelo avatar, mostra nome, @handle, áreas e papéis (sem o antigo link Quem sou eu); Esc fecha e devolve o foco", async () => {
     tela = montar();
     await tela.render(
-      <MenuConta nome="Chefia Teste" areas={["Chefia"]} papeis={["Auditor"]} aoSair={() => undefined} saindo={false} />,
+      <MenuConta nome="Chefia Teste" handle="chefia.teste" areas={["Chefia"]} papeis={["Auditor"]} aoSair={() => undefined} saindo={false} />,
     );
     const gatilho = botao(tela.caixa, "Conta de Chefia Teste");
     expect(gatilho?.getAttribute("aria-expanded")).toBe("false");
@@ -213,7 +213,9 @@ describe("menu da conta", () => {
     const painel = document.getElementById(gatilho?.getAttribute("aria-controls") ?? "");
     expect(painel?.textContent).toContain("Chefia Teste");
     expect(painel?.textContent).toContain("Auditor");
-    expect(painel?.querySelector("a[href='#/eu']")?.textContent).toContain("Quem sou eu");
+    expect(painel?.textContent).toContain("@chefia.teste");
+    expect(painel?.querySelector("a[href='#/eu']")).toBeNull();
+    expect(painel?.textContent).not.toContain("Quem sou eu");
 
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));

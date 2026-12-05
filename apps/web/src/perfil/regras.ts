@@ -40,6 +40,25 @@ export function conferirNome(bruto: string): string | null {
   return nome === "" || NOME_VALIDO.test(nome) ? null : "nome_invalido";
 }
 
+// Espelho do CHECK do @handle (0024): 3 a 30 caracteres, só a-z, 0-9, ponto, hífen e sublinhado, começando e terminando em
+// letra ou dígito, sem dois separadores juntos. Os reservados (`chefia`, `todos`, `here`...) são do servidor: a tela
+// só avisa depois da resposta, sem repetir a lista aqui.
+export const HANDLE_MINIMO = 3;
+export const HANDLE_MAXIMO = 30;
+const HANDLE_VALIDO = /^[a-z0-9](?:[a-z0-9._-]{1,28}[a-z0-9])?$/;
+
+/** Sem espaços nas pontas, sem o "@" que a pessoa possa ter digitado, e em minúsculas: o mesmo que a API faz. */
+export function normalizarHandle(bruto: string): string {
+  return bruto.normalize("NFKC").trim().replace(/^@/, "").toLowerCase();
+}
+
+/** Devolve o código fixo da API (`handle_invalido`) ou null. Vazio é inválido: o handle nunca fica sem valor. */
+export function conferirHandle(bruto: string): string | null {
+  const h = normalizarHandle(bruto);
+  const ok = h.length >= HANDLE_MINIMO && h.length <= HANDLE_MAXIMO && HANDLE_VALIDO.test(h) && !/[._-]{2}/.test(h);
+  return ok ? null : "handle_invalido";
+}
+
 /** O tipo pelo que o navegador declarou; sem tipo (ou genérico), pela extensão. Fora da lista: null. */
 export function tipoDaFoto(arquivo: Pick<File, "name" | "type">): TipoFoto | null {
   const mime = arquivo.type.split(";")[0]?.trim().toLowerCase() ?? "";
@@ -66,6 +85,11 @@ const MENSAGEM_PERFIL: Record<string, string> = {
     "Use de 2 a 60 caracteres: só letras, espaços, ponto, apóstrofo e hífen, começando por uma letra. Sem números nem emojis.",
   nome_em_uso: "Esse nome já está em uso por outra pessoa (maiúsculas e acentos contam como iguais). Escolha outro.",
   nome_reservado: "Esse nome é reservado. Escolha outro.",
+  handle_invalido:
+    "Use de 3 a 30 caracteres: letras minúsculas sem acento, números, ponto, hífen e sublinhado. Comece e termine por letra ou número, e não junte dois símbolos.",
+  handle_reservado: "Esse @handle é reservado. Escolha outro.",
+  handle_indisponivel: "Esse @handle não está disponível. Escolha outro.",
+  handle_limite_de_trocas: "Você já trocou de @handle 3 vezes nos últimos 30 dias. Tente de novo mais tarde.",
   limite_de_fotos: "Você já trocou de foto muitas vezes na última hora. Tente de novo mais tarde.",
   arquivo_grande_demais: "A foto passa de 2 MB. Escolha uma menor.",
   tipo_nao_permitido: "Use uma imagem PNG, JPEG ou WebP.",

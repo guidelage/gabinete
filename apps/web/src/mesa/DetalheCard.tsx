@@ -41,6 +41,7 @@ interface DetalheCardProps {
   usuarioId: string;
   /** O nome de quem está logado, para o destaque das @menções (a lista de @ não traz a própria pessoa). */
   usuarioNome?: string | undefined;
+  usuarioHandle?: string | undefined;
   /**
    * O card foi solto numa coluna e o movimento direto não passou (WIP, versão, regra) ou pede motivo (cancelar):
    * o detalhe abre já seguindo esse movimento, com a saída certa para cada caso.
@@ -105,7 +106,7 @@ type Erro = Falha & { pendente?: Pendente };
  * Erros de domínio têm saída explícita: versão desatualizada recarrega sem perder o rascunho; limite de WIP oferece
  * a exceção só a quem coordena a área, com o motivo obrigatório (o banco confere e audita de novo).
  */
-export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, intencao, aoFechar, aoMudar }: DetalheCardProps) {
+export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, usuarioHandle, intencao, aoFechar, aoMudar }: DetalheCardProps) {
   const { avisar } = useAvisos();
   const [card, setCard] = useState<Card | null>(null);
   const [falhaCarga, setFalhaCarga] = useState<Falha | null>(null);
@@ -449,6 +450,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, in
                 cardId={card.id}
                 usuarioId={usuarioId}
                 usuarioNome={usuarioNome}
+                usuarioHandle={usuarioHandle}
                 aoMudar={aoMudar}
               />
 

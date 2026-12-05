@@ -20,6 +20,12 @@ Regras desta camada (as de verdade são do banco: unicidade sem caixa e sem acen
   redireciona (307, sem cache) para a URL atual, então o navegador nunca guarda foto velha sob a URL nova nem o
   contrário. Sem foto, 404. O SHA-256 é conferido antes do primeiro byte. Cabeçalhos: `Cache-Control: private`,
   `Vary: Cookie`, `X-Content-Type-Options: nosniff` e `Content-Security-Policy: sandbox; default-src 'none'`.
+- HANDLE (`PATCH /perfil` com `handle`, migration 0024): o @handle único da pessoa, usado nas menções. Minúsculas (a API
+  normaliza), 3 a 30 caracteres, a-z, 0-9, ponto, hífen e sublinhado. Nasce automático (nome.sobrenome) na primeira vez
+  que a pessoa aparece em `/me`. Regras de verdade são do banco: formato, reservados, unicidade, no máximo 3 trocas em
+  30 dias e reserva de 30 dias do handle largado. Respostas sem oráculo: handle em uso e handle reservado por troca
+  recente de outra pessoa dão o MESMO 409 `handle_indisponivel`; formato, 422 `handle_invalido`; reservado do sistema,
+  422 `handle_reservado`; limite, 429 `handle_limite_de_trocas`. O corpo leva `nome_exibicao`, `handle` ou os dois.
 - Log e auditoria nunca levam o nome de exibição nem a foto (auditoria só com ids e a versão, gatilho da 0017).
 - PREFERÊNCIAS DE NOTIFICAÇÃO (`GET` e `PUT /perfil/preferencias`, migration 0020, ADR 0010): a matriz tipo x canal
   (sininho, e-mail), o silêncio (faixa em horário de São Paulo e "furar se urgente") e o resumo matinal (hora e só dias
@@ -78,7 +84,7 @@ _CABECALHOS_AVATAR = {
     "Content-Disposition": 'inline; filename="avatar.webp"',
 }
 
-_LER_PERFIL = """SELECT p.nome, p.nome_institucional, f.nome_exibicao, p.avatar_versao
+_LER_PERFIL = """SELECT p.nome, p.nome_institucional, f.nome_exibicao, p.avatar_versao, p.handle
                    FROM core.pessoa p LEFT JOIN core.perfil f ON f.usuario_id = p.id WHERE p.id = %s"""
 
 # Quem nunca pode ficar sem resposta clara: restrição nomeada do banco -> código fixo.
@@ -88,15 +94,55 @@ _POR_RESTRICAO = {
     "perfil_nome_canonico_uq": (409, "nome_em_uso"),
     "perfil_nome_igual_a_institucional": (409, "nome_em_uso"),
     "perfil_avatar_teto": (429, "limite_de_fotos"),
+    "perfil_handle_formato": (422, "handle_invalido"),
+    "perfil_handle_nao_reservado": (422, "handle_reservado"),
+    # Em uso e reservado por troca recente respondem igual: a resposta não diz há quanto tempo o handle está livre.
+    "perfil_handle_uq": (409, "handle_indisponivel"),
+    "perfil_handle_reservado": (409, "handle_indisponivel"),
+    "perfil_handle_limite": (429, "handle_limite_de_trocas"),
 }
+
+_HANDLE_VALIDO = re.compile(r"^[a-z0-9](?:[a-z0-9._-]{1,28}[a-z0-9])?$")
+_HANDLE_SEPARADORES_JUNTOS = re.compile(r"[._-]{2}")
 
 
 class PerfilNovo(BaseModel):
-    """Corpo do `PATCH /perfil`. `nome_exibicao` é obrigatório no corpo (nulo ou vazio limpa)."""
+    """Corpo do `PATCH /perfil`: `nome_exibicao` (nulo ou vazio limpa) e/ou `handle` (nunca nulo). Pelo menos um."""
 
     model_config = ConfigDict(extra="forbid")
 
-    nome_exibicao: Annotated[str | None, Field(max_length=200)]
+    nome_exibicao: Annotated[str | None, Field(max_length=200)] = None
+    handle: Annotated[str, Field(max_length=100)] | None = Field(default=None)
+
+    @model_validator(mode="after")
+    def _pelo_menos_um_campo(self) -> Self:
+        if not self.model_fields_set & {"nome_exibicao", "handle"}:
+            raise ValueError("corpo vazio")
+        if "handle" in self.model_fields_set and self.handle is None:
+            raise ValueError("o handle não pode ser nulo")
+        return self
+
+
+def _normalizar_handle(bruto: str) -> str:
+    """NFKC, sem espaços nas pontas, sem "@" na frente e em minúsculas. Fora do formato: 422 `handle_invalido`."""
+    texto = unicodedata.normalize("NFKC", bruto).strip().removeprefix("@").lower()
+    if not _HANDLE_VALIDO.fullmatch(texto) or len(texto) < 3 or _HANDLE_SEPARADORES_JUNTOS.search(texto):
+        raise HTTPException(status_code=422, detail="handle_invalido")
+    return texto
+
+
+def garantir_perfil(conn: psycopg.Connection) -> None:
+    """A pessoa da sessão passa a ter linha em `core.perfil` (e, com ela, o handle automático gerado pelo banco).
+    Idempotente. Duas criações ao mesmo tempo podem escolher o mesmo handle livre: a perdedora tenta de novo."""
+    for tentativa in range(2):
+        if conn.execute("SELECT 1 FROM core.perfil WHERE usuario_id = app.usuario_atual()").fetchone() is not None:
+            return
+        try:
+            with conn.transaction():
+                conn.execute("INSERT INTO core.perfil (usuario_id) VALUES (app.usuario_atual()) ON CONFLICT DO NOTHING")
+        except psycopg.errors.UniqueViolation:
+            if tentativa == 1:
+                raise
 
 
 def _normalizar_nome(bruto: str | None) -> str | None:
@@ -136,7 +182,13 @@ def _perfil(conn: psycopg.Connection, usuario_id: UUID) -> dict[str, Any]:
     linha = conn.execute(_LER_PERFIL, (usuario_id,)).fetchone()
     if linha is None:  # a pessoa da sessão sempre existe; se a RLS não devolve, falha fechado
         raise HTTPException(status_code=404, detail="não encontrado")
-    return {"nome": linha[0], "nome_institucional": linha[1], "nome_exibicao": linha[2], "avatar_versao": linha[3]}
+    return {
+        "nome": linha[0],
+        "nome_institucional": linha[1],
+        "nome_exibicao": linha[2],
+        "avatar_versao": linha[3],
+        "handle": linha[4],
+    }
 
 
 def _remover_melhor_esforco(storage: ProvedorDeStorage, chaves: list[str], acao: str) -> None:
@@ -150,14 +202,19 @@ def _remover_melhor_esforco(storage: ProvedorDeStorage, chaves: list[str], acao:
 # --- nome -------------------------------------------------------------------------------------------------------------
 @router.patch("/perfil")
 def alterar_nome(novo: PerfilNovo, sessao: Sessao) -> dict[str, Any]:
-    nome = _normalizar_nome(novo.nome_exibicao)
+    """Nome de exibição e/ou handle da própria pessoa (o nome da função vem do PR #33; hoje cobre os dois)."""
+    editar_nome = "nome_exibicao" in novo.model_fields_set
+    nome = _normalizar_nome(novo.nome_exibicao) if editar_nome else None
+    handle = _normalizar_handle(novo.handle) if novo.handle is not None else None
     with sessao.transacao() as ctx:
         with _erros_do_perfil():
-            ctx.conn.execute(
-                """INSERT INTO core.perfil (usuario_id, nome_exibicao) VALUES (%s, %s)
-                   ON CONFLICT (usuario_id) DO UPDATE SET nome_exibicao = EXCLUDED.nome_exibicao""",
-                (ctx.usuario_id, nome),
-            )
+            garantir_perfil(ctx.conn)
+            if editar_nome:
+                ctx.conn.execute(
+                    "UPDATE core.perfil SET nome_exibicao = %s WHERE usuario_id = %s", (nome, ctx.usuario_id)
+                )
+            if handle is not None:
+                ctx.conn.execute("UPDATE core.perfil SET handle = %s WHERE usuario_id = %s", (handle, ctx.usuario_id))
         return _perfil(ctx.conn, ctx.usuario_id)
 
 

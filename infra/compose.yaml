@@ -239,8 +239,13 @@ services:
       - "127.0.0.1:5556:5556"
     volumes:
       - ./dex/config.dev.yaml:/etc/dex/config.yaml:ro
-      # Tema Base30 da tela de login (só CSS e PNG, somente leitura): o Dex segue read_only, sem root e sem capacidades.
+      # Tema Base30 da tela de login (CSS, PNG, SVG e o tema-sync.js externo, somente leitura): o Dex segue read_only,
+      # sem root e sem capacidades.
       - ./dex/tema/base30:/srv/dex/web/themes/base30:ro
+      # Só dois templates trocados (cópias do v2.46.1 sem style= e sem <script> inline, com a marca oficial em SVG e o
+      # login em PT-BR); os demais continuam os da imagem.
+      - ./dex/tema/templates/header.html:/srv/dex/web/templates/header.html:ro
+      - ./dex/tema/templates/password.html:/srv/dex/web/templates/password.html:ro
     read_only: true
     # O entrypoint da imagem renderiza a config como template e grava a cópia em /tmp: sem isto o Dex não sobe.
     tmpfs:

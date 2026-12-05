@@ -20,6 +20,7 @@ import { cn } from "../lib/cn";
 import type { ClienteMesa, Comentario, Mencionavel } from "./api";
 import {
   MAX_MENCOES,
+  alvoDaMencao,
   filtrarMencionaveis,
   gatilhoDeMencao,
   idsMencionados,
@@ -37,6 +38,8 @@ interface ComentariosCardProps {
   /** Quem está logado: não aparece na lista de @ (mencionar a si mesma não avisa ninguém) e seu nome também é destacado. */
   usuarioId?: string;
   usuarioNome?: string | undefined;
+  /** O @handle de quem está logado: o destaque o reconhece nos comentários de outras pessoas. */
+  usuarioHandle?: string | undefined;
   /** Depois de comentar: a lista de trás atualiza a contagem. Não recarrega o card, então o rascunho não se perde. */
   aoMudar: () => void;
 }
@@ -54,7 +57,7 @@ interface ComentariosCardProps {
  *
  * O campo fica DENTRO do formulário do card: nada aqui envia o formulário nem mexe no rascunho dele.
  */
-export function ComentariosCard({ cliente, cardId, usuarioId, usuarioNome, aoMudar }: ComentariosCardProps) {
+export function ComentariosCard({ cliente, cardId, usuarioId, usuarioNome, usuarioHandle, aoMudar }: ComentariosCardProps) {
   const base = useId();
   const { avisar } = useAvisos();
   const campo = useRef<HTMLTextAreaElement>(null);
@@ -94,10 +97,16 @@ export function ComentariosCard({ cliente, cardId, usuarioId, usuarioNome, aoMud
     };
   }, [cliente, cardId]);
 
-  // Os nomes que o destaque conhece: quem pode ser mencionado, quem comentou e a própria pessoa (a lista de @ não a traz).
-  const nomes = useMemo(
-    () => [...mencionaveis.map((p) => p.nome), ...(lista ?? []).map((c) => c.autor_nome), ...(usuarioNome ? [usuarioNome] : [])],
-    [mencionaveis, lista, usuarioNome],
+  // O que o destaque conhece: nomes (comentários antigos, "@Nome") e handles (os novos) de quem pode ser mencionado, de
+  // quem comentou e da própria pessoa (a lista de @ não a traz).
+  const alvos = useMemo(
+    () => [
+      ...mencionaveis.flatMap((p) => (p.handle !== null ? [p.nome, p.handle] : [p.nome])),
+      ...(lista ?? []).map((c) => c.autor_nome),
+      ...(usuarioNome ? [usuarioNome] : []),
+      ...(usuarioHandle ? [usuarioHandle] : []),
+    ],
+    [mencionaveis, lista, usuarioNome, usuarioHandle],
   );
 
   const gatilho = gatilhoDeMencao(texto, cursor);
@@ -140,13 +149,13 @@ export function ComentariosCard({ cliente, cardId, usuarioId, usuarioNome, aoMud
       setFechadoEm(gatilho.inicio);
       return;
     }
-    const novo = inserirMencao(texto, gatilho, cursor, p.nome);
+    const novo = inserirMencao(texto, gatilho, cursor, alvoDaMencao(p));
     cursorDepois.current = novo.cursor;
     setErro(null);
     setTexto(novo.texto);
     setEscolhidos((atual) => (atual.some((x) => x.id === p.id) ? atual : [...atual, p]));
     setAtivo(0);
-    // O nome escolhido tem espaço e fica logo depois do "@": sem isso, a lista reabriria sobre o próprio "@Nome ".
+    // O alvo escolhido fica logo depois do "@" (e, no nome, tem espaço): sem isso, a lista reabriria sobre o próprio "@alvo ".
     setFechadoEm(gatilho.inicio);
     campo.current?.focus();
   }
@@ -223,7 +232,7 @@ export function ComentariosCard({ cliente, cardId, usuarioId, usuarioNome, aoMud
                   <span className="text-xs text-texto-fraco tabular-nums">{dataHora(c.criado_em)}</span>
                 </p>
                 <p className="m-0 text-sm break-words whitespace-pre-wrap">
-                  {partirPorMencoes(c.texto, nomes).map((t, i) =>
+                  {partirPorMencoes(c.texto, alvos).map((t, i) =>
                     t.mencao ? (
                       <span key={i} data-mencao className="rounded-campo bg-trilho px-0.5 font-semibold">
                         {t.texto}
@@ -286,17 +295,18 @@ export function ComentariosCard({ cliente, cardId, usuarioId, usuarioNome, aoMud
             >
               <Avatar nome={p.nome} usuarioId={p.id} versao={p.avatar_versao} decorativo />
               <span className="min-w-0 flex-1 truncate">{p.nome}</span>
+              {p.handle !== null && <span className="shrink-0 font-mono text-xs text-texto-fraco">@{p.handle}</span>}
             </li>
           ))}
         </ul>
       )}
-      {semResultado && <p className="m-0 mt-1 text-sm text-texto-fraco">Ninguém com esse nome vê este card.</p>}
+      {semResultado && <p className="m-0 mt-1 text-sm text-texto-fraco">Ninguém com esse nome ou @handle vê este card.</p>}
       <p role="status" className="sr-only">
         {listaAberta ? `${sugestoes.length} ${sugestoes.length === 1 ? "pessoa" : "pessoas"}. Use as setas e Enter para escolher.` : ""}
       </p>
       <div className="mt-1 flex items-start justify-between gap-2">
         <p id={`${base}-dica`} className="m-0 text-xs text-texto-fraco">
-          Ctrl+Enter envia. Digite @ para avisar quem vê este card. O comentário não pode ser editado depois.
+          Ctrl+Enter envia. Digite @ e o nome ou o @handle para avisar quem vê este card. O comentário não pode ser editado depois.
         </p>
         <Button tamanho="compacto" onClick={() => void enviar()} disabled={enviando}>
           <MessageSquare aria-hidden="true" focusable="false" size={16} />

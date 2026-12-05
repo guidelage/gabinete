@@ -9,14 +9,18 @@ import {
   CHAVE_TEMA,
   ESCOLHAS,
   PALETAS,
+  COOKIE_TEMA_DEV,
   alternar,
   aplicarPaleta,
   aplicarTema,
+  ehHostDeDev,
+  gravarCookieDev,
   gravarEscolha,
   gravarPaleta,
   lerEscolha,
   lerPaleta,
   resolverTema,
+  textoDoCookieDev,
   type Armazenamento,
   type Escolha,
 } from "./tema";
@@ -173,6 +177,71 @@ describe("tema-inicial.js", () => {
       "data-tema": "claro",
       "data-tema-escolha": "sistema",
       "data-paleta": "marinho",
+    });
+  });
+});
+
+// --- Cookie de tema só em localhost (o Dex de dev lê; infra/dex/tema/base30/tema-sync.js) ---------------------------------
+describe("cookie base30_tema (dev-only)", () => {
+  it("só localhost e 127.0.0.1 contam como desenvolvimento", () => {
+    expect(ehHostDeDev("localhost")).toBe(true);
+    expect(ehHostDeDev("127.0.0.1")).toBe(true);
+    for (const h of ["", "base30.exemplo.invalid", "localhost.evil.invalid", "evil-localhost", "127.0.0.1.evil.invalid", "[::1]", "LOCALHOST"]) {
+      expect(ehHostDeDev(h)).toBe(false);
+    }
+  });
+
+  it("o texto é exatamente nome=paleta:modo; Path=/; SameSite=Lax, para toda combinação válida", () => {
+    expect(COOKIE_TEMA_DEV).toBe("base30_tema");
+    for (const p of PALETAS) {
+      for (const e of ESCOLHAS) expect(textoDoCookieDev(p, e)).toBe(`base30_tema=${p}:${e}; Path=/; SameSite=Lax`);
+    }
+    expect(textoDoCookieDev("vermelho", "claro")).toBeNull();
+    expect(textoDoCookieDev("marinho", "dark")).toBeNull();
+    expect(textoDoCookieDev("marinho; Domain=x", "claro")).toBeNull();
+  });
+
+  it("grava em localhost, nunca em outro host, e não quebra com cookies bloqueados", () => {
+    const doc = { cookie: "" };
+    gravarCookieDev(doc, "base30.exemplo.invalid", "novo", "escuro");
+    expect(doc.cookie).toBe("");
+    gravarCookieDev(doc, "localhost", "novo", "escuro");
+    expect(doc.cookie).toBe("base30_tema=novo:escuro; Path=/; SameSite=Lax");
+    gravarCookieDev(null, "localhost", "novo", "escuro");
+    const bloqueadoDoc = {
+      set cookie(_v: string) {
+        throw new Error("SecurityError");
+      },
+      get cookie() {
+        return "";
+      },
+    };
+    expect(() => gravarCookieDev(bloqueadoDoc, "127.0.0.1", "marinho", "claro")).not.toThrow();
+  });
+
+  describe("tema-inicial.js", () => {
+    const codigo = readFileSync(new URL("../public/assets/tema-inicial.js", import.meta.url), "utf-8");
+    function rodar(host: string | null, salvo: string | null, salvaPaleta: string | null) {
+      const doc = { cookie: "", documentElement: { setAttribute: () => undefined } };
+      const window = {
+        ...(host === null ? {} : { location: { hostname: host } }),
+        localStorage: { getItem: (c: string) => (c === CHAVE_PALETA ? salvaPaleta : salvo) },
+        matchMedia: () => ({ matches: false }),
+      };
+      runInNewContext(codigo, { window, document: doc });
+      return doc.cookie;
+    }
+
+    it("em localhost grava o mesmo texto de tema.ts, com os valores já validados", () => {
+      expect(rodar("localhost", "escuro", "floresta")).toBe(textoDoCookieDev("floresta", "escuro"));
+      expect(rodar("127.0.0.1", null, null)).toBe(textoDoCookieDev("marinho", "sistema"));
+      expect(rodar("localhost", "<script>", "vermelho")).toBe(textoDoCookieDev("marinho", "sistema"));
+    });
+
+    it("fora de localhost (ou sem location) não escreve cookie nenhum", () => {
+      expect(rodar("base30.exemplo.invalid", "escuro", "novo")).toBe("");
+      expect(rodar("localhost.evil.invalid", "escuro", "novo")).toBe("");
+      expect(rodar(null, "escuro", "novo")).toBe("");
     });
   });
 });

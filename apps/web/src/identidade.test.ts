@@ -262,3 +262,30 @@ describe("código do apps/web", () => {
     }
   });
 });
+
+// --- Faixa das abas sem rolagem vertical (PR #43) --------------------------------------------------------------------------
+describe("faixa das abas (trilho-abas)", () => {
+  const trilho = css.slice(css.indexOf("@utility trilho-abas"), css.indexOf("@utility aba-visao"));
+  const indicador = css.slice(css.indexOf("@utility aba-visao"), css.indexOf("@utility aba-visao") + 700);
+
+  it("rola só na horizontal: overflow-y hidden, e a linha de baixo é sombra interna (não border-b)", () => {
+    expect(trilho).toMatch(/overflow-x:\s*auto/);
+    expect(trilho).toMatch(/overflow-y:\s*hidden/);
+    expect(trilho).toMatch(/box-shadow:\s*inset 0 -1px 0 var\(--borda\)/);
+  });
+
+  it("o indicador de 3px fica dentro do contêiner (bottom 0): nada passa da altura e força a barra vertical", () => {
+    expect(indicador).toMatch(/bottom:\s*0;/);
+    expect(indicador).not.toMatch(/bottom:\s*-/);
+    expect(indicador).toMatch(/height:\s*3px/);
+  });
+
+  it("as duas faixas (visões do Flow30 e abas do Perfil) usam o trilho e não repetem overflow-x-auto + border-b", () => {
+    const cabecalho = readFileSync(new URL("./mesa/CabecalhoFlow.tsx", import.meta.url), "utf-8");
+    const abas = readFileSync(new URL("./components/ui/abas.tsx", import.meta.url), "utf-8");
+    for (const fonte of [cabecalho, abas]) {
+      expect(fonte).toContain("trilho-abas");
+      expect(fonte).not.toMatch(/overflow-x-auto[^"]*border-b/);
+    }
+  });
+});

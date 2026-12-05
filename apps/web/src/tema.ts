@@ -88,3 +88,41 @@ export function gravarPaleta(armazenamento: Armazenamento | null, paleta: Paleta
 export function aplicarPaleta(raiz: Pick<Element, "setAttribute">, paleta: Paleta): void {
   raiz.setAttribute("data-paleta", paleta);
 }
+
+// --- Cookie de tema, SÓ EM DESENVOLVIMENTO LOCAL ---------------------------------------------------------------------
+// A tela de login do Dex de dev (http://localhost:5556) é outra origem e não lê o localStorage do Base30. Para ela
+// acompanhar a paleta e o modo escolhidos aqui, o Base30 grava um cookie simples, sem dado pessoal, e só quando roda em
+// `localhost` ou `127.0.0.1`: `base30_tema=<paleta>:<modo>; Path=/; SameSite=Lax` (cookie não separa porta, então vale
+// para as duas). Os dois valores vêm das listas fechadas acima; qualquer outro é ignorado. Em staging e produção o
+// cookie nunca é escrito. Quem lê é infra/dex/tema/base30/tema-sync.js, que valida de novo contra a mesma lista.
+// A regra é a mesma de public/assets/tema-inicial.js (os testes conferem as duas).
+
+export const COOKIE_TEMA_DEV = "base30_tema";
+
+/** Só estes dois nomes de host contam como desenvolvimento local. */
+export function ehHostDeDev(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1";
+}
+
+/** O texto do cookie ("nome=paleta:modo; Path=/; SameSite=Lax"), ou null se algum valor estiver fora das listas. */
+export function textoDoCookieDev(paleta: unknown, escolha: unknown): string | null {
+  if (!ehPaleta(paleta) || !ehEscolha(escolha)) return null;
+  return `${COOKIE_TEMA_DEV}=${paleta}:${escolha}; Path=/; SameSite=Lax`;
+}
+
+/** Grava o cookie de tema para o Dex de dev. Fora de localhost/127.0.0.1, ou com valor inválido, não faz nada. */
+export function gravarCookieDev(
+  documento: { cookie: string } | null,
+  hostname: string,
+  paleta: Paleta,
+  escolha: Escolha,
+): void {
+  if (documento === null || !ehHostDeDev(hostname)) return;
+  const texto = textoDoCookieDev(paleta, escolha);
+  if (texto === null) return;
+  try {
+    documento.cookie = texto;
+  } catch {
+    // cookies bloqueados: o Dex fica no tema do sistema
+  }
+}

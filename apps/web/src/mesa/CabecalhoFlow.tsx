@@ -53,7 +53,7 @@ export function CabecalhoFlow({ id, titulo, visao, tituloClasse, semAbas = false
         {acoes}
       </div>
       {!semAbas && (
-      <nav aria-label="Visões" className="-mx-4 overflow-x-auto border-b border-borda px-4 lg:mx-0 lg:px-0">
+      <nav aria-label="Visões" className="trilho-abas -mx-4 px-4 lg:mx-0 lg:px-0">
         <ul className="m-0 flex list-none gap-1 p-0">
           {VISOES.map(({ valor, rotulo, href, Icone }) => {
             const atual = valor === visao;

@@ -5,6 +5,7 @@ import type { Mencionavel } from "./api";
 import {
   MAX_MENCOES,
   MAX_SUGESTOES,
+  alvoDaMencao,
   contemMencao,
   filtrarMencionaveis,
   gatilhoDeMencao,
@@ -14,7 +15,12 @@ import {
   totalMencionado,
 } from "./mencoes";
 
-const pessoa = (id: string, nome: string): Mencionavel => ({ id, nome, avatar_versao: null });
+const pessoa = (id: string, nome: string, handle: string | null = null): Mencionavel => ({
+  id,
+  nome,
+  avatar_versao: null,
+  handle,
+});
 const ANA = pessoa("a1", "Ana");
 const ANA_PAULA = pessoa("a2", "Ana Paula Souza");
 const JOAO = pessoa("j1", "João da Silva");
@@ -155,5 +161,55 @@ describe("endereço do card", () => {
     expect(rotaDoHash(`#/mesa/card/${ID}`)).toBe("mesa");
     expect(rotaDoHash("#/mesa/card/lixo")).toBeNull();
     expect(cardDoHash(hashDoCard(ID))).toBe(ID);
+  });
+});
+
+describe("@handle (PR #43)", () => {
+  const ANA_H = pessoa("h1", "Ana Maria Souza", "ana.souza");
+  const ANA_P = pessoa("h2", "Ana Paula Lima", "ana.paula");
+  const SEM = pessoa("h3", "Pessoa Nova", null);
+
+  it("o que entra no texto é o handle; sem handle, o nome", () => {
+    expect(alvoDaMencao(ANA_H)).toBe("ana.souza");
+    expect(alvoDaMencao(SEM)).toBe("Pessoa Nova");
+    const g = gatilhoDeMencao("oi @an", 6);
+    expect(g).not.toBeNull();
+    if (g) expect(inserirMencao("oi @an", g, 6, alvoDaMencao(ANA_H))).toEqual({ texto: "oi @ana.souza ", cursor: 14 });
+  });
+
+  it("a busca acha por handle e por nome (sem caixa nem acento), e quem começa pelo digitado vem primeiro", () => {
+    const todos = [SEM, ANA_P, ANA_H];
+    expect(filtrarMencionaveis(todos, "ana.p").map((p) => p.id)).toEqual(["h2"]);
+    expect(filtrarMencionaveis(todos, "SOUZA").map((p) => p.id)).toEqual(["h1"]);
+    expect(filtrarMencionaveis(todos, "ana.").map((p) => p.id)).toEqual(["h1", "h2"]); // empate: ordem alfabética do nome
+    expect(filtrarMencionaveis(todos, "nova").map((p) => p.id)).toEqual(["h3"]);
+    expect(filtrarMencionaveis(todos, "zzz")).toEqual([]);
+  });
+
+  it("@ana não vale dentro de @ana.souza nem de @ana-maria, mas vale com ponto final de frase", () => {
+    expect(contemMencao("oi @ana.souza", "ana")).toBe(false);
+    expect(contemMencao("oi @ana-maria", "ana")).toBe(false);
+    expect(contemMencao("oi @ana.", "ana")).toBe(true);
+    expect(contemMencao("oi @ana, tudo bem", "ana")).toBe(true);
+    expect(contemMencao("oi @ana.souza.", "ana.souza")).toBe(true);
+    expect(contemMencao("mail ana.souza@x.org", "ana.souza")).toBe(false);
+  });
+
+  it("os ids enviados vêm de quem foi escolhido E ainda está no texto, por handle ou pelo @Nome antigo", () => {
+    expect(idsMencionados("oi @ana.souza e @Pessoa Nova", [ANA_H, ANA_P, SEM])).toEqual(["h1", "h3"]);
+    expect(idsMencionados("oi @ana.paula", [ANA_H, ANA_P])).toEqual(["h2"]);
+    expect(idsMencionados("oi @ana.sou", [ANA_H])).toEqual([]);
+    expect(totalMencionado("@ana.souza @ana.paula", [ANA_H, ANA_P])).toBe(2);
+  });
+
+  it("o destaque reconhece handle (novo) e @Nome exato (comentário antigo), pelo mais longo", () => {
+    const alvos = ["Ana Maria Souza", "ana.souza", "ana", "Ana Paula Lima", "ana.paula"];
+    const trechos = partirPorMencoes("@ana.souza viu; @Ana Paula Lima também; @ana.paula e @ana.", alvos);
+    expect(trechos.filter((t) => t.mencao).map((t) => t.texto)).toEqual([
+      "@ana.souza",
+      "@Ana Paula Lima",
+      "@ana.paula",
+      "@ana",
+    ]);
   });
 });

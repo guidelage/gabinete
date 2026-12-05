@@ -2,54 +2,11 @@ import { LogIn } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { Aviso, Estado } from "./api";
-import { Avatar } from "./components/ui/avatar";
-import { Badge } from "./components/ui/badge";
 import { ButtonLink } from "./components/ui/button";
 import { Card } from "./components/ui/card";
 import { Carregando, Esqueleto } from "./components/ui/esqueleto";
 import { MarcaBase30 } from "./components/ui/marca-base30";
-import { Separator } from "./components/ui/separator";
 import { NomeModulo } from "./components/ui/shell";
-
-export const NOME_AREA: Record<string, string> = {
-  chefia: "Chefia",
-  legislativo: "Legislativo",
-  fiscalizacao: "Fiscalização",
-  atendimento: "Atendimento",
-  mobilizacao: "Mobilização",
-  comunicacao: "Comunicação",
-  articulacao: "Articulação e agenda",
-  administrativo: "Administrativo",
-};
-
-export const NOME_PAPEL: Record<string, string> = {
-  deputado: "Deputado",
-  chefia: "Chefia",
-  auditor: "Auditor",
-  admin_identidade: "Admin de identidade",
-};
-
-function Lista({ titulo, itens, nomes }: { titulo: string; itens: string[]; nomes: Record<string, string> }) {
-  const id = `t-${titulo}`;
-  return (
-    <section aria-labelledby={id}>
-      <h3 id={id} className="etiqueta m-0 mb-2 text-texto-fraco">
-        {titulo}
-      </h3>
-      {itens.length === 0 ? (
-        <p className="m-0 text-texto-fraco">Nenhum</p>
-      ) : (
-        <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
-          {itens.map((i) => (
-            <li key={i}>
-              <Badge>{nomes[i] ?? i}</Badge>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
 
 const TEXTO_AVISO: Record<Exclude<Aviso, null>, string> = {
   falhou: "Não foi possível entrar. Tente de novo; se continuar, fale com quem administra o acesso.",
@@ -137,32 +94,9 @@ export function Tela({ estado, aviso = null, acoesEntrada }: Props) {
           </Carregando>
         </TelaEntrada>
       );
-    case "autenticado": {
-      const { usuario } = estado;
-      return (
-        <Card
-          className="max-w-xl"
-          sobretitulo="Sessão"
-          titulo="Quem sou eu"
-        >
-          <div className="flex items-center gap-3">
-            <Avatar nome={usuario.nome} tamanho="medio" usuarioId={usuario.id} versao={usuario.avatar_versao} decorativo />
-            <div className="min-w-0">
-              <p className="m-0 text-xl font-semibold">{usuario.nome}</p>
-              {usuario.nome_exibicao !== null && (
-                <p className="m-0 text-sm text-texto-fraco">Nome institucional: {usuario.nome_institucional}</p>
-              )}
-            </div>
-          </div>
-          <Separator decorativo />
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Lista titulo="Áreas" itens={usuario.areas} nomes={NOME_AREA} />
-            <Lista titulo="Papéis" itens={usuario.papeis} nomes={NOME_PAPEL} />
-          </div>
-          <p className="mt-4 mb-0 text-sm text-texto-fraco">Áreas e papéis vêm do banco, calculados para a sua sessão.</p>
-        </Card>
-      );
-    }
+    case "autenticado":
+      // A conta (nome, @handle, áreas e papéis) mora no Perfil, aberto pelo menu da conta. Quem chega aqui já está na casca.
+      return null;
     case "sem_sessao":
       return (
         <TelaEntrada acoes={acoesEntrada}>

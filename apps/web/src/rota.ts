@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { comTransicao } from "./lib/transicao";
 
-// Rotas da tela por hash (#/mesa é o Quadro, #/tabela, #/cronograma, #/fila, #/eu): o BFF só serve "/", e o hash nunca vai ao servidor. Sem biblioteca.
-export const ROTAS = ["mesa", "tabela", "cronograma", "fila", "eu"] as const;
+// Rotas da tela por hash (#/mesa é o Quadro, #/tabela, #/cronograma, #/fila): o BFF só serve "/", e o hash nunca vai ao servidor. Sem biblioteca.
+// "#/eu" (a antiga tela "Quem sou eu") não é mais rota: é só um link salvo que abre o Perfil (useLinkDoPerfil).
+export const ROTAS = ["mesa", "tabela", "cronograma", "fila"] as const;
 export type Rota = (typeof ROTAS)[number];
 export const ROTA_PADRAO: Rota = "mesa";
 
@@ -12,6 +13,30 @@ export function rotaDoHash(hash: string): Rota | null {
   if (cardDoHash(hash) !== null) return "mesa"; // o link de um card é a Mesa, com o card aberto
   const nome = hash.startsWith("#/") ? hash.slice(2) : null;
   return nome !== null && (ROTAS as readonly string[]).includes(nome) ? (nome as Rota) : null;
+}
+
+/** O link salvo da antiga tela "Quem sou eu". Abre o Perfil, onde a conta passou a morar. */
+export const HASH_DO_PERFIL = "#/eu";
+
+/**
+ * "#/eu" abre o Perfil (na carga da página e quando o hash muda) e o endereço volta para a rota em que a pessoa está,
+ * para o F5 e o botão Voltar não reabrirem o painel. Link salvo antes do login: o painel abre assim que a sessão existe.
+ */
+export function useLinkDoPerfil(rota: Rota, aoAbrir: () => void): void {
+  const rotaAtual = useRef(rota);
+  const abrir = useRef(aoAbrir);
+  rotaAtual.current = rota;
+  abrir.current = aoAbrir;
+  useEffect(() => {
+    const verificar = () => {
+      if (window.location.hash !== HASH_DO_PERFIL) return;
+      window.history.replaceState(window.history.state, "", `#/${rotaAtual.current}`);
+      abrir.current();
+    };
+    verificar();
+    window.addEventListener("hashchange", verificar);
+    return () => window.removeEventListener("hashchange", verificar);
+  }, []);
 }
 
 export function useRota(): Rota {

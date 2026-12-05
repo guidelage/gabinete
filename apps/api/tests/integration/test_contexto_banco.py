@@ -8,6 +8,7 @@ expirada usa o superusuário de teste (GABINETE_TEST_PG) para voltar o relógio.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated, Any
@@ -148,7 +149,11 @@ def test_me_devolve_o_usuario_da_sessao_com_areas_e_papeis_do_banco(
         "avatar_versao": None,
         "url_conta": None,
     }
-    assert r.status_code == 200 and r.json() == {"id": str(usuario), **esperado, **sem_perfil}
+    corpo = r.json()
+    # O handle automático (nome.sobrenome) nasce no primeiro /me; outros testes podem tê-lo trocado, então só o formato.
+    handle = corpo.pop("handle")
+    assert isinstance(handle, str) and re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,28}[a-z0-9]", handle)
+    assert r.status_code == 200 and corpo == {"id": str(usuario), **esperado, **sem_perfil}
 
 
 def test_cliente_nao_forja_outro_usuario_por_header_ou_query(cliente: TestClient) -> None:

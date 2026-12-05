@@ -105,9 +105,11 @@ def _limpa_perfis() -> Iterator[None]:
     """Cada teste começa e termina sem perfil nenhum: o teto de 10 fotos por hora e a unicidade contam o que existe."""
     with _su() as su:
         su.execute("DELETE FROM core.perfil")
+        su.execute("DELETE FROM core.perfil_handle_historico")
     yield
     with _su() as su:
         su.execute("DELETE FROM core.perfil")
+        su.execute("DELETE FROM core.perfil_handle_historico")
 
 
 def _servico(storage: ProvedorEmMemoria, antivirus: AntivirusFalso) -> ServicoDeAnexos:
@@ -230,7 +232,10 @@ def test_nome_e_normalizado_e_pode_ser_limpo(cliente: TestClient) -> None:
     assert r.json()["nome_exibicao"] == "José"
     for vazio in (None, "", "   "):
         r = _nome(cliente, COORD_ATEND, vazio)
-        assert r.status_code == 200 and r.json() == {
+        corpo = r.json()
+        handle = corpo.pop("handle")  # o handle automático (ou o que outro teste pôs) vem junto
+        assert isinstance(handle, str)
+        assert r.status_code == 200 and corpo == {
             "nome": "Coordenadora Atend.",
             "nome_institucional": "Coordenadora Atend.",
             "nome_exibicao": None,
@@ -834,3 +839,119 @@ def test_moderacao_sem_sessao_e_401(cliente: TestClient) -> None:
     r = cliente.post(f"/pessoas/{ESTAGIARIA}/avatar/moderar", json={"motivo": "outro"}, headers=MESMA_ORIGEM)
     assert r.status_code == 401
     assert cliente.get("/perfil/fotos-da-equipe", headers=MESMA_ORIGEM).status_code == 401
+
+
+# --- @handle (migration 0024) -----------------------------------------------------------------------------------------
+def _handle(cliente: TestClient, usuario: UUID, handle: Any) -> Any:
+    return cliente.patch("/perfil", json={"handle": handle}, headers=_h(usuario))
+
+
+def _me(cliente: TestClient, usuario: UUID) -> dict[str, Any]:
+    r = cliente.get("/me", headers=_h(usuario))
+    assert r.status_code == 200
+    return dict(r.json())
+
+
+def test_me_cria_o_perfil_e_devolve_o_handle_automatico(cliente: TestClient) -> None:
+    assert _linha_do_perfil(COORD_ATEND) is None
+    assert _me(cliente, COORD_ATEND)["handle"] == "coordenadora.atend"
+    assert _me(cliente, COORD_ATEND)["handle"] == "coordenadora.atend"  # idempotente
+    assert _me(cliente, ESTAGIARIA)["handle"] == "estagiaria.atend"
+
+
+def test_handle_e_normalizado_e_aparece_no_perfil_e_no_me(cliente: TestClient) -> None:
+    r = _handle(cliente, CHEFIA, "  @Chefe.Da-Casa ")
+    assert r.status_code == 200 and r.json()["handle"] == "chefe.da-casa"
+    assert _me(cliente, CHEFIA)["handle"] == "chefe.da-casa"
+
+
+def test_nome_e_handle_no_mesmo_pedido(cliente: TestClient) -> None:
+    r = cliente.patch("/perfil", json={"nome_exibicao": "Chefe Geral", "handle": "chefe.geral"}, headers=_h(CHEFIA))
+    assert r.status_code == 200
+    assert (r.json()["nome_exibicao"], r.json()["handle"]) == ("Chefe Geral", "chefe.geral")
+
+
+def test_trocar_o_nome_nao_mexe_no_handle_e_vice_versa(cliente: TestClient) -> None:
+    assert _handle(cliente, CHEFIA, "chefe.fixo").status_code == 200
+    r = _nome(cliente, CHEFIA, "Chefe Geral")
+    assert r.json()["handle"] == "chefe.fixo" and r.json()["nome_exibicao"] == "Chefe Geral"
+    r = _handle(cliente, CHEFIA, "chefe.fixo2")
+    assert r.json()["nome_exibicao"] == "Chefe Geral"
+
+
+@pytest.mark.parametrize("corpo", [{}, {"handle": None}, {"handle": 5}, {"handle": "abc", "extra": 1}])
+def test_corpo_invalido_e_422(cliente: TestClient, corpo: dict[str, Any]) -> None:
+    assert cliente.patch("/perfil", json=corpo, headers=_h(CHEFIA)).status_code == 422
+
+
+@pytest.mark.parametrize("handle", ["ab", "a" * 31, "com espaco", "a..b", "-abc", "abc.", "ação", "x@y", "", "a--b"])
+def test_handle_com_formato_invalido_e_422_handle_invalido(cliente: TestClient, handle: str) -> None:
+    r = _handle(cliente, CHEFIA, handle)
+    assert r.status_code == 422 and r.json() == {"detail": "handle_invalido"}
+
+
+@pytest.mark.parametrize("handle", ["chefia", "ADMIN", "@todos", "equipe", "all", "here", "sistema"])
+def test_handle_reservado_e_422_handle_reservado(cliente: TestClient, handle: str) -> None:
+    r = _handle(cliente, ASSESSOR_FISC, handle)
+    assert r.status_code == 422 and r.json() == {"detail": "handle_reservado"}
+
+
+def test_handle_em_uso_e_handle_reservado_por_troca_recente_dao_a_mesma_resposta(cliente: TestClient) -> None:
+    assert _handle(cliente, CHEFIA, "chefe.novo").status_code == 200
+    antigo = "chefia.teste"  # o automático que a chefia largou há instantes
+    em_uso = _handle(cliente, ASSESSOR_FISC, "chefe.novo")
+    reservado = _handle(cliente, ASSESSOR_FISC, antigo)
+    assert (em_uso.status_code, em_uso.json()) == (409, {"detail": "handle_indisponivel"})
+    assert (reservado.status_code, reservado.json()) == (409, {"detail": "handle_indisponivel"})
+    # Sem caixa: a API baixa para minúsculas e o banco recusa do mesmo jeito.
+    assert _handle(cliente, ASSESSOR_FISC, "CHEFE.NOVO").status_code == 409
+    # O dono pode voltar ao antigo.
+    assert _handle(cliente, CHEFIA, antigo).status_code == 200
+
+
+def test_quarta_troca_em_30_dias_e_429(cliente: TestClient) -> None:
+    for h in ("chefe.um", "chefe.dois", "chefe.tres"):
+        assert _handle(cliente, CHEFIA, h).status_code == 200
+    r = _handle(cliente, CHEFIA, "chefe.quatro")
+    assert (r.status_code, r.json()) == (429, {"detail": "handle_limite_de_trocas"})
+    assert _me(cliente, CHEFIA)["handle"] == "chefe.tres"
+    with _su() as su:  # passados os 30 dias, a janela libera
+        su.execute("UPDATE core.perfil_handle_historico SET trocado_em = now() - interval '31 days'")
+    assert _handle(cliente, CHEFIA, "chefe.quatro").status_code == 200
+
+
+def test_cada_pessoa_troca_so_o_proprio_handle(cliente: TestClient) -> None:
+    _me(cliente, CHEFIA)
+    assert _handle(cliente, ASSESSOR_FISC, "assessor.novo").status_code == 200
+    assert _me(cliente, CHEFIA)["handle"] == "chefia.teste"  # o corpo não leva id: nada a forjar
+    assert (
+        cliente.patch(
+            "/perfil", json={"handle": "x.y.z", "usuario_id": str(CHEFIA)}, headers=_h(ASSESSOR_FISC)
+        ).status_code
+        == 422
+    )
+
+
+def test_handle_exige_sessao_e_csrf(cliente: TestClient) -> None:
+    assert cliente.patch("/perfil", json={"handle": "abc.def"}, headers=MESMA_ORIGEM).status_code == 401
+    headers = {"Cookie": _h(CHEFIA)["Cookie"], "Sec-Fetch-Site": "cross-site"}
+    r = cliente.patch("/perfil", json={"handle": "abc.def"}, headers=headers)
+    assert r.status_code == 403 and r.json() == {"detail": "origem não permitida"}
+
+
+def test_handle_nao_vai_para_log_nem_para_auditoria(cliente: TestClient, saida: io.StringIO) -> None:
+    assert _handle(cliente, CHEFIA, "sentinela.handle").status_code == 200
+    eventos = _eventos("perfil.handle_alterar")
+    assert len(eventos) >= 1
+    assert all("sentinela.handle" not in str(e) and "chefia.teste" not in str(e) for e in eventos)
+    assert all(set(e) == {"usuario_id", "versao"} for e in eventos)
+    assert "sentinela.handle" not in saida.getvalue()
+
+
+def test_membros_e_mencionaveis_trazem_o_handle_da_pessoa(cliente: TestClient) -> None:
+    _me(cliente, COORD_ATEND)
+    area = cliente.get("/mesa/areas", headers=_h(CHEFIA)).json()
+    atendimento = next(a["id"] for a in area if a["codigo"] == "atendimento")
+    membros = cliente.get(f"/mesa/areas/{atendimento}/membros", headers=_h(CHEFIA)).json()
+    coord = next(m for m in membros if m["id"] == str(COORD_ATEND))
+    assert coord["handle"] == "coordenadora.atend"

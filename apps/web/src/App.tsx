@@ -20,8 +20,9 @@ import { criarClienteNotificacoes } from "./notificacoes/api";
 import { Sininho } from "./notificacoes/Sininho";
 import { criarClientePerfil, type Perfil } from "./perfil/api";
 import { PainelPerfil } from "./perfil/PainelPerfil";
-import { useCardNoHash, useRota, type Rota } from "./rota";
-import { NOME_AREA, NOME_PAPEL, Tela } from "./Tela";
+import { useCardNoHash, useLinkDoPerfil, useRota, type Rota } from "./rota";
+import { NOME_AREA, NOME_PAPEL } from "./rotulos";
+import { Tela } from "./Tela";
 import { useTema } from "./useTema";
 
 /** Trilha de cada tela: o módulo e, dentro dele, onde a pessoa está (a área entra por conta da tela). */
@@ -30,7 +31,6 @@ const TRILHA: Record<Rota, string[]> = {
   tabela: ["Flow30", "Tabela"],
   cronograma: ["Flow30", "Cronograma"],
   fila: ["Flow30", "Minha fila"],
-  eu: ["Conta", "Quem sou eu"],
 };
 
 /** A aplicação inteira (sem o `createRoot`, que mora no main.tsx): os testes montam esta função com um `fetch` falso. */
@@ -47,6 +47,8 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const [areaId, setAreaId] = useState("");
   const [gerindo, setGerindo] = useState(false);
   const rota = useRota();
+  // "#/eu" (link salvo da antiga tela "Quem sou eu") abre o Perfil.
+  useLinkDoPerfil(rota, useCallback(() => setPerfilAberto(true), []));
   const ehMesa = rota === "mesa" || rota === "tabela" || rota === "cronograma";
   // Cada visão tem o seu endereço (#/mesa é o Quadro): link próprio, F5 e o botão Voltar funcionam.
   const modo: Modo = rota === "cronograma" ? "cronograma" : rota === "tabela" ? "tabela" : "quadro";
@@ -164,7 +166,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
             { id: "ir-tabela", rotulo: "Ir para a Tabela", grupo: "Ir para", icone: Table2, palavras: "mesa flow lista", executar: () => { window.location.hash = "#/tabela"; } },
             { id: "ir-cronograma", rotulo: "Ir para o Cronograma", grupo: "Ir para", icone: CalendarRange, palavras: "calendário prazos mês semana agenda flow", executar: () => { window.location.hash = "#/cronograma"; } },
             { id: "ir-fila", rotulo: "Ir para Minha fila", grupo: "Ir para", icone: ListTodo, palavras: "flow tarefas", executar: () => { window.location.hash = "#/fila"; } },
-            { id: "perfil", rotulo: "Abrir Perfil (foto e nome de exibição)", grupo: "Tela", icone: UserRound, palavras: "conta foto avatar nome exibição senha passkey", executar: () => setPerfilAberto(true) },
+            { id: "perfil", rotulo: "Abrir Perfil (conta, foto, nome e @handle)", grupo: "Tela", icone: UserRound, palavras: "conta quem sou eu foto avatar nome exibição handle arroba áreas papéis senha passkey", executar: () => setPerfilAberto(true) },
             { id: "temas", rotulo: "Abrir Temas (modo e paleta)", grupo: "Tela", icone: Palette, palavras: "paleta cor aparência marinho floresta grafite novo laranja", executar: () => setTemasAberto(true) },
             { id: "tema", rotulo: efetivo === "escuro" ? "Alternar para o tema claro" : "Alternar para o tema escuro", grupo: "Tela", icone: efetivo === "escuro" ? Sun : Moon, palavras: "claro escuro tema aparência", executar: alternarTema },
           ]
@@ -206,16 +208,15 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
           gerindo={gerindo}
           aoMudarGerindo={setGerindo}
           usuarioNome={usuario.nome}
+          usuarioHandle={usuario.handle}
           cardDoLink={cardDoLink}
           aoFecharCardDoLink={fecharCardDoLink}
           filtrosSalvos={filtrosFlow}
           aoMudarFiltros={setFiltrosFlow}
         />
       )
-    ) : rota === "fila" ? (
-      <MinhaFila key={chavePerfil} cliente={cliente} usuarioId={usuario.id} usuarioNome={usuario.nome} />
     ) : (
-      <Tela estado={estado} />
+      <MinhaFila key={chavePerfil} cliente={cliente} usuarioId={usuario.id} usuarioNome={usuario.nome} usuarioHandle={usuario.handle} />
     );
 
   return (
@@ -232,6 +233,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
           <Sininho cliente={clienteNotificacoes} />
           <MenuConta
             nome={usuario.nome}
+            handle={usuario.handle}
             usuarioId={usuario.id}
             avatarVersao={usuario.avatar_versao}
             areas={usuario.areas.map((a) => NOME_AREA[a] ?? a)}

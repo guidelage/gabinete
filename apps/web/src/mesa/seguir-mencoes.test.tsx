@@ -17,7 +17,12 @@ afterEach(() => {
 });
 
 const CARD = "c0000000-0000-4000-8000-0000000000aa";
-const pessoa = (id: string, nome: string): Mencionavel => ({ id, nome, avatar_versao: null });
+const pessoa = (id: string, nome: string, handle: string | null = null): Mencionavel => ({
+  id,
+  nome,
+  avatar_versao: null,
+  handle,
+});
 const ANA = pessoa("a1", "Ana");
 const ANA_PAULA = pessoa("a2", "Ana Paula Souza");
 const JOAO = pessoa("j1", "João da Silva");
@@ -295,9 +300,9 @@ describe("@menções no comentário", () => {
     expect(campo().getAttribute("aria-expanded")).toBe("false");
     await escrever(campo(), "@zzz");
     expect(opcoes()).toHaveLength(0);
-    expect(document.body.textContent).toContain("Ninguém com esse nome vê este card.");
+    expect(document.body.textContent).toContain("Ninguém com esse nome ou @handle vê este card.");
     await escrever(campo(), "@zzz yyy");
-    expect(document.body.textContent).not.toContain("Ninguém com esse nome vê este card.");
+    expect(document.body.textContent).not.toContain("Ninguém com esse nome ou @handle vê este card.");
   });
 
   it("no máximo 10 pessoas por comentário: a 11ª é recusada com aviso e o texto não muda", async () => {

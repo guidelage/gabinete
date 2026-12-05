@@ -86,6 +86,7 @@ interface QuadroProps {
   aoMudarGerindo?: (aberto: boolean) => void;
   /** O nome de quem está logado: o destaque das @menções também o reconhece (a lista de @ não traz a própria pessoa). */
   usuarioNome?: string | undefined;
+  usuarioHandle?: string | undefined;
   /**
    * Um card pedido pelo endereço (`#/mesa/card/<id>`, das notificações): abre por cima do quadro, em qualquer área, com
    * qualquer filtro e em qualquer página, também encerrado. Se a pessoa não o vê (ou ele não existe), um aviso único.
@@ -126,6 +127,7 @@ export function Quadro({
   gerindo: gerindoDeFora,
   aoMudarGerindo,
   usuarioNome,
+  usuarioHandle,
   cardDoLink,
   aoFecharCardDoLink,
   filtrosSalvos,
@@ -1079,6 +1081,7 @@ export function Quadro({
           areas={areas}
           usuarioId={usuarioId}
           usuarioNome={usuarioNome}
+          usuarioHandle={usuarioHandle}
           {...(aberto.intencao ? { intencao: aberto.intencao } : {})}
           aoFechar={() => {
             setAberto(null);

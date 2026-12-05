@@ -52,11 +52,29 @@ export type SituacaoSla = (typeof SITUACOES_SLA)[number];
 export type RelogioSla = "primeira_acao" | "conclusao";
 export type ResultadoSla = "no_prazo" | "estourado" | "cancelado";
 
-/** Item do checklist livre do card (migration 0009). */
+/** Item de um checklist do card (mesa.checklist_item, migration 0021). Marcar é um valor: nunca troca a versão do card. */
 export interface ItemChecklist {
+  id: string;
   texto: string;
   feito: boolean;
 }
+
+/** Checklist nomeado do card (mesa.checklist, 0021): até 10 por card, até 50 itens cada, na ordem da tela. */
+export interface Checklist {
+  id: string;
+  tarefa_id: string;
+  titulo: string;
+  posicao: number;
+  itens: ItemChecklist[];
+}
+
+/**
+ * Faixas de atividade do filtro (migration 0022). "Atividade" é qualquer mudança no card ou no que está nele (comentário,
+ * link, anexo, etiqueta, checklist); seguir, silenciar, o relógio do SLA e a leitura não contam. "Parado" não inclui
+ * card encerrado. A faixa é uma só por vez.
+ */
+export const FAIXAS_DE_ATIVIDADE = ["ativos_24h", "ativos_7d", "parado_7d", "parado_14d", "parado_30d"] as const;
+export type FaixaDeAtividade = (typeof FAIXAS_DE_ATIVIDADE)[number];
 
 /** As 8 cores de etiqueta (CHECK etiqueta_cor_valida da 0015); cada uma é um par de tokens da IDENTIDADE. */
 export const CORES_ETIQUETA = ["cinza", "azul", "ciano", "verde", "amarelo", "laranja", "vermelho", "roxo"] as const;
@@ -139,6 +157,10 @@ export interface CardLista {
   checklist_feitos: number;
   tem_descricao: boolean;
   /** SLA: só o que o selo do cartão usa. Tudo calculado no banco; a tela nunca faz conta de dia útil. */
+  /** Quantos checklists o card tem (0021); `checklist_total` e `checklist_feitos` somam os itens de todos. */
+  checklists_total: number;
+  /** Última atividade do card (0022): quando algo mudou nele ou no que está nele. */
+  ultima_atividade_em: string;
   sla_vence_em: string | null;
   sla_primeira_acao_vence_em: string | null;
   sla_situacao: SituacaoSla | null;
@@ -209,10 +231,10 @@ export interface Anexo {
   criado_em: string;
 }
 
-/** O card no detalhe: tudo da listagem, mais a descrição, o checklist e o histórico. */
+/** O card no detalhe: tudo da listagem, mais a descrição, os checklists e o histórico. */
 export interface Card extends CardLista {
   descricao: string;
-  checklist: ItemChecklist[];
+  checklists: Checklist[];
   historico?: Evento[];
   prazo_externo?: string | null;
   prazo_externo_base_legal?: string | null;
@@ -329,6 +351,22 @@ export function ehAnexo(v: unknown): v is Anexo {
 
 export function ehTipoCard(v: unknown): v is TipoCard {
   return (
+export function ehItemChecklist(v: unknown): v is ItemChecklist {
+  return ehObjeto(v) && ehTexto(v.id) && ehTexto(v.texto) && typeof v.feito === "boolean";
+}
+
+export function ehChecklist(v: unknown): v is Checklist {
+  return (
+    ehObjeto(v) &&
+    ehTexto(v.id) &&
+    ehTexto(v.tarefa_id) &&
+    ehTexto(v.titulo) &&
+    typeof v.posicao === "number" &&
+    Array.isArray(v.itens) &&
+    v.itens.every(ehItemChecklist)
+  );
+}
+
     ehObjeto(v) &&
     ehTexto(v.id) &&
     ehTexto(v.nome) &&
@@ -390,6 +428,8 @@ export function ehCardLista(v: unknown): v is CardLista {
     typeof v.checklist_feitos === "number" &&
     typeof v.tem_descricao === "boolean" &&
     ehSituacaoOuNula(v.sla_situacao) &&
+    typeof v.checklists_total === "number" &&
+    ehTexto(v.ultima_atividade_em) &&
     typeof v.comentarios_total === "number" &&
     typeof v.links_total === "number" &&
     typeof v.anexos_total === "number" &&
@@ -404,8 +444,8 @@ export function ehCard(v: unknown): v is Card {
     ehCardLista(v) &&
     ehTexto((v as unknown as Record<string, unknown>).descricao) &&
     ehObjeto(v) &&
-    Array.isArray(v.checklist) &&
-    v.checklist.every((i) => ehObjeto(i) && ehTexto(i.texto) && typeof i.feito === "boolean") &&
+    Array.isArray(v.checklists) &&
+    v.checklists.every(ehChecklist) &&
     (v.historico === undefined || (Array.isArray(v.historico) && v.historico.every(ehEvento)))
   );
 }
@@ -545,6 +585,23 @@ export function criarCliente(buscar: Buscar = fetch) {
     anexos: (cardId: string) => pedir(buscar, `/mesa/cards/${seg(cardId)}/anexos`, listaDe(ehAnexo)),
     enviarAnexo: (cardId: string, arquivo: File) =>
       pedir(buscar, `/mesa/cards/${seg(cardId)}/anexos`, ehAnexo, { metodo: "POST", arquivo }),
+    checklists: (cardId: string) => pedir(buscar, `/mesa/cards/${seg(cardId)}/checklists`, listaDe(ehChecklist)),
+    criarChecklist: (cardId: string, titulo: string) =>
+      pedir(buscar, `/mesa/cards/${seg(cardId)}/checklists`, ehChecklist, { metodo: "POST", corpo: { titulo } }),
+    /** A lista COMPLETA de ids de checklist na ordem nova; devolve os checklists já na ordem gravada. */
+    reordenarChecklists: (cardId: string, ids: string[]) =>
+      pedir(buscar, `/mesa/cards/${seg(cardId)}/checklists/ordem`, listaDe(ehChecklist), { metodo: "PUT", corpo: { ids } }),
+    renomearChecklist: (checklistId: string, titulo: string) =>
+      pedir(buscar, `/mesa/checklists/${seg(checklistId)}`, ehChecklist, { metodo: "PATCH", corpo: { titulo } }),
+    removerChecklist: (checklistId: string) =>
+      pedir(buscar, `/mesa/checklists/${seg(checklistId)}`, (v: unknown): v is null => v === null, { metodo: "DELETE" }),
+    /** Os itens devolvem o checklist inteiro, que é o que a tela redesenha. */
+    incluirItem: (checklistId: string, texto: string) =>
+      pedir(buscar, `/mesa/checklists/${seg(checklistId)}/itens`, ehChecklist, { metodo: "POST", corpo: { texto } }),
+    mudarItem: (itemId: string, mudanca: { texto?: string; feito?: boolean }) =>
+      pedir(buscar, `/mesa/checklist-itens/${seg(itemId)}`, ehChecklist, { metodo: "PATCH", corpo: mudanca }),
+    removerItem: (itemId: string) =>
+      pedir(buscar, `/mesa/checklist-itens/${seg(itemId)}`, (v: unknown): v is null => v === null, { metodo: "DELETE" }),
     removerAnexo: (cardId: string, anexoId: string) =>
       pedir(buscar, `/mesa/cards/${seg(cardId)}/anexos/${seg(anexoId)}`, (v: unknown): v is null => v === null, {
         metodo: "DELETE",

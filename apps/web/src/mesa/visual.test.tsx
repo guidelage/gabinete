@@ -5,8 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Avatar } from "../components/ui/avatar";
 import { MenuConta } from "../components/ui/menu-conta";
-import type { Card, ItemChecklist, Status } from "./api";
-import { ChecklistCard } from "./ChecklistCard";
+import type { Card, Status } from "./api";
 import { ItemCard } from "./ItemCard";
 import { MinhaFila } from "./MinhaFila";
 import { Quadro } from "./Quadro";
@@ -194,60 +193,6 @@ describe("regras visuais", () => {
     expect(iniciais("  ana  ")).toBe("A");
     expect(iniciais("")).toBe("?");
     for (const classe of Object.values(CLASSE_PRIORIDADE)) expect(classe).not.toMatch(/#|\[|rgb/);
-  });
-});
-
-describe("checklist: progresso e ocultar marcados", () => {
-  const ITENS: ItemChecklist[] = [
-    { texto: "Ler", feito: true },
-    { texto: "Responder", feito: false },
-    { texto: "Arquivar", feito: true },
-    { texto: "Avisar", feito: false },
-  ];
-
-  it("<progress> nativo com valor, máximo e percentual; marcado fica riscado e esmaecido", async () => {
-    tela = montar();
-    await tela.render(<ChecklistCard itens={ITENS} somenteLeitura={false} ocupado={false} aoSalvar={async () => true} />);
-    const barra = tela.caixa.querySelector("progress");
-    expect(barra?.getAttribute("value")).toBe("2");
-    expect(barra?.getAttribute("max")).toBe("4");
-    expect(barra?.className).toContain("progresso");
-    expect(barra?.className).not.toContain("completo");
-    expect(tela.caixa.textContent).toContain("50%");
-    const rotulo = [...tela.caixa.querySelectorAll("label")].find((l) => l.textContent === "Ler");
-    expect(rotulo?.className).toContain("line-through");
-    expect(rotulo?.className).toContain("opacity-60");
-  });
-
-  it("Ocultar itens marcados esconde só os feitos, e marcar com itens ocultos mexe no item certo", async () => {
-    const aoSalvar = vi.fn(async (_i: ItemChecklist[]) => true);
-    tela = montar();
-    await tela.render(<ChecklistCard itens={ITENS} somenteLeitura={false} ocupado={false} aoSalvar={aoSalvar} />);
-    const alternar = botao(tela.caixa, "Ocultar itens marcados");
-    await clicar(alternar);
-    expect(alternar?.getAttribute("aria-pressed")).toBe("true");
-    const visiveis = [...tela.caixa.querySelectorAll("label:not(.sr-only)")].map((l) => l.textContent);
-    expect(visiveis).toEqual(["Responder", "Avisar"]);
-    const avisar = [...tela.caixa.querySelectorAll("label")].find((l) => l.textContent === "Avisar");
-    await clicar(document.getElementById(avisar?.htmlFor ?? ""));
-    expect(aoSalvar.mock.calls[0]?.[0][3]).toEqual({ texto: "Avisar", feito: true });
-    expect(aoSalvar.mock.calls[0]?.[0][1]).toEqual({ texto: "Responder", feito: false });
-    await clicar(botao(tela.caixa, "Mostrar itens marcados"));
-    expect(tela.caixa.querySelectorAll("label:not(.sr-only)")).toHaveLength(4);
-  });
-
-  it("todos marcados: barra no estado completo e 100%", async () => {
-    tela = montar();
-    await tela.render(
-      <ChecklistCard
-        itens={ITENS.map((i) => ({ ...i, feito: true }))}
-        somenteLeitura
-        ocupado={false}
-        aoSalvar={async () => true}
-      />,
-    );
-    expect(tela.caixa.querySelector("progress")?.className).toContain("completo");
-    expect(tela.caixa.textContent).toContain("100%");
   });
 });
 

@@ -24,7 +24,6 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg import conninfo, sql
-from psycopg.types.json import Jsonb
 from pydantic import SecretStr
 
 from gabinete_api.auth import sessao
@@ -783,70 +782,45 @@ def test_resumo_bate_com_a_listagem(cliente: TestClient) -> None:
         assert len(r.json()["itens"]) == total, status
 
 
-# --- checklist livre (migration 0009) -------------------------------------------------------------------------------
-def test_checklist_criar_ler_e_editar(cliente: TestClient, auditor: psycopg.Connection) -> None:
-    h = _h(COORD_ATEND)
-    itens = [{"texto": "  Ligar para a secretaria ", "feito": False}, {"texto": "Enviar ofício", "feito": True}]
-    corpo = {
-        "titulo": "c",
-        "area_id": str(_area("atendimento")),
-        "origem": "rotina",
-        "rotina_descricao": "r",
-        "checklist": itens,
-    }
-    r = cliente.post("/mesa/cards", json=corpo, headers=h)
-    assert r.status_code == 201
-    card = r.json()
-    assert card["checklist"] == [
-        {"texto": "Ligar para a secretaria", "feito": False},
-        {"texto": "Enviar ofício", "feito": True},
-    ]
-    marca = _marca(auditor)
-    novo = [{"texto": "Ligar para a secretaria", "feito": True}]
-    r = cliente.patch(f"/mesa/cards/{card['id']}", json={"versao": card["versao"], "checklist": novo}, headers=h)
-    assert r.status_code == 200 and r.json()["checklist"] == novo and r.json()["versao"] == card["versao"] + 1
-    assert cliente.get(f"/mesa/cards/{card['id']}", headers=h).json()["checklist"] == novo
-    editar = _eventos(auditor, marca, "tarefa.editar")
-    assert editar[-1]["campos"] == ["checklist"] and "secretaria" not in str(editar)
-    r = cliente.post("/mesa/cards", json={**corpo, "checklist": []}, headers=h)
-    assert r.json()["checklist"] == []
-
-
-@pytest.mark.parametrize(
-    "checklist",
-    [
-        [{"texto": "x", "feito": False, "extra": 1}],
-        [{"texto": "", "feito": False}],
-        [{"texto": "   ", "feito": False}],
-        [{"texto": "x" * 201, "feito": False}],
-        [{"texto": f"i{i}", "feito": False} for i in range(51)],
-        [{"texto": "x", "feito": "talvez"}],
-        "não é lista",
-    ],
-    ids=["chave-extra", "vazio", "so-espacos", "longo", "51-itens", "feito-nao-booleano", "nao-e-lista"],
-)
-def test_checklist_fora_do_formato_e_422(cliente: TestClient, checklist: Any) -> None:
-    card = _card("atendimento", COORD_ATEND)
-    r = cliente.patch(f"/mesa/cards/{card}", json={"versao": 1, "checklist": checklist}, headers=_h(COORD_ATEND))
-    assert r.status_code == 422
-    assert _versao(card) == 1
-
-
 # --- listagem leve e prioridade urgente (PR #24, revisão visual) -----------------------------------------------------
+def _checklist_pelo_su(card: UUID, titulo: str, itens: list[tuple[str, bool]]) -> None:
+    """Checklist montado pelo superusuário (a API de checklists tem os próprios testes em test_checklists_banco.py)."""
+    with _su() as su:
+        linha = su.execute(
+            "INSERT INTO mesa.checklist (tarefa_id, titulo, criado_por) VALUES (%s, %s, %s) RETURNING id",
+            (card, titulo, COORD_ATEND),
+        ).fetchone()
+        assert linha
+        for texto, feito in itens:
+            su.execute(
+                "INSERT INTO mesa.checklist_item (checklist_id, tarefa_id, texto, feito, criado_por)"
+                " VALUES (%s, %s, %s, %s, %s)",
+                (linha[0], card, texto, feito, COORD_ATEND),
+            )
+
+
 def test_listagem_traz_contadores_e_nao_traz_descricao_nem_itens(cliente: TestClient) -> None:
     m = _marcador()
-    itens = [{"texto": "a", "feito": True}, {"texto": "b", "feito": False}, {"texto": "c", "feito": True}]
-    com = _card("atendimento", COORD_ATEND, titulo=f"{m} com", descricao="texto longo", checklist=Jsonb(itens))
+    com = _card("atendimento", COORD_ATEND, titulo=f"{m} com", descricao="texto longo")
+    _checklist_pelo_su(com, "Documentos", [("a", True), ("b", False)])
+    _checklist_pelo_su(com, "Revisão", [("c", True)])  # os contadores somam os itens de TODOS os checklists
     sem = _card("atendimento", COORD_ATEND, titulo=f"{m} sem", descricao="   ")
     h = _h(COORD_ATEND)
     por_id = {i["id"]: i for i in cliente.get("/mesa/cards", params={"busca": m}, headers=h).json()["itens"]}
     assert (por_id[str(com)]["checklist_total"], por_id[str(com)]["checklist_feitos"]) == (3, 2)
+    assert por_id[str(com)]["checklists_total"] == 2 and por_id[str(sem)]["checklists_total"] == 0
     assert por_id[str(com)]["tem_descricao"] is True and por_id[str(sem)]["tem_descricao"] is False
     assert (por_id[str(sem)]["checklist_total"], por_id[str(sem)]["checklist_feitos"]) == (0, 0)
     for item in por_id.values():
         assert "descricao" not in item and "checklist" not in item and "checklist_marcado" not in item
+        assert "checklists" not in item  # a listagem só traz os contadores; os itens vêm no detalhe
     detalhe = cliente.get(f"/mesa/cards/{com}", headers=h).json()
-    assert detalhe["descricao"] == "texto longo" and len(detalhe["checklist"]) == 3 and detalhe["checklist_feitos"] == 2
+    assert (
+        detalhe["descricao"] == "texto longo" and detalhe["checklist_total"] == 3 and detalhe["checklist_feitos"] == 2
+    )
+    assert [c["titulo"] for c in detalhe["checklists"]] == ["Documentos", "Revisão"]
+    assert [i["texto"] for i in detalhe["checklists"][0]["itens"]] == ["a", "b"]
+    assert "checklist" not in detalhe
 
 
 def test_minha_fila_tambem_e_leve(cliente: TestClient) -> None:

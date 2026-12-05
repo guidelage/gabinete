@@ -33,17 +33,9 @@ class _Entrada(BaseModel):
 
 
 TextoItem = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-MAX_ITENS_CHECKLIST = 50
-
-
-class ItemChecklistLivre(_Entrada):
-    """Um item do checklist livre do card (migration 0009): o mesmo formato que o CHECK do banco aceita."""
-
-    texto: TextoItem
-    feito: bool = False
-
-
-ChecklistLivre = Annotated[list[ItemChecklistLivre], Field(max_length=MAX_ITENS_CHECKLIST)]
+TituloChecklist = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+MAX_CHECKLISTS_POR_CARD = 10
+MAX_ITENS_POR_CHECKLIST = 50
 
 
 class CardNovo(_Entrada):
@@ -65,7 +57,6 @@ class CardNovo(_Entrada):
     prazo_externo_base_legal: TextoCurto | None = None
     prazo_externo_url: UrlFonte | None = None
     confidencialidade: Confidencialidade = "interno"
-    checklist: ChecklistLivre = []
 
 
 class CardEdicao(_Entrada):
@@ -82,7 +73,6 @@ class CardEdicao(_Entrada):
     prazo_externo_base_legal: TextoCurto | None = None
     prazo_externo_url: UrlFonte | None = None
     checklist_marcado: list[ItemChecklist] | None = Field(default=None, max_length=50)
-    checklist: ChecklistLivre | None = None
     confidencialidade: Confidencialidade | None = None
     # Pedido de passar do limite de WIP ao trocar o responsável de um card em andamento (só a coordenação consegue).
     excecao_wip: bool = False
@@ -103,7 +93,6 @@ CAMPOS_EDITAVEIS = (
     "prazo_externo_base_legal",
     "prazo_externo_url",
     "checklist_marcado",
-    "checklist",
     "confidencialidade",
 )
 
@@ -215,3 +204,48 @@ class EtiquetaMudanca(_Entrada):
 
 class EtiquetaNoCard(_Entrada):
     etiqueta_id: UUID
+
+
+# --- checklists nomeados e atividade (migrations 0021 e 0022) --------------------------------------------------------
+# Faixas do filtro de atividade: "ativos_*" = houve atividade na janela; "parado_*" = nenhuma atividade na janela (só
+# card aberto: concluído e cancelado nunca estão "parados"). Janelas em dias corridos, contadas com app.agora().
+Atividade = Literal["ativos_24h", "ativos_7d", "parado_7d", "parado_14d", "parado_30d"]
+JANELA_DA_ATIVIDADE: dict[str, str] = {
+    "ativos_24h": "24 hours",
+    "ativos_7d": "7 days",
+    "parado_7d": "7 days",
+    "parado_14d": "14 days",
+    "parado_30d": "30 days",
+}
+
+
+class ChecklistNovo(_Entrada):
+    titulo: TituloChecklist
+
+    @field_validator("titulo")
+    @classmethod
+    def _titulo_sem_controle(cls, valor: str) -> str:
+        if _tem_controle(valor):
+            raise ValueError("título com caractere de controle")
+        return valor
+
+
+class ChecklistRenomeado(ChecklistNovo):
+    pass
+
+
+class ChecklistOrdem(_Entrada):
+    """A lista COMPLETA de checklists do card, na ordem nova (sem repetido, sem faltar, sem sobrar)."""
+
+    ids: Annotated[list[UUID], Field(max_length=MAX_CHECKLISTS_POR_CARD)]
+
+
+class ItemNovo(_Entrada):
+    texto: TextoItem
+
+
+class ItemMudanca(_Entrada):
+    """Só os campos enviados mudam. `feito` é um VALOR (não uma troca): repetir o pedido não desfaz nada."""
+
+    texto: TextoItem | None = None
+    feito: StrictBool | None = None

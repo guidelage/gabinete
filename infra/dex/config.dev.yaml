@@ -10,6 +10,15 @@ storage:
 web:
   http: 0.0.0.0:5556
 
+# Só a aparência da tela de login (tema Base30/NOVO em infra/dex/tema/base30, montado no compose em
+# /srv/dex/web/themes/base30). Não muda o fluxo OIDC nem o PKCE. `issuer` aqui é o NOME na aba do navegador, não o
+# `issuer` do OIDC lá em cima. `dir` é obrigatório: sem ele o Dex usa só os temas embutidos (light e dark) e o
+# /theme/styles.css do tema novo responde 404.
+frontend:
+  dir: /srv/dex/web
+  theme: base30
+  issuer: Base30
+
 oauth2:
   skipApprovalScreen: true
   responseTypes: ["code"]

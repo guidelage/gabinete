@@ -291,6 +291,29 @@ as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COM
 - **Entrada:** tela dividida editorial, bloco azul-marinho com a marca e a malha geométrica em CSS e SVG, e o cartão
   de acesso branco com filete de 4px em ouro.
 
+### Tela de login do Dex de dev (#42)
+
+O Dex só existe em desenvolvimento local (ADR 0002), mas é a primeira tela que a pessoa vê. O tema `base30` fica em
+`infra/dex/tema/base30/` (`styles.css`, `logo.png` e `favicon.png`, este com a mesma marca do `favicon.svg` da aplicação) e
+usa a paleta NOVO: barra de marca `#0B2545` (`#0A1426` no escuro), botão `#F36C21` com texto `#0B2545` (o laranja só marca a
+ação), cantos de 4px nos campos e de 8px no painel, micro-rótulos em caixa alta de 11px, fonte do sistema e nenhuma
+requisição para fora. Claro e escuro vêm de `prefers-color-scheme` em CSS puro: não há script, então não pisca. Contrastes
+medidos (WCAG 2.2):
+
+| Par | Claro | Escuro |
+|---|---|---|
+| Texto sobre fundo | 16,4:1 | 18,1:1 |
+| Texto fraco (rótulo) sobre a superfície | 7,6:1 | 9,5:1 |
+| Botão (`--sobre-primaria` sobre `--primaria`) | 5,1:1 | 5,8:1 |
+| Link sobre a superfície | 5,7:1 | 9,2:1 |
+| Borda do campo sobre a superfície (mín. 3:1) | 4,8:1 | 5,2:1 |
+| Anel de foco sobre a superfície (mín. 3:1) | 15,4:1 | 11,8:1 |
+| Mensagem de erro sobre o fundo dela | 7,8:1 | 12,6:1 |
+
+O `compose.yaml` monta a pasta como volume `:ro` e o `config.dev.yaml` liga o tema (`frontend.dir`, `theme` e `issuer`, este só o
+título da aba). Os textos do formulário ("Log in to Your Account") são os do Dex, em inglês: trocá-los exigiria templates
+próprios, fora do escopo.
+
 ## 9. Roteiro
 
 | PR | Escopo |
@@ -304,6 +327,7 @@ as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COM
 | #38 | Vários checklists nomeados, filtro por atividade e inatividade e moderação da foto pela chefia (ADR 0011) |
 | #39 | Cronograma e calendário |
 | #40 | Rodada de UX e UI (Impeccable Critique & Polish): paleta NOVO no lugar da Terracota, cabeçalho com abas de visão, quadro, cartão e Tabela refeitos, Minha fila e Cronograma, `Abas` e `Interruptor`, Perfil em abas, sininho, Etiquetas, `Ctrl+K` e Temas |
+| #42 | Flow30 sem Esforço, visão "Todas as áreas" para chefia e deputado e tema Base30 na tela de login do Dex de dev |
 | Sem número | WhatsApp e Google Calendar (gates externos), exportação e impressão |
 
 O detalhe de cada um (e as exigências de segurança) está em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md).

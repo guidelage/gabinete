@@ -29,7 +29,7 @@ previsível e calma, no estilo editorial suíço legislativo. Nada de "cara de I
 | Marca-mãe (hub) | **Base30** | O sistema como um todo. Substitui "Mandato OS" na interface, no `<title>` e nos metadados |
 | Módulo ativo | **Flow30** | Gestão de demandas: Quadro, Tabela e Minha fila (a antiga "Mesa") |
 | Módulos futuros | **Atende30** (Atendimento), **Fiscal30** (Fiscalização), **Radar30** (Legislativo), **Eixo30** (Iniciativas) | Aparecem só no seletor de módulos (App Switcher), desativados e com o selo "Em breve". Nunca no menu de trabalho; sem link e sem rota quebrada |
-| Utilitários | Minha fila, Conta (Quem sou eu) | Sem "30" no nome |
+| Utilitários | Minha fila, Perfil (conta, foto, nome, `@handle`, áreas e papéis) | Sem "30" no nome |
 
 O "30" é discreto: numeral tabular em cor secundária, destacado só no item ativo. A marca (`MarcaBase30`) é um SVG
 geométrico puro, em duas versões (completa, com ícone e nome; compacta, só o ícone) e também em
@@ -279,7 +279,7 @@ as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COM
   - **Áreas:** as áreas que a pessoa vê, em lista; um clique troca de área e a ativa leva o filete;
   - no rodapé, **Configurações do quadro:** Etiquetas (só para quem gere etiquetas) e Temas.
   O item ativo tem filete de 4px em `--acento` e fundo `--menu-ativo`. Abaixo de 1024px o menu vira gaveta acessível
-  (`<dialog>`), e é nela que ficam as áreas e as configurações no celular. As visões (Quadro, Tabela, Cronograma e Minha fila) vivem nas abas do cabeçalho do Flow30 (`CabecalhoFlow`), cada uma com endereço próprio (`#/mesa`, `#/tabela`, `#/cronograma`, `#/fila`); no celular as abas rolam na horizontal, com alvos de 40 px. "Quem sou eu" fica só no menu do avatar.
+  (`<dialog>`), e é nela que ficam as áreas e as configurações no celular. As visões (Quadro, Tabela, Cronograma e Minha fila) vivem nas abas do cabeçalho do Flow30 (`CabecalhoFlow`), cada uma com endereço próprio (`#/mesa`, `#/tabela`, `#/cronograma`, `#/fila`); no celular as abas rolam na horizontal, com alvos de 40 px. A antiga tela "Quem sou eu" não existe mais (#43): as áreas, os papéis e o `@handle` moram na aba Conta do Perfil, aberto pelo menu do avatar e pelo `Ctrl K`; o link salvo `#/eu` abre o Perfil. O trilho das abas (`trilho-abas` no `estilo.css`) corta o eixo vertical (`overflow-y: hidden`) e rola só na horizontal, com a linha de base desenhada por `box-shadow` interno.
 - **Barra superior** de 52px: trilha (`Flow30 / Área`), botão "Buscar" com `Ctrl K`, alternador de tema e o menu da
   conta no avatar (com o acesso a Temas).
 - **Cabeçalho do Flow30** (`CabecalhoFlow`): H1 com o nome da área (em Minha fila, sempre "Minha fila", porque a fila é
@@ -311,8 +311,23 @@ medidos (WCAG 2.2):
 | Mensagem de erro sobre o fundo dela | 7,8:1 | 12,6:1 |
 
 O `compose.yaml` monta a pasta como volume `:ro` e o `config.dev.yaml` liga o tema (`frontend.dir`, `theme` e `issuer`, este só o
-título da aba). Os textos do formulário ("Log in to Your Account") são os do Dex, em inglês: trocá-los exigiria templates
-próprios, fora do escopo.
+título da aba).
+
+#### Atualização do #43: marca oficial, PT-BR e paleta sincronizada
+
+O tema deixou de ter paleta própria e passou a espelhar o Base30: os tokens do `styles.css` têm os mesmos nomes e valores do
+`estilo.css` (4 paletas × claro e escuro). Dois templates do Dex v2.46.1 foram copiados para `infra/dex/tema/templates/`
+(`header.html` e `password.html`, montados `:ro`, sem `style=` e sem `<script>` inline): o cabeçalho leva a marca oficial do
+Base30 em SVG inline (texto convertido em caminho por `infra/dex/tema/gerar-marca.py`, que também regera `logo.png` e
+`favicon.png` a partir da mesma geometria) e o login está em português ("Entrar na conta", "E-mail", "Senha", "Entrar"). O
+fundo repete a malha editorial da entrada do Base30 e o cartão tem filete de acento no topo, entrada suave e hover e foco
+táteis, tudo em CSS e desligado em `prefers-reduced-motion`.
+
+A paleta e o modo escolhidos no Base30 aparecem na hora no login: **só em `localhost` e `127.0.0.1`**, o `tema.ts` e o
+`tema-inicial.js` gravam o cookie `base30_tema=<paleta>:<modo>` (`Path=/; SameSite=Lax`, sem dado pessoal; cookie não separa
+porta, então o Dex em `:5556` o recebe) e o `theme/tema-sync.js` do Dex o valida contra a lista fechada (marinho, floresta,
+grafite, novo × claro, escuro, sistema) antes de pôr `data-paleta` e `data-tema`. Valor fora da lista cai em marinho e no modo do
+sistema. Em staging e produção o cookie nunca é gravado.
 
 ## 9. Roteiro
 
@@ -328,6 +343,7 @@ próprios, fora do escopo.
 | #39 | Cronograma e calendário |
 | #40 | Rodada de UX e UI (Impeccable Critique & Polish): paleta NOVO no lugar da Terracota, cabeçalho com abas de visão, quadro, cartão e Tabela refeitos, Minha fila e Cronograma, `Abas` e `Interruptor`, Perfil em abas, sininho, Etiquetas, `Ctrl+K` e Temas |
 | #42 | Flow30 sem Esforço, visão "Todas as áreas" para chefia e deputado e tema Base30 na tela de login do Dex de dev |
+| #43 | "Quem sou eu" fundido no Perfil, `@handle` único para menções, barra de abas sem rolagem vertical e login do Dex de dev com a marca oficial, em PT-BR e sincronizado com a paleta |
 | Sem número | WhatsApp e Google Calendar (gates externos), exportação e impressão |
 
 O detalhe de cada um (e as exigências de segurança) está em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md).

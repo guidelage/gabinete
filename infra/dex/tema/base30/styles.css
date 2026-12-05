@@ -1,73 +1,259 @@
 /*
- * Tema Base30 (paleta NOVO) para a tela de login do Dex DE DEV. Só aparência: o fluxo OIDC com PKCE não muda.
- * Regras do projeto: só fonte do sistema (nada de fonte, imagem ou CSS de fora), cantos de 4 a 8px, laranja só em ação
- * (o botão, com texto azul-marinho), e tema claro ou escuro pelo sistema (prefers-color-scheme), resolvido só em CSS:
- * não há script, então a tela não pisca. Os pares de cor abaixo foram medidos (WCAG AA ou melhor).
+ * Tema Base30 para a tela de login do Dex DE DEV (PR #43). Só aparência: o fluxo OIDC com PKCE não muda.
+ *
+ * Os tokens abaixo são os do apps/web/src/estilo.css (mesmos nomes e mesmos valores), nas 4 paletas e nos 2 modos. O
+ * script externo tema-sync.js lê o cookie base30_tema (gravado pelo Base30 só em localhost) e põe data-paleta e data-tema no
+ * <html>; sem ele, vale a paleta marinho e o modo do sistema (prefers-color-scheme), resolvido só em CSS. Os pares de cor
+ * já foram medidos no Base30 (WCAG AA ou melhor, teste identidade.test.ts). Regras do projeto: só fonte do sistema (nada
+ * de fonte, imagem ou CSS de fora), sem style= inline, cantos de 4 a 8px, sombra ultra sutil só no cartão, movimento só em
+ * CSS e desligado em prefers-reduced-motion.
  */
 
-.theme-body {
-  color-scheme: light dark;
-  /* Claro. Texto/fundo 16,4:1; texto fraco/fundo 7,2:1; link/fundo 5,4:1; botão: #0B2545 sobre #F36C21 5,1:1. */
-  --b30-fundo: #f8f9fa;
-  --b30-superficie: #ffffff;
-  --b30-texto: #0b1b33;
-  --b30-fraco: #475569;
-  --b30-borda: #cbd5e1;
-  --b30-borda-campo: #64748b;
-  --b30-primaria: #f36c21;
-  --b30-sobre-primaria: #0b2545;
-  --b30-primaria-hover: #ff8444;
-  --b30-link: #b93c0a;
-  --b30-foco: #0b2545;
-  --b30-barra: #0b2545;
-  --b30-erro-fundo: #fdecec;
-  --b30-erro-texto: #8f1d1d;
-  --b30-erro-borda: #b42318;
-  /* Os mesmos nomes que o main.css do Dex lê na página inicial. */
-  --dex-fg: var(--b30-texto);
-  --dex-fg-muted: var(--b30-fraco);
-  --dex-border: var(--b30-borda);
-  --dex-accent: var(--b30-link);
-
-  background-color: var(--b30-fundo);
-  color: var(--b30-texto);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  font-size: 16px;
-  line-height: 1.5;
-  min-height: 100vh;
+/* --- Tokens: marinho claro (a base) --------------------------------------------------------------------------------- */
+:root {
+  color-scheme: light;
+  --fundo: #f8f9fa;
+  --superficie: #ffffff;
+  --texto: #0f172a;
+  --texto-fraco: #475569;
+  --borda: #e2e8f0;
+  --borda-campo: #64748b;
+  --borda-cartao: #cbd5e1;
+  --trilho: #f1f5f9;
+  --primaria: #133a68;
+  --sobre-primaria: #ffffff;
+  --link: #133a68;
+  --foco: #133a68;
+  --perigo: #b91c1c;
+  --perigo-suave: #fef2f2;
+  --menu: #133a68;
+  --menu-ativo: #0c2645;
+  --sobre-menu: #ffffff;
+  --sobre-menu-fraco: #c9d4e3;
+  --marca-azul: #133a68;
+  --marca-ouro: #ffd000;
+  --acento: #ffd000;
 }
 
+/* --- marinho escuro ------------------------------------------------------------------------------------------------- */
+:root[data-tema="escuro"] {
+  color-scheme: dark;
+  --fundo: #081122;
+  --superficie: #0c2645;
+  --texto: #f8fafc;
+  --texto-fraco: #b6c2d6;
+  --borda: #1f3a63;
+  --borda-campo: #7c8daa;
+  --borda-cartao: #2c5088;
+  --trilho: #0c2645;
+  --primaria: #ffd000;
+  --sobre-primaria: #133a68;
+  --link: #9dbfff;
+  --foco: #ffd000;
+  --perigo: #ff8a80;
+  --perigo-suave: #3a1418;
+  --menu: #0c2645;
+  --menu-ativo: #081122;
+  --sobre-menu: #ffffff;
+  --sobre-menu-fraco: #b6c2d6;
+  --marca-azul: #133a68;
+  --marca-ouro: #ffd000;
+  --acento: #ffd000;
+}
+
+/* Sem o script (ou sem cookie e sem JavaScript): o escuro do sistema vale, como no Base30. */
 @media (prefers-color-scheme: dark) {
-  .theme-body {
-    /* Escuro. Texto/fundo 18,1:1; texto fraco/fundo 10,6:1; foco amarelo sobre a superfície 11,8:1; botão 5,8:1. */
-    --b30-fundo: #070d1a;
-    --b30-superficie: #0e1a30;
-    --b30-texto: #f5f7fb;
-    --b30-fraco: #b4c0d4;
-    --b30-borda: #2a3f66;
-    --b30-borda-campo: #7c8daa;
-    --b30-primaria: #f36c21;
-    --b30-sobre-primaria: #0b1a33;
-    --b30-primaria-hover: #ff8444;
-    --b30-link: #ffa877;
-    --b30-foco: #ffd000;
-    --b30-barra: #0a1426;
-    --b30-erro-fundo: #3b1219;
-    --b30-erro-texto: #ffd9d9;
-    --b30-erro-borda: #f87171;
+  :root:not([data-tema]) {
+    color-scheme: dark;
+    --fundo: #081122;
+    --superficie: #0c2645;
+    --texto: #f8fafc;
+    --texto-fraco: #b6c2d6;
+    --borda: #1f3a63;
+    --borda-campo: #7c8daa;
+    --borda-cartao: #2c5088;
+    --trilho: #0c2645;
+    --primaria: #ffd000;
+    --sobre-primaria: #133a68;
+    --link: #9dbfff;
+    --foco: #ffd000;
+    --perigo: #ff8a80;
+    --perigo-suave: #3a1418;
+    --menu: #0c2645;
+    --menu-ativo: #081122;
+    --sobre-menu: #ffffff;
+    --sobre-menu-fraco: #b6c2d6;
+    --marca-azul: #133a68;
+    --marca-ouro: #ffd000;
+    --acento: #ffd000;
   }
 }
 
-/* Barra de marca: azul-profundo nos dois temas; o logo é claro com o "B" laranja. */
+/* --- floresta (o verde oficial da marca) ---------------------------------------------------------------------------- */
+:root[data-paleta="floresta"]:not([data-tema="escuro"]) {
+  --primaria: #0a6230;
+  --link: #0a6230;
+  --foco: #0a6230;
+  --menu: #0a6230;
+  --menu-ativo: #064722;
+  --sobre-menu-fraco: #d3e7da;
+  --trilho: #f1f6f3;
+  --borda-campo: #5f7a6b;
+}
+
+:root[data-paleta="floresta"][data-tema="escuro"] {
+  --fundo: #07140d;
+  --superficie: #0d2418;
+  --texto-fraco: #b5c7bc;
+  --borda: #1e4030;
+  --borda-campo: #7e9b8a;
+  --primaria: #ffd000;
+  --sobre-primaria: #064722;
+  --link: #86efac;
+  --foco: #ffd000;
+  --trilho: #0d2418;
+  --borda-cartao: #2a6148;
+  --menu: #0d2418;
+  --menu-ativo: #07140d;
+  --sobre-menu-fraco: #b5c7bc;
+}
+
+/* --- grafite (neutro com acento índigo) ----------------------------------------------------------------------------- */
+:root[data-paleta="grafite"]:not([data-tema="escuro"]) {
+  --fundo: #f4f4f5;
+  --trilho: #ececef;
+  --texto: #18181b;
+  --texto-fraco: #52525b;
+  --borda-campo: #71717a;
+  --primaria: #18181b;
+  --link: #3730a3;
+  --foco: #4338ca;
+  --menu: #18181b;
+  --menu-ativo: #09090b;
+  --sobre-menu-fraco: #a1a1aa;
+  --acento: #818cf8;
+}
+
+:root[data-paleta="grafite"][data-tema="escuro"] {
+  --fundo: #0b0b0d;
+  --superficie: #131316;
+  --texto: #fafafa;
+  --texto-fraco: #a1a1aa;
+  --borda: #27272a;
+  --borda-campo: #71717a;
+  --primaria: #a5b4fc;
+  --sobre-primaria: #0f0f12;
+  --link: #a5b4fc;
+  --foco: #a5b4fc;
+  --trilho: #131316;
+  --borda-cartao: #34343b;
+  --menu: #131316;
+  --menu-ativo: #0b0b0d;
+  --sobre-menu-fraco: #a1a1aa;
+  --acento: #a5b4fc;
+}
+
+/* --- novo (laranja vibrante, azul-profundo e branco) ---------------------------------------------------------------- */
+:root[data-paleta="novo"]:not([data-tema="escuro"]) {
+  --fundo: #f8f9fa;
+  --superficie: #ffffff;
+  --texto: #0b1b33;
+  --texto-fraco: #475569;
+  --borda: #e2e8f0;
+  --borda-campo: #64748b;
+  --primaria: #f36c21;
+  --sobre-primaria: #0b2545;
+  --link: #b93c0a;
+  --foco: #0b2545;
+  --trilho: #f1f4f8;
+  --borda-cartao: #cbd5e1;
+  --menu: #0b2545;
+  --menu-ativo: #071a33;
+  --sobre-menu-fraco: #c3cedf;
+  --acento: #e85d0c;
+}
+
+:root[data-paleta="novo"][data-tema="escuro"] {
+  --fundo: #070d1a;
+  --superficie: #0e1a30;
+  --texto: #f5f7fb;
+  --texto-fraco: #b4c0d4;
+  --borda: #1e2d4a;
+  --borda-campo: #7c8daa;
+  --primaria: #f36c21;
+  --sobre-primaria: #0b1a33;
+  --link: #ffa877;
+  --foco: #ffd000;
+  --trilho: #0b1426;
+  --borda-cartao: #2a3f66;
+  --menu: #0a1426;
+  --menu-ativo: #050a14;
+  --sobre-menu-fraco: #b4c0d4;
+  --acento: #f36c21;
+}
+
+/* --- Página: fundo com a malha editorial sutil da tela inicial do Base30 (linhas finas a cada 48px) -------------------- */
+html {
+  background-color: var(--fundo);
+}
+
+.theme-body {
+  /* Os nomes que o main.css do Dex lê. */
+  --dex-fg: var(--texto);
+  --dex-fg-muted: var(--texto-fraco);
+  --dex-border: var(--borda);
+  --dex-accent: var(--link);
+
+  background-color: var(--fundo);
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--texto) 6%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--texto) 6%, transparent) 1px, transparent 1px);
+  background-size: 48px 48px;
+  color: var(--texto);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  margin: 0;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Pular para o conteúdo: some fora do foco (o primeiro Tab o mostra). */
+.b30-pular {
+  background-color: var(--superficie);
+  border: 1px solid var(--borda-campo);
+  border-radius: 4px;
+  clip-path: inset(50%);
+  color: var(--texto);
+  height: 1px;
+  left: 8px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  top: 8px;
+  white-space: nowrap;
+  width: 1px;
+  z-index: 10;
+}
+
+.b30-pular:focus {
+  clip-path: none;
+  height: auto;
+  outline: 2px solid var(--foco);
+  outline-offset: 2px;
+  padding: 8px 12px;
+  width: auto;
+}
+
+/* --- Barra de marca: o azul do menu da paleta, com o filete de acento embaixo (como a entrada do Base30) ---------------- */
 .theme-navbar {
   align-items: center;
-  background-color: var(--b30-barra);
-  border-bottom: 1px solid var(--b30-borda);
+  background-color: var(--menu);
+  border-bottom: 4px solid var(--acento);
   box-sizing: border-box;
   display: flex;
-  height: 56px;
-  overflow: hidden;
-  padding: 0 16px;
+  height: 64px;
+  padding: 0 24px;
 }
 
 .theme-navbar__logo-wrap {
@@ -78,34 +264,90 @@
   width: auto;
 }
 
-.theme-navbar__logo {
+/* A marca oficial do Base30 (geometria de marca-base30.tsx; texto convertido em caminho por gerar-marca.py). As cores
+   vêm dos tokens da paleta ativa, as mesmas do componente sobre o fundo do menu. */
+.b30-marca {
   display: block;
   height: 32px;
-  max-height: none;
+  max-width: 100%;
   width: auto;
 }
 
-.dex-container {
-  margin: 48px auto;
-  max-width: 440px;
+.b30-marca__quadro {
+  fill: var(--marca-azul);
+  stroke: var(--sobre-menu);
+  stroke-opacity: 0.3;
 }
 
-/* Painel: borda nítida de 1px, canto de 8px e uma sombra quase invisível. */
+.b30-marca__haste {
+  stroke: var(--marca-ouro);
+}
+
+.b30-marca__bojos {
+  stroke: var(--sobre-menu);
+}
+
+.b30-marca__nome {
+  fill: var(--sobre-menu);
+}
+
+.b30-marca__numero {
+  fill: var(--marca-ouro);
+}
+
+.dex-container {
+  margin: 56px auto;
+  max-width: 440px;
+  outline: none;
+  padding: 0 16px;
+}
+
+/* --- Cartão: borda nítida de 1px, filete de acento no topo, canto de 8px e uma sombra quase invisível ------------------ */
 .theme-panel {
-  background-color: var(--b30-superficie);
-  border: 1px solid var(--b30-borda);
+  animation: b30-entra 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  background-color: var(--superficie);
+  border: 1px solid var(--borda-cartao);
   border-radius: 8px;
-  box-shadow: 0 1px 2px rgba(11, 37, 69, 0.08);
+  border-top: 3px solid var(--acento);
+  box-shadow: 0 1px 2px rgb(11 37 69 / 0.08);
   padding: 32px;
   text-align: left;
 }
 
-.theme-heading {
-  color: var(--b30-texto);
-  font-size: 20px;
+@keyframes b30-entra {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+/* Micro-rótulo: caixa alta, 11px, negrito, espaçamento de 0,08em. */
+.b30-etiqueta,
+.theme-form-label {
+  color: var(--texto-fraco);
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: -0.01em;
-  margin: 0 0 20px;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.b30-etiqueta {
+  margin: 0 0 6px;
+}
+
+.theme-heading {
+  color: var(--texto);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  margin: 0 0 24px;
 }
 
 .theme-form-row {
@@ -113,73 +355,69 @@
   margin: 16px 0;
 }
 
-/* Micro-rótulo: caixa alta, 11px, negrito, espaçamento de 0,08em. */
 .theme-form-label {
-  color: var(--b30-fraco);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
   margin: 0 0 6px;
-  text-align: left;
-  text-transform: uppercase;
   width: auto;
 }
 
 .theme-form-input {
-  background-color: var(--b30-superficie);
-  border: 1px solid var(--b30-borda-campo);
+  background-color: var(--superficie);
+  border: 1px solid var(--borda-campo);
   border-radius: 4px;
   box-sizing: border-box;
-  color: var(--b30-texto);
+  color: var(--texto);
   display: block;
   font: inherit;
   font-size: 16px;
   height: 44px;
   margin: 0;
   padding: 8px 12px;
-  transition: border-color 120ms ease-out;
+  transition:
+    border-color 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 120ms cubic-bezier(0.22, 1, 0.36, 1);
   width: 100%;
 }
 
-.theme-form-input::placeholder {
-  color: var(--b30-fraco);
-  opacity: 1;
+.theme-form-input:hover {
+  border-color: var(--texto);
 }
 
 .theme-form-input:focus,
 .theme-form-input:active {
-  border-color: var(--b30-foco);
+  background-color: var(--superficie);
+  border-color: var(--foco);
   box-shadow: none;
-  outline: 2px solid var(--b30-foco);
+  outline: 2px solid var(--foco);
   outline-offset: 1px;
 }
 
 .theme-remember-me {
-  color: var(--b30-texto);
+  color: var(--texto);
   font-size: 14px;
   margin: 4px 0;
   width: auto;
 }
 
-/* Botão principal: laranja só aqui, com o texto azul-marinho. */
+/* --- Botão principal: a cor de ação da paleta, com o texto do par medido ------------------------------------------------ */
 .dex-btn {
   border-radius: 4px;
-  transition: background-color 120ms ease-out, outline-color 120ms ease-out;
-}
-
-.dex-btn:active {
-  transform: none;
+  transition:
+    opacity 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dex-btn:focus-visible {
-  outline: 2px solid var(--b30-foco);
+  outline: 2px solid var(--foco);
   outline-offset: 2px;
 }
 
-.theme-btn--primary {
-  background-color: var(--b30-primaria);
+.theme-btn--primary,
+.theme-btn--success {
+  background-color: var(--primaria);
   border: 0;
-  color: var(--b30-sobre-primaria);
+  color: var(--sobre-primaria);
+  cursor: pointer;
   font-size: 16px;
   font-weight: 700;
   min-height: 44px;
@@ -188,41 +426,47 @@
   width: 100%;
 }
 
-.theme-btn--primary:hover {
-  background-color: var(--b30-primaria-hover);
-  color: var(--b30-sobre-primaria);
-}
-
-.theme-btn--success {
-  background-color: var(--b30-primaria);
-  color: var(--b30-sobre-primaria);
-  width: 100%;
-}
-
+.theme-btn--primary:hover,
 .theme-btn--success:hover {
-  background-color: var(--b30-primaria-hover);
+  background-color: var(--primaria);
+  box-shadow: 0 2px 6px rgb(11 37 69 / 0.18);
+  color: var(--sobre-primaria);
+  opacity: 0.92;
+  transform: translateY(-1px);
+}
+
+.theme-btn--primary:active,
+.theme-btn--success:active {
+  box-shadow: none;
+  transform: translateY(0);
+}
+
+.theme-btn--primary:disabled {
+  cursor: progress;
+  opacity: 0.7;
+  transform: none;
 }
 
 /* Botões de provedor (tela "escolha como entrar"): contorno, sem cor de marca. */
 .theme-btn-provider {
-  background-color: var(--b30-superficie);
-  border: 1px solid var(--b30-borda-campo);
-  color: var(--b30-texto);
+  background-color: var(--superficie);
+  border: 1px solid var(--borda-campo);
+  color: var(--texto);
   max-width: 100%;
   width: 100%;
 }
 
 .theme-btn-provider:hover {
-  background-color: var(--b30-fundo);
-  border-color: var(--b30-texto);
-  color: var(--b30-texto);
+  background-color: var(--fundo);
+  border-color: var(--texto);
+  color: var(--texto);
 }
 
 .dex-error-box {
-  background-color: var(--b30-erro-fundo);
-  border: 1px solid var(--b30-erro-borda);
+  background-color: var(--perigo-suave);
+  border: 1px solid var(--perigo);
   border-radius: 4px;
-  color: var(--b30-erro-texto);
+  color: var(--perigo);
   font-size: 14px;
   font-weight: 600;
   margin: 16px 0;
@@ -238,7 +482,7 @@
 .dex-subtle-text,
 .dex-subtle-text a,
 a.dex-subtle-text {
-  color: var(--b30-link);
+  color: var(--link);
   font-size: 14px;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -247,11 +491,19 @@ a.dex-subtle-text {
 .dex-home__link,
 .dex-separator,
 .dex-list {
-  color: var(--b30-fraco);
+  color: var(--texto-fraco);
 }
 
 .dex-home__link {
-  color: var(--b30-link);
+  color: var(--link);
+}
+
+.b30-nota {
+  color: var(--texto-fraco);
+  font-size: 13px;
+  line-height: 1.4;
+  margin: 16px 0 0;
+  text-align: left;
 }
 
 @media (max-width: 480px) {
@@ -262,11 +514,24 @@ a.dex-subtle-text {
   .theme-panel {
     padding: 24px 20px;
   }
+
+  .theme-navbar {
+    padding: 0 16px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .theme-panel {
+    animation: none;
+  }
+
   .theme-form-input,
   .dex-btn {
     transition: none;
+  }
+
+  .theme-btn--primary:hover,
+  .theme-btn--success:hover {
+    transform: none;
   }
 }

@@ -4,6 +4,7 @@ import {
   alternar,
   aplicarPaleta,
   aplicarTema,
+  gravarCookieDev,
   gravarEscolha,
   gravarPaleta,
   lerEscolha,
@@ -64,6 +65,11 @@ export function useTema(): UsoTema {
   useLayoutEffect(() => {
     aplicarPaleta(document.documentElement, paleta);
   }, [paleta]);
+
+  // Só em localhost/127.0.0.1: o Dex de dev lê este cookie para acompanhar a paleta e o modo (src/tema.ts).
+  useEffect(() => {
+    gravarCookieDev(document, window.location.hostname, paleta, escolha);
+  }, [paleta, escolha]);
 
   const definirEscolha = useCallback((nova: Escolha) => {
     gravarEscolha(armazenamento(), nova);

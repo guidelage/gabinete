@@ -337,7 +337,7 @@ def membros_elegiveis(area_id: UUID, ctx: Ctx) -> list[dict[str, Any]]:
         _nao_encontrado()
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            """SELECT u.id, u.nome, u.avatar_versao,
+            """SELECT u.id, u.nome, u.avatar_versao, u.handle,
                       (SELECT m.papel_na_area FROM core.membro_area m
                         WHERE m.usuario_id = u.id AND m.area_id = %(area)s AND m.ativo) AS papel_na_area,
                       app.usuario_tem_papel(u.id, 'chefia') AS chefia

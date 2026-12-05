@@ -337,7 +337,7 @@ def test_pessoa_nao_expoe_email(db: psycopg.Connection) -> None:
         "SELECT column_name FROM information_schema.columns WHERE table_schema = 'core' AND table_name = 'pessoa' "
         "ORDER BY ordinal_position",
     )
-    assert [c[0] for c in colunas] == ["id", "nome", "nome_institucional", "ativo", "avatar_versao"]
+    assert [c[0] for c in colunas] == ["id", "nome", "nome_institucional", "ativo", "avatar_versao", "handle"]
 
 
 # --- foto: versão, coerência e teto ---------------------------------------------------------------------------------

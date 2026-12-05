@@ -148,9 +148,11 @@ def criar_app(
 
         `nome` é o que a pessoa escolheu para aparecer (ou o institucional, sem escolha); `nome_institucional` é o de
         `core.usuario`, somente leitura. `avatar_versao` é nula sem foto. `url_conta` é a página da conta no IdP
-        (GABINETE_IDP_URL_CONTA, https), nula quando não há."""
+        (GABINETE_IDP_URL_CONTA, https), nula quando não há. `handle` é o @handle da pessoa (migration 0024): quem ainda
+        não tem linha em `core.perfil` a recebe aqui, e o banco gera o handle automático (nome.sobrenome)."""
+        perfil_rotas.garantir_perfil(ctx.conn)
         linha = ctx.conn.execute(
-            """SELECT p.id::text, p.nome, p.nome_institucional, f.nome_exibicao, p.avatar_versao,
+            """SELECT p.id::text, p.nome, p.nome_institucional, f.nome_exibicao, p.avatar_versao, p.handle,
                       coalesce((SELECT array_agg(a.codigo ORDER BY a.codigo) FROM core.area a
                                  WHERE a.id = ANY (app.minhas_areas())), '{}'),
                       coalesce((SELECT array_agg(g.papel ORDER BY g.papel) FROM core.papel_global g
@@ -166,8 +168,9 @@ def criar_app(
             "nome_institucional": linha[2],
             "nome_exibicao": linha[3],
             "avatar_versao": linha[4],
-            "areas": list(linha[5]),
-            "papeis": list(linha[6]),
+            "handle": linha[5],
+            "areas": list(linha[6]),
+            "papeis": list(linha[7]),
             "url_conta": cfg.idp_url_conta,
         }
 

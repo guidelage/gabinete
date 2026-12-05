@@ -1,6 +1,6 @@
 # Classificação de dados (4 níveis)
 
-Data: 28/11/2026; atualizada em 04/12/2026 com o perfil (`core.perfil`, ADR 0007) e com as notificações, os observadores e as @menções (`mesa.notificacao`, `mesa.observador`, `mesa.comentario.mencionados`, ADR 0008) e com o worker, o livro de alertas de SLA e a fila de jobs (`mesa.sla_alerta`, schema `procrastinate`, ADR 0009). Base: `db/migrations/sql/0001_base.sql` na `main` (`621699b`). Requisito: ASVS 5.0.0 14.1.1 e 14.1.2
+Data: 28/11/2026; atualizada em 04/12/2026 com o perfil (`core.perfil`, ADR 0007) e com as notificações, os observadores e as @menções (`mesa.notificacao`, `mesa.observador`, `mesa.comentario.mencionados`, ADR 0008) e com o worker, o livro de alertas de SLA e a fila de jobs (`mesa.sla_alerta`, schema `procrastinate`, ADR 0009), com os checklists nomeados, a marca de atividade do card e a moderação da foto (`mesa.checklist`, `mesa.checklist_item`, `mesa.tarefa_atividade`, ADR 0011). Base: `db/migrations/sql/0001_base.sql` na `main` (`621699b`). Requisito: ASVS 5.0.0 14.1.1 e 14.1.2
 (classificar os dados e dizer como cada nível é protegido).
 
 Esta página descreve o que **existe hoje** no banco e no repositório. Quando uma tabela, coluna ou arquivo com dado
@@ -101,6 +101,9 @@ As views (`v_bandeiras_por_ciclo`, `v_autoavaliacao_blocos`, `v_esforco_bandeira
 | `notificacao` | Interno; **herda o nível do card** | Um **ponteiro**: `usuario_id`, `tipo` (`atribuicao`, `mencao`, `comentario`, `status` e, desde a `0019`, `sla_atencao` e `sla_estourado`), `tarefa_id`, `autor_id`, `comentario_id`, `contagem`, `relogio` (`primeira_acao` ou `conclusao`, só nos de SLA), `sla_alerta_id` e carimbos. O alerta de SLA nunca tem autor nem comentário (`CHECK`). **Nunca** guarda título, texto, status nem área: isso vem de join ao vivo | ligada (`0018`). Cada pessoa lê as **próprias** e **só enquanto vê o card agora**; altera só `lida_em`, de `NULL` para agora; **sem `INSERT` e sem `DELETE`** para a aplicação (só `mesa.notificar()` e `mesa.notificar_sla()` gravam; a poda e o job de retenção apagam). Lida há mais de 30 dias ou qualquer uma com mais de 90 saem; no máximo 200 por pessoa. O alerta de SLA **não lido** some quando o card encerra, quando a primeira ação acontece e quando o vencimento muda; o de estourado substitui o de atenção não lido. Não é auditada (STRIDE R4) |
 | `sla_alerta` | Interno; **herda o nível do card** | O **livro** dos alertas de SLA já gerados: `tarefa_id`, `relogio`, `nivel` (`atencao` ou `estourado`), `vence_em` (o vencimento que valia) e `gerado_em`. **Só ids, datas e enums**, sem texto. `UNIQUE (tarefa_id, relogio, nivel, vence_em)`: é o que impede o alerta duplicado | ligada, **sem política e sem `GRANT` para papel nenhum** (`0019`): só as funções `SECURITY DEFINER` (dono das tabelas) leem e gravam. Some 180 dias depois do card encerrado (prazo **técnico**, não jurídico; as notificações que apontam para ele saem junto). A rodada que gera alertas grava um evento agregado `sla.alerta_gerar` (só a contagem) |
 | `saida_externa` | Interno; **herda o nível do card** | O **outbox** do e-mail da equipe ([ADR 0010](../adr/0010-canais-de-saida-para-a-equipe.md), `0020`): `chave_idempotencia`, `canal` (`email`), `tipo`, `usuario_id`, `tarefa_id` (nulo no resumo), `urgente`, `estado` (`pendente`, `enviado`, `descartado`, `falhou`), `motivo` (código fixo), tentativas, reserva (lease) e carimbos. **Só ids, enums e datas**: nenhuma coluna de texto livre, nem o endereço de e-mail (ele é lido de `core.usuario` na hora do envio) | ligada, **sem política e sem `GRANT` para papel nenhum**: só as funções `SECURITY DEFINER` (dono das tabelas) a alcançam. Pendente com mais de 2 dias expira; enviado e descartado saem com 30 dias e falhou com 90 (`mesa.retencao_manter`) |
+| `checklist` | Interno; **herda o nível do card** | Um checklist **nomeado** do card (`0021`): `tarefa_id`, `titulo` (1 a 80 caracteres, **texto livre**), `posicao` (do banco) e carimbos. Até 10 por card | ligada. Lê quem vê o card; cria, renomeia, reordena e remove quem escreve na área, também em card encerrado (como links e anexos). Auditoria só com ids e totais. Os workers não alcançam |
+| `checklist_item` | Interno; **herda o nível do card** | Um item (`0021`): `checklist_id`, `tarefa_id` (chave estrangeira composta: nunca aponta para outro card), `texto` (1 a 200 caracteres, **texto livre**), `feito`, `posicao`. Até 50 por checklist e 200 por card | ligada. Mesma regra de `checklist`. Marcar não muda a versão do card. Auditoria só com ids, nunca o texto |
+| `tarefa_atividade` | Interno; **herda o nível do card** | A marca de **quando** o card teve trabalho (`0022`): `tarefa_id` e `ultima_em`. **Nunca guarda quem**, para não virar medição de pessoas | ligada. Lê quem vê o card; só gatilhos `SECURITY DEFINER` escrevem (nenhum papel de aplicação tem escrita) |
 | `evento_tarefa` | Interno | Histórico de status (base do SLA) | ligada. Gravado só pelo gatilho; só quem vê o card; imutável |
 | `compartilhamento` | Interno | Que área vê qual card | ligada. Não mostra card restrito para quem não pode vê-lo; só card interno pode ser compartilhado |
 | `politica_sla` | Interno | Valores internos de SLA, não prazos legais | ligada. Escreve só a chefia |
@@ -186,8 +189,8 @@ para os papéis da aplicação. O CI não cria esse banco.
   quem restaura o banco sem o storage (ou o contrário) deixa anexos sem objeto. Documento de cidadão só em card
   Restrito: a tela orienta, mas o conteúdo não é detectável. O **nome do arquivo** é texto livre, como o comentário.
 - **Perfil** (`core.perfil`, ADR 0007): retenção da foto e do nome de exibição de quem sai do gabinete (hoje a foto só sai
-  do storage quando a própria pessoa a troca ou remove); remoção da foto por terceiros; o conteúdo da imagem não é
-  moderado. Fora disso, nome e foto são visíveis a toda a equipe autenticada, inclusive os de quem foi desativado.
+  do storage quando a própria pessoa a troca ou remove, ou quando a chefia a remove com motivo da lista fechada, PR #38);
+  o conteúdo da imagem não é analisado: a moderação é humana. Fora disso, nome e foto são visíveis a toda a equipe autenticada, inclusive os de quem foi desativado.
 - **E-mail da equipe** ([ADR 0010](../adr/0010-canais-de-saida-para-a-equipe.md)): a caixa de entrada e o provedor SMTP ficam fora do nosso controle; a mensagem leva só o
   tipo do aviso e o link. Retenção do que o provedor guarda, escolha do relay de produção (região, contrato, operador) e
   SPF, DKIM e DMARC: com o jurídico, na S4. O outbox expira sozinho (2, 30 e 90 dias), mas o que já foi entregue não se
@@ -196,7 +199,7 @@ para os papéis da aplicação. O CI não cria esse banco.
   (a poda oportunista continua como segunda barreira). A linha de uma notificação de card que a pessoa deixou de ver
   continua no banco (só ids) até a retenção, mas não aparece na lista nem na contagem. Observador nunca é apagado: quem deixa de seguir
   fica como `seguindo = false`, e a linha acompanha o card.
-- **Texto livre** (`mesa.comentario`, `tarefa.descricao`, motivo em `ver_contato`): orientar na interface a não colar
+- **Texto livre** (`mesa.comentario`, `tarefa.descricao`, `mesa.checklist.titulo`, `mesa.checklist_item.texto`, motivo em `ver_contato`): orientar na interface a não colar
   dado de cidadão. A auditoria barra e-mail e telefone (migration `0003`), mas nome e endereço não são detectáveis por
   regex.
 - **Dicionário de dados** (`docs/dados/`, previsto no plano) e **política de chaves** (`docs/seguranca/`, S3).

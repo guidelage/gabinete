@@ -228,6 +228,36 @@ def remover_avatar(sessao: Sessao, servico: Servico) -> dict[str, Any]:
     return perfil
 
 
+# --- foto: moderar (chefia) -------------------------------------------------------------------------------------------
+class FotoModerada(BaseModel):
+    """Remoção da foto de outra pessoa pela chefia (ADR 0007, ADR 0011): o motivo vem de uma lista fechada."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    motivo: Literal["conteudo_inadequado", "nao_e_a_pessoa", "pedido_da_pessoa", "outro"]
+
+
+@router.get("/perfil/fotos-da-equipe")
+def fotos_da_equipe(sessao: Sessao) -> list[dict[str, Any]]:
+    """Quem tem foto hoje (pessoas ativas): só id, nome e a versão da foto. Só `chefia` (o banco decide: 403)."""
+    with sessao.transacao() as ctx:
+        linhas = ctx.conn.execute("SELECT id, nome, avatar_versao FROM core.fotos_da_equipe()").fetchall()
+    return [{"id": str(i), "nome": nome, "avatar_versao": versao} for i, nome, versao in linhas]
+
+
+@router.post("/pessoas/{usuario_id}/avatar/moderar")
+def moderar_foto(usuario_id: UUID, corpo: FotoModerada, sessao: Sessao, servico: Servico) -> dict[str, Any]:
+    """A chefia remove a foto de OUTRA pessoa. COMMIT no banco primeiro; só depois o objeto sai do storage (melhor
+    esforço: se falhar, o órfão fica sob chave opaca e a conciliação o recolhe). A pessoa pode enviar outra foto."""
+    with sessao.transacao() as ctx:
+        with _erros_do_perfil():
+            linha = ctx.conn.execute("SELECT core.perfil_moderar_foto(%s, %s)", (usuario_id, corpo.motivo)).fetchone()
+        anterior: UUID | None = linha[0] if linha else None
+    if anterior is not None:
+        _remover_melhor_esforco(servico.storage, [chave_do_avatar(anterior)], "avatar_moderar")
+    return {"removida": anterior is not None}
+
+
 # --- foto: servir -----------------------------------------------------------------------------------------------------
 def _ler_avatar(sessao: SessaoDeTrabalho, usuario_id: UUID) -> tuple[UUID, bytes, int] | None:
     with sessao.transacao() as ctx:

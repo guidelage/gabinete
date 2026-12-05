@@ -17,8 +17,8 @@ import type {
   FaixaDeAtividade,
   Falha,
   FiltrosQuadro,
-  LinkCard,
   ItemChecklist,
+  LinkCard,
   Membro,
   Mencionavel,
   Pagina,
@@ -116,7 +116,6 @@ export function card(parcial: Partial<Card> = {}): Card {
   };
 }
 
-let na = 0;
 let nc = 0;
 /** Checklist para os testes: `itens` aceita só o texto e o `feito` (os ids saem sozinhos). */
 export function checklist(
@@ -140,6 +139,7 @@ export function checklist(
   };
 }
 
+let na = 0;
 /** Anexo para os testes: uma imagem PNG de 48 KB por padrão. */
 export function anexo(parcial: Partial<Anexo> = {}): Anexo {
   na += 1;
@@ -189,7 +189,6 @@ export function clienteFalso(sobrescrever: Partial<Record<keyof ClienteMesa, unk
       async (_card: string, _l: { titulo: string; url: string }): Promise<Resultado<LinkCard>> => falha(500, "http_500"),
     ),
     removerLink: vi.fn(async (_card: string, _link: string): Promise<Resultado<null>> => ok(null)),
-    anexos: vi.fn(async (_card: string) => ok<Anexo[]>([])),
     checklists: vi.fn(async (_card: string) => ok<Checklist[]>([])),
     criarChecklist: vi.fn(
       async (_card: string, _titulo: string): Promise<Resultado<Checklist>> => falha(500, "http_500"),
@@ -206,6 +205,7 @@ export function clienteFalso(sobrescrever: Partial<Record<keyof ClienteMesa, unk
       async (_id: string, _m: { texto?: string; feito?: boolean }): Promise<Resultado<Checklist>> => falha(500, "http_500"),
     ),
     removerItem: vi.fn(async (_id: string): Promise<Resultado<null>> => ok(null)),
+    anexos: vi.fn(async (_card: string) => ok<Anexo[]>([])),
     enviarAnexo: vi.fn(async (_card: string, _arquivo: File): Promise<Resultado<Anexo>> => falha(500, "http_500")),
     removerAnexo: vi.fn(async (_card: string, _anexo: string): Promise<Resultado<null>> => ok(null)),
     etiquetas: vi.fn(async (_area: string, _inativas?: boolean) => ok<Etiqueta[]>([])),

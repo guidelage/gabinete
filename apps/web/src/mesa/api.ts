@@ -157,12 +157,12 @@ export interface CardLista {
   cancelado_motivo: string | null;
   checklist_total: number;
   checklist_feitos: number;
-  tem_descricao: boolean;
-  /** SLA: só o que o selo do cartão usa. Tudo calculado no banco; a tela nunca faz conta de dia útil. */
   /** Quantos checklists o card tem (0021); `checklist_total` e `checklist_feitos` somam os itens de todos. */
   checklists_total: number;
   /** Última atividade do card (0022): quando algo mudou nele ou no que está nele. */
   ultima_atividade_em: string;
+  tem_descricao: boolean;
+  /** SLA: só o que o selo do cartão usa. Tudo calculado no banco; a tela nunca faz conta de dia útil. */
   sla_vence_em: string | null;
   sla_primeira_acao_vence_em: string | null;
   sla_situacao: SituacaoSla | null;
@@ -351,8 +351,6 @@ export function ehAnexo(v: unknown): v is Anexo {
   );
 }
 
-export function ehTipoCard(v: unknown): v is TipoCard {
-  return (
 export function ehItemChecklist(v: unknown): v is ItemChecklist {
   return ehObjeto(v) && ehTexto(v.id) && ehTexto(v.texto) && typeof v.feito === "boolean";
 }
@@ -369,6 +367,8 @@ export function ehChecklist(v: unknown): v is Checklist {
   );
 }
 
+export function ehTipoCard(v: unknown): v is TipoCard {
+  return (
     ehObjeto(v) &&
     ehTexto(v.id) &&
     ehTexto(v.nome) &&
@@ -428,10 +428,10 @@ export function ehCardLista(v: unknown): v is CardLista {
     typeof v.versao === "number" &&
     typeof v.checklist_total === "number" &&
     typeof v.checklist_feitos === "number" &&
-    typeof v.tem_descricao === "boolean" &&
-    ehSituacaoOuNula(v.sla_situacao) &&
     typeof v.checklists_total === "number" &&
     ehTexto(v.ultima_atividade_em) &&
+    typeof v.tem_descricao === "boolean" &&
+    ehSituacaoOuNula(v.sla_situacao) &&
     typeof v.comentarios_total === "number" &&
     typeof v.links_total === "number" &&
     typeof v.anexos_total === "number" &&
@@ -585,9 +585,6 @@ export function criarCliente(buscar: Buscar = fetch) {
       pedir(buscar, `/mesa/cards/${seg(cardId)}/links/${seg(linkId)}`, (v: unknown): v is null => v === null, {
         metodo: "DELETE",
       }),
-    anexos: (cardId: string) => pedir(buscar, `/mesa/cards/${seg(cardId)}/anexos`, listaDe(ehAnexo)),
-    enviarAnexo: (cardId: string, arquivo: File) =>
-      pedir(buscar, `/mesa/cards/${seg(cardId)}/anexos`, ehAnexo, { metodo: "POST", arquivo }),
     checklists: (cardId: string) => pedir(buscar, `/mesa/cards/${seg(cardId)}/checklists`, listaDe(ehChecklist)),
     criarChecklist: (cardId: string, titulo: string) =>
       pedir(buscar, `/mesa/cards/${seg(cardId)}/checklists`, ehChecklist, { metodo: "POST", corpo: { titulo } }),
@@ -605,6 +602,9 @@ export function criarCliente(buscar: Buscar = fetch) {
       pedir(buscar, `/mesa/checklist-itens/${seg(itemId)}`, ehChecklist, { metodo: "PATCH", corpo: mudanca }),
     removerItem: (itemId: string) =>
       pedir(buscar, `/mesa/checklist-itens/${seg(itemId)}`, (v: unknown): v is null => v === null, { metodo: "DELETE" }),
+    anexos: (cardId: string) => pedir(buscar, `/mesa/cards/${seg(cardId)}/anexos`, listaDe(ehAnexo)),
+    enviarAnexo: (cardId: string, arquivo: File) =>
+      pedir(buscar, `/mesa/cards/${seg(cardId)}/anexos`, ehAnexo, { metodo: "POST", arquivo }),
     removerAnexo: (cardId: string, anexoId: string) =>
       pedir(buscar, `/mesa/cards/${seg(cardId)}/anexos/${seg(anexoId)}`, (v: unknown): v is null => v === null, {
         metodo: "DELETE",

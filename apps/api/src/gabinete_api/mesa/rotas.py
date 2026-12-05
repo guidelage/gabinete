@@ -193,8 +193,6 @@ def _card(linha: dict[str, Any]) -> dict[str, Any]:
     return {chave: _json(valor) for chave, valor in linha.items()}
 
 
-def _ler_card(ctx: Contexto, card_id: UUID) -> dict[str, Any] | None:
-    with ctx.conn.cursor(row_factory=dict_row) as cur:
 def _checklists_do_card(ctx: Contexto, card_id: UUID) -> list[dict[str, Any]]:
     """Os checklists do card na ordem da tela, cada um com seus itens (RLS: quem não vê o card não recebe nada)."""
     with ctx.conn.cursor(row_factory=dict_row) as cur:
@@ -209,6 +207,8 @@ def _checklists_do_card(ctx: Contexto, card_id: UUID) -> list[dict[str, Any]]:
         return [_card(linha) for linha in cur.fetchall()]
 
 
+def _ler_card(ctx: Contexto, card_id: UUID) -> dict[str, Any] | None:
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
         cur.execute(sql.SQL("SELECT {} {} WHERE t.id = %s").format(_COLUNAS, _DE), (card_id,))
         linha = cur.fetchone()
     return _card(linha) if linha else None
@@ -479,6 +479,7 @@ def ver_card(card_id: UUID, ctx: Ctx) -> dict[str, Any]:
             (card_id,),
         )
         card["historico"] = [_card(linha) for linha in cur.fetchall()]
+    card["checklists"] = _checklists_do_card(ctx, card_id)
     return card
 
 
@@ -499,7 +500,6 @@ def criar_card(novo: CardNovo, ctx: Ctx, response: Response) -> dict[str, Any]:
     return card
 
 
-    card["checklists"] = _checklists_do_card(ctx, card_id)
 def _travar_para_escrever(ctx: Contexto, request: Request, card_id: UUID, versao: int) -> None:
     """Lock da linha com a versão esperada. 404 se não vê; 403 auditado se vê e não escreve; 409 se a versão mudou."""
     linha = ctx.conn.execute("SELECT versao FROM mesa.tarefa WHERE id = %s FOR UPDATE", (card_id,)).fetchone()

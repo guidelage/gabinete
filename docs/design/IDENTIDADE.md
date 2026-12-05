@@ -282,11 +282,12 @@ as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COM
 | #35 | Central de notificações, `@menções` e "Seguir card" (ADR 0008) |
 | #36 | Worker, alertas de SLA no sininho e retenção por tempo (ADR 0009) |
 | #37 | Preferências por tipo de aviso, e-mail e resumo diário (ADR 0010) |
-| #38 | WhatsApp |
-| #39 | Google Calendar |
-| #40+ | Cronograma e calendário, vários checklists, exportação e impressão, filtro de cards por atividade e inatividade |
+| #38 | Vários checklists nomeados, filtro por atividade e inatividade e moderação da foto pela chefia (ADR 0011) |
+| #39 | Cronograma e calendário |
+| #40 | Rodada de UX e UI (inclui a troca da paleta Terracota) |
+| Sem número | WhatsApp e Google Calendar (gates externos), exportação e impressão |
 
 O detalhe de cada um (e as exigências de segurança) está em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md).
-Atenção: o anexo de card passou pela revisão da regra 6 do `CLAUDE.md` no #32 (ADR 0006). O WhatsApp (#38) continua fora
+Atenção: o anexo de card passou pela revisão da regra 6 do `CLAUDE.md` no #32 (ADR 0006). O WhatsApp (sem número de PR) continua fora
 da Onda 0 e só entra depois de a regra ser revisada por decisão explícita (ADR 0010, no #37), com o modelo de ameaças
 (STRIDE) e a revisão de segurança no mesmo PR.

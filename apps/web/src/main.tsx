@@ -1,6 +1,6 @@
 import "./estilo.css";
 
-import { Columns3, ListTodo, Palette, Table2, Tags } from "lucide-react";
+import { CalendarRange, Columns3, ListTodo, Palette, Table2, Tags } from "lucide-react";
 import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -34,6 +34,7 @@ if (window.location.search) window.history.replaceState(null, "", "/");
 /** Trilha de cada tela: o módulo e, dentro dele, onde a pessoa está (a área entra por conta da tela). */
 const TRILHA: Record<Rota, string[]> = {
   mesa: ["Flow30"],
+  cronograma: ["Flow30", "Cronograma"],
   fila: ["Flow30", "Minha fila"],
   eu: ["Conta", "Quem sou eu"],
 };
@@ -41,7 +42,8 @@ const TRILHA: Record<Rota, string[]> = {
 function Aplicacao() {
   const [estado, setEstado] = useState<Estado>({ tipo: "carregando" });
   const [saindo, setSaindo] = useState(false);
-  const [modo, setModo] = useState<Modo>("quadro");
+  // Quadro ou Tabela, escolhidos no menu; o Cronograma é rota própria (#/cronograma) e vale por cima deles.
+  const [modoDaMesa, setModo] = useState<Exclude<Modo, "cronograma">>("quadro");
   const { efetivo, escolha, paleta, alternarTema: alternarTemaSemTransicao, definirEscolha, definirPaleta } = useTema();
   // Trocar tema ou paleta passa pela View Transition (quando o navegador tem); sem ela, a troca é direta.
   const alternarTema = useCallback(() => comTransicao(alternarTemaSemTransicao), [alternarTemaSemTransicao]);
@@ -52,6 +54,13 @@ function Aplicacao() {
   const [areaId, setAreaId] = useState("");
   const [gerindo, setGerindo] = useState(false);
   const rota = useRota();
+  const ehMesa = rota === "mesa" || rota === "cronograma";
+  const modo: Modo = rota === "cronograma" ? "cronograma" : modoDaMesa;
+  /** Troca a visão da Mesa pelo endereço, para o Cronograma ter link e o botão Voltar funcionar. */
+  const mudarModo = useCallback((novo: Modo) => {
+    if (novo !== "cronograma") setModo(novo);
+    window.location.hash = novo === "cronograma" ? "#/cronograma" : "#/mesa";
+  }, []);
   const { cardId: cardDoLink, fechar: fecharCardDoLink } = useCardNoHash();
   const cliente = useMemo(() => criarCliente(), []);
   const clienteNotificacoes = useMemo(() => criarClienteNotificacoes(), []);
@@ -111,23 +120,24 @@ function Aplicacao() {
 
   const itensFlow = useMemo<ItemNavegacao[]>(
     () => [
-      { rotulo: "Quadro", href: "#/mesa", atual: rota === "mesa" && modo === "quadro", icone: Columns3, aoClicar: () => setModo("quadro") },
-      { rotulo: "Tabela", href: "#/mesa", atual: rota === "mesa" && modo === "tabela", icone: Table2, aoClicar: () => setModo("tabela") },
+      { rotulo: "Quadro", href: "#/mesa", atual: rota === "mesa" && modoDaMesa === "quadro", icone: Columns3, aoClicar: () => setModo("quadro") },
+      { rotulo: "Tabela", href: "#/mesa", atual: rota === "mesa" && modoDaMesa === "tabela", icone: Table2, aoClicar: () => setModo("tabela") },
+      { rotulo: "Cronograma", href: "#/cronograma", atual: rota === "cronograma", icone: CalendarRange },
       { rotulo: "Minha fila", href: "#/fila", atual: rota === "fila", icone: ListTodo },
     ],
-    [rota, modo],
+    [rota, modoDaMesa],
   );
   const itensAreas = useMemo<ItemAcao[]>(
     () =>
       visiveis.map((a) => ({
         rotulo: a.nome,
-        atual: rota === "mesa" && a.id === areaId,
+        atual: ehMesa && a.id === areaId,
         aoClicar: () => {
           setAreaId(a.id);
-          window.location.hash = "#/mesa";
+          window.location.hash = rota === "cronograma" ? "#/cronograma" : "#/mesa"; // trocar de área mantém a visão
         },
       })),
-    [visiveis, rota, areaId],
+    [visiveis, rota, ehMesa, areaId],
   );
   const configuracoes = useMemo<ItemAcao[]>(
     () => [
@@ -155,6 +165,7 @@ function Aplicacao() {
         ? [
             { id: "ir-quadro", rotulo: "Ir para o Quadro", grupo: "Ir para", palavras: "mesa flow kanban", executar: () => { window.location.hash = "#/mesa"; setModo("quadro"); } },
             { id: "ir-tabela", rotulo: "Ir para a Tabela", grupo: "Ir para", palavras: "mesa flow lista", executar: () => { window.location.hash = "#/mesa"; setModo("tabela"); } },
+            { id: "ir-cronograma", rotulo: "Ir para o Cronograma", grupo: "Ir para", palavras: "calendário prazos mês semana agenda flow", executar: () => { window.location.hash = "#/cronograma"; } },
             { id: "ir-fila", rotulo: "Ir para Minha fila", grupo: "Ir para", palavras: "flow tarefas", executar: () => { window.location.hash = "#/fila"; } },
             { id: "ir-eu", rotulo: "Ir para Quem sou eu", grupo: "Ir para", palavras: "conta perfil sessão", executar: () => { window.location.hash = "#/eu"; } },
             { id: "perfil", rotulo: "Abrir Perfil (foto e nome de exibição)", grupo: "Tela", palavras: "conta foto avatar nome exibição senha passkey", executar: () => setPerfilAberto(true) },
@@ -177,7 +188,7 @@ function Aplicacao() {
   // como ela passou a aparecer (só muda quando a pessoa edita o perfil, então perder o filtro nessa hora é aceitável).
   const chavePerfil = `${usuario.nome}|${usuario.avatar_versao ?? 0}`;
   const conteudo =
-    rota === "mesa" ? (
+    ehMesa ? (
       falhaAreas ? (
         <Alert variante="perigo">{mensagemDeErro(falhaAreas)}</Alert>
       ) : areas === null ? (
@@ -191,7 +202,7 @@ function Aplicacao() {
           cliente={cliente}
           usuarioId={usuario.id}
           modo={modo}
-          aoMudarModo={setModo}
+          aoMudarModo={mudarModo}
           areas={areas}
           areaId={areaId}
           aoMudarArea={setAreaId}
@@ -212,7 +223,7 @@ function Aplicacao() {
     <Shell
       temaEfetivo={efetivo}
       aoAlternarTema={alternarTema}
-      largura={rota === "mesa" ? "larga" : "padrao"}
+      largura={ehMesa ? "larga" : "padrao"}
       itensFlow={itensFlow}
       areas={itensAreas}
       configuracoes={configuracoes}

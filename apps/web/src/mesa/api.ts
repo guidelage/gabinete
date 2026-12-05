@@ -258,6 +258,64 @@ export interface Pagina {
   proximo_cursor: string | null;
 }
 
+// --- cronograma (PR #39) ---------------------------------------------------------------------------------------------
+/** O card como o Cronograma o desenha: só o que o chip e o painel do dia precisam (sem checklist, comentário nem anexo). */
+export interface CardCronograma {
+  id: string;
+  titulo: string;
+  area_id: string;
+  area_codigo: string;
+  status: Status;
+  prioridade: Prioridade;
+  confidencialidade: Confidencialidade;
+  responsavel_id: string | null;
+  responsavel_nome: string | null;
+  responsavel_avatar_versao: number | null;
+  prazo_interno: string | null;
+  prazo_externo: string | null;
+  situacao_prazo: SituacaoPrazo | null;
+  /** Vencimento do relógio de SLA que vale agora; só vem com "Mostrar SLA" ligado (senão, null). */
+  sla_data: string | null;
+  sla_situacao: SituacaoSla | null;
+}
+
+export const NATUREZAS_DE_DIA = ["feriado", "ponto_facultativo", "dia_util_excepcional"] as const;
+export type NaturezaDeDia = (typeof NATUREZAS_DE_DIA)[number];
+
+/** Uma linha do calendário oficial (core.calendario, migration 0011): sempre com a norma e o link de origem. */
+export interface Feriado {
+  data: string;
+  natureza: NaturezaDeDia;
+  abrangencia: string;
+  descricao: string;
+  fonte: string;
+  fonte_url: string;
+}
+
+export interface RespostaCalendario {
+  /** O dia de hoje em São Paulo, dado pelo banco (o mesmo relógio do SLA e da situação de prazo). */
+  hoje: string;
+  de: string;
+  ate: string;
+  itens: CardCronograma[];
+  /** Passou do teto de cards da janela: a tela pede para refinar os filtros ou mudar para Semana. */
+  truncado: boolean;
+  feriados: Feriado[];
+  /** Falso quando algum ano da janela não tem calendário oficial carregado. */
+  calendario_confirmado: boolean;
+  /** Abertos sem prazo interno nem externo, sob os mesmos filtros (a gaveta "Sem prazo"). */
+  sem_prazo_total: number;
+}
+
+export interface PedidoCalendario {
+  areaId: string;
+  de: string;
+  ate: string;
+  incluirSla?: boolean;
+  encerrados?: boolean;
+  filtros?: FiltrosQuadro;
+}
+
 /** Falha com o código fixo do BFF (ex.: "versao_desatualizada", "limite_wip"), ou um código local. */
 export interface Falha {
   ok: false;
@@ -486,6 +544,59 @@ function ehPagina(v: unknown): v is Pagina {
   return ehObjeto(v) && Array.isArray(v.itens) && v.itens.every(ehCardLista) && ehTextoOuNulo(v.proximo_cursor);
 }
 
+const ehDataIso = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const ehDataIsoOuNula = (v: unknown): v is string | null => v === null || ehDataIso(v);
+
+export function ehCardCronograma(v: unknown): v is CardCronograma {
+  return (
+    ehObjeto(v) &&
+    ehTexto(v.id) &&
+    ehTexto(v.titulo) &&
+    ehTexto(v.area_id) &&
+    ehTexto(v.area_codigo) &&
+    ehStatus(v.status) &&
+    ehTexto(v.prioridade) &&
+    (v.confidencialidade === "interno" || v.confidencialidade === "restrito") &&
+    ehTextoOuNulo(v.responsavel_id) &&
+    ehTextoOuNulo(v.responsavel_nome) &&
+    ehVersaoDeFotoOuNula(v.responsavel_avatar_versao) &&
+    ehDataIsoOuNula(v.prazo_interno) &&
+    ehDataIsoOuNula(v.prazo_externo) &&
+    ehSituacaoPrazoOuNula(v.situacao_prazo) &&
+    ehDataIsoOuNula(v.sla_data) &&
+    (v.sla_situacao === null || ehSituacaoOuNula(v.sla_situacao))
+  );
+}
+
+export function ehFeriado(v: unknown): v is Feriado {
+  return (
+    ehObjeto(v) &&
+    ehDataIso(v.data) &&
+    typeof v.natureza === "string" &&
+    (NATUREZAS_DE_DIA as readonly string[]).includes(v.natureza) &&
+    ehTexto(v.abrangencia) &&
+    ehTexto(v.descricao) &&
+    ehTexto(v.fonte) &&
+    ehTexto(v.fonte_url)
+  );
+}
+
+function ehRespostaCalendario(v: unknown): v is RespostaCalendario {
+  return (
+    ehObjeto(v) &&
+    ehDataIso(v.hoje) &&
+    ehDataIso(v.de) &&
+    ehDataIso(v.ate) &&
+    Array.isArray(v.itens) &&
+    v.itens.every(ehCardCronograma) &&
+    typeof v.truncado === "boolean" &&
+    Array.isArray(v.feriados) &&
+    v.feriados.every(ehFeriado) &&
+    typeof v.calendario_confirmado === "boolean" &&
+    typeof v.sem_prazo_total === "number"
+  );
+}
+
 // --- transporte ---------------------------------------------------------------------------------------------------
 function codigoDoErro(status: number, corpo: unknown): string {
   if (ehObjeto(corpo) && ehTexto(corpo.detail)) {
@@ -620,6 +731,21 @@ export function criarCliente(buscar: Buscar = fetch) {
       for (const [k, v] of parametrosDosFiltros(filtro.filtros ?? {})) q.append(k, v);
       if (filtro.cursor) q.set("cursor", filtro.cursor);
       return pedir(buscar, `/mesa/cards?${q.toString()}`, ehPagina);
+    },
+    /** Os prazos da janela `de`..`ate` (AAAA-MM-DD), os feriados do calendário oficial e o total sem prazo. */
+    calendario: (p: PedidoCalendario) => {
+      const q = new URLSearchParams({ area_id: p.areaId, de: p.de, ate: p.ate });
+      if (p.incluirSla) q.set("incluir_sla", "true");
+      if (p.encerrados) q.set("encerrados", "true");
+      for (const [k, v] of parametrosDosFiltros(p.filtros ?? {})) q.append(k, v);
+      return pedir(buscar, `/mesa/calendario?${q.toString()}`, ehRespostaCalendario);
+    },
+    /** A gaveta "Sem prazo": abertos sem prazo interno nem externo, paginados como o quadro. */
+    semPrazo: (p: { areaId: string; filtros?: FiltrosQuadro; limite?: number; cursor?: string | null }) => {
+      const q = new URLSearchParams({ area_id: p.areaId, limite: String(p.limite ?? 50) });
+      for (const [k, v] of parametrosDosFiltros(p.filtros ?? {})) q.append(k, v);
+      if (p.cursor) q.set("cursor", p.cursor);
+      return pedir(buscar, `/mesa/calendario/sem-prazo?${q.toString()}`, ehPagina);
     },
     etiquetas: (areaId: string, inativas = false) =>
       pedir(buscar, `/mesa/areas/${seg(areaId)}/etiquetas${inativas ? "?inativas=true" : ""}`, listaDe(ehEtiqueta)),

@@ -1,4 +1,4 @@
-import { Columns3, Plus, Search, Table2 } from "lucide-react";
+import { CalendarRange, Columns3, Plus, Search, Table2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -19,6 +19,7 @@ import { FiltrosMesa } from "./FiltrosMesa";
 import { GerirEtiquetas } from "./GerirEtiquetas";
 import { ItemCard } from "./ItemCard";
 import { NovoCard } from "./NovoCard";
+import { Cronograma } from "./Cronograma";
 import { Tabela } from "./Tabela";
 import { COLUNAS, ROTULO_STATUS, TRANSICOES, mensagemDeErro, type Coluna } from "./regras";
 
@@ -46,10 +47,11 @@ function vazio(): Record<Status, EstadoStatus> {
   };
 }
 
-export type Modo = "quadro" | "tabela";
+export type Modo = "quadro" | "tabela" | "cronograma";
 const MODOS: { valor: Modo; rotulo: string; Icone: typeof Columns3 }[] = [
   { valor: "quadro", rotulo: "Quadro", Icone: Columns3 },
   { valor: "tabela", rotulo: "Tabela", Icone: Table2 },
+  { valor: "cronograma", rotulo: "Cronograma", Icone: CalendarRange },
 ];
 /** Os filtros do painel "Filtrar" (a busca fica na barra). Só em memória: nunca na URL nem no navegador. */
 const SEM_FILTROS: FiltrosQuadro = { prioridades: [], responsavel: null, etiquetas: [], prazos: [] };
@@ -211,7 +213,7 @@ export function Quadro({
     setPainel(SEM_FILTROS);
   }
 
-  /** Alterna Quadro | Tabela com a View Transition (quando há) e sem perder os filtros (ficam aqui, na memória). */
+  /** Alterna Quadro | Tabela | Cronograma com a View Transition (quando há) e sem perder os filtros (ficam aqui, na memória). */
   function mudarModo(novo: Modo) {
     if (novo === modo) return;
     comTransicao(() => (aoMudarModo ?? setModoInterno)(novo));
@@ -364,6 +366,7 @@ export function Quadro({
     const lista: Comando[] = [
       { id: "modo-quadro", rotulo: "Mostrar como Quadro", grupo: "Visão", palavras: "kanban colunas", executar: () => mudarModo("quadro") },
       { id: "modo-tabela", rotulo: "Mostrar como Tabela", grupo: "Visão", palavras: "lista linhas", executar: () => mudarModo("tabela") },
+      { id: "modo-cronograma", rotulo: "Mostrar como Cronograma", grupo: "Visão", palavras: "calendário prazos mês semana agenda", executar: () => mudarModo("cronograma") },
       { id: "limpar", rotulo: "Limpar busca e filtros", grupo: "Visão", executar: () => limparTudoRef.current() },
     ];
     if (podeCriar) lista.push({ id: "novo-card", rotulo: "Novo card", grupo: "Ações", palavras: "criar adicionar demanda", executar: () => setCriando("backlog") });
@@ -533,6 +536,16 @@ export function Quadro({
           )}
         </div>
       </div>
+
+      {modo === "cronograma" && (
+        <Cronograma
+          cliente={cliente}
+          areaId={areaId}
+          filtros={filtros}
+          aoAbrir={(id: string) => setAberto({ id })}
+          recarga={recarga}
+        />
+      )}
 
       {modo === "tabela" && (
         <Tabela

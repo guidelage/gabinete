@@ -3,64 +3,22 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { useAbrirParaCima } from "../../lib/abrir-para-cima";
 import { cn } from "../../lib/cn";
-
-const MESES = [
-  "janeiro",
-  "fevereiro",
-  "março",
-  "abril",
-  "maio",
-  "junho",
-  "julho",
-  "agosto",
-  "setembro",
-  "outubro",
-  "novembro",
-  "dezembro",
-];
-const DIAS_CURTOS = ["D", "S", "T", "Q", "Q", "S", "S"];
-const DIAS_LONGOS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
-
-export interface Dia {
-  a: number;
-  m: number; // 0 a 11
-  d: number;
-}
-
-/** "2027-03-09" -> {a, m, d}; qualquer outra coisa -> null. */
-export function lerData(iso: string): Dia | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-  if (!m) return null;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  if (d.getFullYear() !== Number(m[1]) || d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[3])) return null;
-  return { a: d.getFullYear(), m: d.getMonth(), d: d.getDate() };
-}
-
-export function paraIso(dia: Dia): string {
-  return `${String(dia.a).padStart(4, "0")}-${String(dia.m + 1).padStart(2, "0")}-${String(dia.d).padStart(2, "0")}`;
-}
-
-function somar(dia: Dia, dias: number): Dia {
-  const d = new Date(dia.a, dia.m, dia.d + dias);
-  return { a: d.getFullYear(), m: d.getMonth(), d: d.getDate() };
-}
-
-function somarMeses(dia: Dia, meses: number): Dia {
-  const alvo = new Date(dia.a, dia.m + meses, 1);
-  const ultimo = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
-  return { a: alvo.getFullYear(), m: alvo.getMonth(), d: Math.min(dia.d, ultimo) };
-}
-
-const igual = (x: Dia | null, y: Dia | null) => x !== null && y !== null && x.a === y.a && x.m === y.m && x.d === y.d;
-
-function dataBr(dia: Dia): string {
-  return `${String(dia.d).padStart(2, "0")}/${String(dia.m + 1).padStart(2, "0")}/${dia.a}`;
-}
-
-function hojeLocal(): Dia {
-  const h = new Date();
-  return { a: h.getFullYear(), m: h.getMonth(), d: h.getDate() };
-}
+import {
+  DIAS_CURTOS,
+  DIAS_LONGOS,
+  MESES,
+  dataBr,
+  hojeLocal,
+  igual,
+  inicioDaSemana,
+  fimDaSemana,
+  lerData,
+  paraIso,
+  semanasDoMes,
+  somar,
+  somarMeses,
+  type Dia,
+} from "../../lib/datas";
 
 interface DatePickerProps {
   /** Id do botão: o `<Label htmlFor>` da tela aponta para ele. */
@@ -77,7 +35,7 @@ interface DatePickerProps {
 }
 
 /**
- * Seletor de data em popover, em português: calendário mensal com a semana começando no domingo, o dia de hoje
+ * Seletor de data em popover, em português: calendário mensal com a semana começando na segunda-feira, o dia de hoje
  * marcado, "Hoje" e "Limpar". Teclado: setas movem o dia (±1 e ±7), PageUp e PageDown trocam o mês, Home e End vão ao
  * começo e ao fim da semana, Enter escolhe, Esc fecha. O valor é a mesma string "AAAA-MM-DD" do <input type="date">.
  */
@@ -152,9 +110,9 @@ export function DatePicker({
       case "PageDown":
         return mover(somarMeses(foco, 1));
       case "Home":
-        return mover(somar(foco, -new Date(foco.a, foco.m, foco.d).getDay()));
+        return mover(inicioDaSemana(foco));
       case "End":
-        return mover(somar(foco, 6 - new Date(foco.a, foco.m, foco.d).getDay()));
+        return mover(fimDaSemana(foco));
       case "Escape":
         e.preventDefault();
         e.stopPropagation(); // dentro de um <dialog>, o Esc fecha só o calendário
@@ -162,10 +120,8 @@ export function DatePicker({
     }
   }
 
-  // 6 semanas, começando no domingo da semana do dia 1.
-  const primeiro = new Date(foco.a, foco.m, 1);
-  const inicio = somar({ a: foco.a, m: foco.m, d: 1 }, -primeiro.getDay());
-  const semanas = Array.from({ length: 6 }, (_, s) => Array.from({ length: 7 }, (_, d) => somar(inicio, s * 7 + d)));
+  // Sempre 6 semanas (a altura do painel não pula de um mês para o outro), começando na segunda da semana do dia 1.
+  const semanas = semanasDoMes(foco, 6);
 
   return (
     <div ref={caixa} className={cn("relative", className)}>

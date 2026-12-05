@@ -14,7 +14,7 @@ import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Separator } from "../components/ui/separator";
 import { cn } from "../lib/cn";
-import type { Area, Card, ClienteMesa, Evento, Falha, Membro, Prioridade, Status, Tamanho } from "./api";
+import type { Area, Card, ClienteMesa, Evento, Falha, Membro, Prioridade, Status } from "./api";
 import { AnexosCard } from "./AnexosCard";
 import { ChecklistCard } from "./ChecklistCard";
 import { ComentariosCard } from "./ComentariosCard";
@@ -24,7 +24,6 @@ import { PrazosCard } from "./PrazosCard";
 import { SeguirCard } from "./SeguirCard";
 import {
   CLASSE_PRIORIDADE,
-  ROTULO_ESFORCO,
   ROTULO_ACAO,
   proximoPasso,
   ROTULO_PRIORIDADE,
@@ -57,7 +56,6 @@ interface Rascunho {
   descricao: string;
   responsavel_id: string;
   prioridade: Prioridade;
-  tamanho: Tamanho;
   prazo_interno: string;
   confidencialidade: Card["confidencialidade"];
 }
@@ -68,7 +66,6 @@ function rascunhoDe(card: Card): Rascunho {
     descricao: card.descricao,
     responsavel_id: card.responsavel_id ?? "",
     prioridade: card.prioridade,
-    tamanho: card.tamanho,
     prazo_interno: card.prazo_interno ?? "",
     confidencialidade: card.confidencialidade,
   };
@@ -81,7 +78,6 @@ function alteracoes(card: Card, r: Rascunho): Record<string, unknown> {
   if (r.descricao !== card.descricao) mudou.descricao = r.descricao;
   if ((r.responsavel_id || null) !== card.responsavel_id) mudou.responsavel_id = r.responsavel_id || null;
   if (r.prioridade !== card.prioridade) mudou.prioridade = r.prioridade;
-  if (r.tamanho !== card.tamanho) mudou.tamanho = r.tamanho;
   if ((r.prazo_interno || null) !== card.prazo_interno) mudou.prazo_interno = r.prazo_interno || null;
   if (r.confidencialidade !== card.confidencialidade) mudou.confidencialidade = r.confidencialidade;
   return mudou;
@@ -644,33 +640,18 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, in
                         aoMudar={(v) => setRascunho({ ...rascunho, responsavel_id: v })}
                       />
                     </Campo>
-                    <div className="grid grid-cols-2 gap-x-3">
-                      <Campo id="ed-prioridade" rotulo="Prioridade">
-                        <Select
-                          id="ed-prioridade"
-                          value={rascunho.prioridade}
-                          onChange={(e) => setRascunho({ ...rascunho, prioridade: e.target.value as Prioridade })}
-                        >
-                          <option value="baixa">Baixa</option>
-                          <option value="media">Média</option>
-                          <option value="alta">Alta</option>
-                          <option value="urgente">Urgente</option>
-                        </Select>
-                      </Campo>
-                      <Campo id="ed-tamanho" rotulo="Esforço">
-                        <Select
-                          id="ed-tamanho"
-                          value={rascunho.tamanho}
-                          onChange={(e) => setRascunho({ ...rascunho, tamanho: e.target.value as Tamanho })}
-                        >
-                          {(["P", "M", "G"] as const).map((t) => (
-                            <option key={t} value={t}>
-                              {ROTULO_ESFORCO[t]}
-                            </option>
-                          ))}
-                        </Select>
-                      </Campo>
-                    </div>
+                    <Campo id="ed-prioridade" rotulo="Prioridade">
+                      <Select
+                        id="ed-prioridade"
+                        value={rascunho.prioridade}
+                        onChange={(e) => setRascunho({ ...rascunho, prioridade: e.target.value as Prioridade })}
+                      >
+                        <option value="baixa">Baixa</option>
+                        <option value="media">Média</option>
+                        <option value="alta">Alta</option>
+                        <option value="urgente">Urgente</option>
+                      </Select>
+                    </Campo>
                     <Campo id="ed-prazo" rotulo="Prazo interno">
                       <DatePicker
                         id="ed-prazo"
@@ -711,8 +692,6 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, in
                         {ROTULO_PRIORIDADE[card.prioridade]}
                       </span>
                     </dd>
-                    <dt className="text-texto-fraco">Esforço</dt>
-                    <dd className="m-0">{ROTULO_ESFORCO[card.tamanho]}</dd>
                     <dt className="text-texto-fraco">Prazo interno</dt>
                     <dd className="m-0 tabular-nums">{card.prazo_interno ? dataCurta(card.prazo_interno) : "Sem prazo"}</dd>
                   </dl>

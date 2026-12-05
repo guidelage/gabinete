@@ -9,7 +9,6 @@ import type {
   SituacaoPrazo,
   SituacaoSla,
   Status,
-  Tamanho,
 } from "./api";
 import { STATUS } from "./api";
 
@@ -227,11 +226,6 @@ export function iniciais(nome: string): string {
   const ultima = partes.length > 1 ? (partes[partes.length - 1]?.[0] ?? "") : "";
   return (primeira + ultima).toUpperCase();
 }
-/**
- * "Tamanho" na tela é ESFORÇO estimado (é o que a coluna `tamanho` sempre foi: o GIP soma P=1, M=3 e G=8 pontos).
- * Aparece no Novo card e no detalhe; de propósito, não vai para a face do cartão no quadro.
- */
-export const ROTULO_ESFORCO: Record<Tamanho, string> = { P: "P · Rápido", M: "M · Moderado", G: "G · Complexo" };
 
 // --- etiquetas e situação de prazo (migration 0015) ----------------------------------------------------------------
 /**

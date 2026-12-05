@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
-// Rotas da tela por hash (#/mesa, #/fila, #/eu): o BFF só serve "/", e o hash nunca vai ao servidor. Sem biblioteca.
-export const ROTAS = ["mesa", "fila", "eu"] as const;
+// Rotas da tela por hash (#/mesa, #/cronograma, #/fila, #/eu): o BFF só serve "/", e o hash nunca vai ao servidor. Sem biblioteca.
+export const ROTAS = ["mesa", "cronograma", "fila", "eu"] as const;
 export type Rota = (typeof ROTAS)[number];
 export const ROTA_PADRAO: Rota = "mesa";
 

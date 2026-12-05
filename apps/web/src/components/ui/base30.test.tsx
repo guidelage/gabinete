@@ -9,7 +9,8 @@ import { Quadro } from "../../mesa/Quadro";
 import { PainelTemas } from "./painel-temas";
 import { Combobox } from "./combobox";
 import { ProvedorShell, useRegistrarComandos, useShell, useTrecho, type Comando } from "./comandos";
-import { DatePicker, lerData, paraIso } from "./date-picker";
+import { lerData, paraIso } from "../../lib/datas";
+import { DatePicker } from "./date-picker";
 import { Dialog } from "./dialog";
 import { Carregando, Esqueleto } from "./esqueleto";
 import { MarcaBase30 } from "./marca-base30";
@@ -211,6 +212,24 @@ describe("DatePicker", () => {
     expect(gatilho.textContent).toContain("15/03/2027");
     expect(document.querySelector("[role='dialog']")).toBeNull();
     expect(document.activeElement).toBe(gatilho);
+  });
+
+  it("a semana começa na segunda-feira: cabeçalho, primeira célula, Home e End", async () => {
+    tela = montar();
+    await tela.render(<Exemplo inicial="2027-04-15" />); // quinta-feira; 1º de abril de 2027 é quinta
+    await clicar(document.getElementById("prazo"));
+    const cabecalho = [...document.querySelectorAll("[role='columnheader'] .sr-only")].map((c) => c.textContent);
+    expect(cabecalho).toEqual(["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]);
+    const celulas = [...document.querySelectorAll("[role='gridcell'] button")];
+    expect(celulas).toHaveLength(42);
+    expect(celulas[0]?.getAttribute("aria-label")).toBe("29 de março de 2027"); // a segunda que abre a semana do dia 1º
+    const painel = document.querySelector("[role='dialog']") as HTMLElement;
+    await tecla(painel, "Home");
+    expect(document.querySelector("button[tabindex='0']")?.getAttribute("aria-label")).toBe("12 de abril de 2027");
+    await tecla(painel, "End");
+    expect(document.querySelector("button[tabindex='0']")?.getAttribute("aria-label")).toBe("18 de abril de 2027");
+    await tecla(painel, "End"); // já é domingo: fica
+    expect(document.querySelector("button[tabindex='0']")?.getAttribute("aria-label")).toBe("18 de abril de 2027");
   });
 
   it("navega o mês pelos botões e pelo teclado; Hoje e Limpar funcionam", async () => {

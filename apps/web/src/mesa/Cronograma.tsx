@@ -1,0 +1,771 @@
+import { CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Landmark, Lock, Timer, X } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+
+import { Alert } from "../components/ui/alert";
+import { Avatar } from "../components/ui/avatar";
+import { Button } from "../components/ui/button";
+import { useRegistrarComandos, type Comando } from "../components/ui/comandos";
+import { Carregando, Esqueleto } from "../components/ui/esqueleto";
+import { cn } from "../lib/cn";
+import {
+  DIAS_ABREVIADOS,
+  DIAS_LONGOS,
+  MESES,
+  type Dia,
+  diaDaSemana,
+  fimDaSemana,
+  hojeLocal,
+  igual,
+  inicioDaSemana,
+  lerData,
+  paraIso,
+  somar,
+} from "../lib/datas";
+import type { CardLista, ClienteMesa, Falha, Feriado, FiltrosQuadro, RespostaCalendario } from "./api";
+import {
+  CHIPS_POR_DIA_NO_MES,
+  DESCRICAO_TIPO_PRAZO,
+  ROTULO_TIPO_PRAZO,
+  type Chip,
+  type Escala,
+  type TipoPrazo,
+  agruparPorDia,
+  dataPorExtenso,
+  deslocar,
+  feriadosPorDia,
+  janelaDe,
+  rotuloDoFeriado,
+  tituloDaJanela,
+} from "./agenda";
+import {
+  CLASSE_SITUACAO_PRAZO,
+  CLASSE_SITUACAO_SLA,
+  ROTULO_PRIORIDADE,
+  ROTULO_SITUACAO_PRAZO,
+  ROTULO_SITUACAO_SLA,
+  ROTULO_STATUS,
+  dataCurta,
+  mensagemDeErro,
+} from "./regras";
+
+const POR_PAGINA_SEM_PRAZO = 50;
+const LARGURA_DA_GRADE = "(min-width: 48rem)";
+
+const ICONE_TIPO = { externo: Landmark, interno: CalendarClock, sla: Timer } as const;
+// Além do ícone e do rótulo escrito (a cor nunca é o único sinal): externo tem filete grosso à esquerda, interno é
+// plano e o SLA é tracejado. Atrasado e atenção usam os mesmos pares de cor do prazo do cartão.
+const CLASSE_BASE_TIPO: Record<TipoPrazo, string> = {
+  externo: "border-borda-campo border-l-4 border-l-marca-azul bg-superficie text-texto",
+  interno: "border-borda-cartao bg-cartao text-texto",
+  sla: "border-dashed border-borda-campo bg-transparent text-texto-fraco",
+};
+
+/** Tela larga (grade de 7 colunas) ou estreita (agenda por dia). Sem `matchMedia` (testes), vale larga. */
+function useGradeLarga(): boolean {
+  const assinar = useCallback((aviso: () => void) => {
+    if (typeof window.matchMedia !== "function") return () => undefined;
+    const consulta = window.matchMedia(LARGURA_DA_GRADE);
+    consulta.addEventListener("change", aviso);
+    return () => consulta.removeEventListener("change", aviso);
+  }, []);
+  return useSyncExternalStore(
+    assinar,
+    () => (typeof window.matchMedia === "function" ? window.matchMedia(LARGURA_DA_GRADE).matches : true),
+    () => true,
+  );
+}
+
+/** O que o leitor de tela fala do chip: tipo, título, data, situação, prioridade e se é restrito. */
+export function descricaoDoChip(chip: Chip): string {
+  const { card, tipo } = chip;
+  const situacao =
+    tipo === "sla"
+      ? card.sla_situacao
+        ? ROTULO_SITUACAO_SLA[card.sla_situacao]
+        : null
+      : card.situacao_prazo && card.situacao_prazo !== "sem_prazo" && card.situacao_prazo !== "em_dia"
+        ? ROTULO_SITUACAO_PRAZO[card.situacao_prazo]
+        : null;
+  return [
+    `${DESCRICAO_TIPO_PRAZO[tipo]}: ${card.titulo}`,
+    dataCurta(chip.dia),
+    ROTULO_STATUS[card.status],
+    situacao,
+    `prioridade ${ROTULO_PRIORIDADE[card.prioridade].toLowerCase()}`,
+    card.confidencialidade === "restrito" ? "restrito" : null,
+  ]
+    .filter((p): p is string => p !== null)
+    .join(", ");
+}
+
+function classeDoChip(chip: Chip): string {
+  const { card, tipo } = chip;
+  if (tipo === "sla") {
+    return card.sla_situacao === "estourado" || card.sla_situacao === "atencao"
+      ? cn(CLASSE_SITUACAO_SLA[card.sla_situacao], "border-dashed")
+      : CLASSE_BASE_TIPO.sla;
+  }
+  if (card.situacao_prazo === "atrasado" || card.situacao_prazo === "atencao") {
+    return cn(CLASSE_SITUACAO_PRAZO[card.situacao_prazo], tipo === "externo" && "border-l-4");
+  }
+  return CLASSE_BASE_TIPO[tipo];
+}
+
+function ChipDePrazo({
+  chip,
+  aoAbrir,
+  semFoco,
+  completo = false,
+}: {
+  chip: Chip;
+  aoAbrir: (id: string) => void;
+  /** Na grade larga o teclado anda pelos dias (tabindex móvel) e abre o painel do dia; o chip só atende o mouse. */
+  semFoco: boolean;
+  completo?: boolean;
+}) {
+  const Icone = ICONE_TIPO[chip.tipo];
+  const { card } = chip;
+  return (
+    <button
+      type="button"
+      tabIndex={semFoco ? -1 : undefined}
+      aria-label={descricaoDoChip(chip)}
+      title={`${DESCRICAO_TIPO_PRAZO[chip.tipo]}: ${card.titulo}`}
+      onClick={() => aoAbrir(card.id)}
+      className={cn(
+        "flex w-full min-w-0 cursor-pointer items-center gap-1 rounded-campo border px-1.5 py-0.5 text-left text-xs transicao hover:border-texto",
+        classeDoChip(chip),
+      )}
+    >
+      <Icone aria-hidden="true" focusable="false" size={12} className="shrink-0" />
+      <span aria-hidden="true" className="shrink-0 font-semibold">
+        {ROTULO_TIPO_PRAZO[chip.tipo]}
+      </span>
+      <span aria-hidden="true" className={cn("min-w-0 flex-1", completo ? "break-words" : "truncate")}>
+        {card.titulo}
+      </span>
+      {card.confidencialidade === "restrito" && (
+        <Lock aria-hidden="true" focusable="false" size={11} className="shrink-0 text-texto-fraco" />
+      )}
+      {completo && card.responsavel_nome && (
+        <Avatar
+          nome={card.responsavel_nome}
+          tamanho="pequeno"
+          decorativo
+          usuarioId={card.responsavel_id ?? undefined}
+          versao={card.responsavel_avatar_versao}
+        />
+      )}
+    </button>
+  );
+}
+
+function LinkDaFonte({ feriado }: { feriado: Feriado }) {
+  // A fonte é um link só se for https (o banco já exige, a tela confere de novo), como o prazo externo no detalhe.
+  const seguro = /^https:\/\//.test(feriado.fonte_url);
+  return seguro ? (
+    <a href={feriado.fonte_url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+      {feriado.fonte}
+    </a>
+  ) : (
+    <span>{feriado.fonte}</span>
+  );
+}
+
+interface CronogramaProps {
+  cliente: ClienteMesa;
+  areaId: string;
+  filtros: FiltrosQuadro;
+  aoAbrir: (id: string) => void;
+  /** Muda quando algo foi salvo (detalhe, novo card): o cronograma pede a janela de novo. */
+  recarga: number;
+  /** Troca o "hoje" local até o servidor responder (testes). */
+  hoje?: () => Dia;
+}
+
+/**
+ * Visão Cronograma (terceiro modo do Quadro, rota `#/cronograma`): os prazos interno e externo dos cards da área, e o
+ * vencimento do SLA se a pessoa ligar, num calendário de Mês ou Semana, com os feriados e pontos facultativos do
+ * calendário oficial. Usa GET /mesa/calendario com os MESMOS filtros do quadro, sob a RLS. A grade larga é um `grid`
+ * ARIA com tabindex móvel (setas, PageUp e PageDown, Home e End; Enter abre o painel do dia; Esc fecha); em tela
+ * estreita vira uma agenda por dia, na mesma estrutura. Tudo por classe: zero `style=`.
+ */
+export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, hoje = hojeLocal }: CronogramaProps) {
+  const base = useId();
+  const larga = useGradeLarga();
+  const [escala, setEscala] = useState<Escala>("mes");
+  const [foco, setFoco] = useState<Dia>(() => hoje());
+  const [mostrarSla, setMostrarSla] = useState(false);
+  const [mostrarEncerrados, setMostrarEncerrados] = useState(false);
+  const [dados, setDados] = useState<RespostaCalendario | null>(null);
+  const [falha, setFalha] = useState<Falha | null>(null);
+  const [carregando, setCarregando] = useState(true);
+  const [diaAberto, setDiaAberto] = useState<Dia | null>(null);
+  const grade = useRef<HTMLDivElement>(null);
+  const painel = useRef<HTMLElement>(null);
+  const devolverFoco = useRef(false);
+  const moveuFoco = useRef(false);
+  const navegou = useRef(false);
+  const escopoAnterior = useRef("");
+
+  const janela = useMemo(() => janelaDe(foco, escala), [foco, escala]);
+  const de = paraIso(janela.de);
+  const ate = paraIso(janela.ate);
+  const escopo = JSON.stringify([areaId, filtros, mostrarSla, mostrarEncerrados]);
+
+  useEffect(() => {
+    let vivo = true;
+    setCarregando(true);
+    // Área, filtros ou chaves mudaram: os prazos antigos não valem. Só navegar pelas datas mantém a grade enquanto carrega.
+    if (escopoAnterior.current !== escopo) {
+      escopoAnterior.current = escopo;
+      setDados(null);
+      setDiaAberto(null);
+    }
+    setFalha(null);
+    void cliente
+      .calendario({ areaId, de, ate, incluirSla: mostrarSla, encerrados: mostrarEncerrados, filtros })
+      .then((r) => {
+        if (!vivo) return;
+        setCarregando(false);
+        if (!r.ok) {
+          setFalha(r);
+          setDados(null);
+          return;
+        }
+        setDados(r.dados);
+        // O "hoje" é o do banco (São Paulo). Se a pessoa ainda não navegou, o foco inicial acompanha esse dia.
+        const dia = lerData(r.dados.hoje);
+        if (dia && !navegou.current) setFoco((atual) => (igual(atual, hoje()) ? dia : atual));
+      });
+    return () => {
+      vivo = false;
+    };
+    // `hoje` (teste) e `filtros` entram pelo `escopo`; recarga: algo foi salvo, relê a janela.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cliente, areaId, de, ate, escopo, recarga]);
+
+  const hojeDoServidor = useMemo(() => (dados ? lerData(dados.hoje) : null), [dados]);
+  const diaDeHoje = hojeDoServidor ?? hoje();
+  const chipsPorDia = useMemo(
+    () => agruparPorDia(dados?.itens ?? [], janela.de, janela.ate, mostrarSla),
+    [dados, janela, mostrarSla],
+  );
+  const feriados = useMemo(() => feriadosPorDia(dados?.feriados ?? []), [dados]);
+  const total = useMemo(() => [...chipsPorDia.values()].reduce((n, c) => n + c.length, 0), [chipsPorDia]);
+
+  function irPara(novo: Dia) {
+    navegou.current = true;
+    setFoco(novo);
+  }
+
+  function mudarEscala(nova: Escala) {
+    if (nova !== escala) setEscala(nova);
+  }
+
+  const irParaHoje = () => irPara(diaDeHoje);
+
+  // Depois de uma tecla de navegação, o foco acompanha o dia (o botão novo já foi desenhado).
+  useEffect(() => {
+    if (!moveuFoco.current) return;
+    moveuFoco.current = false;
+    grade.current?.querySelector<HTMLButtonElement>(`button[data-dia='${paraIso(foco)}']`)?.focus();
+  }, [foco, dados]);
+
+  function abrirDia(dia: Dia) {
+    navegou.current = true;
+    setFoco(dia);
+    setDiaAberto(dia);
+  }
+
+  // Ao abrir o painel do dia, o foco vai para ele (o teclado entra na lista de prazos); Esc devolve ao dia.
+  useEffect(() => {
+    if (diaAberto) painel.current?.focus();
+  }, [diaAberto]);
+
+  function fecharDia() {
+    setDiaAberto(null);
+    devolverFoco.current = true;
+    moveuFoco.current = true;
+    setFoco((atual) => ({ ...atual })); // refaz o efeito de foco do dia
+  }
+
+  function aoTeclarNaGrade(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (!(e.target instanceof HTMLElement) || !e.target.dataset.dia) return;
+    const mover = (novo: Dia) => {
+      e.preventDefault();
+      moveuFoco.current = true;
+      irPara(novo);
+    };
+    switch (e.key) {
+      case "ArrowLeft":
+        return mover(somar(foco, -1));
+      case "ArrowRight":
+        return mover(somar(foco, 1));
+      case "ArrowUp":
+        return mover(somar(foco, -7));
+      case "ArrowDown":
+        return mover(somar(foco, 7));
+      case "Home":
+        return mover(inicioDaSemana(foco));
+      case "End":
+        return mover(fimDaSemana(foco));
+      case "PageUp":
+        return mover(deslocar(foco, escala, -1));
+      case "PageDown":
+        return mover(deslocar(foco, escala, 1));
+      case "Escape":
+        if (diaAberto) {
+          e.preventDefault();
+          return fecharDia();
+        }
+    }
+  }
+
+  // Paleta (Ctrl+K): escala e "hoje". Ficam em ref para a lista não refazer a cada desenho.
+  const irParaHojeRef = useRef(irParaHoje);
+  irParaHojeRef.current = irParaHoje;
+  const comandos = useMemo<Comando[]>(
+    () => [
+      { id: "cron-mes", rotulo: "Cronograma: ver por mês", grupo: "Visão", palavras: "calendário prazos", executar: () => setEscala("mes") },
+      { id: "cron-semana", rotulo: "Cronograma: ver por semana", grupo: "Visão", palavras: "calendário prazos", executar: () => setEscala("semana") },
+      { id: "cron-hoje", rotulo: "Cronograma: ir para hoje", grupo: "Visão", palavras: "calendário prazos", executar: () => irParaHojeRef.current() },
+    ],
+    [],
+  );
+  useRegistrarComandos("cronograma", comandos);
+
+  const titulo = tituloDaJanela(foco, escala);
+  const limiteDeChips = larga && escala === "mes" ? CHIPS_POR_DIA_NO_MES : Number.POSITIVE_INFINITY;
+  const idPainel = `${base}-dia`;
+  const doDiaAberto = diaAberto ? (chipsPorDia.get(paraIso(diaAberto)) ?? []) : [];
+  const feriadosDoDiaAberto = diaAberto ? (feriados.get(paraIso(diaAberto)) ?? []) : [];
+
+  return (
+    <section aria-labelledby={`${base}-titulo`} className="flex min-w-0 flex-col gap-3">
+      <h2 id={`${base}-titulo`} className="sr-only">
+        Cronograma de prazos: {titulo}
+      </h2>
+
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div role="group" aria-label="Período" className="inline-flex items-center gap-1">
+          <Button
+            variante="secundaria"
+            tamanho="compacto"
+            className="h-9 w-9 px-0"
+            aria-label={escala === "mes" ? "Mês anterior" : "Semana anterior"}
+            onClick={() => irPara(deslocar(foco, escala, -1))}
+          >
+            <ChevronLeft aria-hidden="true" focusable="false" size={16} />
+          </Button>
+          <Button variante="secundaria" tamanho="compacto" className="h-9" onClick={irParaHoje}>
+            Hoje
+          </Button>
+          <Button
+            variante="secundaria"
+            tamanho="compacto"
+            className="h-9 w-9 px-0"
+            aria-label={escala === "mes" ? "Próximo mês" : "Próxima semana"}
+            onClick={() => irPara(deslocar(foco, escala, 1))}
+          >
+            <ChevronRight aria-hidden="true" focusable="false" size={16} />
+          </Button>
+        </div>
+        <p aria-live="polite" className="m-0 min-w-0 font-display text-lg font-bold first-letter:uppercase">
+          {titulo}
+        </p>
+        <div
+          role="group"
+          aria-label="Escala"
+          className="inline-flex h-9 items-center rounded-campo border border-borda-campo bg-superficie p-0.5"
+        >
+          {(
+            [
+              ["mes", "Mês"],
+              ["semana", "Semana"],
+            ] as const
+          ).map(([valor, rotulo]) => (
+            <button
+              key={valor}
+              type="button"
+              aria-pressed={escala === valor}
+              onClick={() => mudarEscala(valor)}
+              className={cn(
+                "inline-flex h-7 cursor-pointer items-center rounded-campo border px-2.5 text-sm font-medium transicao",
+                escala === valor
+                  ? "border-primaria bg-primaria text-sobre-primaria"
+                  : "border-transparent bg-transparent text-texto-fraco hover:text-texto",
+              )}
+            >
+              {rotulo}
+            </button>
+          ))}
+        </div>
+        <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={mostrarSla}
+            onChange={(e) => setMostrarSla(e.target.checked)}
+            className="caixa-marca cursor-pointer"
+          />
+          Mostrar SLA
+        </label>
+        <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={mostrarEncerrados}
+            onChange={(e) => setMostrarEncerrados(e.target.checked)}
+            className="caixa-marca cursor-pointer"
+          />
+          Mostrar encerrados
+        </label>
+        <p className="etiqueta m-0 ml-auto text-texto-fraco tabular-nums" aria-live="polite">
+          {carregando && dados === null ? "Carregando…" : `${total} ${total === 1 ? "prazo" : "prazos"} na janela`}
+        </p>
+      </div>
+
+      <ul aria-label="Legenda" className="m-0 flex list-none flex-wrap items-center gap-x-4 gap-y-1 p-0 text-xs text-texto-fraco">
+        {(["externo", "interno", "sla"] as const)
+          .filter((t) => t !== "sla" || mostrarSla)
+          .map((t) => {
+            const Icone = ICONE_TIPO[t];
+            return (
+              <li key={t} className="inline-flex items-center gap-1">
+                <Icone aria-hidden="true" focusable="false" size={12} />
+                {DESCRICAO_TIPO_PRAZO[t]}
+              </li>
+            );
+          })}
+      </ul>
+
+      {falha && <Alert variante="perigo">{mensagemDeErro(falha)}</Alert>}
+      {dados?.truncado && (
+        <Alert variante="atencao">
+          Há mais prazos do que cabem nesta janela. Refine os filtros ou mude para a escala Semana para ver o resto.
+        </Alert>
+      )}
+      {dados && !dados.calendario_confirmado && (
+        <Alert variante="neutro">
+          O calendário oficial ainda não foi carregado para parte deste período: feriados e pontos facultativos podem
+          estar faltando. Nenhum dia é presumido.
+        </Alert>
+      )}
+
+      {dados === null && !falha ? (
+        <Carregando>
+          <Esqueleto className="h-96 w-full" />
+        </Carregando>
+      ) : (
+        <div
+          ref={grade}
+          role="grid"
+          aria-label={`Prazos de ${titulo}`}
+          aria-busy={carregando}
+          onKeyDown={aoTeclarNaGrade}
+          className={cn("min-w-0 overflow-hidden rounded-painel border border-borda-cartao bg-superficie", carregando && "opacity-70")}
+        >
+          {larga && (
+            <div role="row" className="grid grid-cols-7 border-b border-borda-cartao bg-trilho">
+              {DIAS_ABREVIADOS.map((d, i) => (
+                <span key={d} role="columnheader" className="etiqueta px-2 py-1.5 text-texto-fraco">
+                  <span aria-hidden="true">{d}</span>
+                  <span className="sr-only">{DIAS_LONGOS[i]}</span>
+                </span>
+              ))}
+            </div>
+          )}
+          {janela.semanas.map((semana) => (
+            <div
+              key={paraIso(semana[0] as Dia)}
+              role="row"
+              className={cn(larga ? "grid grid-cols-7" : "flex flex-col")}
+            >
+              {semana.map((dia, indice) => {
+                const iso = paraIso(dia);
+                const chips = chipsPorDia.get(iso) ?? [];
+                const doDia = feriados.get(iso) ?? [];
+                const ehHoje = igual(dia, diaDeHoje);
+                const foraDoMes = escala === "mes" && dia.m !== foco.m;
+                const ehFoco = igual(dia, foco);
+                // Em tela estreita só entram os dias com alguma coisa (prazo, feriado) e o de hoje.
+                if (!larga && chips.length === 0 && doDia.length === 0 && !ehHoje) return null;
+                const visiveis = chips.slice(0, limiteDeChips);
+                const resto = chips.length - visiveis.length;
+                const rotulo = [
+                  `${dataPorExtenso(dia)}, ${DIAS_LONGOS[indice]}`,
+                  ehHoje ? "hoje" : null,
+                  ...doDia.map(rotuloDoFeriado),
+                  chips.length > 0 ? `${chips.length} ${chips.length === 1 ? "prazo" : "prazos"}` : null,
+                ]
+                  .filter((p): p is string => p !== null)
+                  .join(", ");
+                return (
+                  <div
+                    key={iso}
+                    role="gridcell"
+                    aria-selected={diaAberto !== null && igual(dia, diaAberto)}
+                    className={cn(
+                      "flex min-w-0 flex-col gap-1 border-b border-borda p-1.5",
+                      larga && "border-r border-borda last:border-r-0",
+                      larga && (escala === "semana" ? "min-h-72" : "min-h-28"),
+                      foraDoMes && "bg-trilho",
+                      doDia.length > 0 && !foraDoMes && "bg-cartao",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      data-dia={iso}
+                      tabIndex={ehFoco ? 0 : -1}
+                      aria-label={rotulo}
+                      aria-current={ehHoje ? "date" : undefined}
+                      aria-expanded={larga ? diaAberto !== null && igual(dia, diaAberto) : undefined}
+                      aria-controls={larga ? idPainel : undefined}
+                      onClick={() => (larga ? abrirDia(dia) : irPara(dia))}
+                      className={cn(
+                        "inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-campo border px-1.5 py-0.5 text-sm tabular-nums transicao hover:border-borda-campo",
+                        ehHoje ? "border-borda-campo font-bold" : "border-transparent",
+                        foraDoMes && "text-texto-fraco",
+                      )}
+                    >
+                      {!larga && <span className="font-medium">{DIAS_ABREVIADOS[indice]}</span>}
+                      <span aria-hidden="true">{dia.d}</span>
+                      {(dia.d === 1 || !larga) && (
+                        <span aria-hidden="true" className="etiqueta text-texto-fraco">
+                          {(MESES[dia.m] ?? "").slice(0, 3)}
+                        </span>
+                      )}
+                      {ehHoje && (
+                        <span aria-hidden="true" className="etiqueta rounded-full border border-borda-campo px-1.5">
+                          Hoje
+                        </span>
+                      )}
+                    </button>
+                    {doDia.map((f) => (
+                      <p key={f.data + f.descricao} className="m-0 text-xs text-texto-fraco">
+                        {rotuloDoFeriado(f)}
+                      </p>
+                    ))}
+                    {visiveis.length > 0 && (
+                      <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                        {visiveis.map((chip) => (
+                          <li key={chip.chave} className="min-w-0">
+                            <ChipDePrazo chip={chip} aoAbrir={aoAbrir} semFoco={larga} />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {resto > 0 && (
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        aria-label={`Ver os ${chips.length} prazos de ${dataPorExtenso(dia)}`}
+                        onClick={() => abrirDia(dia)}
+                        className="w-fit cursor-pointer rounded-campo border border-transparent px-1.5 py-0.5 text-xs font-semibold text-texto-fraco transicao hover:border-borda-campo hover:text-texto"
+                      >
+                        +{resto} mais
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+          {!larga && total === 0 && (dados?.feriados.length ?? 0) === 0 && (
+            <p className="m-0 p-4 text-center text-sm text-texto-fraco">Nenhum prazo nesta janela.</p>
+          )}
+        </div>
+      )}
+
+      {larga && diaAberto !== null && (
+        <section
+          ref={painel}
+          id={idPainel}
+          tabIndex={-1}
+          aria-labelledby={`${idPainel}-titulo`}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              fecharDia();
+            }
+          }}
+          className="rounded-painel border border-borda-campo bg-superficie p-3 outline-none focus-visible:ring-2 focus-visible:ring-foco"
+        >
+          <div className="mb-2 flex items-start justify-between gap-2">
+            <h3 id={`${idPainel}-titulo`} className="m-0 text-base font-semibold">
+              {DIAS_LONGOS[diaDaSemana(diaAberto)]}, {dataPorExtenso(diaAberto)}
+              {igual(diaAberto, diaDeHoje) ? " (hoje)" : ""}
+            </h3>
+            <Button variante="fantasma" tamanho="compacto" aria-label="Fechar o dia" onClick={fecharDia}>
+              <X aria-hidden="true" focusable="false" size={16} />
+            </Button>
+          </div>
+          {feriadosDoDiaAberto.map((f) => (
+            <p key={f.data + f.descricao} className="m-0 mb-2 text-sm">
+              <strong>{rotuloDoFeriado(f)}</strong>
+              <span className="text-texto-fraco">
+                {" "}
+                · {f.abrangencia.replace("_", " ")} · <LinkDaFonte feriado={f} />
+              </span>
+            </p>
+          ))}
+          {doDiaAberto.length === 0 ? (
+            <p className="m-0 text-sm text-texto-fraco">Nenhum prazo neste dia.</p>
+          ) : (
+            <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+              {doDiaAberto.map((chip) => (
+                <li key={chip.chave}>
+                  <ChipDePrazo chip={chip} aoAbrir={aoAbrir} semFoco={false} completo />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      <GavetaSemPrazo
+        cliente={cliente}
+        areaId={areaId}
+        filtros={filtros}
+        total={dados?.sem_prazo_total ?? null}
+        aoAbrir={aoAbrir}
+        recarga={recarga}
+        larga={larga}
+      />
+    </section>
+  );
+}
+
+/**
+ * "Sem prazo (N)": os abertos sem prazo interno nem externo, para nada sumir do radar. Fechada por padrão; ao abrir,
+ * busca a primeira página e "Carregar mais" segue o cursor. O total vem da própria consulta da janela (mesmos filtros).
+ */
+function GavetaSemPrazo({
+  cliente,
+  areaId,
+  filtros,
+  total,
+  aoAbrir,
+  recarga,
+  larga,
+}: {
+  cliente: ClienteMesa;
+  areaId: string;
+  filtros: FiltrosQuadro;
+  total: number | null;
+  aoAbrir: (id: string) => void;
+  recarga: number;
+  larga: boolean;
+}) {
+  const id = useId();
+  const [aberta, setAberta] = useState(false);
+  const [itens, setItens] = useState<CardLista[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [carregando, setCarregando] = useState(false);
+  const [falha, setFalha] = useState<Falha | null>(null);
+  const escopo = JSON.stringify([areaId, filtros]);
+
+  useEffect(() => {
+    if (!aberta) return;
+    let vivo = true;
+    setCarregando(true);
+    setFalha(null);
+    void cliente.semPrazo({ areaId, filtros, limite: POR_PAGINA_SEM_PRAZO }).then((r) => {
+      if (!vivo) return;
+      setCarregando(false);
+      if (!r.ok) {
+        setFalha(r);
+        setItens([]);
+        setCursor(null);
+        return;
+      }
+      setItens(r.dados.itens);
+      setCursor(r.dados.proximo_cursor);
+    });
+    return () => {
+      vivo = false;
+    };
+    // `filtros` entra pelo `escopo`; recarga: algo foi salvo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberta, cliente, areaId, escopo, recarga]);
+
+  async function carregarMais() {
+    if (!cursor) return;
+    setCarregando(true);
+    const r = await cliente.semPrazo({ areaId, filtros, limite: POR_PAGINA_SEM_PRAZO, cursor });
+    setCarregando(false);
+    if (!r.ok) {
+      setFalha(r);
+      return;
+    }
+    setItens((atual) => [...atual, ...r.dados.itens]);
+    setCursor(r.dados.proximo_cursor);
+  }
+
+  return (
+    <section aria-labelledby={`${id}-titulo`} className="rounded-painel border border-borda-cartao bg-superficie">
+      <h3 id={`${id}-titulo`} className="m-0">
+        <button
+          type="button"
+          aria-expanded={aberta}
+          aria-controls={`${id}-lista`}
+          onClick={() => setAberta((v) => !v)}
+          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-painel border border-transparent px-3 py-2 text-left text-sm font-semibold transicao hover:border-borda-campo"
+        >
+          <span>
+            Sem prazo{" "}
+            <span className="font-normal text-texto-fraco tabular-nums">
+              ({total === null ? "…" : total})
+            </span>
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            focusable="false"
+            size={16}
+            className={cn("shrink-0 text-texto-fraco transition-transform", aberta && "rotate-180")}
+          />
+        </button>
+      </h3>
+      {aberta && (
+        <div id={`${id}-lista`} className="border-t border-borda px-3 py-2">
+          {falha && <Alert variante="perigo">{mensagemDeErro(falha)}</Alert>}
+          {carregando && itens.length === 0 && (
+            <Carregando>
+              <Esqueleto className="h-8 w-full" />
+            </Carregando>
+          )}
+          {!carregando && itens.length === 0 && !falha && (
+            <p className="m-0 py-2 text-sm text-texto-fraco">Nenhum card sem prazo.</p>
+          )}
+          <ul className={cn("m-0 grid list-none gap-1.5 p-0", larga && "sm:grid-cols-2 lg:grid-cols-3")}>
+            {itens.map((c) => (
+              <li key={c.id} className="min-w-0">
+                <button
+                  type="button"
+                  onClick={() => aoAbrir(c.id)}
+                  aria-label={`${c.titulo}, ${ROTULO_STATUS[c.status]}, prioridade ${ROTULO_PRIORIDADE[c.prioridade].toLowerCase()}${c.confidencialidade === "restrito" ? ", restrito" : ""}`}
+                  className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-campo border border-borda-cartao bg-cartao px-2 py-1.5 text-left text-sm transicao hover:border-texto"
+                >
+                  <span aria-hidden="true" className="min-w-0 flex-1 truncate">
+                    {c.titulo}
+                  </span>
+                  {c.confidencialidade === "restrito" && (
+                    <Lock aria-hidden="true" focusable="false" size={12} className="shrink-0 text-texto-fraco" />
+                  )}
+                  <span aria-hidden="true" className="etiqueta shrink-0 text-texto-fraco">
+                    {ROTULO_STATUS[c.status]}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {cursor && (
+            <Button variante="fantasma" tamanho="compacto" className="mt-2" disabled={carregando} onClick={() => void carregarMais()}>
+              Carregar mais
+            </Button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

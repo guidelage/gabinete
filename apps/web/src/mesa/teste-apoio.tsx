@@ -22,6 +22,8 @@ import type {
   Membro,
   Mencionavel,
   Pagina,
+  PedidoCalendario,
+  RespostaCalendario,
   Resultado,
   Resumo,
   Status,
@@ -222,6 +224,23 @@ export function clienteFalso(sobrescrever: Partial<Record<keyof ClienteMesa, unk
     cards: vi.fn(
       async (_f: { areaId: string; status: Status | readonly Status[]; cursor?: string | null; filtros?: FiltrosQuadro }) =>
         pagina([]),
+    ),
+    // Sem prazos por padrão (e "hoje" fixo, 04/12/2026): o Cronograma desenha a grade vazia.
+    calendario: vi.fn(
+      async (p: PedidoCalendario): Promise<Resultado<RespostaCalendario>> =>
+        ok<RespostaCalendario>({
+          hoje: "2026-12-04",
+          de: p.de,
+          ate: p.ate,
+          itens: [],
+          truncado: false,
+          feriados: [],
+          calendario_confirmado: true,
+          sem_prazo_total: 0,
+        }),
+    ),
+    semPrazo: vi.fn(
+      async (_p: { areaId: string; filtros?: FiltrosQuadro; limite?: number; cursor?: string | null }) => pagina([]),
     ),
     // Sem resumo por padrão: a coluna cai para a contagem do que carregou (com "+").
     resumo: vi.fn(async (_area: string, _f?: FiltrosQuadro): Promise<Resultado<Resumo>> => falha(404, "http_404")),

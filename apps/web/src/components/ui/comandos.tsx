@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 /** Um comando da paleta (Ctrl+K): o que aparece, o grupo, e o que faz. */
@@ -9,6 +10,8 @@ export interface Comando {
   palavras?: string;
   /** Dica de atalho na lista (ex.: "Ctrl K"). Só texto: quem liga o atalho é quem registra o comando. */
   atalho?: string;
+  /** Ícone de 16 px; sem ele a paleta usa o do grupo. */
+  icone?: LucideIcon;
   executar: () => void;
 }
 

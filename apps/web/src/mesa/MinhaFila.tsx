@@ -1,22 +1,22 @@
-import { AlignLeft, CalendarClock, ChevronRight, ListChecks, Lock } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { ChevronRight, ListChecks, Lock } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
-import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
+import { Select } from "../components/ui/campos";
+import { Carregando, Esqueleto } from "../components/ui/esqueleto";
+import { Label } from "../components/ui/label";
 import { cn } from "../lib/cn";
-import type { Area, CardLista, ClienteMesa, Falha } from "./api";
-import { SeloSla } from "./SeloSla";
+import { FAIXAS_DE_ATIVIDADE, type Area, type CardLista, type ClienteMesa, type Falha, type FaixaDeAtividade } from "./api";
+import { CabecalhoFlow } from "./CabecalhoFlow";
 import { DetalheCard } from "./DetalheCard";
 import {
-  CLASSE_PRAZO,
   CLASSE_PRIORIDADE,
-  ROTULO_PRAZO,
+  ROTULO_ATIVIDADE,
   ROTULO_PRIORIDADE,
   ROTULO_STATUS,
-  dataCurta,
-  estadoDoPrazo,
   mensagemDeErro,
+  sinalDePrazo,
 } from "./regras";
 
 interface MinhaFilaProps {
@@ -25,25 +25,64 @@ interface MinhaFilaProps {
   usuarioNome?: string | undefined;
 }
 
-const PILULA = "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums";
+/** O limite de domínio da Mesa: no máximo 3 cards em andamento por pessoa (o banco confere; aqui só se mostra). */
+const LIMITE_WIP = 3;
+const SETE_DIAS_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Colunas fixas da linha: todas as linhas e todos os grupos caem nos mesmos x (MF-01). */
+const COLUNAS_DA_LINHA = "md:grid-cols-[minmax(0,1fr)_7.5rem_4.5rem_5rem_1rem]";
+
+const VAZIO_DA_ATIVIDADE: Record<FaixaDeAtividade, string> = {
+  ativos_24h: "Nenhum card com atividade nas últimas 24 horas.",
+  ativos_7d: "Nenhum card com atividade nos últimos 7 dias.",
+  parado_7d: "Nenhum card parado há mais de 7 dias.",
+  parado_14d: "Nenhum card parado há mais de 14 dias.",
+  parado_30d: "Nenhum card parado há mais de 30 dias.",
+};
+
+/** Um número do Pulso: chip com filete de 3px à esquerda (abaixo de 1280px) ou linha do painel (a partir de 1280px). */
+const CHIP =
+  "m-0 flex flex-col gap-0.5 rounded-campo border border-l-[3px] border-borda-cartao bg-cartao px-3 py-1.5 text-texto xl:flex-row xl:items-baseline xl:gap-2 xl:border-y-0 xl:border-r-0 xl:bg-transparent xl:px-2.5 xl:py-1";
+
+type IdGrupo = "atrasados" | "atencao" | "com_prazo" | "sem_prazo";
+
+const GRUPOS: readonly { id: IdGrupo; titulo: string; filete: string }[] = [
+  { id: "atrasados", titulo: "Atrasados", filete: "border-l-perigo" },
+  { id: "atencao", titulo: "Atenção", filete: "border-l-destaque" },
+  { id: "com_prazo", titulo: "Com prazo", filete: "border-l-borda-campo" },
+  { id: "sem_prazo", titulo: "Sem prazo", filete: "border-l-borda-campo" },
+];
+
+/** Em qual grupo o card cai: prazo e SLA fundidos (a mesma régua do cartão do quadro). */
+function grupoDe(c: CardLista): IdGrupo {
+  const sinal = sinalDePrazo(c);
+  if (sinal?.nivel === "perigo") return "atrasados";
+  if (sinal?.nivel === "atencao") return "atencao";
+  return c.prazo_interno ? "com_prazo" : "sem_prazo";
+}
 
 /**
- * Os cards abertos em que a pessoa é responsável (GET /mesa/minha-fila), como lista operacional: uma linha por card
- * com título, área, status, prioridade em cor, alerta de prazo e checklist. A linha inteira é um botão que abre o
- * detalhe (o mesmo do quadro).
+ * Os cards abertos em que a pessoa é responsável (GET /mesa/minha-fila): transversal às áreas, então o H1 é sempre
+ * "Minha fila" e a faixa de KPIs da área não existe aqui; o painel Pulso faz esse papel com o que está carregado.
+ * Lista em grupos (Atrasados, Atenção, Com prazo, Sem prazo) com colunas fixas; o filtro "Atividade" vai ao servidor.
  */
 export function MinhaFila({ cliente, usuarioId, usuarioNome }: MinhaFilaProps) {
+  const idAtividade = useId();
   const [itens, setItens] = useState<CardLista[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [falha, setFalha] = useState<Falha | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [areas, setAreas] = useState<Area[]>([]);
   const [aberto, setAberto] = useState<string | null>(null);
+  const [atividade, setAtividade] = useState<FaixaDeAtividade | null>(null);
+  const pedido = useRef(0); // só a última resposta vale (trocar o filtro com um pedido no ar)
 
   const carregar = useCallback(
-    async (continuar: string | null) => {
+    async (continuar: string | null, faixa: FaixaDeAtividade | null) => {
+      const meu = ++pedido.current;
       setCarregando(true);
-      const r = await cliente.minhaFila(continuar);
+      const r = await cliente.minhaFila(continuar, faixa);
+      if (meu !== pedido.current) return;
       setCarregando(false);
       if (!r.ok) {
         setFalha(r);
@@ -57,141 +96,267 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome }: MinhaFilaProps) {
   );
 
   useEffect(() => {
-    void carregar(null);
+    void carregar(null, atividade);
+  }, [carregar, atividade]);
+
+  useEffect(() => {
     void cliente.areas().then((r) => {
       if (r.ok) setAreas(r.dados);
     });
-  }, [carregar, cliente]);
+  }, [cliente]);
+
+  function mudarAtividade(nova: FaixaDeAtividade | null) {
+    if (nova === atividade) return;
+    setItens(null); // zera a lista e o cursor: o filtro recarrega do começo
+    setCursor(null);
+    setAtividade(nova);
+  }
 
   const nomeArea = (c: CardLista) => areas.find((a) => a.id === c.area_id)?.nome ?? c.area_codigo;
 
+  const lista = itens ?? [];
+  const porGrupo = new Map<IdGrupo, CardLista[]>(GRUPOS.map((g) => [g.id, []]));
+  for (const c of lista) porGrupo.get(grupoDe(c))?.push(c);
+  const agora = Date.now();
+  const atrasados = porGrupo.get("atrasados")?.length ?? 0;
+  const atencao = porGrupo.get("atencao")?.length ?? 0;
+  const emAndamento = lista.filter((c) => c.status === "em_andamento").length;
+  const parados = lista.filter((c) => agora - new Date(c.ultima_atividade_em).getTime() > SETE_DIAS_MS).length;
+  const paradosLigado = atividade === "parado_7d";
+
   return (
     <section aria-labelledby="t-fila" aria-busy={carregando}>
-      <p className="etiqueta m-0 text-texto-fraco">Flow30</p>
-      <h1 id="t-fila" className="m-0 mb-4 flex items-baseline gap-3 text-2xl font-bold">
-        Minha fila
-        {itens !== null && (
-          <span className="etiqueta rounded-full border border-borda-cartao bg-cartao px-2 py-0.5 tabular-nums text-texto-fraco">
-            {itens.length}
-            {cursor ? "+" : ""}
-            <span className="sr-only"> {itens.length === 1 ? "card" : "cards"}</span>
-          </span>
-        )}
-      </h1>
+      <CabecalhoFlow
+        id="t-fila"
+        visao="fila"
+        titulo={
+          <>
+            Minha fila
+            {itens !== null && (
+              <span className="etiqueta ml-3 rounded-campo border border-borda-cartao bg-cartao px-2 py-0.5 align-middle tabular-nums text-texto-fraco">
+                {itens.length}
+                {cursor ? "+" : ""}
+                <span className="sr-only"> {itens.length === 1 ? "card" : "cards"}</span>
+              </span>
+            )}
+          </>
+        }
+        acoes={
+          <div className="ml-auto flex w-full min-w-0 items-center gap-2 sm:w-auto">
+            <Label htmlFor={idAtividade} className="m-0 text-sm text-texto-fraco">
+              Atividade
+            </Label>
+            <Select
+              id={idAtividade}
+              value={atividade ?? ""}
+              onChange={(e) => mudarAtividade(e.target.value === "" ? null : (e.target.value as FaixaDeAtividade))}
+              className="h-9 min-w-0 flex-1 text-sm max-lg:h-10 sm:w-auto sm:min-w-44 sm:flex-none"
+            >
+              <option value="">Qualquer</option>
+              {FAIXAS_DE_ATIVIDADE.map((f) => (
+                <option key={f} value={f}>
+                  {ROTULO_ATIVIDADE[f]}
+                </option>
+              ))}
+            </Select>
+          </div>
+        }
+      />
       {falha && <Alert variante="perigo">{mensagemDeErro(falha)}</Alert>}
-      {itens === null && !falha && (
-        <Carregando className="overflow-hidden rounded-painel border border-borda-cartao bg-cartao">
-          {Array.from({ length: 5 }, (_, i) => (
-            <div key={i} className="flex items-center gap-4 border-b border-borda px-4 py-3 last:border-b-0">
-              <div className="flex-1">
-                <Esqueleto className="mb-2 h-4 w-2/3" />
-                <Esqueleto className="h-3 w-1/3" />
-              </div>
-              <Esqueleto className="h-5 w-16" />
-            </div>
-          ))}
-        </Carregando>
-      )}
-      {itens !== null && itens.length === 0 && !falha && <Alert>Nenhum card aberto com você como responsável.</Alert>}
-      {itens !== null && itens.length > 0 && (
-        <ul className="m-0 list-none overflow-hidden rounded-painel border border-borda-cartao bg-cartao p-0 shadow-cartao">
-          {itens.map((c) => {
-            const prazo = estadoDoPrazo(c);
-            const completo = c.checklist_total > 0 && c.checklist_feitos === c.checklist_total;
+
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:gap-4">
+        {/* Pulso: chips acima da lista em tela estreita; painel de 17rem à direita a partir de 1280px. Só dado real. */}
+        {itens !== null && itens.length > 0 && (
+          <aside
+            aria-label="Pulso da fila"
+            className="flex flex-wrap gap-2 xl:order-2 xl:w-[17rem] xl:shrink-0 xl:flex-col xl:rounded-painel xl:border xl:border-borda-cartao xl:bg-cartao xl:p-3"
+          >
+            <p className="etiqueta m-0 hidden text-texto-fraco xl:block">Pulso</p>
+            <p className={cn(CHIP, "border-l-perigo")}>
+              <span className="font-display text-lg leading-none font-bold tabular-nums">{atrasados}</span>
+              <span className="text-xs text-texto-fraco">Atrasados</span>
+            </p>
+            <p className={cn(CHIP, "border-l-destaque")}>
+              <span className="font-display text-lg leading-none font-bold tabular-nums">{atencao}</span>
+              <span className="text-xs text-texto-fraco">Atenção</span>
+            </p>
+            <p className={cn(CHIP, "border-l-borda-campo")}>
+              <span className="font-display text-lg leading-none font-bold tabular-nums">
+                {emAndamento}/{LIMITE_WIP}
+              </span>
+              <span className="text-xs text-texto-fraco">
+                Em andamento (WIP)
+                <progress
+                  aria-hidden="true"
+                  max={LIMITE_WIP}
+                  value={Math.min(emAndamento, LIMITE_WIP)}
+                  className={cn("progresso ml-2 w-10 align-middle", emAndamento >= LIMITE_WIP && "completo")}
+                />
+              </span>
+            </p>
+            <button
+              type="button"
+              aria-pressed={paradosLigado}
+              onClick={() => mudarAtividade(paradosLigado ? null : "parado_7d")}
+              className={cn(CHIP, "cursor-pointer border-l-borda-campo text-left hover:border-texto-fraco", paradosLigado && "bg-selecao")}
+            >
+              <span className="font-display text-lg leading-none font-bold tabular-nums">{parados}</span>
+              <span className="text-xs text-texto-fraco">Parados há mais de 7 dias</span>
+            </button>
+            {cursor && (
+              <p className="m-0 w-full text-xs text-texto-fraco">
+                {itens.length} carregados, há mais: os números contam só o que já chegou.
+              </p>
+            )}
+          </aside>
+        )}
+
+        <div className="min-w-0 flex-1">
+          {itens === null && !falha && (
+            <Carregando className="overflow-hidden rounded-painel border border-borda-cartao bg-cartao">
+              {Array.from({ length: 5 }, (_, i) => (
+                <div key={i} className="flex items-center gap-4 border-b border-borda px-4 py-3 last:border-b-0">
+                  <div className="flex-1">
+                    <Esqueleto className="mb-2 h-4 w-2/3" />
+                    <Esqueleto className="h-3 w-1/3" />
+                  </div>
+                  <Esqueleto className="h-5 w-16" />
+                </div>
+              ))}
+            </Carregando>
+          )}
+          {itens !== null && itens.length === 0 && !falha && (
+            <Alert>
+              {atividade ? VAZIO_DA_ATIVIDADE[atividade] : "Nenhum card aberto com você como responsável."}
+              {atividade && (
+                <>
+                  {" "}
+                  <Button variante="fantasma" tamanho="compacto" onClick={() => mudarAtividade(null)}>
+                    Limpar filtro
+                  </Button>
+                </>
+              )}
+            </Alert>
+          )}
+          {GRUPOS.map((g) => {
+            const doGrupo = porGrupo.get(g.id) ?? [];
+            if (doGrupo.length === 0) return null;
             return (
-              <li key={c.id} className="border-b border-borda last:border-b-0">
-                <button
-                  type="button"
-                  onClick={() => setAberto(c.id)}
-                  className="group grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 bg-transparent px-4 py-3 text-left text-texto transicao hover:bg-trilho md:grid-cols-[minmax(0,1fr)_9rem_6.5rem_auto]"
+              <section key={g.id} aria-labelledby={`fila-${g.id}`} className="mb-4 last:mb-0">
+                <h2
+                  id={`fila-${g.id}`}
+                  className={cn("etiqueta m-0 mb-1.5 flex items-center gap-2 border-l-[3px] pl-2 text-texto-fraco", g.filete)}
                 >
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-semibold">{c.titulo}</span>
-                    <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-texto-fraco">
-                      <span>{nomeArea(c)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{ROTULO_STATUS[c.status]}</span>
-                      {c.confidencialidade === "restrito" && (
-                        <span className="inline-flex items-center gap-1">
-                          <Lock aria-hidden="true" focusable="false" size={11} />
-                          Restrito
-                        </span>
-                      )}
-                      {c.tem_descricao && (
-                        <span className="inline-flex items-center" title="Tem descrição">
-                          <AlignLeft aria-hidden="true" focusable="false" size={12} />
-                          <span className="sr-only">Tem descrição</span>
-                        </span>
-                      )}
-                    </span>
-                  </span>
-                  <span className="hidden md:block">
-                    {prazo !== null ? (
-                      <span className={cn(PILULA, CLASSE_PRAZO[prazo])}>
-                        <CalendarClock aria-hidden="true" focusable="false" size={12} />
-                        {dataCurta(c.prazo_interno)}
-                        {ROTULO_PRAZO[prazo] && <span className="sr-only"> ({ROTULO_PRAZO[prazo]})</span>}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-texto-fraco">Sem prazo</span>
-                    )}
-                  </span>
-                  <span className="hidden md:block">
-                    {c.checklist_total > 0 && (
-                      <span
-                        className={cn(
-                          PILULA,
-                          completo ? "border-sucesso bg-sucesso-suave text-sucesso" : "border-borda-cartao text-texto-fraco",
-                        )}
-                      >
-                        <ListChecks aria-hidden="true" focusable="false" size={12} />
-                        {c.checklist_feitos}/{c.checklist_total}
-                        <span className="sr-only"> itens do checklist feitos</span>
-                      </span>
-                    )}
-                  </span>
-                  <span className="flex items-center gap-2">
-                    <SeloSla {...c} />
-                    <span className={cn(PILULA, "etiqueta py-0", CLASSE_PRIORIDADE[c.prioridade])}>
-                      {ROTULO_PRIORIDADE[c.prioridade]}
-                    </span>
-                    <ChevronRight
-                      aria-hidden="true"
-                      focusable="false"
-                      size={16}
-                      className="text-texto-fraco transicao group-hover:translate-x-0.5 motion-reduce:group-hover:translate-x-0"
-                    />
-                  </span>
-                  {/* No celular, prazo e checklist descem para uma segunda linha. */}
-                  {(prazo !== null || c.checklist_total > 0) && (
-                    <span className="col-span-2 flex flex-wrap gap-1.5 md:hidden">
-                      {prazo !== null && (
-                        <span className={cn(PILULA, CLASSE_PRAZO[prazo])}>
-                          <CalendarClock aria-hidden="true" focusable="false" size={12} />
-                          {dataCurta(c.prazo_interno)}
-                          {ROTULO_PRAZO[prazo] && <span className="sr-only"> ({ROTULO_PRAZO[prazo]})</span>}
-                        </span>
-                      )}
-                      {c.checklist_total > 0 && (
-                        <span className={cn(PILULA, "border-borda-cartao text-texto-fraco")}>
-                          <ListChecks aria-hidden="true" focusable="false" size={12} />
-                          {c.checklist_feitos}/{c.checklist_total}
-                          <span className="sr-only"> itens do checklist feitos</span>
-                        </span>
-                      )}
-                    </span>
-                  )}
-                </button>
-              </li>
+                  {g.titulo}
+                  <span className="tabular-nums">{doGrupo.length}</span>
+                </h2>
+                <ul className="m-0 list-none overflow-hidden rounded-painel border border-borda-cartao bg-cartao p-0 shadow-cartao">
+                  {doGrupo.map((c) => {
+                    const sinal = sinalDePrazo(c);
+                    const forte = c.prioridade === "urgente" || c.prioridade === "alta";
+                    const completo = c.checklist_total > 0 && c.checklist_feitos === c.checklist_total;
+                    return (
+                      <li key={c.id} className="border-b border-borda last:border-b-0">
+                        <button
+                          type="button"
+                          onClick={() => setAberto(c.id)}
+                          className={cn(
+                            "group grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 bg-transparent px-4 py-2.5 text-left text-texto transicao hover:bg-selecao",
+                            COLUNAS_DA_LINHA,
+                          )}
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold">
+                              {c.confidencialidade === "restrito" && (
+                                <span className="mr-1 inline-flex align-[-1px] text-texto-fraco" title="Restrito">
+                                  <Lock aria-hidden="true" focusable="false" size={12} />
+                                  <span className="sr-only">Restrito. </span>
+                                </span>
+                              )}
+                              {c.titulo}
+                            </span>
+                            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-texto-fraco">
+                              <span>{nomeArea(c)}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{ROTULO_STATUS[c.status]}</span>
+                              {c.tem_descricao && <span className="sr-only">Tem descrição</span>}
+                            </span>
+                          </span>
+                          {/* Prazo: a data, colorida só se atrasada ou em atenção. Vazio é vazio. */}
+                          <span className="hidden text-sm tabular-nums md:block">
+                            {sinal === null ? (
+                              <span className="sr-only">Sem prazo</span>
+                            ) : (
+                              <span
+                                title={sinal.frase}
+                                className={cn(
+                                  sinal.nivel === "perigo" && "rounded-campo border border-perigo bg-perigo-suave px-1.5 font-medium text-perigo",
+                                  sinal.nivel === "atencao" && "rounded-campo border border-destaque px-1.5 font-medium text-texto",
+                                  sinal.nivel === null && "text-texto-fraco",
+                                )}
+                              >
+                                <span aria-hidden="true">{sinal.texto}</span>
+                                <span className="sr-only">{sinal.frase}</span>
+                              </span>
+                            )}
+                          </span>
+                          <span className="hidden text-xs md:block">
+                            {c.checklist_total > 0 && (
+                              <span className={cn("inline-flex items-center gap-1 tabular-nums", completo ? "text-sucesso" : "text-texto-fraco")}>
+                                <ListChecks aria-hidden="true" focusable="false" size={12} />
+                                {c.checklist_feitos}/{c.checklist_total}
+                                <span className="sr-only"> itens do checklist feitos</span>
+                              </span>
+                            )}
+                          </span>
+                          <span className="text-xs">
+                            {forte ? (
+                              <span className={cn("etiqueta inline-flex rounded-campo border px-2 font-medium", CLASSE_PRIORIDADE[c.prioridade])}>
+                                {ROTULO_PRIORIDADE[c.prioridade]}
+                              </span>
+                            ) : (
+                              <span className="text-texto-fraco">{ROTULO_PRIORIDADE[c.prioridade]}</span>
+                            )}
+                          </span>
+                          <ChevronRight
+                            aria-hidden="true"
+                            focusable="false"
+                            size={16}
+                            className="hidden text-texto-fraco transicao group-hover:translate-x-0.5 motion-reduce:group-hover:translate-x-0 md:block"
+                          />
+                          {/* No celular, prazo e checklist descem para uma segunda linha. */}
+                          {(sinal !== null || c.checklist_total > 0) && (
+                            <span className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-texto-fraco md:hidden">
+                              {sinal !== null && (
+                                <span className={cn("tabular-nums", sinal.nivel === "perigo" && "font-medium text-perigo")}>
+                                  <span aria-hidden="true">{sinal.texto}</span>
+                                  <span className="sr-only">{sinal.frase}</span>
+                                </span>
+                              )}
+                              {c.checklist_total > 0 && (
+                                <span className="inline-flex items-center gap-1 tabular-nums">
+                                  <ListChecks aria-hidden="true" focusable="false" size={12} />
+                                  {c.checklist_feitos}/{c.checklist_total}
+                                  <span className="sr-only"> itens do checklist feitos</span>
+                                </span>
+                              )}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
             );
           })}
-        </ul>
-      )}
-      {cursor && (
-        <Button className="mt-4" variante="fantasma" disabled={carregando} onClick={() => void carregar(cursor)}>
-          Carregar mais
-        </Button>
-      )}
+          {cursor && (
+            <Button className="mt-2" variante="fantasma" disabled={carregando} onClick={() => void carregar(cursor, atividade)}>
+              Carregar mais
+            </Button>
+          )}
+        </div>
+      </div>
       {aberto !== null && (
         <DetalheCard
           cliente={cliente}
@@ -200,7 +365,7 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome }: MinhaFilaProps) {
           usuarioId={usuarioId}
           usuarioNome={usuarioNome}
           aoFechar={() => setAberto(null)}
-          aoMudar={() => void carregar(null)}
+          aoMudar={() => void carregar(null, atividade)}
         />
       )}
     </section>

@@ -1,5 +1,5 @@
 import { Carregando, EsqueletoTexto } from "../components/ui/esqueleto";
-import { Plus } from "lucide-react";
+import { Check, EyeOff, Plus, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -10,7 +10,7 @@ import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { CORES_ETIQUETA, type Area, type ClienteMesa, type CorEtiqueta, type Etiqueta } from "./api";
 import { EtiquetaPilula } from "./EtiquetaPilula";
-import { ROTULO_COR, mensagemDeErro } from "./regras";
+import { CLASSE_ETIQUETA, ROTULO_COR, mensagemDeErro } from "./regras";
 
 export const MAX_NOME_ETIQUETA = 40;
 const DICA_NOME = "Curto e de trabalho (ex.: Ofício, Imprensa). Nunca dado de cidadão.";
@@ -46,6 +46,7 @@ export function GerirEtiquetas({ cliente, area, aoFechar, aoMudar }: GerirEtique
   const [erroNome, setErroNome] = useState<string | undefined>(undefined);
   const [ocupado, setOcupado] = useState(false);
   const [anuncio, setAnuncio] = useState("");
+  const [criando, setCriando] = useState(false);
 
   const carregar = useCallback(async () => {
     const r = await cliente.etiquetas(area.id, true);
@@ -77,6 +78,7 @@ export function GerirEtiquetas({ cliente, area, aoFechar, aoMudar }: GerirEtique
       return;
     }
     setNome("");
+    setCriando(false);
     setAnuncio(`Etiqueta "${r.dados.nome}" criada.`);
     await carregar();
     aoMudar();
@@ -123,6 +125,11 @@ export function GerirEtiquetas({ cliente, area, aoFechar, aoMudar }: GerirEtique
                     aria-label={`${e.ativa ? "Desativar" : "Reativar"} etiqueta: ${e.nome}`}
                     onClick={() => void alternar(e)}
                   >
+                    {e.ativa ? (
+                      <EyeOff aria-hidden="true" focusable="false" size={14} />
+                    ) : (
+                      <RotateCcw aria-hidden="true" focusable="false" size={14} />
+                    )}
                     {e.ativa ? "Desativar" : "Reativar"}
                   </Button>
                 )}
@@ -135,13 +142,40 @@ export function GerirEtiquetas({ cliente, area, aoFechar, aoMudar }: GerirEtique
   }
 
   return (
-    <Dialog aberto aoFechar={aoFechar} sobretitulo={`Mesa · ${area.nome}`} titulo="Gerenciar etiquetas">
+    <Dialog aberto aoFechar={aoFechar} sobretitulo={`Flow30 · ${area.nome}`} titulo="Gerenciar etiquetas">
       <p className="sr-only" aria-live="polite">
         {anuncio}
       </p>
       {falha && <Alert variante="perigo">{falha}</Alert>}
 
-      <form onSubmit={(e) => void criar(e)} noValidate className="mb-5 rounded-painel border border-borda p-3">
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <p className="m-0 text-xs text-texto-fraco">
+          Desativar não apaga: a etiqueta sai das novas marcações e continua nos cards que já a têm.
+        </p>
+        <Button
+          type="button"
+          variante="secundaria"
+          tamanho="compacto"
+          aria-expanded={criando}
+          aria-controls={`${base}-form`}
+          className="shrink-0"
+          onClick={() => {
+            setCriando(true);
+            requestAnimationFrame(() => document.getElementById(`${base}-nome`)?.focus());
+          }}
+          hidden={criando}
+        >
+          <Plus aria-hidden="true" focusable="false" size={16} />
+          Nova etiqueta
+        </Button>
+      </div>
+      <form
+        id={`${base}-form`}
+        onSubmit={(e) => void criar(e)}
+        noValidate
+        hidden={!criando}
+        className="mb-5 rounded-painel border border-borda p-3"
+      >
         <h3 className="etiqueta m-0 mb-3 text-texto-fraco">Nova etiqueta</h3>
         <Campo
           id={`${base}-nome`}
@@ -160,18 +194,22 @@ export function GerirEtiquetas({ cliente, area, aoFechar, aoMudar }: GerirEtique
         </Campo>
         <fieldset className="m-0 mb-4 border-0 p-0">
           <legend className="mb-1.5 p-0 text-sm font-semibold">Cor</legend>
-          <div className="flex flex-wrap gap-x-3 gap-y-2">
+          <div className="grid grid-cols-4 gap-2">
             {CORES_ETIQUETA.map((c) => (
-              <label key={c} className="inline-flex cursor-pointer items-center gap-1.5">
+              <label
+                key={c}
+                className={`relative flex h-9 cursor-pointer items-center justify-center gap-1 rounded-campo border text-xs font-medium transicao has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-foco ${CLASSE_ETIQUETA[c]} ${cor === c ? "ring-2 ring-texto" : ""}`}
+              >
                 <input
                   type="radio"
                   name={`${base}-cor`}
                   value={c}
                   checked={cor === c}
                   onChange={() => setCor(c)}
-                  className="accent-primaria"
+                  className="sr-only"
                 />
-                <EtiquetaPilula etiqueta={{ nome: ROTULO_COR[c], cor: c, ativa: true }} />
+                {cor === c && <Check aria-hidden="true" focusable="false" size={12} />}
+                {ROTULO_COR[c]}
               </label>
             ))}
           </div>
@@ -198,6 +236,18 @@ export function GerirEtiquetas({ cliente, area, aoFechar, aoMudar }: GerirEtique
           <Plus aria-hidden="true" focusable="false" size={16} />
           Criar etiqueta
         </Button>
+        <Button
+          type="button"
+          variante="fantasma"
+          className="ml-2"
+          disabled={ocupado}
+          onClick={() => {
+            setCriando(false);
+            setErroNome(undefined);
+          }}
+        >
+          Cancelar
+        </Button>
       </form>
 
       {lista === null && !falha ? (
@@ -210,9 +260,6 @@ export function GerirEtiquetas({ cliente, area, aoFechar, aoMudar }: GerirEtique
           {secao(`Da área ${area.nome}`, daArea)}
         </>
       )}
-      <p className="m-0 text-xs text-texto-fraco">
-        Desativar não apaga: a etiqueta sai das novas marcações e continua nos cards que já a têm.
-      </p>
     </Dialog>
   );
 }

@@ -12,7 +12,7 @@ export type TemaEfetivo = "claro" | "escuro";
 
 export const CHAVE_PALETA = "gabinete.paleta";
 /** Paletas do Flow30: "marinho" é a oficial (padrão). Cada uma vale para o claro e o escuro (estilo.css, data-paleta). */
-export const PALETAS = ["marinho", "floresta", "grafite", "terracota"] as const;
+export const PALETAS = ["marinho", "floresta", "grafite", "novo"] as const;
 export type Paleta = (typeof PALETAS)[number];
 export const PALETA_PADRAO: Paleta = "marinho";
 

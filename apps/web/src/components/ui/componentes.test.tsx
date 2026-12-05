@@ -1,4 +1,4 @@
-import { Columns3, ListTodo, Palette } from "lucide-react";
+import { Palette } from "lucide-react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -95,10 +95,7 @@ describe("primitivas", () => {
       <Shell
         temaEfetivo="claro"
         aoAlternarTema={() => undefined}
-        itensFlow={[
-          { rotulo: "Quadro", href: "#/mesa", atual: false, icone: Columns3 },
-          { rotulo: "Minha fila", href: "#/fila", atual: true, icone: ListTodo },
-        ]}
+        comMenu
         areas={[
           { rotulo: "Chefia", atual: true, aoClicar: () => undefined },
           { rotulo: "Atendimento", aoClicar: () => undefined },
@@ -110,8 +107,9 @@ describe("primitivas", () => {
     );
     expect(com).toContain('<nav id="');
     expect(com).toContain('aria-label="Principal"');
-    expect(com).toMatch(/<a href="#\/fila" aria-current="page"[^>]*>/);
-    expect(com).toMatch(/<a href="#\/mesa" class="[^"]*">/);
+    // As visões saíram do menu (#40): ficam nas abas do cabeçalho de cada tela.
+    expect(com).not.toContain('href="#/fila"');
+    expect(com).not.toContain("Visões");
     // O menu é só do Flow30: nenhum módulo morto "Em breve" (eles ficam no seletor de módulos, ao lado do logotipo).
     expect(com).not.toContain("Em breve");
     expect(com).not.toContain("aria-disabled");

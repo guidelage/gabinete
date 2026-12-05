@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, Pencil, Plus, Trash2, X } from "lucide-react";
-import { useEffect, useId, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -44,6 +44,18 @@ export function ChecklistCard({ cliente, cardId, iniciais, podeEditar, aoMudar }
   const [ocultarFeitos, setOcultarFeitos] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  // Edição do texto de um item (F2 ou o lápis): o item, o rascunho e o aviso "Item atualizado" para o leitor de tela.
+  const [editandoItem, setEditandoItem] = useState<{ id: string; texto: string } | null>(null);
+  const [anuncio, setAnuncio] = useState("");
+  const voltarFocoPara = useRef<string | null>(null);
+  const raiz = useRef<HTMLElement>(null);
+
+  // Salvou ou cancelou: o foco volta ao lápis do item (a linha de edição já saiu da tela).
+  useEffect(() => {
+    if (editandoItem !== null || voltarFocoPara.current === null) return;
+    raiz.current?.querySelector<HTMLElement>(`[data-editar-item="${voltarFocoPara.current}"]`)?.focus();
+    voltarFocoPara.current = null;
+  }, [editandoItem]);
 
   // O card recarregou por outro motivo (mover, salvar): a lista de cima é a verdade mais nova.
   useEffect(() => setLista(iniciais), [iniciais]);
@@ -143,6 +155,41 @@ export function ChecklistCard({ cliente, cardId, iniciais, podeEditar, aoMudar }
     if (novo) trocar(novo.dados);
   }
 
+  /** Grava o novo texto do item (PATCH do próprio item: a versão do card não muda). Mesma validação da inclusão. */
+  async function salvarItem(c: Checklist) {
+    if (!editandoItem) return;
+    const texto = editandoItem.texto.trim();
+    if (!texto || texto.length > MAX_TEXTO || /\p{Cc}/u.test(texto)) {
+      setErro(mensagemDeErro({ status: 422, codigo: "texto_invalido" }));
+      return;
+    }
+    const antes = c.itens.find((i) => i.id === editandoItem.id);
+    if (antes && antes.texto === texto) {
+      cancelarEdicao();
+      return;
+    }
+    const novo = await gravar(() => cliente.mudarItem(editandoItem.id, { texto }));
+    if (novo) {
+      trocar(novo.dados);
+      voltarFocoPara.current = editandoItem.id;
+      setEditandoItem(null);
+      setAnuncio("Item atualizado");
+    }
+  }
+
+  function cancelarEdicao() {
+    if (editandoItem) voltarFocoPara.current = editandoItem.id;
+    setEditandoItem(null);
+    setErro(null);
+  }
+
+  function editarItem(item: ItemChecklist) {
+    if (!podeEditar || ocupado) return;
+    setErro(null);
+    setAnuncio("");
+    setEditandoItem({ id: item.id, texto: item.texto });
+  }
+
   async function removerItem(c: Checklist, item: ItemChecklist) {
     const feito = await gravar(() => cliente.removerItem(item.id));
     if (feito) trocar({ ...c, itens: c.itens.filter((i) => i.id !== item.id) });
@@ -157,7 +204,10 @@ export function ChecklistCard({ cliente, cardId, iniciais, podeEditar, aoMudar }
   };
 
   return (
-    <section aria-labelledby={`${base}-t`}>
+    <section ref={raiz} aria-labelledby={`${base}-t`}>
+      <p role="status" aria-live="polite" className="sr-only">
+        {anuncio}
+      </p>
       <div className="mb-2 flex items-center justify-between gap-2">
         <h3 id={`${base}-t`} className="etiqueta m-0 flex items-center gap-2 text-texto-fraco">
           Checklists
@@ -191,7 +241,7 @@ export function ChecklistCard({ cliente, cardId, iniciais, podeEditar, aoMudar }
           <section
             key={c.id}
             aria-labelledby={`${idT}-t`}
-            className="mb-3 rounded-campo border border-borda p-3 last:mb-2"
+            className="mb-3 border-t border-borda pt-3 first:border-t-0 first:pt-0 last:mb-2"
           >
             <div className="mb-2 flex items-center gap-2">
               {editandoNome ? (
@@ -294,17 +344,17 @@ export function ChecklistCard({ cliente, cardId, iniciais, podeEditar, aoMudar }
             {c.itens.length > 0 && (
               // <progress> nativo: o leitor de tela já anuncia o valor; a barra é estilizada só pelo CSS (utilitário progresso).
               <div className="mb-2 flex items-center gap-3">
-                <span
-                  className={cn("w-10 text-xs font-semibold tabular-nums", completo ? "text-sucesso" : "text-texto-fraco")}
-                >
-                  {percentual}%
-                </span>
                 <progress
                   className={cn("progresso flex-1", completo && "completo")}
                   value={feitos}
                   max={c.itens.length}
                   aria-label={`${c.titulo}: ${feitos} de ${c.itens.length} itens feitos`}
                 />
+                <span
+                  className={cn("w-10 text-right text-xs font-semibold tabular-nums", completo ? "text-sucesso" : "text-texto-fraco")}
+                >
+                  {percentual}%
+                </span>
               </div>
             )}
             {c.itens.length === 0 && <p className="m-0 mb-2 text-sm text-texto-fraco">Nenhum item.</p>}
@@ -314,30 +364,94 @@ export function ChecklistCard({ cliente, cardId, iniciais, podeEditar, aoMudar }
               {c.itens.map((item) => {
                 if (ocultarFeitos && item.feito) return null;
                 const id = `${idT}-i${item.id}`;
+                const editando = editandoItem?.id === item.id;
                 return (
-                  <li key={item.id} className="flex items-start gap-2 border-b border-borda py-1.5 last:border-b-0">
-                    <input
-                      id={id}
-                      type="checkbox"
-                      checked={item.feito}
-                      disabled={!podeEditar || ocupado}
-                      onChange={() => void marcar(item)}
-                      className="caixa-marca mt-1 shrink-0 cursor-pointer"
-                    />
-                    <label htmlFor={id} className={cn("flex-1 text-sm", item.feito && "line-through opacity-60")}>
-                      {item.texto}
-                    </label>
-                    {podeEditar && (
-                      <button
-                        type="button"
-                        aria-label={`Remover item: ${item.texto}`}
-                        title="Remover item"
-                        disabled={ocupado}
-                        onClick={() => void removerItem(c, item)}
-                        className={cn(BOTAO_ICONE, "hover:text-perigo")}
-                      >
-                        <X aria-hidden="true" focusable="false" size={14} />
-                      </button>
+                  <li
+                    key={item.id}
+                    onKeyDown={(e) => {
+                      if (e.key === "F2" && !editando && podeEditar) {
+                        e.preventDefault();
+                        editarItem(item);
+                      }
+                    }}
+                    className="group flex min-h-9 items-start gap-2 border-b border-borda py-1.5 last:border-b-0"
+                  >
+                    {editando ? (
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                        <label htmlFor={`${id}-edicao`} className="sr-only">
+                          Editar item
+                        </label>
+                        <div className="min-w-[10rem] flex-1">
+                          <Input
+                            id={`${id}-edicao`}
+                            autoFocus
+                            value={editandoItem.texto}
+                            maxLength={MAX_TEXTO}
+                            onChange={(e) => setEditandoItem({ id: item.id, texto: e.target.value })}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                void salvarItem(c);
+                              } else if (e.key === "Escape") {
+                                // Cancela só a edição: o Esc não fecha o detalhe do card.
+                                e.preventDefault();
+                                e.stopPropagation();
+                                cancelarEdicao();
+                              }
+                            }}
+                          />
+                        </div>
+                        <Button tamanho="compacto" variante="primaria" disabled={ocupado} onClick={() => void salvarItem(c)}>
+                          Salvar item
+                        </Button>
+                        <Button tamanho="compacto" variante="fantasma" onClick={cancelarEdicao}>
+                          Cancelar
+                        </Button>
+                      </div>
+                    ) : (
+                      <>
+                        <input
+                          id={id}
+                          type="checkbox"
+                          checked={item.feito}
+                          disabled={!podeEditar || ocupado}
+                          onChange={() => void marcar(item)}
+                          className="caixa-marca mt-1 shrink-0 cursor-pointer"
+                        />
+                        <label
+                          htmlFor={id}
+                          className={cn("min-w-0 flex-1 pt-0.5 text-sm transicao", item.feito && "text-texto-fraco line-through")}
+                        >
+                          {item.texto}
+                        </label>
+                        {podeEditar && (
+                          // No mouse as ações aparecem no hover e no foco; no toque ficam sempre visíveis.
+                          <span className="flex shrink-0 items-center gap-0.5 transicao [@media(hover:hover)]:opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+                            <button
+                              type="button"
+                              data-editar-item={item.id}
+                              aria-label={`Editar item: ${item.texto}`}
+                              title="Editar item (F2)"
+                              aria-keyshortcuts="F2"
+                              disabled={ocupado}
+                              onClick={() => editarItem(item)}
+                              className={BOTAO_ICONE}
+                            >
+                              <Pencil aria-hidden="true" focusable="false" size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Remover item: ${item.texto}`}
+                              title="Remover item"
+                              disabled={ocupado}
+                              onClick={() => void removerItem(c, item)}
+                              className={cn(BOTAO_ICONE, "hover:text-perigo")}
+                            >
+                              <X aria-hidden="true" focusable="false" size={14} />
+                            </button>
+                          </span>
+                        )}
+                      </>
                     )}
                   </li>
                 );
@@ -359,9 +473,15 @@ export function ChecklistCard({ cliente, cardId, iniciais, podeEditar, aoMudar }
                     onKeyDown={aoTeclar(() => void incluirItem(c))}
                   />
                 </div>
-                <Button tamanho="normal" onClick={() => void incluirItem(c)} disabled={ocupado}>
+                <Button
+                  tamanho="normal"
+                  variante="fantasma"
+                  aria-label="Adicionar item"
+                  title="Adicionar item (Enter)"
+                  onClick={() => void incluirItem(c)}
+                  disabled={ocupado}
+                >
                   <Plus aria-hidden="true" focusable="false" size={16} />
-                  Adicionar item
                 </Button>
               </div>
             )}
@@ -384,7 +504,7 @@ export function ChecklistCard({ cliente, cardId, iniciais, podeEditar, aoMudar }
               onKeyDown={aoTeclar(() => void criar())}
             />
           </div>
-          <Button tamanho="normal" onClick={() => void criar()} disabled={ocupado || lista.length >= MAX_CHECKLISTS}>
+          <Button tamanho="normal" variante="secundaria" onClick={() => void criar()} disabled={ocupado || lista.length >= MAX_CHECKLISTS}>
             <Plus aria-hidden="true" focusable="false" size={16} />
             Adicionar checklist
           </Button>

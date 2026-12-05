@@ -66,6 +66,12 @@ export const COLUNAS: Coluna[] = [
   },
 ];
 
+/** O ponto do estágio (o mesmo do quadro) de cada status: a Tabela e o painel "Sem prazo" do Cronograma o usam. */
+export const PONTO_DO_STATUS = Object.fromEntries(COLUNAS.flatMap((c) => c.status.map((st) => [st, c.pontoEstagio]))) as Record<
+  Status,
+  string
+>;
+
 /**
  * Espelho de mesa.transicao_permitida (migration 0001), só para decidir quais botões mostrar. Quem decide é o banco:
  * um botão a mais aqui só daria um erro "transicao_invalida" lá.
@@ -79,6 +85,26 @@ export const TRANSICOES: Record<Status, Status[]> = {
   concluido: [],
   cancelado: [],
 };
+
+/**
+ * O próximo passo natural do card (o botão primário do detalhe): começar o que está parado, e concluir o que está andando
+ * ou em revisão. Sem permissão de concluir, o andamento vai para a revisão. Encerrado não tem próximo passo. A regra de
+ * verdade é do banco (revisão obrigatória, checklist completo): aqui só se escolhe qual botão fica em destaque.
+ */
+export function proximoPasso(status: Status, podeConcluir: boolean): Status | null {
+  switch (status) {
+    case "backlog":
+    case "a_fazer":
+    case "aguardando_terceiro":
+      return "em_andamento";
+    case "em_andamento":
+      return podeConcluir ? "concluido" : "em_revisao";
+    case "em_revisao":
+      return podeConcluir ? "concluido" : "em_andamento";
+    default:
+      return null;
+  }
+}
 
 export const ROTULO_ACAO: Record<Status, string> = {
   backlog: "Voltar ao backlog",
@@ -331,4 +357,102 @@ const MENSAGEM: Record<string, string> = {
 /** Mensagem em português para a pessoa. Nunca repete texto técnico do servidor. */
 export function mensagemDeErro(f: Pick<Falha, "status" | "codigo">): string {
   return MENSAGEM[f.codigo] ?? MENSAGEM[`http_${f.status}`] ?? "Não foi possível concluir. Tente de novo.";
+}
+
+// --- sinal único de prazo e SLA (#40) ------------------------------------------------------------------------------------
+/** "2027-03-01" -> "01/03": a data curta do cartão (a completa vai no title e para o leitor de tela). */
+export function dataBreve(iso: string | null): string {
+  if (!iso) return "";
+  const [, m, d] = iso.slice(0, 10).split("-");
+  return m && d ? `${d}/${m}` : "";
+}
+
+type PartesDoSla = Pick<
+  CardLista,
+  "sla_situacao" | "sla_relogio" | "sla_vence_em" | "sla_primeira_acao_vence_em"
+>;
+
+/** A frase completa do selo de SLA ("SLA de conclusão: estourado, vence em 01/03/2027"), ou null se não há o que dizer. */
+export function fraseDoSla({ sla_situacao, sla_relogio, sla_vence_em, sla_primeira_acao_vence_em }: PartesDoSla): string | null {
+  if (!sla_situacao || !sla_relogio || !(SITUACOES_COM_SELO as readonly string[]).includes(sla_situacao)) return null;
+  const vence = sla_relogio === "primeira_acao" ? sla_primeira_acao_vence_em : sla_vence_em;
+  const qual = sla_relogio === "primeira_acao" ? "SLA da 1ª ação" : "SLA de conclusão";
+  return sla_situacao === "pausado"
+    ? `${qual} pausado (aguardando terceiro)`
+    : `${qual}: ${ROTULO_SITUACAO_SLA[sla_situacao].toLowerCase()}${vence ? `, vence em ${dataCurta(vence)}` : ""}`;
+}
+
+export type NivelDeAlerta = "perigo" | "atencao";
+
+/** Prazo interno e SLA fundidos num sinal só: o que o cartão e a fila desenham no lugar de duas pílulas. */
+export interface SinalDePrazo {
+  /** `perigo` (atrasado ou SLA estourado), `atencao` (vence em breve ou SLA em atenção) ou nenhum (só informa). */
+  nivel: NivelDeAlerta | null;
+  /** Visível: a data do prazo ("01/03"), ou a situação do SLA quando não há prazo interno ("Estourado", "Atenção"). */
+  texto: string;
+  /** A frase completa, para o `title` e o leitor de tela. */
+  frase: string;
+  /** O relógio do SLA está parado (aguardando terceiro). */
+  pausado: boolean;
+}
+
+type PartesDoPrazo = Pick<CardLista, "prazo_interno" | "status" | "situacao_prazo"> & PartesDoSla;
+
+/**
+ * Um sinal só para prazo e SLA. Colorido apenas se atrasado ou em atenção; se há SLA estourado e nenhum prazo interno,
+ * o texto é "Estourado". Card encerrado só mostra a data, sem cor (o status já diz que acabou).
+ */
+export function sinalDePrazo(card: PartesDoPrazo, hoje = new Date()): SinalDePrazo | null {
+  const prazo = estadoDoPrazo(card, hoje);
+  const encerrado = card.status === "concluido" || card.status === "cancelado";
+  const frasePrazo = card.prazo_interno
+    ? `Prazo ${dataCurta(card.prazo_interno)}${prazo && ROTULO_PRAZO[prazo] ? ` (${ROTULO_PRAZO[prazo]})` : ""}`
+    : null;
+  if (encerrado) {
+    return frasePrazo ? { nivel: null, texto: dataBreve(card.prazo_interno), frase: frasePrazo, pausado: false } : null;
+  }
+  const sla = fraseDoSla(card);
+  const situacaoSla = sla ? card.sla_situacao : null;
+  const nivel: NivelDeAlerta | null =
+    prazo === "vencido" || situacaoSla === "estourado" || card.situacao_prazo === "atrasado"
+      ? "perigo"
+      : prazo === "proximo" || situacaoSla === "atencao" || card.situacao_prazo === "atencao"
+        ? "atencao"
+        : null;
+  const texto = card.prazo_interno
+    ? dataBreve(card.prazo_interno)
+    : situacaoSla
+      ? ROTULO_SITUACAO_SLA[situacaoSla]
+      : nivel === "perigo"
+        ? "Atrasado"
+        : nivel === "atencao"
+          ? "Atenção"
+          : "";
+  if (!texto) return null;
+  const frase = [frasePrazo, sla].filter(Boolean).join(". ");
+  return { nivel, texto, frase: frase || texto, pausado: situacaoSla === "pausado" && nivel === null };
+}
+
+// --- tempo relativo para a Tabela (#40) -------------------------------------------------------------------------------
+/** O prazo em palavras: "hoje", "amanhã", "ontem", "em 3 dias", "há 5 dias". */
+export function prazoRelativo(iso: string | null, hoje = new Date()): string {
+  if (!iso) return "";
+  const dias = diasAte(iso, hoje);
+  if (dias === 0) return "hoje";
+  if (dias === 1) return "amanhã";
+  if (dias === -1) return "ontem";
+  return dias > 0 ? `em ${dias} dias` : `há ${-dias} dias`;
+}
+
+/** A última atividade em palavras: "agora", "há 5 min", "há 3 h", "há 2 dias"; passada uma semana, a data. */
+export function tempoRelativo(iso: string, agora = new Date()): string {
+  const data = new Date(iso);
+  if (Number.isNaN(data.getTime())) return "";
+  const minutos = Math.floor((agora.getTime() - data.getTime()) / 60_000);
+  if (minutos < 1) return "agora";
+  if (minutos < 60) return `há ${minutos} min`;
+  if (minutos < 1440) return `há ${Math.floor(minutos / 60)} h`;
+  const dias = Math.floor(minutos / 1440);
+  if (dias < 7) return `há ${dias} ${dias === 1 ? "dia" : "dias"}`;
+  return dataCurta(iso);
 }

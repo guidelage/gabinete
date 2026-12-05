@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Columns3, ListTodo, Palette } from "lucide-react";
+import { Palette } from "lucide-react";
 import { act, useMemo, useState } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +14,7 @@ import { DatePicker } from "./date-picker";
 import { Dialog } from "./dialog";
 import { Carregando, Esqueleto } from "./esqueleto";
 import { MarcaBase30 } from "./marca-base30";
-import { filtrarComandos, normalizar, PaletaComandos } from "./paleta-comandos";
+import { filtrarComandos, normalizar, PaletaComandos, prepararComandos } from "./paleta-comandos";
 import { Shell } from "./shell";
 import { DURACAO_AVISO_MS, ProvedorAvisos, useAvisos } from "./toast";
 
@@ -278,6 +278,12 @@ describe("DatePicker", () => {
       expect(document.querySelector("[role='dialog']")?.className).toContain("top-full");
       expect(document.querySelector("[role='dialog'] p")?.className).toContain("first-letter:uppercase");
       expect(document.querySelector("[role='dialog'] p")?.className).not.toContain("capitalize");
+      // Falta lugar embaixo, mas em cima também não cabe o painel (300px): abre embaixo, onde a área rolável alcança.
+      await clicar(gatilho); // fecha
+      rect.mockReturnValue(retangulo(200, 230));
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 400 });
+      await clicar(gatilho);
+      expect(document.querySelector("[role='dialog']")?.className).toContain("top-full");
     } finally {
       rect.mockRestore();
       if (altura) Object.defineProperty(HTMLElement.prototype, "offsetHeight", altura);
@@ -390,6 +396,25 @@ describe("Paleta de comandos (Ctrl+K)", () => {
     expect(filtrarComandos(lista, "xyz")).toEqual([]);
   });
 
+  it("CK-01: grupos na ordem Ações, Ir para, Áreas, Cards; Cards só com 2+ caracteres e no máximo 8", () => {
+    const nada = () => undefined;
+    const cards = Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, rotulo: `Ofício ${i}`, grupo: "Cards", executar: nada }));
+    const lista: Comando[] = [
+      ...cards,
+      { id: "a1", rotulo: "Área: Atendimento", grupo: "Áreas", executar: nada },
+      { id: "ir", rotulo: "Ir para o Quadro", grupo: "Ir para", executar: nada },
+      { id: "novo", rotulo: "Novo card", grupo: "Ações", executar: nada },
+    ];
+    expect(prepararComandos(lista, "").map((c) => c.id)).toEqual(["novo", "ir", "a1"]);
+    expect(prepararComandos(lista, "o").some((c) => c.grupo === "Cards")).toBe(false); // 1 caractere não basta
+    const achados = prepararComandos(lista, "of");
+    expect(achados.map((c) => c.grupo)).toEqual(Array(8).fill("Cards")); // só os cards casam, no máximo 8
+    const todos = prepararComandos([...lista, { id: "of", rotulo: "Abrir ofício", grupo: "Ações", executar: nada }], "of");
+    expect(todos[0]?.id).toBe("of");
+    expect(todos.filter((c) => c.grupo === "Cards")).toHaveLength(8);
+    expect(todos.at(-1)?.grupo).toBe("Cards");
+  });
+
   function Tela({ aoExecutar }: { aoExecutar: (id: string) => void }) {
     const comandos = useMemo<Comando[]>(
       () => [
@@ -420,9 +445,12 @@ describe("Paleta de comandos (Ctrl+K)", () => {
     expect(dialogo.open).toBe(true);
     const entrada = dialogo.querySelector("input") as HTMLInputElement;
     expect(document.activeElement).toBe(entrada);
-    expect(dialogo.querySelectorAll("[role='option']")).toHaveLength(3);
+    // Sem busca, os Cards ficam de fora (CK-01): só as duas ações de navegação e de tela.
+    expect(dialogo.querySelectorAll("[role='option']")).toHaveLength(2);
     expect(dialogo.textContent).toContain("Ctrl T"); // dica de atalho
 
+    // Todo comando leva um ícone de 16 px (o do grupo, quando o comando não traz o seu).
+    for (const o of dialogo.querySelectorAll("[role='option']")) expect(o.querySelector("svg")?.getAttribute("width")).toBe("16");
     await tecla(entrada, "ArrowDown");
     await tecla(entrada, "Enter"); // segunda opção
     expect(feitos).toEqual(["tema"]);
@@ -458,9 +486,10 @@ describe("Paleta de comandos (Ctrl+K)", () => {
 });
 
 describe("Shell: menu lateral", () => {
-  const FLOW = [
-    { rotulo: "Quadro", href: "#/mesa", atual: true, icone: Columns3 },
-    { rotulo: "Minha fila", href: "#/fila", atual: false, icone: ListTodo },
+  // As visões (Quadro, Tabela, Cronograma, Minha fila) saíram do menu no #40: moram nas abas do cabeçalho de cada tela.
+  const AREAS = [
+    { rotulo: "Chefia", atual: true, aoClicar: () => undefined },
+    { rotulo: "Atendimento", aoClicar: () => undefined },
   ];
 
   function Pagina() {
@@ -472,7 +501,7 @@ describe("Shell: menu lateral", () => {
     tela = montar();
     await tela.render(
       <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} itensFlow={FLOW}>
+        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu areas={AREAS}>
           <Pagina />
         </Shell>
       </ProvedorShell>,
@@ -484,9 +513,12 @@ describe("Shell: menu lateral", () => {
     expect(recolher?.getAttribute("aria-expanded")).toBe("true");
     await clicar(recolher);
     expect(menu.className).toContain("largura-menu-curto");
-    const item = [...menu.querySelectorAll("a")].find((a) => a.getAttribute("href") === "#/fila");
-    expect(item?.querySelector(".sr-only")?.textContent).toBe("Minha fila"); // o nome continua lá
-    expect(item?.getAttribute("title")).toBe("Minha fila"); // e aparece como dica
+    const item = [...menu.querySelectorAll("li > button")].find((b) => b.textContent?.includes("Atendimento"));
+    expect(item?.querySelector(".sr-only")?.textContent).toBe("Atendimento"); // o nome continua lá
+    expect(item?.getAttribute("data-rotulo")).toBe("Atendimento"); // e a dica é CSS puro (data-rotulo), sem title
+    expect(item?.hasAttribute("title")).toBe(false);
+    // O botão de recolher mora no rodapé do menu, não sob o logotipo.
+    expect(menu.querySelector("nav")?.contains(menu.querySelector("[aria-label='Expandir o menu (Ctrl B)']"))).toBe(false);
 
     await tecla(document, "b", { ctrlKey: true });
     expect(menu.className).not.toContain("largura-menu-curto");
@@ -498,7 +530,7 @@ describe("Shell: menu lateral", () => {
     tela = montar();
     await tela.render(
       <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} itensFlow={FLOW}>
+        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu areas={AREAS}>
           <input id="campo" />
         </Shell>
       </ProvedorShell>,
@@ -515,7 +547,7 @@ describe("Shell: menu lateral", () => {
     tela = montar();
     await tela.render(
       <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} itensFlow={FLOW} trilha={["Flow30"]}>
+        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu areas={AREAS} trilha={["Flow30"]}>
           <Pagina />
           <Gatilho />
         </Shell>
@@ -525,7 +557,8 @@ describe("Shell: menu lateral", () => {
     expect(trilha?.textContent).toContain("Flow30");
     expect(trilha?.textContent).toContain("Chefia");
     expect(trilha?.querySelector("[aria-current='page']")?.textContent).toBe("Chefia");
-    expect(document.querySelector("aside a[aria-current='page']")?.textContent).toBe("Quadro");
+    expect(document.querySelector("aside a[aria-current='page']")).toBeNull(); // sem Visões no menu
+    expect(document.querySelector("aside")?.textContent).not.toContain("Visões");
     expect(document.getElementById("estado")?.textContent).toBe("false");
     await clicar(document.querySelector("[aria-label='Busca rápida (Ctrl K)']"));
     expect(document.getElementById("estado")?.textContent).toBe("true");
@@ -535,7 +568,7 @@ describe("Shell: menu lateral", () => {
     tela = montar();
     await tela.render(
       <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} itensFlow={FLOW}>
+        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu areas={AREAS}>
           x
         </Shell>
       </ProvedorShell>,
@@ -543,12 +576,12 @@ describe("Shell: menu lateral", () => {
     const gaveta = document.querySelector("dialog") as HTMLDialogElement;
     expect(gaveta.className).toContain("gaveta-esquerda");
     expect(gaveta.open).toBe(false);
-    expect(gaveta.querySelector("a")).toBeNull(); // sem itens duplicados enquanto fechada
+    expect(gaveta.querySelector("nav button")).toBeNull(); // sem itens duplicados enquanto fechada
     await clicar(document.querySelector("[aria-label='Abrir o menu']"));
     expect(gaveta.open).toBe(true);
-    const link = [...gaveta.querySelectorAll("a")].find((a) => a.getAttribute("href") === "#/fila");
-    expect(link).toBeDefined();
-    await clicar(link);
+    const botao = [...gaveta.querySelectorAll("nav button")].find((b) => b.textContent?.includes("Atendimento"));
+    expect(botao).toBeDefined();
+    await clicar(botao);
     expect(gaveta.open).toBe(false);
   });
 
@@ -556,12 +589,12 @@ describe("Shell: menu lateral", () => {
     tela = montar();
     await tela.render(
       <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} itensFlow={FLOW}>
+        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu areas={AREAS}>
           x
         </Shell>
       </ProvedorShell>,
     );
-    const ativo = document.querySelector("aside a[aria-current='page']") as HTMLElement;
+    const ativo = document.querySelector("aside button[aria-current='true']") as HTMLElement;
     expect(ativo.className).toContain("border-acento");
     expect(ativo.className).toContain("bg-menu-ativo");
     expect(document.querySelectorAll("aside [aria-disabled='true']")).toHaveLength(0);
@@ -577,7 +610,7 @@ describe("Shell: menu lateral", () => {
         <Shell
           temaEfetivo="claro"
           aoAlternarTema={() => undefined}
-          itensFlow={FLOW}
+          comMenu
           areas={[
             { rotulo: "Chefia", atual: true, aoClicar: () => cliques.push("chefia") },
             { rotulo: "Atendimento", aoClicar: () => cliques.push("atendimento") },
@@ -588,7 +621,7 @@ describe("Shell: menu lateral", () => {
         </Shell>
       </ProvedorShell>,
     );
-    const lista = document.querySelector("aside ul[aria-labelledby]:not(:first-of-type)");
+    const lista = document.querySelector("aside ul[aria-labelledby]");
     expect(lista).not.toBeNull();
     const botoes = [...document.querySelectorAll<HTMLButtonElement>("aside li > button")];
     const chefia = botoes.find((b) => b.textContent?.includes("Chefia"));
@@ -605,7 +638,7 @@ describe("Shell: menu lateral", () => {
     tela = montar();
     await tela.render(
       <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} itensFlow={FLOW}>
+        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu areas={AREAS}>
           x
         </Shell>
       </ProvedorShell>,
@@ -662,12 +695,17 @@ describe("Painel Temas", () => {
     const radios = (g: Element) => [...g.querySelectorAll<HTMLInputElement>("input[type='radio']")];
     expect(radios(grupos[0] as Element).map((r) => r.value)).toEqual(["claro", "escuro", "sistema"]);
     expect(radios(grupos[0] as Element).find((r) => r.checked)?.value).toBe("sistema");
-    expect(radios(grupos[1] as Element).map((r) => r.value)).toEqual(["marinho", "floresta", "grafite", "terracota"]);
+    expect(radios(grupos[1] as Element).map((r) => r.value)).toEqual(["marinho", "floresta", "grafite", "novo"]);
     expect(radios(grupos[1] as Element).find((r) => r.checked)?.value).toBe("marinho");
     expect(dialogo.textContent).toContain("Costenaro Marinho");
     expect(dialogo.textContent).toContain("Costenaro Floresta");
     expect(dialogo.textContent).toContain("Grafite");
-    expect(dialogo.textContent).toContain("Terracota");
+    expect(dialogo.textContent).toContain("NOVO");
+    expect(dialogo.textContent).toContain("Laranja sobre azul-profundo e branco");
+    // Amostra de 3 faixas por paleta (base, acento e superfície), só com classes de token.
+    const amostras = dialogo.querySelectorAll("fieldset:nth-of-type(2) label > span[aria-hidden='true']");
+    expect(amostras).toHaveLength(4);
+    for (const a of amostras) expect(a.querySelectorAll(":scope > span")).toHaveLength(3);
     await clicar(radios(grupos[0] as Element).find((r) => r.value === "escuro"));
     await clicar(radios(grupos[1] as Element).find((r) => r.value === "grafite"));
     expect(escolhas).toEqual(["modo:escuro", "paleta:grafite"]);

@@ -1,40 +1,44 @@
-import { AlignLeft, CalendarClock, Link2, ListChecks, Lock, MessageSquare, Paperclip } from "lucide-react";
-import type { DragEvent } from "react";
+import { AlarmClock, CalendarClock, Link2, ListChecks, Lock, MessageSquare, Paperclip, Pause } from "lucide-react";
+import type { DragEvent, KeyboardEvent } from "react";
 
 import { Avatar } from "../components/ui/avatar";
 import { cn } from "../lib/cn";
 import type { CardLista } from "./api";
 import { EtiquetaPilula } from "./EtiquetaPilula";
-import { SeloSla } from "./SeloSla";
-import {
-  CLASSE_PRAZO,
-  CLASSE_PRIORIDADE,
-  ROTULO_PRAZO,
-  ROTULO_PRIORIDADE,
-  ROTULO_STATUS,
-  dataCurta,
-  estadoDoPrazo,
-} from "./regras";
+import { CLASSE_PRIORIDADE, ROTULO_PRIORIDADE, ROTULO_STATUS, sinalDePrazo } from "./regras";
 
 interface ItemCardProps {
   card: CardLista;
   mostrarStatus?: boolean;
   aoAbrir: (card: CardLista) => void;
-  /** Arrastar e soltar: só quando a pessoa pode mover o card. O teclado usa os botões do detalhe. */
+  /** Arrastar e soltar: só quando a pessoa pode mover o card. O teclado usa a tecla M ou os botões do detalhe. */
   arrastavel?: boolean;
   arrastando?: boolean;
   aoComecarArrastar?: (card: CardLista, e: DragEvent<HTMLButtonElement>) => void;
   aoTerminarArrastar?: () => void;
+  /** Tecla M no cartão focado: a tela abre o menu "Mover para…". Só passa quando há para onde mover. */
+  aoPedirMover?: ((card: CardLista) => void) | undefined;
+  /** Id do texto (fora do botão) que diz "Pressione M para mover". */
+  descritoPor?: string | undefined;
 }
 
-const PILULA = "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums";
-/** No cartão, até 3 etiquetas; o resto vira "+N" (o nome de todas no title e para o leitor de tela). */
-const ETIQUETAS_NO_CARTAO = 3;
+const PILULA = "inline-flex items-center gap-1 rounded-campo border px-2 text-xs font-medium tabular-nums";
+/** No cartão, até 2 etiquetas numa linha só; o resto vira "+N" (o nome de todas no title e para o leitor de tela). */
+const ETIQUETAS_NO_CARTAO = 2;
+/** No máximo 3 sinais coloridos por cartão: alerta de prazo, prioridade forte, etiquetas e (só se sobrar) checklist completo. */
+export const MAXIMO_DE_SINAIS = 3;
+
+/** Fora de campo de texto: o atalho de uma tecla só vale quando a pessoa não está digitando. */
+function digitando(alvo: EventTarget | null): boolean {
+  return alvo instanceof HTMLElement && (alvo.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(alvo.tagName));
+}
 
 /**
- * Cartão do quadro: título, prioridade com peso de cor, e um rodapé de micro-indicadores (prazo com cor semântica,
- * checklist feitos/total, descrição, restrito) com o avatar do responsável. É um botão: Enter ou clique abrem o
- * detalhe; arrastar move entre colunas (HTML5 nativo, só classes, nada de style=).
+ * Cartão do quadro em 3 níveis (#40). N1: o título (até 2 linhas, 14px semibold), com o filete lateral de 3px (perigo se
+ * atrasado ou SLA estourado; atenção em amarelo) e o cadeado "Restrito" inline. N2, numa linha só: prioridade em pílula
+ * só para Urgente e Alta (Média e Baixa ficam em `sr-only`), prazo e SLA fundidos num sinal só, checklist com mini-barra,
+ * contadores e o avatar. N3: até 2 etiquetas numa linha e "+N". Orçamento: no máximo 3 sinais coloridos (`data-sinal`).
+ * É um botão: Enter ou clique abrem o detalhe; arrastar ou a tecla M movem entre colunas.
  */
 export function ItemCard({
   card,
@@ -44,57 +48,146 @@ export function ItemCard({
   arrastando = false,
   aoComecarArrastar,
   aoTerminarArrastar,
+  aoPedirMover,
+  descritoPor,
 }: ItemCardProps) {
-  const prazo = estadoDoPrazo(card);
-  const checklistCompleto = card.checklist_total > 0 && card.checklist_feitos === card.checklist_total;
+  const sinal = sinalDePrazo(card);
+  const prioridadeForte = card.prioridade === "urgente" || card.prioridade === "alta";
+  const temEtiquetas = card.etiquetas.length > 0;
+  const completo = card.checklist_total > 0 && card.checklist_feitos === card.checklist_total;
+  // O checklist completo só vira verde se o orçamento de sinais coloridos ainda tem folga.
+  const usados = (sinal?.nivel ? 1 : 0) + (prioridadeForte ? 1 : 0) + (temEtiquetas ? 1 : 0);
+  const verde = completo && usados < MAXIMO_DE_SINAIS;
   // Nome e foto vêm do próprio card, já resolvidos no banco (core.pessoa): os mesmos em todo lugar.
   const nome = card.responsavel_id === null ? null : (card.responsavel_nome ?? "Responsável definido");
+  const IconeDoPrazo = card.prazo_interno ? CalendarClock : sinal?.pausado ? Pause : AlarmClock;
+  const sobra = card.etiquetas.length - ETIQUETAS_NO_CARTAO;
+
+  function aoTeclar(e: KeyboardEvent<HTMLButtonElement>) {
+    if (!aoPedirMover || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.key.toLowerCase() !== "m") return;
+    if (digitando(e.target)) return;
+    e.preventDefault();
+    aoPedirMover(card);
+  }
+
   return (
     <button
       type="button"
       draggable={arrastavel}
+      data-card-id={card.id}
       onDragStart={arrastavel ? (e) => aoComecarArrastar?.(card, e) : undefined}
       onDragEnd={arrastavel ? aoTerminarArrastar : undefined}
       onClick={() => aoAbrir(card)}
+      onKeyDown={aoTeclar}
       aria-roledescription={arrastavel ? "card arrastável" : undefined}
+      aria-keyshortcuts={aoPedirMover ? "M" : undefined}
+      aria-describedby={aoPedirMover ? descritoPor : undefined}
       className={cn(
-        "group block w-full cursor-pointer rounded-painel border border-borda-cartao bg-cartao p-3 text-left text-texto",
-        "shadow-cartao transition-[translate,scale,box-shadow,border-color,opacity] duration-120 ease-snappy hover:-translate-y-px hover:border-texto-fraco hover:shadow-cartao-alta",
+        "group relative block w-full cursor-pointer overflow-hidden rounded-painel border border-borda-cartao bg-cartao py-2.5 pr-3 pl-4 text-left text-texto",
+        "shadow-cartao transition-[translate,scale,box-shadow,border-color,opacity] duration-150 ease-snappy hover:-translate-y-px hover:border-texto-fraco hover:shadow-cartao-alta",
         "active:translate-y-0 active:scale-[0.99] motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100",
         arrastavel && "cursor-grab active:cursor-grabbing",
         arrastando && "scale-[0.97] opacity-50 shadow-none",
       )}
     >
-      <span className="mb-2 flex flex-wrap items-center gap-1.5">
-        <span className={cn(PILULA, "etiqueta py-0", CLASSE_PRIORIDADE[card.prioridade])}>
-          {ROTULO_PRIORIDADE[card.prioridade]}
-        </span>
-        {mostrarStatus && (
-          <span className={cn(PILULA, "border-borda-cartao text-texto-fraco")}>{ROTULO_STATUS[card.status]}</span>
-        )}
+      {/* Filete lateral de 3px: o mesmo sinal do prazo atrasado ou em atenção (não é um sinal a mais). */}
+      {sinal?.nivel && (
+        <span
+          aria-hidden="true"
+          data-sinal="alerta"
+          className={cn("absolute inset-y-0 left-0 w-[3px]", sinal.nivel === "perigo" ? "bg-perigo" : "bg-destaque")}
+        />
+      )}
+
+      {/* N1: o título. */}
+      <span className="line-clamp-2 block text-sm leading-snug font-semibold">
         {card.confidencialidade === "restrito" && (
-          <span className={cn(PILULA, "border-borda-cartao text-texto-fraco")}>
-            <Lock aria-hidden="true" focusable="false" size={11} />
-            Restrito
+          <span className="mr-1 inline-flex align-[-1px] text-texto-fraco" title="Restrito">
+            <Lock aria-hidden="true" focusable="false" size={12} />
+            <span className="sr-only">Restrito. </span>
           </span>
         )}
+        {!prioridadeForte && <span className="sr-only">Prioridade {ROTULO_PRIORIDADE[card.prioridade].toLowerCase()}. </span>}
+        <span data-titulo-card="">{card.titulo}</span>
       </span>
-      <span className="block text-sm font-semibold leading-snug">{card.titulo}</span>
-      {card.etiquetas.length > 0 && (
-        <span className="mt-2 flex flex-wrap items-center gap-1">
+
+      {/* N2: uma linha de rodapé. */}
+      <span className="mt-2 flex items-center gap-x-2 gap-y-1">
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-texto-fraco">
+          {prioridadeForte && (
+            <span data-sinal="prioridade" className={cn(PILULA, "etiqueta py-0", CLASSE_PRIORIDADE[card.prioridade])}>
+              {ROTULO_PRIORIDADE[card.prioridade]}
+            </span>
+          )}
+          {sinal !== null && (
+            <span
+              data-sinal={sinal.nivel ? "alerta" : undefined}
+              title={sinal.frase}
+              className={cn(
+                "inline-flex items-center gap-1 tabular-nums",
+                sinal.nivel === "perigo" && cn(PILULA, "border-perigo bg-perigo-suave text-perigo"),
+                sinal.nivel === "atencao" && cn(PILULA, "border-destaque text-texto"),
+              )}
+            >
+              <IconeDoPrazo aria-hidden="true" focusable="false" size={12} />
+              <span aria-hidden="true">{sinal.texto}</span>
+              <span className="sr-only">{sinal.frase}</span>
+            </span>
+          )}
+          {mostrarStatus && <span>{ROTULO_STATUS[card.status]}</span>}
+          {card.checklist_total > 0 && (
+            <span className={cn("inline-flex items-center gap-1 tabular-nums", verde && "text-sucesso")} data-sinal={verde ? "checklist" : undefined}>
+              <ListChecks aria-hidden="true" focusable="false" size={12} />
+              {card.checklist_feitos}/{card.checklist_total}
+              <progress
+                aria-hidden="true"
+                max={card.checklist_total}
+                value={card.checklist_feitos}
+                className={cn("progresso w-6", verde && "completo")}
+              />
+              <span className="sr-only"> itens do checklist feitos</span>
+            </span>
+          )}
+          {/* Contadores (sem pílula, sem cor): comentários, anexos e links. O esforço fica fora da face do cartão. */}
+          {card.comentarios_total > 0 && (
+            <span className="inline-flex items-center gap-0.5 tabular-nums" title="Comentários">
+              <MessageSquare aria-hidden="true" focusable="false" size={12} />
+              {card.comentarios_total}
+              <span className="sr-only"> {card.comentarios_total === 1 ? "comentário" : "comentários"}</span>
+            </span>
+          )}
+          {card.anexos_total > 0 && (
+            <span className="inline-flex items-center gap-0.5 tabular-nums" title="Anexos">
+              <Paperclip aria-hidden="true" focusable="false" size={12} />
+              {card.anexos_total}
+              <span className="sr-only"> {card.anexos_total === 1 ? "anexo" : "anexos"}</span>
+            </span>
+          )}
+          {card.links_total > 0 && (
+            <span className="inline-flex items-center gap-0.5 tabular-nums" title="Links">
+              <Link2 aria-hidden="true" focusable="false" size={12} />
+              {card.links_total}
+              <span className="sr-only"> {card.links_total === 1 ? "link" : "links"}</span>
+            </span>
+          )}
+          {card.tem_descricao && <span className="sr-only">Tem descrição</span>}
+        </span>
+        <Avatar nome={nome} usuarioId={card.responsavel_id} versao={card.responsavel_avatar_versao} className="ml-auto" />
+      </span>
+
+      {/* N3: etiquetas numa linha só. */}
+      {temEtiquetas && (
+        <span data-sinal="etiquetas" className="mt-2 flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden">
           <span className="sr-only">Etiquetas: </span>
           {card.etiquetas.slice(0, ETIQUETAS_NO_CARTAO).map((e) => (
-            <EtiquetaPilula key={e.id} etiqueta={e} compacta className="max-w-36" />
+            <EtiquetaPilula key={e.id} etiqueta={e} compacta className="max-w-[45%] shrink" />
           ))}
-          {card.etiquetas.length > ETIQUETAS_NO_CARTAO && (
-            <span
-              className="text-xs text-texto-fraco tabular-nums"
-              title={card.etiquetas.map((e) => e.nome).join(", ")}
-            >
-              +{card.etiquetas.length - ETIQUETAS_NO_CARTAO}
+          {sobra > 0 && (
+            <span className="shrink-0 text-xs text-texto-fraco tabular-nums" title={card.etiquetas.map((e) => e.nome).join(", ")}>
+              +{sobra}
               <span className="sr-only">
                 {" "}
-                {card.etiquetas.length - ETIQUETAS_NO_CARTAO === 1 ? "etiqueta" : "etiquetas"}:{" "}
+                {sobra === 1 ? "etiqueta" : "etiquetas"}:{" "}
                 {card.etiquetas
                   .slice(ETIQUETAS_NO_CARTAO)
                   .map((e) => e.nome)
@@ -104,59 +197,6 @@ export function ItemCard({
           )}
         </span>
       )}
-      <span className="mt-3 flex items-center justify-between gap-2">
-        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {prazo !== null && (
-            <span className={cn(PILULA, CLASSE_PRAZO[prazo])}>
-              <CalendarClock aria-hidden="true" focusable="false" size={12} />
-              {dataCurta(card.prazo_interno)}
-              {ROTULO_PRAZO[prazo] && <span className="sr-only"> ({ROTULO_PRAZO[prazo]})</span>}
-            </span>
-          )}
-          <SeloSla {...card} />
-          {card.checklist_total > 0 && (
-            <span
-              className={cn(
-                PILULA,
-                checklistCompleto ? "border-sucesso bg-sucesso-suave text-sucesso" : "border-borda-cartao text-texto-fraco",
-              )}
-            >
-              <ListChecks aria-hidden="true" focusable="false" size={12} />
-              {card.checklist_feitos}/{card.checklist_total}
-              <span className="sr-only"> itens do checklist feitos</span>
-            </span>
-          )}
-          {card.tem_descricao && (
-            <span className="inline-flex items-center text-texto-fraco" title="Tem descrição">
-              <AlignLeft aria-hidden="true" focusable="false" size={14} />
-              <span className="sr-only">Tem descrição</span>
-            </span>
-          )}
-          {/* Contadores sutis (sem pílula): comentários e links. O esforço fica fora da face do cartão. */}
-          {card.comentarios_total > 0 && (
-            <span className="inline-flex items-center gap-0.5 text-xs text-texto-fraco tabular-nums" title="Comentários">
-              <MessageSquare aria-hidden="true" focusable="false" size={13} />
-              {card.comentarios_total}
-              <span className="sr-only"> {card.comentarios_total === 1 ? "comentário" : "comentários"}</span>
-            </span>
-          )}
-          {card.anexos_total > 0 && (
-            <span className="inline-flex items-center gap-0.5 text-xs text-texto-fraco tabular-nums" title="Anexos">
-              <Paperclip aria-hidden="true" focusable="false" size={13} />
-              {card.anexos_total}
-              <span className="sr-only"> {card.anexos_total === 1 ? "anexo" : "anexos"}</span>
-            </span>
-          )}
-          {card.links_total > 0 && (
-            <span className="inline-flex items-center gap-0.5 text-xs text-texto-fraco tabular-nums" title="Links">
-              <Link2 aria-hidden="true" focusable="false" size={13} />
-              {card.links_total}
-              <span className="sr-only"> {card.links_total === 1 ? "link" : "links"}</span>
-            </span>
-          )}
-        </span>
-        <Avatar nome={nome} usuarioId={card.responsavel_id} versao={card.responsavel_avatar_versao} />
-      </span>
     </button>
   );
 }

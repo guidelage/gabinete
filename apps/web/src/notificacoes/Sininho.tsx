@@ -1,6 +1,7 @@
 import { Bell, CalendarClock, CheckCheck, TriangleAlert } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { Abas, PainelDeAba } from "../components/ui/abas";
 import { Alert } from "../components/ui/alert";
 import { Avatar } from "../components/ui/avatar";
 import { Button } from "../components/ui/button";
@@ -19,6 +20,21 @@ const ABAS: { estado: EstadoLista; rotulo: string }[] = [
   { estado: "todas", rotulo: "Todas" },
 ];
 const POR_PAGINA = 20;
+
+type Grupo = "hoje" | "ontem" | "anteriores";
+const GRUPOS: { id: Grupo; titulo: string }[] = [
+  { id: "hoje", titulo: "Hoje" },
+  { id: "ontem", titulo: "Ontem" },
+  { id: "anteriores", titulo: "Anteriores" },
+];
+
+/** Hoje, ontem ou antes: pelo dia do calendário no fuso do navegador (a ordem do servidor já é a mais nova primeiro). */
+export function grupoDaData(iso: string, agora = new Date()): Grupo {
+  const d = new Date(iso);
+  const dia = (x: Date) => Date.UTC(x.getFullYear(), x.getMonth(), x.getDate());
+  const diferenca = Math.round((dia(agora) - dia(d)) / 86_400_000);
+  return diferenca <= 0 ? "hoje" : diferenca === 1 ? "ontem" : "anteriores";
+}
 
 /**
  * O ícone à esquerda de um alerta de SLA (sem autor, sem foto): o mesmo par de cores do selo do card, atenção ou
@@ -69,7 +85,6 @@ export function Sininho({ cliente, aleatorio }: SininhoProps) {
   const base = useId();
   const caixa = useRef<HTMLDivElement>(null);
   const botao = useRef<HTMLButtonElement>(null);
-  const abas = useRef<(HTMLButtonElement | null)[]>([]);
   const pedido = useRef(0); // a resposta de uma aba que já não está na tela não sobrescreve a da aba atual
 
   const carregar = useCallback(
@@ -163,18 +178,6 @@ export function Sininho({ cliente, aleatorio }: SininhoProps) {
     setProximo(r.dados.proximo_cursor);
   }
 
-  // Abas: setas, Home e End movem e levam o foco junto (padrão "tabs" do ARIA, com tabindex móvel).
-  function aoTeclarAba(e: KeyboardEvent<HTMLButtonElement>, i: number) {
-    const ultimo = ABAS.length - 1;
-    const destino =
-      e.key === "ArrowRight" ? (i === ultimo ? 0 : i + 1) : e.key === "ArrowLeft" ? (i === 0 ? ultimo : i - 1) : e.key === "Home" ? 0 : e.key === "End" ? ultimo : null;
-    if (destino === null) return;
-    e.preventDefault();
-    const alvo = ABAS[destino];
-    if (alvo) setAba(alvo.estado);
-    abas.current[destino]?.focus();
-  }
-
   const painel = `${base}-painel`;
 
   return (
@@ -194,7 +197,7 @@ export function Sininho({ cliente, aleatorio }: SininhoProps) {
           <span
             aria-hidden="true"
             data-contador
-            className="absolute -top-1.5 -right-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primaria px-1 text-[0.625rem] leading-none font-bold text-sobre-primaria tabular-nums"
+            className="absolute -top-1.5 -right-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-campo bg-primaria px-1 text-[0.625rem] leading-none font-bold text-sobre-primaria tabular-nums"
           >
             {contadorCurto(naoLidas)}
           </span>
@@ -223,36 +226,18 @@ export function Sininho({ cliente, aleatorio }: SininhoProps) {
               Marcar todas como lidas
             </Button>
           </div>
-          <div role="tablist" aria-label="Quais notificações mostrar" className="flex gap-1 border-b border-borda px-3 pt-2">
-            {ABAS.map((a, i) => (
-              <button
-                key={a.estado}
-                ref={(el) => {
-                  abas.current[i] = el;
-                }}
-                id={`${base}-aba-${a.estado}`}
-                type="button"
-                role="tab"
-                aria-selected={a.estado === aba}
-                aria-controls={`${base}-lista`}
-                tabIndex={a.estado === aba ? 0 : -1}
-                onClick={() => setAba(a.estado)}
-                onKeyDown={(e) => aoTeclarAba(e, i)}
-                className={cn(
-                  "-mb-px cursor-pointer border-0 border-b-2 bg-transparent px-2 py-1.5 text-sm font-semibold transicao",
-                  a.estado === aba ? "border-b-primaria text-texto" : "border-b-transparent text-texto-fraco hover:text-texto",
-                )}
-              >
-                {a.rotulo}
-              </button>
-            ))}
-          </div>
-          <div
-            id={`${base}-lista`}
-            role="tabpanel"
-            aria-labelledby={`${base}-aba-${aba}`}
-            className="max-h-[min(26rem,70vh)] overflow-y-auto"
-          >
+          <Abas
+            rotulo="Quais notificações mostrar"
+            base={base}
+            abas={ABAS.map((x) => ({ id: x.estado, rotulo: x.rotulo }))}
+            atual={aba}
+            aoMudar={(id) => setAba(id as EstadoLista)}
+            className="px-3 pt-1"
+          />
+          {ABAS.map((a) => (
+            <PainelDeAba key={a.estado} base={base} id={a.estado} atual={aba} className="max-h-[min(26rem,70vh)] overflow-y-auto">
+              {a.estado === aba && (
+                <>
             {itens === null && (
               <Carregando className="p-3">
                 <Esqueleto className="mb-3 h-10 w-full" />
@@ -270,46 +255,56 @@ export function Sininho({ cliente, aleatorio }: SininhoProps) {
                 {aba === "nao_lidas" ? "Nenhuma notificação não lida." : "Nenhuma notificação."}
               </p>
             )}
-            {itens !== null && itens.length > 0 && (
-              <ul className="m-0 list-none p-0">
-                {itens.map((n) => (
-                  <li key={n.id}>
-                    <a
-                      href={hashDoCard(n.tarefa_id)}
-                      onClick={() => aoAbrirItem(n)}
-                      className={cn(
-                        "flex items-start gap-3 border-b border-borda px-3 py-2.5 text-texto no-underline transicao hover:bg-trilho",
-                        !n.lida && "bg-fundo",
-                      )}
-                    >
-                      {ehTipoDeSla(n.tipo) ? (
-                        <IconeDoAlertaDeSla estourado={n.tipo === "sla_estourado"} />
-                      ) : n.autor_nome !== null ? (
-                        <Avatar nome={n.autor_nome} usuarioId={n.autor_id} versao={n.autor_avatar_versao} decorativo />
-                      ) : (
-                        <span
-                          aria-hidden="true"
-                          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-borda-cartao text-texto-fraco"
-                        >
-                          <Bell focusable="false" size={14} />
-                        </span>
-                      )}
-                      <span className="min-w-0 flex-1">
-                        <span className={cn("block text-sm", !n.lida && "font-semibold")}>
-                          {!n.lida && <span className="sr-only">Não lida. </span>}
-                          {textoDaNotificacao(n)}
-                        </span>
-                        <span className="block truncate text-sm text-texto-fraco">{n.tarefa_titulo}</span>
-                        <time dateTime={n.atualizada_em} className="block text-xs text-texto-fraco tabular-nums">
-                          {dataHora(n.atualizada_em)}
-                        </time>
-                      </span>
-                      {!n.lida && <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-primaria" />}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
+            {itens !== null &&
+              GRUPOS.map((g) => {
+                const doGrupo = itens.filter((n) => grupoDaData(n.atualizada_em) === g.id);
+                if (doGrupo.length === 0) return null;
+                return (
+                  <section key={g.id} aria-labelledby={`${base}-g-${g.id}`}>
+                    <h3 id={`${base}-g-${g.id}`} className="etiqueta m-0 border-b border-borda bg-trilho px-3 py-1 text-texto-fraco">
+                      {g.titulo}
+                    </h3>
+                    <ul className="m-0 list-none p-0">
+                      {doGrupo.map((n) => (
+                        <li key={n.id}>
+                          <a
+                            href={hashDoCard(n.tarefa_id)}
+                            onClick={() => aoAbrirItem(n)}
+                            className={cn(
+                              "flex items-start gap-3 border-b border-l-2 border-borda px-3 py-2.5 text-texto no-underline transicao hover:bg-selecao",
+                              n.lida ? "border-l-transparent" : "border-l-acento bg-cartao",
+                            )}
+                          >
+                            {ehTipoDeSla(n.tipo) ? (
+                              <IconeDoAlertaDeSla estourado={n.tipo === "sla_estourado"} />
+                            ) : n.autor_nome !== null ? (
+                              <Avatar nome={n.autor_nome} usuarioId={n.autor_id} versao={n.autor_avatar_versao} decorativo />
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className="inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-borda-cartao text-texto-fraco"
+                              >
+                                <Bell focusable="false" size={14} />
+                              </span>
+                            )}
+                            <span className="min-w-0 flex-1">
+                              <span className={cn("block text-sm", !n.lida && "font-semibold")}>
+                                {!n.lida && <span className="sr-only">Não lida. </span>}
+                                {textoDaNotificacao(n)}
+                              </span>
+                              <span className="block truncate text-sm text-texto-fraco">{n.tarefa_titulo}</span>
+                              <time dateTime={n.atualizada_em} className="block text-xs text-texto-fraco tabular-nums">
+                                {dataHora(n.atualizada_em)}
+                              </time>
+                            </span>
+                            {!n.lida && <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-acento" />}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                );
+              })}
             {proximo !== null && (
               <div className="p-2 text-center">
                 <Button variante="fantasma" tamanho="compacto" onClick={() => void carregarMais()} disabled={carregandoMais}>
@@ -317,7 +312,10 @@ export function Sininho({ cliente, aleatorio }: SininhoProps) {
                 </Button>
               </div>
             )}
-          </div>
+                </>
+              )}
+            </PainelDeAba>
+          ))}
         </div>
       )}
     </div>

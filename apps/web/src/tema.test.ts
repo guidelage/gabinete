@@ -78,9 +78,9 @@ describe("tema.ts", () => {
   });
 
   it("paleta: lê só as 4 válidas; o resto, ou armazenamento bloqueado, vira marinho", () => {
-    expect(PALETAS).toEqual(["marinho", "floresta", "grafite", "terracota"]);
+    expect(PALETAS).toEqual(["marinho", "floresta", "grafite", "novo"]);
     for (const p of PALETAS) expect(lerPaleta(memoria({ [CHAVE_PALETA]: p }))).toBe(p);
-    for (const lixo of ["", "azul", "GRAFITE", "<script>", "{}", "claro"]) {
+    for (const lixo of ["", "azul", "terracota", "GRAFITE", "<script>", "{}", "claro"]) {
       expect(lerPaleta(memoria({ [CHAVE_PALETA]: lixo }))).toBe("marinho");
     }
     expect(lerPaleta(memoria())).toBe("marinho");
@@ -90,11 +90,11 @@ describe("tema.ts", () => {
 
   it("paleta: grava só a chave da paleta, só com valor válido, e não quebra se o navegador bloquear", () => {
     const m = memoria();
-    gravarPaleta(m, "terracota");
-    expect(m.dados).toEqual({ [CHAVE_PALETA]: "terracota" });
+    gravarPaleta(m, "novo");
+    expect(m.dados).toEqual({ [CHAVE_PALETA]: "novo" });
     // @ts-expect-error valor fora da lista: a gravação ignora
     gravarPaleta(m, "vermelho");
-    expect(m.dados).toEqual({ [CHAVE_PALETA]: "terracota" });
+    expect(m.dados).toEqual({ [CHAVE_PALETA]: "novo" });
     expect(() => gravarPaleta(bloqueado, "grafite")).not.toThrow();
   });
 
@@ -156,6 +156,11 @@ describe("tema-inicial.js", () => {
         }
       }
     }
+  });
+
+  it("quem salvou a paleta Terracota (removida no #40) cai no marinho, sem erro", () => {
+    expect(rodar("claro", false, "terracota").attrs["data-paleta"]).toBe("marinho");
+    expect(lerPaleta(memoria({ [CHAVE_PALETA]: "terracota" }))).toBe("marinho");
   });
 
   it("com armazenamento bloqueado ou sem matchMedia, não quebra", () => {

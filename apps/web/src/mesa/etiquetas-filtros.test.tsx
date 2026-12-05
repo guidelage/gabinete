@@ -196,7 +196,7 @@ describe("Quadro | Tabela", () => {
     await clicar(botao(tela.caixa, "Tabela"));
     const linha = [...tela.caixa.querySelectorAll("tbody tr")].find((tr) => tr.textContent?.includes("Ofício à"));
     const texto = linha?.textContent ?? "";
-    for (const esperado of ["Em andamento", "Alta", "01/01/2020", "Atrasado", "Ofício", "Imprensa", "1/4", "G · Complexo"]) {
+    for (const esperado of ["Em andamento", "Alta", "01/01/2020", "vencido", "Ofício", "Imprensa", "1/4", "G · Complexo"]) {
       expect(texto).toContain(esperado);
     }
     await clicar(botao(tela.caixa, "Carregar mais"));
@@ -204,6 +204,67 @@ describe("Quadro | Tabela", () => {
     expect(tela.caixa.textContent).toContain("Mais um");
     await clicar(linha?.querySelector("td:nth-child(2)"));
     expect(cliente.card).toHaveBeenCalledWith(c.id);
+  });
+
+  it("TB-02/03/04: célula vazia é vazia, etiquetas sob o título, status com ponto, prazo e atividade em palavras", async () => {
+    const vazio = card({ titulo: "Sem nada", status: "a_fazer", prioridade: "media", prazo_interno: null, situacao_prazo: "sem_prazo" });
+    const cheio = card({
+      titulo: "Com tudo",
+      status: "em_andamento",
+      prioridade: "urgente",
+      prazo_interno: "2020-01-01",
+      situacao_prazo: "atrasado",
+      checklist_total: 2,
+      checklist_feitos: 2,
+      etiquetas: [noCard(OFICIO), noCard(IMPRENSA), noCard(VELHA), noCard(etiqueta({ nome: "Quarta" }))],
+    });
+    await abrirQuadro({ cards: async () => pagina([vazio, cheio]) });
+    await clicar(botao(tela.caixa, "Tabela"));
+    const linhas = [...tela.caixa.querySelectorAll("tbody tr")];
+    const dele = (t: string) => linhas.find((tr) => tr.textContent?.includes(t));
+    const semNada = dele("Sem nada");
+    const comTudo = dele("Com tudo");
+    // Sem pílula de "nada" e sem travessão: a célula vazia só diz "Sem prazo" e "Sem checklist" para o leitor de tela.
+    expect(semNada?.textContent).not.toContain("—");
+    expect(semNada?.querySelectorAll(".sr-only")).toBeDefined();
+    const celulas = semNada?.querySelectorAll("td") ?? [];
+    expect(celulas[4]?.textContent).toBe("Sem prazo");
+    expect(celulas[4]?.querySelector(":not(.sr-only)")).toBeNull();
+    expect(celulas[5]?.textContent).toBe("Sem checklist");
+    // Etiquetas na 2ª linha do título, só 3 nomes e "+1"; não há coluna "Etiquetas".
+    const titulo = comTudo?.querySelector("td");
+    expect(titulo?.textContent).toContain("Ofício · Imprensa · Antiga");
+    expect(titulo?.textContent).toContain("+1");
+    expect([...tela.caixa.querySelectorAll("th")].map((th) => th.textContent)).not.toContain("Etiquetas");
+    // Status com o ponto do estágio; prioridade forte com o par de cor, média em texto simples.
+    expect(comTudo?.querySelector("td:nth-child(2) span[aria-hidden='true']")?.className).toContain("bg-estagio-andamento");
+    expect(comTudo?.querySelector("td:nth-child(3) span")?.className).toContain("bg-urgente");
+    expect(semNada?.querySelector("td:nth-child(3) span")?.className).toContain("text-texto-fraco");
+    // Prazo vencido: data e "há N dias", colorido; atividade relativa com a data exata no title.
+    expect(comTudo?.querySelector("td:nth-child(5)")?.textContent).toMatch(/01\/01\/2020há \d+ dias/);
+    expect(comTudo?.querySelector("td:nth-child(5) .text-perigo")).not.toBeNull();
+    const tempo = comTudo?.querySelector("td:nth-child(7) time");
+    expect(tempo?.getAttribute("datetime")).toBeTruthy();
+    expect(tempo?.getAttribute("title")).toMatch(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
+    // Checklist completo em verde.
+    expect(comTudo?.querySelector("td:nth-child(6) span")?.className).toContain("text-sucesso");
+  });
+
+  it("TB-01/05: cabeçalho preso ao rolar e interruptor no lugar da caixa, com o contador único", async () => {
+    await abrirQuadro();
+    await clicar(botao(tela.caixa, "Tabela"));
+    const ths = [...tela.caixa.querySelectorAll("thead th")];
+    expect(ths.length).toBeGreaterThan(0);
+    for (const th of ths) expect(th.className).toContain("sticky");
+    const contentor = tela.caixa.querySelector("table")?.parentElement;
+    expect(contentor?.className).toContain("overflow-y-auto");
+    const interruptor = caixaDe("Mostrar encerrados");
+    expect(interruptor?.getAttribute("role")).toBe("switch");
+    expect(interruptor?.checked).toBe(false);
+    // Um contador só na barra de ações (à esquerda do interruptor), não dois.
+    expect(interruptor?.closest("label")?.parentElement?.querySelectorAll("[aria-live='polite']")).toHaveLength(1);
+    await clicar(interruptor);
+    expect(caixaDe("Mostrar encerrados")?.checked).toBe(true);
   });
 
   it("sem rolagem na página: só o contêiner da tabela rola; nenhum style= nas telas novas", async () => {
@@ -218,13 +279,15 @@ describe("Quadro | Tabela", () => {
 });
 
 describe("etiquetas no cartão e no detalhe", () => {
-  it("o cartão mostra até 3 e conta o resto; o nome está sempre escrito", () => {
+  it("o cartão mostra até 2 numa linha e conta o resto; o nome está sempre escrito", () => {
     const etqs = [OFICIO, IMPRENSA, VELHA, etiqueta({ nome: "Quarta" })].map(noCard);
     const html = renderToString(<ItemCard card={card({ etiquetas: etqs })} aoAbrir={() => undefined} />);
     const texto = html.replace(/<[^>]+>/g, "");
     expect(texto).toContain("Ofício");
-    expect(texto).toContain("Antiga (desativada)");
-    expect(texto).toContain("+1");
+    expect(texto).toContain("Imprensa");
+    expect(texto).toContain("+2");
+    // O resto vai no title e para o leitor de tela, com o nome escrito.
+    expect(texto).toContain("Antiga");
     expect(texto).toContain("Quarta");
     expect(html).toContain("bg-etiqueta-amarelo");
     expect(html).not.toContain("style=");
@@ -290,14 +353,24 @@ describe("gerenciar etiquetas", () => {
     await clicar(botao(tela.caixa, "Filtrar"));
     await clicar(botao(tela.caixa, "Gerenciar etiquetas"));
     const dialogo = document.querySelector("dialog");
+    expect(dialogo?.textContent).toContain("Flow30 · Atendimento");
+    expect(dialogo?.textContent).not.toContain("Mesa ·");
     expect(dialogo?.textContent).toContain("em 2 cards");
+    // Lista primeiro: o formulário só aparece depois de "Nova etiqueta".
+    expect(dialogo?.querySelector("form")?.hasAttribute("hidden")).toBe(true);
+    await clicar(botao(document.body, "Nova etiqueta"));
+    expect(dialogo?.querySelector("form")?.hasAttribute("hidden")).toBe(false);
     expect(dialogo?.textContent).toContain("Vale só para a área Atendimento.");
+    // Cor em grade 4×2 de amostras (8 cores), uma delas marcada.
+    expect(dialogo?.querySelector("fieldset .grid-cols-4")?.querySelectorAll("input[type=radio]")).toHaveLength(8);
     // Etiqueta do gabinete, sem pode_gerir: sem botão para a coordenação.
     expect(botao(document.body, "Desativar etiqueta: Imprensa")).toBeUndefined();
     await digitar(dialogo?.querySelector("input[id$='-nome']") ?? null, "  Novo ");
     await clicar(caixaDe("Verde"));
     await clicar(botao(document.body, "Criar etiqueta"));
     expect(cliente.criarEtiqueta).toHaveBeenCalledWith({ area_id: AREA_ATEND, nome: "Novo", cor: "verde" });
+    expect(dialogo?.querySelector("form")?.hasAttribute("hidden")).toBe(true); // fecha ao criar
+    expect(botao(document.body, "Desativar etiqueta: Ofício")?.querySelector("svg")).not.toBeNull(); // ghost com ícone
     await clicar(botao(document.body, "Desativar etiqueta: Ofício"));
     expect(cliente.mudarEtiqueta).toHaveBeenCalledWith(OFICIO.id, false);
   });
@@ -310,6 +383,7 @@ describe("gerenciar etiquetas", () => {
     await clicar(botao(tela.caixa, "Filtrar"));
     await clicar(botao(tela.caixa, "Gerenciar etiquetas"));
     const dialogo = document.querySelector("dialog");
+    await clicar(botao(document.body, "Nova etiqueta"));
     expect(dialogo?.querySelector("select")?.textContent).toContain("O gabinete inteiro");
     const nome = dialogo?.querySelector<HTMLInputElement>("input[id$='-nome']");
     await digitar(nome ?? null, "Ofício");

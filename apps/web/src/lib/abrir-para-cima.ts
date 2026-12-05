@@ -14,7 +14,7 @@ function recorte(el: HTMLElement): { topo: number; fundo: number } {
 
 /**
  * Um painel que abre embaixo do botão é cortado quando o botão está perto do fim da área rolável. Devolve `true`
- * quando falta lugar embaixo e sobra em cima: aí o painel abre para cima. Só troca de classe (nada de `style=`).
+ * quando falta lugar embaixo e cabe inteiro em cima: aí o painel abre para cima. Só troca de classe (nada de `style=`).
  */
 export function useAbrirParaCima(
   aberto: boolean,
@@ -33,7 +33,9 @@ export function useAbrirParaCima(
     const area = recorte(b);
     const embaixo = area.fundo - caixa.bottom;
     const emCima = caixa.top - area.topo;
-    setAcima(embaixo < p.offsetHeight + 8 && emCima > embaixo);
+    // Só abre para cima se o painel inteiro couber em cima: o que passa do topo da área rolável não dá para alcançar,
+    // enquanto o que passa do fim ela rola (foi o cabeçalho do mês que sumia sob o título do diálogo em 375 px, #40).
+    setAcima(embaixo < p.offsetHeight + 8 && emCima >= p.offsetHeight + 8);
   }, [aberto, botao, painel]);
   return acima;
 }

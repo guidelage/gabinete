@@ -93,6 +93,10 @@ const PARES: [string, string, number][] = [
   ["--sobre-avatar", "--avatar", 4.5],
   ["--borda-campo", "--cartao", 3],
   ["--borda-campo", "--trilho", 3],
+  // Seleção (PR #40): linha selecionada, hover ativo e item de comando ativo.
+  ["--texto", "--selecao", 4.5],
+  ["--texto-fraco", "--selecao", 4.5],
+  ["--link", "--selecao", 4.5],
   ["--sobre-etiqueta-cinza", "--etiqueta-cinza", 4.5],
   ["--sobre-etiqueta-azul", "--etiqueta-azul", 4.5],
   ["--sobre-etiqueta-ciano", "--etiqueta-ciano", 4.5],
@@ -162,6 +166,40 @@ describe("tokens e contraste", () => {
     expect(claro["--sobre-etiqueta-amarelo"]).toBe(claro["--sobre-destaque"]);
   });
 
+  it("não sobrou nada da paleta Terracota e a NOVO existe nos dois modos", () => {
+    expect(css).not.toMatch(/terracota|--marca-areia/);
+    expect(PALETAS).not.toContain("terracota");
+    expect(PALETAS).toContain("novo");
+    for (const k of ["--marca-novo-azul", "--marca-novo-laranja", "--selecao"]) {
+      expect(claro[k], k).toMatch(/^#[0-9a-f]{6}$/);
+    }
+  });
+
+  it("NOVO: o laranja é fundo com texto azul-marinho; texto e link laranja sobre claro usam o laranja escuro", () => {
+    const c = tokensDaPaleta("novo", "claro");
+    const e = tokensDaPaleta("novo", "escuro");
+    expect(c["--primaria"]).toBe("#f36c21");
+    expect(c["--sobre-primaria"]).toBe("#0b2545");
+    // Branco sobre #f36c21 reprova (3,01:1): por isso o texto do botão é azul.
+    expect(contraste("#ffffff", "#f36c21")).toBeLessThan(4.5);
+    expect(contraste(c["--sobre-primaria"] ?? "", c["--primaria"] ?? "")).toBeGreaterThanOrEqual(5);
+    expect(contraste(e["--sobre-primaria"] ?? "", e["--primaria"] ?? "")).toBeGreaterThanOrEqual(5);
+    // O laranja como linha sobre o claro (--acento) precisa de 3:1 sobre o fundo e o trilho; o #f36c21 não chega lá.
+    expect(contraste("#f36c21", c["--fundo"] ?? "")).toBeLessThan(3);
+    expect(contraste("#f36c21", c["--trilho"] ?? "")).toBeLessThan(3);
+    expect(contraste(c["--acento"] ?? "", c["--fundo"] ?? "")).toBeGreaterThanOrEqual(3);
+    expect(contraste(c["--acento"] ?? "", c["--trilho"] ?? "")).toBeGreaterThanOrEqual(3);
+    expect(contraste(c["--link"] ?? "", c["--superficie"] ?? "")).toBeGreaterThanOrEqual(5);
+    expect(e["--foco"]).toBe("#ffd000");
+  });
+
+  it("--selecao: o escuro do sistema é igual ao escuro do atributo e cada modo tem o seu", () => {
+    expect(escuroDoSistema["--selecao"]).toBe(escuro["--selecao"]);
+    expect(claro["--selecao"]).not.toBe(escuro["--selecao"]);
+    expect(tokensDaPaleta("novo", "claro")["--selecao"]).toBe("#fff1e8");
+    expect(tokensDaPaleta("novo", "escuro")["--selecao"]).toBe("#1f2a44");
+  });
+
   it("amarelo sobre fundo claro reprova (por isso é proibido como texto)", () => {
     expect(contraste(claro["--destaque"] ?? "", claro["--superficie"] ?? "")).toBeLessThan(3);
   });
@@ -198,6 +236,17 @@ describe("código do apps/web", () => {
       expect(texto, nome).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
       expect(texto, nome).not.toMatch(/\btext-destaque\b/);
     }
+  });
+
+  it("nenhum canto acima de 12px e rounded-full só em avatar e ponto (quem tem tamanho fixo)", () => {
+    for (const { nome, texto } of fontes) {
+      expect(texto, nome).not.toMatch(/rounded-(lg|xl|2xl|3xl)\b|rounded-\[(1[3-9]|[2-9]\d)/);
+      for (const linha of texto.split(/\r?\n/)) {
+        if (!/rounded-full/.test(linha)) continue;
+        expect(nome.endsWith("avatar.tsx") || /\bsize-\d/.test(linha), `${nome}: ${linha.trim()}`).toBe(true);
+      }
+    }
+    expect(css).not.toMatch(/border-radius:\s*(999|9999)/);
   });
 
   it("armazenamento do navegador só no módulo do tema", () => {

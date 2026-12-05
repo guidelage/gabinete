@@ -13,7 +13,7 @@
   }
   try {
     var salva = window.localStorage.getItem("gabinete.paleta");
-    if (salva === "marinho" || salva === "floresta" || salva === "grafite" || salva === "terracota") paleta = salva;
+    if (salva === "marinho" || salva === "floresta" || salva === "grafite" || salva === "novo") paleta = salva;
   } catch (e) {
     // Idem: paleta padrão.
   }

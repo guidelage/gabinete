@@ -1,3 +1,4 @@
+import { Bell, Mail } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -5,6 +6,7 @@ import { Button } from "../components/ui/button";
 import { Campo } from "../components/ui/campos";
 import { Carregando, EsqueletoTexto } from "../components/ui/esqueleto";
 import { Input } from "../components/ui/input";
+import { Interruptor } from "../components/ui/interruptor";
 import { useAvisos } from "../components/ui/toast";
 import { mensagemDeErro } from "../mesa/regras";
 import { ehHora, type CanalDeAviso, type ClientePerfil, type Preferencias, type TipoDeAviso } from "./api";
@@ -30,6 +32,13 @@ const MENSAGEM: Record<string, string> = {
 
 interface Props {
   cliente: ClientePerfil;
+  /** Id do formulário: o botão "Salvar" do rodapé do Perfil o aponta por `form`. */
+  idForm?: string | undefined;
+  /**
+   * Quem hospeda a seção (o Perfil) recebe o estado e desenha o botão no rodapé do diálogo. Sem isto (uso avulso), o botão
+   * "Salvar notificações" fica no fim do formulário.
+   */
+  aoEstado?: ((estado: { mudou: boolean; salvando: boolean }) => void) | undefined;
 }
 
 /**
@@ -38,7 +47,7 @@ interface Props {
  * editável aqui) e nunca traz título, comentário nem dado de cidadão: só o aviso e o link. Os padrões (sininho ligado,
  * e-mail desligado) e o fuso (São Paulo) são do banco.
  */
-export function PreferenciasNotificacao({ cliente }: Props) {
+export function PreferenciasNotificacao({ cliente, idForm, aoEstado }: Props) {
   const base = useId();
   const { avisar } = useAvisos();
   const [salvas, setSalvas] = useState<Preferencias | null>(null);
@@ -60,6 +69,11 @@ export function PreferenciasNotificacao({ cliente }: Props) {
     };
   }, [cliente]);
 
+  const mudouAlgo = rascunho !== null && salvas !== null && JSON.stringify(rascunho) !== JSON.stringify(salvas);
+  useEffect(() => {
+    aoEstado?.({ mudou: mudouAlgo, salvando });
+  }, [aoEstado, mudouAlgo, salvando]);
+
   if (rascunho === null || salvas === null) {
     return erro !== null ? (
       <Alert variante="perigo" className="mb-0">
@@ -77,7 +91,6 @@ export function PreferenciasNotificacao({ cliente }: Props) {
   const existe = (tipo: TipoDeAviso, canal: CanalDeAviso) =>
     rascunho.preferencias.some((p) => p.tipo === tipo && p.canal === canal);
 
-  const mudouAlgo = JSON.stringify(rascunho) !== JSON.stringify(salvas);
   const s = rascunho.silencio;
   const horasOk = ehHora(s.inicio) && ehHora(s.fim) && ehHora(s.resumo_hora);
 
@@ -118,6 +131,7 @@ export function PreferenciasNotificacao({ cliente }: Props) {
 
   return (
     <form
+      id={idForm}
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
@@ -132,8 +146,15 @@ export function PreferenciasNotificacao({ cliente }: Props) {
               Aviso
             </th>
             {CANAIS.map((c) => (
-              <th key={c.canal} scope="col" className="etiqueta w-16 px-1 py-2 text-center font-semibold">
-                {c.rotulo}
+              <th key={c.canal} scope="col" className="etiqueta w-20 px-1 py-2 text-center font-semibold">
+                <span className="inline-flex items-center gap-1">
+                  {c.canal === "sininho" ? (
+                    <Bell aria-hidden="true" focusable="false" size={13} />
+                  ) : (
+                    <Mail aria-hidden="true" focusable="false" size={13} />
+                  )}
+                  {c.rotulo}
+                </span>
               </th>
             ))}
           </tr>
@@ -149,16 +170,15 @@ export function PreferenciasNotificacao({ cliente }: Props) {
                   {existe(l.tipo, c.canal) ? (
                     <input
                       type="checkbox"
-                      className="caixa-marca cursor-pointer"
+                      role="switch"
+                      className="interruptor cursor-pointer"
                       aria-label={`${l.rotulo}, ${c.rotulo}`}
                       checked={ativo(l.tipo, c.canal)}
                       disabled={salvando}
                       onChange={(e) => marcar(l.tipo, c.canal, e.target.checked)}
                     />
                   ) : (
-                    <span aria-hidden="true" className="text-texto-fraco">
-                      —
-                    </span>
+                    <span className="sr-only">Não se aplica</span>
                   )}
                 </td>
               ))}
@@ -192,16 +212,14 @@ export function PreferenciasNotificacao({ cliente }: Props) {
           />
         </Campo>
       </div>
-      <label className="mb-1 flex cursor-pointer items-start gap-2 text-sm">
-        <input
-          type="checkbox"
-          className="caixa-marca mt-0.5 shrink-0 cursor-pointer"
-          checked={s.furar_se_urgente}
-          disabled={salvando}
-          onChange={(e) => mudarSilencio({ furar_se_urgente: e.target.checked })}
-        />
+      <Interruptor
+        rotuloClasse="mb-1"
+        checked={s.furar_se_urgente}
+        disabled={salvando}
+        onChange={(e) => mudarSilencio({ furar_se_urgente: e.target.checked })}
+      >
         Furar o silêncio se for urgente
-      </label>
+      </Interruptor>
       <p className="mt-0 mb-4 text-sm text-texto-fraco">
         Horário de São Paulo; início e fim iguais significam sem silêncio. Urgente é prazo estourado ou card de prioridade
         urgente. O sininho nunca é adiado.
@@ -217,25 +235,25 @@ export function PreferenciasNotificacao({ cliente }: Props) {
           onChange={(e) => mudarSilencio({ resumo_hora: e.target.value })}
         />
       </Campo>
-      <label className="mb-4 flex cursor-pointer items-start gap-2 text-sm">
-        <input
-          type="checkbox"
-          className="caixa-marca mt-0.5 shrink-0 cursor-pointer"
-          checked={s.resumo_so_dias_uteis}
-          disabled={salvando}
-          onChange={(e) => mudarSilencio({ resumo_so_dias_uteis: e.target.checked })}
-        />
+      <Interruptor
+        rotuloClasse="mb-4"
+        checked={s.resumo_so_dias_uteis}
+        disabled={salvando}
+        onChange={(e) => mudarSilencio({ resumo_so_dias_uteis: e.target.checked })}
+      >
         Só em dias úteis
-      </label>
+      </Interruptor>
 
       {erro !== null && (
         <Alert variante="perigo" className="mb-3">
           {erro}
         </Alert>
       )}
-      <Button type="submit" variante="primaria" tamanho="compacto" disabled={salvando || !mudouAlgo}>
-        {salvando ? "Salvando…" : "Salvar notificações"}
-      </Button>
+      {aoEstado === undefined && (
+        <Button type="submit" variante="primaria" tamanho="compacto" disabled={salvando || !mudouAlgo}>
+          {salvando ? "Salvando…" : "Salvar notificações"}
+        </Button>
+      )}
     </form>
   );
 }

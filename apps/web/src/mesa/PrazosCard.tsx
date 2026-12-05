@@ -12,7 +12,7 @@ import {
   urlSegura,
 } from "./regras";
 
-const PILULA = "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium";
+const PILULA = "inline-flex items-center rounded-campo border px-2 py-0.5 text-xs font-medium";
 
 /**
  * Bloco "Prazos" do painel lateral do detalhe: o SLA (calculado no banco, migration 0011) e o prazo externo com a base

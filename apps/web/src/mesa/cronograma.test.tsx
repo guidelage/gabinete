@@ -86,11 +86,15 @@ function resposta(p: Partial<RespostaCalendario> & Pick<PedidoCalendario, "de" |
   };
 }
 
-/** Largura da tela: grade de 7 colunas (true) ou agenda por dia, a de 375 px (false). */
-function larguraDaTela(larga: boolean) {
+/** Largura da tela: grade de 7 colunas (true) ou agenda por dia, a de 375 px (false); `muitoLarga` é a de 1280px ou mais. */
+function larguraDaTela(larga: boolean, muitoLarga = false) {
   vi.stubGlobal(
     "matchMedia",
-    vi.fn(() => ({ matches: larga, addEventListener: () => undefined, removeEventListener: () => undefined })),
+    vi.fn((consulta: string) => ({
+      matches: consulta.includes("1280px") ? muitoLarga : larga,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })),
   );
   // O hook lê window.matchMedia, não o global solto.
   window.matchMedia = globalThis.matchMedia;
@@ -537,5 +541,66 @@ describe("Cronograma dentro do Quadro e do cliente HTTP", () => {
     await real.semPrazo({ areaId: AREA_ATEND, limite: 20, cursor: "abc" });
     expect(urls[2]).toMatch(/^\/mesa\/calendario\/sem-prazo\?/);
     expect(new URL(urls[2] ?? "", "https://x").searchParams.get("cursor")).toBe("abc");
+  });
+});
+
+describe("Cronograma (#40): barra única, chips, calendário e painel lateral", () => {
+  it("CR-01: uma barra só, com Opções para o celular; o contador some da vista e a legenda fica num <details>", async () => {
+    await montarCronograma(cliente());
+    const opcoes = botao(tela.caixa, "Opções");
+    expect(opcoes?.getAttribute("aria-expanded")).toBe("false");
+    const painel = document.getElementById(opcoes?.getAttribute("aria-controls") ?? "");
+    expect(painel?.querySelector("[role='group'][aria-label='Escala']")).not.toBeNull();
+    expect(painel?.querySelectorAll("input[role='switch']")).toHaveLength(2);
+    expect(painel?.className).toContain("md:contents"); // no desktop as opções entram na própria barra
+    expect(painel?.className).toContain("hidden"); // no celular começam fechadas
+    await clicar(opcoes);
+    expect(opcoes?.getAttribute("aria-expanded")).toBe("true");
+    expect(painel?.className).toContain("flex");
+    expect(tela.caixa.querySelector("details summary")?.textContent).toBe("Legenda");
+    const contador = [...tela.caixa.querySelectorAll("p[aria-live]")].find((p) => p.textContent?.includes("prazos na janela"));
+    expect(contador?.className).toContain("sr-only");
+  });
+
+  it("CR-02: o chip diz o tipo pelo ícone e pelo filete; o rótulo escrito é só do leitor de tela; título em até 2 linhas", async () => {
+    const c = cliente([cartao({ titulo: "Um título bem comprido para quebrar em duas linhas", prazo_externo: "2026-12-10" })]);
+    await montarCronograma(c);
+    const chip = tela.caixa.querySelector("[role='gridcell'] li button") as HTMLElement;
+    expect(chip.querySelector("svg")).not.toBeNull();
+    const visivel = [...chip.querySelectorAll("span:not(.sr-only)")].map((x) => x.textContent).join("");
+    expect(visivel).not.toContain("Externo");
+    expect(chip.querySelector(".sr-only")?.textContent).toContain("Externo");
+    expect(chip.className).toContain("border-l-marca-azul");
+    expect(chip.querySelector(".line-clamp-2")).not.toBeNull();
+    expect(chip.getAttribute("title")).toContain("Um título bem comprido");
+  });
+
+  it("CR-03: sábado e domingo no trilho, o número de hoje em quadrado de acento e sem o selo 'Hoje'", async () => {
+    await montarCronograma(cliente());
+    const celula = (iso: string) => diaBotao(iso)?.closest("[role='gridcell']") as HTMLElement;
+    expect(celula("2026-12-05").className).toContain("bg-trilho"); // sábado
+    expect(celula("2026-12-06").className).toContain("bg-trilho"); // domingo
+    expect(celula("2026-12-07").className).not.toContain("bg-trilho"); // segunda
+    const hoje = diaBotao("2026-12-04");
+    expect(hoje?.querySelector(".bg-acento.text-sobre-acento")?.textContent).toBe("4");
+    expect(hoje?.textContent).not.toContain("Hoje");
+    expect(hoje?.getAttribute("aria-current")).toBe("date");
+  });
+
+  it("CR-04: com 1280px ou mais o painel Sem prazo já nasce aberto; abaixo disso fica fechado", async () => {
+    larguraDaTela(true, true);
+    const semPrazo = vi.fn(async () => pagina([cardCompleto({ titulo: "Solto", status: "em_andamento" })]));
+    const c = clienteFalso({
+      calendario: async (p: PedidoCalendario) => ok(resposta({ de: p.de, ate: p.ate, sem_prazo_total: 1 })),
+      semPrazo,
+    });
+    await montarCronograma(c);
+    expect(semPrazo).toHaveBeenCalledTimes(1);
+    const gatilho = [...tela.caixa.querySelectorAll("h3 button")][0];
+    expect(gatilho?.getAttribute("aria-expanded")).toBe("true");
+    const item = tela.caixa.querySelector("[id$='-lista'] li button");
+    expect(item?.querySelector(".bg-estagio-andamento")).not.toBeNull(); // ponto de estágio
+    await clicar(gatilho); // a pessoa ainda pode recolher
+    expect(gatilho?.getAttribute("aria-expanded")).toBe("false");
   });
 });

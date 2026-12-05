@@ -114,7 +114,7 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
         <ListFilter aria-hidden="true" focusable="false" size={16} />
         Filtrar
         {total > 0 && (
-          <span className="rounded-full bg-primaria px-1.5 text-xs leading-5 font-semibold text-sobre-primaria tabular-nums">
+          <span className="rounded-campo bg-primaria px-1.5 text-xs leading-5 font-semibold text-sobre-primaria tabular-nums">
             {total}
             <span className="sr-only"> {total === 1 ? "filtro ativo" : "filtros ativos"}</span>
           </span>

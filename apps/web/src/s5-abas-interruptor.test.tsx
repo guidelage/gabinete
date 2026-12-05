@@ -118,6 +118,7 @@ const USUARIO: Usuario = {
   nome: "Ana Maria Souza",
   nome_institucional: "Ana Maria Souza",
   nome_exibicao: null,
+  handle: "ana.souza",
   avatar_versao: null,
   areas: ["atendimento"],
   papeis: [],

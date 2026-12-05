@@ -13,6 +13,7 @@ const USUARIO = {
   nome: "Pessoa de Teste",
   nome_institucional: "Pessoa de Teste",
   nome_exibicao: null,
+  handle: "pessoa.teste",
   avatar_versao: null,
   areas: ["atendimento"],
   papeis: ["assessor"],
@@ -107,5 +108,43 @@ describe("Minha fila é transversal às áreas (Ajuste 1 do #40)", () => {
     const hrefs = [...document.querySelectorAll("nav[aria-label='Visões'] a")].map((a) => a.getAttribute("href"));
     expect(hrefs).toEqual(["#/mesa", "#/tabela", "#/cronograma", "#/fila"]);
     expect(document.querySelectorAll("[style]")).toHaveLength(0);
+  });
+});
+
+describe("#/eu (antigo 'Quem sou eu') abre o Perfil (PR #43)", () => {
+  const gaveta = () => document.querySelector("dialog[open]");
+
+  it("link salvo na carga: o Perfil abre na aba Conta com o @handle e as áreas, e o endereço volta à rota", async () => {
+    window.location.hash = "#/eu";
+    tela = montar();
+    await tela.render(<App />);
+    await assentar();
+    expect(gaveta()?.textContent).toContain("Perfil");
+    expect(gaveta()?.textContent).toContain("@handle");
+    expect(gaveta()?.textContent).toContain("Atendimento");
+    expect(window.location.hash).toBe("#/mesa");
+  });
+
+  it("depois de logado, trocar o hash para #/eu abre o Perfil e mantém a visão em que a pessoa estava", async () => {
+    tela = montar();
+    await tela.render(<App />);
+    await assentar();
+    await irPara("#/tabela");
+    expect(gaveta()).toBeNull();
+    await irPara("#/eu");
+    expect(gaveta()?.textContent).toContain("Perfil");
+    expect(window.location.hash).toBe("#/tabela");
+  });
+
+  it("o menu da conta e o Ctrl+K não têm mais 'Quem sou eu'", async () => {
+    tela = montar();
+    await tela.render(<App />);
+    await assentar();
+    expect(document.body.textContent).not.toContain("Quem sou eu");
+    const gatilho = [...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label")?.startsWith("Conta de"));
+    await clicar(gatilho);
+    expect(document.querySelector("a[href='#/eu']")).toBeNull();
+    expect(document.body.textContent).not.toContain("Quem sou eu");
+    expect(document.body.textContent).toContain("@pessoa.teste");
   });
 });

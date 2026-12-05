@@ -23,7 +23,7 @@ function botao(no: ReactNode): ReactElement<PropsBotao> | null {
 }
 
 /** Os campos de perfil que `/me` sempre traz (sem nome de exibição, sem foto e sem página de conta no IdP). */
-const BASE_PERFIL = { nome_exibicao: null, avatar_versao: null, url_conta: null };
+const BASE_PERFIL = { nome_exibicao: null, handle: "usuario.teste", avatar_versao: null, url_conta: null };
 
 const CHEFIA: Estado = {
   tipo: "autenticado",
@@ -31,26 +31,8 @@ const CHEFIA: Estado = {
 };
 
 describe("Tela", () => {
-  it("autenticado mostra nome, áreas e papéis", () => {
-    const html = renderToString(
-      <Tela
-        estado={{
-          tipo: "autenticado",
-          usuario: { ...BASE_PERFIL, id: "u2", nome: "Chefia Teste", nome_institucional: "Chefia Teste", areas: ["chefia"], papeis: ["chefia"] },
-        }}
-      />,
-    );
-    expect(html).toContain("Quem sou eu");
-    expect(html).toContain("Chefia Teste");
-    expect(html).toMatch(/<li><span[^>]*>Chefia<\/span><\/li>/);
-  });
-
-  it("autenticado sem papel global diz 'Nenhum'", () => {
-    const html = renderToString(
-      <Tela estado={{ tipo: "autenticado", usuario: { ...BASE_PERFIL, id: "u5", nome: "E", nome_institucional: "E", areas: ["atendimento"], papeis: [] } }} />,
-    );
-    expect(html).toMatch(/<li><span[^>]*>Atendimento<\/span><\/li>/);
-    expect(html).toContain("Nenhum");
+  it("autenticado não desenha tela própria: a conta (nome, @handle, áreas e papéis) mora no Perfil", () => {
+    expect(renderToString(<Tela estado={CHEFIA} />)).toBe("");
   });
 
   it("sem sessão: Entrar é um link para /auth/login na mesma origem, e não há formulário de senha", () => {

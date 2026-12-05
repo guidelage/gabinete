@@ -23,6 +23,7 @@ interface MinhaFilaProps {
   cliente: ClienteMesa;
   usuarioId: string;
   usuarioNome?: string | undefined;
+  usuarioHandle?: string | undefined;
 }
 
 /** O limite de domínio da Mesa: no máximo 3 cards em andamento por pessoa (o banco confere; aqui só se mostra). */
@@ -66,7 +67,7 @@ function grupoDe(c: CardLista): IdGrupo {
  * "Minha fila" e a faixa de KPIs da área não existe aqui; o painel Pulso faz esse papel com o que está carregado.
  * Lista em grupos (Atrasados, Atenção, Com prazo, Sem prazo) com colunas fixas; o filtro "Atividade" vai ao servidor.
  */
-export function MinhaFila({ cliente, usuarioId, usuarioNome }: MinhaFilaProps) {
+export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: MinhaFilaProps) {
   const idAtividade = useId();
   const [itens, setItens] = useState<CardLista[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -364,6 +365,7 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome }: MinhaFilaProps) {
           areas={areas}
           usuarioId={usuarioId}
           usuarioNome={usuarioNome}
+          usuarioHandle={usuarioHandle}
           aoFechar={() => setAberto(null)}
           aoMudar={() => void carregar(null, atividade)}
         />

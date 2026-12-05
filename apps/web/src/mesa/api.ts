@@ -33,6 +33,8 @@ export interface Membro {
   id: string;
   nome: string;
   avatar_versao: number | null;
+  /** O @handle da pessoa (nulo = ainda nunca entrou). */
+  handle?: string | null | undefined;
   papel_na_area: string | null;
   chefia: boolean;
 }
@@ -193,6 +195,8 @@ export interface Mencionavel {
   id: string;
   nome: string;
   avatar_versao: number | null;
+  /** O @handle que entra no texto do comentário. Nulo só para quem nunca entrou (ainda sem perfil): aí vale o "@Nome". */
+  handle: string | null;
 }
 
 /** "Seguir" do card, para quem lê: se ela segue, e quantas pessoas seguem E ainda veem o card. */
@@ -370,7 +374,13 @@ export function ehComentario(v: unknown): v is Comentario {
 }
 
 export function ehMencionavel(v: unknown): v is Mencionavel {
-  return ehObjeto(v) && ehTexto(v.id) && ehTexto(v.nome) && ehVersaoDeFotoOuNula(v.avatar_versao);
+  return (
+    ehObjeto(v) &&
+    ehTexto(v.id) &&
+    ehTexto(v.nome) &&
+    ehVersaoDeFotoOuNula(v.avatar_versao) &&
+    (v.handle === null || ehTexto(v.handle))
+  );
 }
 
 export function ehEstadoSeguir(v: unknown): v is EstadoSeguir {

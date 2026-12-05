@@ -981,6 +981,16 @@
   }
 }
 
+/* Faixa das abas (visões do Flow30 e abas do Perfil): rola na horizontal em tela estreita, nunca na vertical. A linha de
+   baixo é uma sombra interna (e não border-b) para o indicador de 3px da aba ativa ficar DENTRO do contêiner: com
+   `bottom: -1px` ele passava 1px da altura e, como overflow-x != visible força overflow-y = auto, a faixa ganhava uma
+   barra de rolagem vertical (PR #43). */
+@utility trilho-abas {
+  overflow-x: auto;
+  overflow-y: hidden;
+  box-shadow: inset 0 -1px 0 var(--borda);
+}
+
 /* Aba de visão (cabeçalho do Flow30): link com indicador de 3px em --acento que cresce de 0 a 1 em 150ms (scaleX). */
 @utility aba-visao {
   position: relative;
@@ -989,7 +999,7 @@
     content: "";
     position: absolute;
     inset-inline: 0.5rem;
-    bottom: -1px;
+    bottom: 0;
     height: 3px;
     border-radius: 2px 2px 0 0;
     background: var(--acento);

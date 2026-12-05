@@ -44,7 +44,7 @@ export function Abas({ rotulo, abas, atual, aoMudar, base, className }: AbasProp
   }
 
   return (
-    <div role="tablist" aria-label={rotulo} className={cn("flex gap-1 overflow-x-auto border-b border-borda", className)}>
+    <div role="tablist" aria-label={rotulo} className={cn("trilho-abas flex gap-1", className)}>
       {abas.map((a, i) => {
         const ativa = a.id === atual;
         return (

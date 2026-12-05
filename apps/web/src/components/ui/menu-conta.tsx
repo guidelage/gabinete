@@ -1,4 +1,4 @@
-import { LogOut, Palette, UserPen, UserRound } from "lucide-react";
+import { LogOut, Palette, UserPen } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { Avatar } from "./avatar";
@@ -8,6 +8,8 @@ import { Button } from "./button";
 interface MenuContaProps {
   /** O nome que aparece em todo lugar (o de exibição, ou o institucional). */
   nome: string;
+  /** O @handle da pessoa, sob o nome. Sem isso, não aparece. */
+  handle?: string | undefined;
   /** Para a foto: o id da pessoa e a versão da foto (nulo = sem foto). */
   usuarioId?: string;
   avatarVersao?: number | null;
@@ -17,17 +19,19 @@ interface MenuContaProps {
   saindo: boolean;
   /** Abre o painel Temas (modo e paleta). Sem isso, o item não aparece. */
   aoAbrirTemas?: () => void;
-  /** Abre a gaveta de Perfil (foto, nome de exibição, senha e passkey). Sem isso, o item não aparece. */
+  /** Abre a gaveta de Perfil (a conta: foto, nome, @handle, áreas e papéis; senha e passkey). Sem isso, o item não aparece. */
   aoAbrirPerfil?: () => void;
 }
 
 /**
  * Botão de avatar no cabeçalho que abre um painel com a conta (padrão "disclosure": botão com aria-expanded e
  * aria-controls). O painel é posicionado por classes, relativo ao botão, sem style= inline. Esc ou clique fora fecham
- * e devolvem o foco ao botão. Dentro: nome, áreas, papéis, o link para "Quem sou eu" e o único "Sair" da tela.
+ * e devolvem o foco ao botão. Dentro: nome, @handle, áreas, papéis, os atalhos Perfil e Temas e o único "Sair" da tela.
+ * (A antiga tela "Quem sou eu" foi fundida no Perfil; o link salvo #/eu abre o Perfil.)
  */
 export function MenuConta({
   nome,
+  handle,
   usuarioId,
   avatarVersao,
   areas,
@@ -83,7 +87,10 @@ export function MenuConta({
         >
           <div className="mb-3 flex items-center gap-3">
             <Avatar nome={nome} tamanho="medio" usuarioId={usuarioId} versao={avatarVersao} decorativo />
-            <p className="m-0 font-semibold leading-tight">{nome}</p>
+            <div className="min-w-0">
+              <p className="m-0 font-semibold leading-tight">{nome}</p>
+              {handle !== undefined && <p className="m-0 font-mono text-xs text-texto-fraco">@{handle}</p>}
+            </div>
           </div>
           <p className="etiqueta m-0 mb-1 text-texto-fraco">Áreas</p>
           <p className="m-0 mb-3 flex flex-wrap gap-1.5">
@@ -95,10 +102,6 @@ export function MenuConta({
           </p>
           <div className="flex items-center justify-between gap-2 border-t border-borda pt-3">
             <span className="flex flex-col gap-1">
-              <a href="#/eu" className="inline-flex items-center gap-1.5 text-sm" onClick={() => setAberto(false)}>
-                <UserRound aria-hidden="true" focusable="false" size={14} />
-                Quem sou eu
-              </a>
               {aoAbrirPerfil && (
                 <button
                   type="button"

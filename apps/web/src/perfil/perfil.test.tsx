@@ -46,8 +46,10 @@ import { PainelPerfil } from "./PainelPerfil";
 import {
   LIMITE_FOTO_BYTES,
   conferirFoto,
+  conferirHandle,
   conferirNome,
   mensagemDoPerfil,
+  normalizarHandle,
   normalizarNome,
   tipoDaFoto,
 } from "./regras";
@@ -137,7 +139,7 @@ describe("foto (só resposta rápida: a API confere o CONTEÚDO)", () => {
 });
 
 // --- cliente --------------------------------------------------------------------------------------------------------
-const PERFIL: Perfil = { nome: "Ana", nome_institucional: "Ana Maria Souza", nome_exibicao: "Ana", avatar_versao: 2 };
+const PERFIL: Perfil = { nome: "Ana", nome_institucional: "Ana Maria Souza", nome_exibicao: "Ana", handle: "ana.souza", avatar_versao: 2 };
 
 describe("cliente de /perfil", () => {
   type Pedido = { url: string; init?: RequestInit };
@@ -387,6 +389,7 @@ const USUARIO: Usuario = {
   nome: "Ana Maria Souza",
   nome_institucional: "Ana Maria Souza",
   nome_exibicao: null,
+  handle: "ana.souza",
   avatar_versao: null,
   areas: ["atendimento"],
   papeis: [],
@@ -402,6 +405,7 @@ type ClienteDePerfil = ClientePerfil & { alterarNome: ReturnType<typeof vi.fn> }
 function perfilFalso(sobrescrever: Partial<Record<keyof ClientePerfil, unknown>> = {}): ClienteDePerfil {
   const base = {
     alterarNome: vi.fn(async (_n: string | null): Promise<Resultado<Perfil>> => falha(500, "http_500")),
+    alterarHandle: vi.fn(async (_h: string): Promise<Resultado<Perfil>> => falha(500, "http_500")),
     enviarFoto: vi.fn(async (_f: File): Promise<Resultado<Perfil>> => falha(500, "http_500")),
     removerFoto: vi.fn(async (): Promise<Resultado<Perfil>> => falha(500, "http_500")),
     fotosDaEquipe: vi.fn(async (): Promise<Resultado<FotoDaEquipe[]>> => ok([])),
@@ -849,5 +853,102 @@ describe("Fotos da equipe (só chefia)", () => {
       { url: "/perfil/fotos-da-equipe", method: "GET", body: undefined },
       { url: `/pessoas/${OUTRA}/avatar/moderar`, method: "POST", body: { motivo: "pedido_da_pessoa" } },
     ]);
+  });
+});
+
+// --- @handle e a fusão do "Quem sou eu" (PR #43) -----------------------------------------------------------------------------
+describe("regras do @handle", () => {
+  it("normaliza: sem espaço nas pontas, sem @ na frente e em minúsculas", () => {
+    expect(normalizarHandle("  @Ana.Souza ")).toBe("ana.souza");
+  });
+
+  it.each(["abc", "a1b", "ana.souza", "ana_souza", "ana-souza", "a".repeat(30), "9ana.9", "@Ana.Souza"])("aceita %s", (h) => {
+    expect(conferirHandle(h)).toBeNull();
+  });
+
+  it.each(["", "ab", "a".repeat(31), "com espaco", "a..b", "a.-b", "a--b", "a__b", "-abc", "abc.", "ação", "x@y.z"])(
+    "recusa %j com o código fixo da API",
+    (h) => {
+      expect(conferirHandle(h)).toBe("handle_invalido");
+    },
+  );
+
+  it("as mensagens do handle são em português e não repetem o que foi digitado", () => {
+    for (const c of ["handle_invalido", "handle_reservado", "handle_indisponivel", "handle_limite_de_trocas"]) {
+      const m = mensagemDoPerfil({ status: 409, codigo: c });
+      expect(m).toMatch(/@handle|caracteres/);
+      expect(m).not.toBe(mensagemDoPerfil({ status: 500, codigo: "outro" }));
+    }
+  });
+});
+
+describe("Perfil: aba Conta com @handle, áreas e papéis", () => {
+  const campoHandle = () => document.querySelector<HTMLInputElement>("input[autocapitalize='none']");
+  const salvarHandle = () => botao(document.body, "Salvar @handle");
+
+  it("mostra o @handle atual, as áreas e os papéis com nome de tela, e não há mais 'Quem sou eu'", async () => {
+    await abrirPerfil({ ...USUARIO, areas: ["atendimento", "articulacao"], papeis: ["chefia"] }, perfilFalso());
+    const texto = document.querySelector("dialog")?.textContent ?? "";
+    expect(campoHandle()?.value).toBe("ana.souza");
+    expect(texto).toContain("Áreas e papéis");
+    expect(texto).toContain("Atendimento");
+    expect(texto).toContain("Articulação e agenda");
+    expect(texto).toContain("Chefia");
+    expect(texto).toContain("3 vezes a cada 30 dias");
+    expect(texto).not.toContain("Quem sou eu");
+  });
+
+  it("sem área nem papel, diz Nenhuma e Nenhum", async () => {
+    await abrirPerfil({ ...USUARIO, areas: [], papeis: [] }, perfilFalso());
+    const texto = document.querySelector("dialog")?.textContent ?? "";
+    expect(texto).toContain("Nenhuma");
+    expect(texto).toContain("Nenhum");
+  });
+
+  it("Salvar @handle fica desligado até mudar; formato inválido mostra o erro no campo e não chama o servidor", async () => {
+    const cliente = perfilFalso();
+    await abrirPerfil(USUARIO, cliente);
+    expect(salvarHandle()?.disabled).toBe(true);
+    await digitar(campoHandle(), "a..b");
+    expect(salvarHandle()?.disabled).toBe(true);
+    expect(campoHandle()?.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(campoHandle()?.getAttribute("aria-describedby")?.split(" ").at(-1) ?? "")?.textContent).toContain(
+      "3 a 30 caracteres",
+    );
+    expect(cliente.alterarHandle).not.toHaveBeenCalled();
+  });
+
+  it("salvar manda o handle normalizado, avisa e atualiza a tela", async () => {
+    const cliente = perfilFalso({ alterarHandle: async (_h: string) => ok<Perfil>({ ...PERFIL, handle: "ana.nova" }) });
+    const { aoMudar } = await abrirPerfil(USUARIO, cliente);
+    await digitar(campoHandle(), "  @Ana.Nova ");
+    expect(salvarHandle()?.disabled).toBe(false);
+    await clicar(salvarHandle());
+    await esperar();
+    expect(cliente.alterarHandle).toHaveBeenCalledWith("ana.nova");
+    expect(aoMudar).toHaveBeenCalledWith(expect.objectContaining({ handle: "ana.nova" }));
+    expect(avisos()).toContain("@handle salvo");
+    expect(campoHandle()?.value).toBe("ana.nova");
+  });
+
+  it.each([
+    [409, "handle_indisponivel", "não está disponível"],
+    [422, "handle_reservado", "reservado"],
+    [429, "handle_limite_de_trocas", "3 vezes nos últimos 30 dias"],
+  ])("erro %i %s do servidor vira mensagem clara, sem apagar o que foi digitado", async (status, codigo, trecho) => {
+    const cliente = perfilFalso({ alterarHandle: async (_h: string) => falha(status, codigo) });
+    await abrirPerfil(USUARIO, cliente);
+    await digitar(campoHandle(), "outro.handle");
+    await clicar(salvarHandle());
+    await esperar();
+    expect(alertas().some((a) => a.includes(trecho))).toBe(true);
+    expect(campoHandle()?.value).toBe("outro.handle");
+  });
+
+  it("a aba Conta marca alteração não salva quando o handle muda", async () => {
+    await abrirPerfil(USUARIO, perfilFalso());
+    await digitar(campoHandle(), "ana.outra");
+    const aba = [...document.querySelectorAll("[role='tab']")].find((t) => t.textContent?.includes("Conta"));
+    expect(aba?.textContent).toContain("alterações não salvas");
   });
 });

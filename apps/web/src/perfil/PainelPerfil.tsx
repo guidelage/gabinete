@@ -5,6 +5,7 @@ import type { Usuario } from "../api";
 import { Abas, PainelDeAba } from "../components/ui/abas";
 import { Alert } from "../components/ui/alert";
 import { Avatar } from "../components/ui/avatar";
+import { Badge } from "../components/ui/badge";
 import { Button, ButtonLink } from "../components/ui/button";
 import { Campo, descritoPor } from "../components/ui/campos";
 import { Dialog } from "../components/ui/dialog";
@@ -12,15 +13,19 @@ import { Input } from "../components/ui/input";
 import { Separator } from "../components/ui/separator";
 import { useAvisos } from "../components/ui/toast";
 import { urlSegura } from "../mesa/regras";
+import { NOME_AREA, NOME_PAPEL } from "../rotulos";
 import type { ClientePerfil, Perfil } from "./api";
 import { FotosDaEquipe } from "./FotosDaEquipe";
 import { PreferenciasNotificacao } from "./PreferenciasNotificacao";
 import {
   ACEITA_FOTO,
+  HANDLE_MAXIMO,
   NOME_MAXIMO,
   conferirFoto,
+  conferirHandle,
   conferirNome,
   mensagemDoPerfil,
+  normalizarHandle,
   normalizarNome,
 } from "./regras";
 
@@ -33,8 +38,13 @@ interface PainelPerfilProps {
 }
 
 /**
- * Perfil (PR #33, ADR 0007), numa gaveta aberta pelo menu da conta:
+ * Perfil (PR #33, ADR 0007; fusão com "Quem sou eu" e @handle no PR #43), numa gaveta aberta pelo menu da conta. A aba
+ * Conta reúne tudo o que é da pessoa: foto, nome, @handle, áreas e papéis (que vêm do /me e só a administração altera) e
+ * o acesso ao IdP.
  *
+ * - @HANDLE: o identificador único das @menções. Nasce automático (nome.sobrenome); a pessoa troca por até 3 vezes em 30
+ *   dias, e o antigo fica reservado por 30 dias. Formato, reservados, unicidade e limite são do servidor e do banco; a tela
+ *   só confere o formato para responder rápido. O erro vem em `role="alert"` ligado ao campo.
  * - FOTO: PNG, JPEG ou WebP, até 2 MB. A API recorta o quadrado do centro (256 x 256), tira os metadados (EXIF, GPS) e
  *   confere o conteúdo e o antivírus. A prévia é a foto que o servidor guardou, vinda do BFF pela mesma origem: nada de
  *   blob: nem data:, e o arquivo escolhido nunca é lido nem guardado no navegador.
@@ -54,6 +64,9 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
   const [rascunho, setRascunho] = useState(usuario.nome_exibicao ?? "");
   const [erroNome, setErroNome] = useState<string | undefined>(undefined);
   const [salvando, setSalvando] = useState(false);
+  const [rascunhoHandle, setRascunhoHandle] = useState(usuario.handle);
+  const [erroHandle, setErroHandle] = useState<string | undefined>(undefined);
+  const [salvandoHandle, setSalvandoHandle] = useState(false);
   const [erroFoto, setErroFoto] = useState<string | null>(null);
   const [fotoOcupada, setFotoOcupada] = useState<"enviando" | "removendo" | null>(null);
   const [aba, setAba] = useState<"conta" | "notificacoes" | "equipe">("conta");
@@ -86,6 +99,31 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
     setRascunho(r.dados.nome_exibicao ?? "");
     aoMudar(r.dados);
     avisar(r.dados.nome_exibicao === null ? "Nome de exibição removido" : "Nome de exibição salvo");
+  }
+
+  const handleNovo = normalizarHandle(rascunhoHandle);
+  const handleInvalido = conferirHandle(rascunhoHandle) !== null;
+  const handleMudou = handleNovo !== usuario.handle;
+
+  async function salvarHandle(e: FormEvent) {
+    e.preventDefault();
+    const codigo = conferirHandle(rascunhoHandle);
+    if (codigo !== null) {
+      setErroHandle(mensagemDoPerfil({ status: 422, codigo }));
+      return;
+    }
+    if (!handleMudou) return;
+    setSalvandoHandle(true);
+    setErroHandle(undefined);
+    const r = await cliente.alterarHandle(handleNovo);
+    setSalvandoHandle(false);
+    if (!r.ok) {
+      setErroHandle(mensagemDoPerfil(r));
+      return;
+    }
+    setRascunhoHandle(r.dados.handle);
+    aoMudar(r.dados);
+    avisar("@handle salvo");
   }
 
   async function aoEscolher(e: ChangeEvent<HTMLInputElement>) {
@@ -125,10 +163,14 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
   const comFoto = usuario.avatar_versao !== null;
   const idNome = `${base}-nome`;
   const erroVisivel = erroNome ?? (formatoInvalido ? mensagemDoPerfil({ status: 422, codigo: "nome_invalido" }) : undefined);
+  const idHandle = `${base}-handle`;
+  // Formato: dica viva no campo (aria-describedby). Resposta do servidor (em uso, reservado, limite): alerta anunciado.
+  const erroFormatoHandle =
+    handleInvalido && rascunhoHandle !== "" ? mensagemDoPerfil({ status: 422, codigo: "handle_invalido" }) : undefined;
 
   const ehChefia = usuario.papeis.includes("chefia");
   const abas = [
-    { id: "conta", rotulo: "Conta", naoSalvo: mudou && !salvando },
+    { id: "conta", rotulo: "Conta", naoSalvo: (mudou && !salvando) || (handleMudou && !salvandoHandle) },
     { id: "notificacoes", rotulo: "Notificações", naoSalvo: estadoNotif.mudou },
     ...(ehChefia ? [{ id: "equipe", rotulo: "Equipe" }] : []),
   ];
@@ -242,6 +284,84 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
             {salvando ? "Salvando…" : "Salvar nome"}
           </Button>
         </form>
+      </section>
+
+      <Separator />
+
+      <section aria-labelledby={`${base}-handle-t`}>
+        <h3 id={`${base}-handle-t`} className="etiqueta m-0 mb-3 text-texto-fraco">
+          @handle
+        </h3>
+        <form onSubmit={(e) => void salvarHandle(e)} noValidate>
+          <Campo
+            id={idHandle}
+            rotulo="Seu @handle"
+            dica={`É o que as pessoas digitam para te avisar num comentário (@${usuario.handle}). De 3 a ${HANDLE_MAXIMO} caracteres: letras minúsculas sem acento, números, ponto, hífen e sublinhado. Você pode trocar até 3 vezes a cada 30 dias, e o antigo fica reservado para você por 30 dias.`}
+            erro={erroFormatoHandle}
+          >
+            <Input
+              id={idHandle}
+              value={rascunhoHandle}
+              maxLength={HANDLE_MAXIMO + 10}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-invalid={erroFormatoHandle !== undefined || erroHandle !== undefined}
+              aria-describedby={descritoPor(idHandle, erroFormatoHandle, "dica")}
+              disabled={salvandoHandle}
+              onChange={(e) => {
+                setRascunhoHandle(e.target.value);
+                setErroHandle(undefined);
+              }}
+            />
+          </Campo>
+          <Button
+            type="submit"
+            variante="primaria"
+            tamanho="compacto"
+            disabled={salvandoHandle || !handleMudou || handleInvalido}
+          >
+            {salvandoHandle ? "Salvando…" : "Salvar @handle"}
+          </Button>
+          {erroHandle !== undefined && (
+            <Alert variante="perigo" className="mt-3 mb-0">
+              {erroHandle}
+            </Alert>
+          )}
+        </form>
+      </section>
+
+      <Separator />
+
+      <section aria-labelledby={`${base}-areas`}>
+        <h3 id={`${base}-areas`} className="etiqueta m-0 mb-3 text-texto-fraco">
+          Áreas e papéis
+        </h3>
+        <dl className="m-0 grid gap-3 text-sm sm:grid-cols-2">
+          <div>
+            <dt className="etiqueta mb-1 text-texto-fraco">Áreas</dt>
+            <dd className="m-0 flex flex-wrap gap-1.5">
+              {usuario.areas.length === 0 ? (
+                <span className="text-texto-fraco">Nenhuma</span>
+              ) : (
+                usuario.areas.map((a) => <Badge key={a}>{NOME_AREA[a] ?? a}</Badge>)
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt className="etiqueta mb-1 text-texto-fraco">Papéis</dt>
+            <dd className="m-0 flex flex-wrap gap-1.5">
+              {usuario.papeis.length === 0 ? (
+                <span className="text-texto-fraco">Nenhum</span>
+              ) : (
+                usuario.papeis.map((p) => <Badge key={p}>{NOME_PAPEL[p] ?? p}</Badge>)
+              )}
+            </dd>
+          </div>
+        </dl>
+        <p className="mt-3 mb-0 text-sm text-texto-fraco">
+          Vêm do banco, calculados para a sua sessão. Só a administração altera.
+        </p>
       </section>
 
       {urlConta !== null && (

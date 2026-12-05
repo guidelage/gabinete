@@ -17,6 +17,7 @@ describe("buscarUsuario", () => {
       nome: "Estagiária Atend.",
       nome_institucional: "Estagiária Atend.",
       nome_exibicao: null,
+      handle: "estagiaria.atend",
       avatar_versao: null,
       areas: ["atendimento"],
       papeis: [],

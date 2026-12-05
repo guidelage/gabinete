@@ -31,6 +31,7 @@ from gabinete_api.logs import MiddlewareDeRequisicao
 from gabinete_api.mesa import anexos as mesa_anexos
 from gabinete_api.mesa import checklists as mesa_checklists
 from gabinete_api.mesa import colaboracao as mesa_colaboracao
+from gabinete_api.mesa import cronograma as mesa_cronograma
 from gabinete_api.mesa import etiquetas as mesa_etiquetas
 from gabinete_api.mesa import notificacoes as mesa_notificacoes
 from gabinete_api.mesa import rotas as mesa_rotas
@@ -174,6 +175,7 @@ def criar_app(
     app.include_router(mesa_colaboracao.router)
     app.include_router(mesa_checklists.router)
     app.include_router(mesa_etiquetas.router)
+    app.include_router(mesa_cronograma.router)
     app.include_router(mesa_anexos.router)
     app.include_router(mesa_notificacoes.router)
     app.include_router(perfil_rotas.router)

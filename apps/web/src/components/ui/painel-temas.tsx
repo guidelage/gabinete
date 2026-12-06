@@ -42,8 +42,10 @@ export function PainelTemas({ escolha, paleta, aoMudarEscolha, aoMudarPaleta, ao
             <label
               key={valor}
               className={cn(
-                "flex cursor-pointer items-center justify-center gap-2 rounded-campo border px-3 py-2 text-sm font-semibold transicao has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-foco",
-                escolha === valor ? "border-primaria bg-trilho text-texto" : "border-borda-campo text-texto-fraco hover:text-texto",
+                "flex cursor-pointer items-center justify-center gap-2 rounded-campo border px-3 py-2 text-sm font-semibold transicao active:scale-[0.98] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-foco",
+                escolha === valor
+                  ? "border-primaria bg-selecao text-texto shadow-cartao"
+                  : "border-borda-campo/70 bg-superficie text-texto-fraco hover:border-texto-fraco hover:bg-trilho/60 hover:text-texto",
               )}
             >
               <input
@@ -71,8 +73,10 @@ export function PainelTemas({ escolha, paleta, aoMudarEscolha, aoMudarPaleta, ao
               <label
                 key={p}
                 className={cn(
-                  "relative flex cursor-pointer items-start gap-3 rounded-painel border p-3 transicao has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-foco",
-                  marcada ? "border-primaria bg-trilho" : "border-borda-cartao hover:border-borda-campo",
+                  "relative flex cursor-pointer items-start gap-3 rounded-painel border p-3 transicao active:scale-[0.985] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-foco",
+                  marcada
+                    ? "border-primaria bg-selecao/70 shadow-cartao ring-1 ring-primaria/30"
+                    : "border-borda-cartao bg-superficie [@media(hover:hover)]:hover:-translate-y-px hover:border-borda-campo hover:bg-trilho/50 hover:shadow-cartao",
                 )}
               >
                 <input
@@ -92,7 +96,9 @@ export function PainelTemas({ escolha, paleta, aoMudarEscolha, aoMudarPaleta, ao
                   <span className="block font-display text-sm font-bold">{d.nome}</span>
                   <span className="block text-xs text-texto-fraco">{d.descricao}</span>
                 </span>
-                {marcada && <Check aria-hidden="true" focusable="false" size={16} className="shrink-0 text-sucesso" />}
+                {marcada && (
+                  <Check aria-hidden="true" focusable="false" size={16} className="tema-check-entra shrink-0 text-sucesso" />
+                )}
               </label>
             );
           })}

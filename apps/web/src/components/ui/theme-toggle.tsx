@@ -25,8 +25,8 @@ export function ThemeToggle({ efetivo, aoAlternar, className }: ThemeToggleProps
       title={acao}
       onClick={aoAlternar}
       className={cn(
-        "inline-flex size-9 items-center justify-center rounded-campo border border-borda-campo bg-transparent",
-        "text-texto-fraco transicao cursor-pointer hover:border-texto hover:text-texto",
+        "inline-flex size-9 items-center justify-center rounded-campo border border-borda-campo/80 bg-transparent",
+        "text-texto-fraco transicao cursor-pointer hover:border-texto-fraco hover:bg-trilho/70 hover:text-texto active:scale-95 motion-reduce:active:scale-100",
         className,
       )}
     >

@@ -7,17 +7,20 @@ export const variantesBotao = cva(
   [
     "inline-flex items-center justify-center gap-2 rounded-campo border font-semibold whitespace-nowrap",
     "transicao no-underline cursor-pointer select-none",
-    "disabled:cursor-not-allowed disabled:opacity-60",
+    "active:scale-[0.98] motion-reduce:active:scale-100",
+    "disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100",
   ],
   {
     variants: {
       variante: {
-        primaria: "border-primaria bg-primaria text-sobre-primaria hover:opacity-90",
+        primaria:
+          "border-primaria bg-primaria text-sobre-primaria hover:brightness-105 hover:shadow-cartao [@media(hover:hover)]:hover:-translate-y-px active:translate-y-0",
         // CTA de destaque (acento ouro, no máximo um por tela): sempre com texto azul-marinho em negrito.
-        destaque: "border-destaque bg-destaque font-bold text-sobre-destaque hover:opacity-90",
-        secundaria: "border-borda-campo bg-superficie text-texto hover:border-texto",
-        fantasma: "border-transparent bg-transparent text-texto hover:border-borda",
-        perigo: "border-perigo bg-superficie text-perigo hover:bg-fundo",
+        destaque:
+          "border-destaque bg-destaque font-bold text-sobre-destaque hover:brightness-95 hover:shadow-cartao [@media(hover:hover)]:hover:-translate-y-px active:translate-y-0",
+        secundaria: "border-borda-campo/80 bg-superficie text-texto hover:border-texto-fraco hover:bg-trilho/60 hover:shadow-cartao",
+        fantasma: "border-transparent bg-transparent text-texto hover:border-borda hover:bg-trilho/70",
+        perigo: "border-perigo/80 bg-superficie text-perigo hover:border-perigo hover:bg-perigo-suave",
       },
       tamanho: {
         normal: "h-10 px-4 text-sm",

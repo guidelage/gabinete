@@ -36,6 +36,7 @@ import {
   feriadosPorDia,
   janelaDe,
   rotuloDoFeriado,
+  tituloCurtoDaJanela,
   tituloDaJanela,
 } from "./agenda";
 import {
@@ -146,7 +147,7 @@ function ChipDePrazo({
       title={`${DESCRICAO_TIPO_PRAZO[chip.tipo]}: ${card.titulo}${areaDoCard !== null ? ` (${areaDoCard})` : ""}`}
       onClick={() => aoAbrir(card.id)}
       className={cn(
-        "flex min-h-6 w-full min-w-0 cursor-pointer items-start gap-1 rounded-campo border px-1.5 py-0.5 text-left text-xs transicao hover:border-texto max-md:min-h-10 max-md:items-center",
+        "flex min-h-6 w-full min-w-0 cursor-pointer items-start gap-1 rounded-campo border px-1.5 py-0.5 text-left text-xs transicao hover:border-texto-fraco hover:shadow-cartao active:scale-[0.985] max-md:min-h-10 max-md:items-center",
         classeDoChip(chip),
       )}
     >
@@ -221,9 +222,13 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, 
   const [carregando, setCarregando] = useState(true);
   const [diaAberto, setDiaAberto] = useState<Dia | null>(null);
   const [opcoesAbertas, setOpcoesAbertas] = useState(false);
+  const [seletorAberto, setSeletorAberto] = useState(false);
+  const [anoSeletor, setAnoSeletor] = useState(() => foco.a);
   const painelLateral = useConsulta(LARGURA_DO_PAINEL, false);
   const grade = useRef<HTMLDivElement>(null);
   const painel = useRef<HTMLElement>(null);
+  const seletorRef = useRef<HTMLDivElement>(null);
+  const botaoPeriodo = useRef<HTMLButtonElement>(null);
   const devolverFoco = useRef(false);
   const moveuFoco = useRef(false);
   const navegou = useRef(false);
@@ -285,6 +290,36 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, 
   }
 
   const irParaHoje = () => irPara(diaDeHoje);
+
+  // Fecha o seletor rápido de Mês/Ano no Esc (devolvendo o foco ao gatilho) ou ao clicar fora.
+  useEffect(() => {
+    if (!seletorAberto) return;
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setSeletorAberto(false);
+        botaoPeriodo.current?.focus();
+      }
+    };
+    const aoClicarFora = (e: MouseEvent) => {
+      if (seletorRef.current && e.target instanceof Node && !seletorRef.current.contains(e.target)) {
+        setSeletorAberto(false);
+      }
+    };
+    document.addEventListener("keydown", aoTeclar);
+    document.addEventListener("mousedown", aoClicarFora);
+    return () => {
+      document.removeEventListener("keydown", aoTeclar);
+      document.removeEventListener("mousedown", aoClicarFora);
+    };
+  }, [seletorAberto]);
+
+  const anosDisponiveis = useMemo(() => {
+    const inicio = Math.min(diaDeHoje.a, anoSeletor) - 5;
+    const fim = Math.max(diaDeHoje.a, anoSeletor) + 6;
+    return Array.from({ length: fim - inicio + 1 }, (_, i) => inicio + i);
+  }, [diaDeHoje.a, anoSeletor]);
 
   // Depois de uma tecla de navegação, o foco acompanha o dia (o botão novo já foi desenhado).
   useEffect(() => {
@@ -357,6 +392,7 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, 
   useRegistrarComandos("cronograma", comandos);
 
   const titulo = tituloDaJanela(foco, escala);
+  const tituloCurto = tituloCurtoDaJanela(foco, escala);
   const limiteDeChips = larga && escala === "mes" ? CHIPS_POR_DIA_NO_MES : Number.POSITIVE_INFINITY;
   const idPainel = `${base}-dia`;
   const doDiaAberto = diaAberto ? (chipsPorDia.get(paraIso(diaAberto)) ?? []) : [];
@@ -393,9 +429,135 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, 
             <ChevronRight aria-hidden="true" focusable="false" size={16} />
           </Button>
         </div>
-        <p aria-live="polite" className="m-0 min-w-0 font-display text-lg font-bold first-letter:uppercase">
+        <p aria-live="polite" className="sr-only">
           {titulo}
         </p>
+        <div ref={seletorRef} className="relative min-w-0">
+          <button
+            ref={botaoPeriodo}
+            type="button"
+            aria-expanded={seletorAberto}
+            aria-controls={`${base}-seletor-mes`}
+            aria-haspopup="dialog"
+            aria-label={`Escolher mês e ano: ${titulo}`}
+            onClick={() => {
+              setAnoSeletor(foco.a);
+              setSeletorAberto((v) => !v);
+            }}
+            className="inline-flex h-9 max-w-full cursor-pointer items-center gap-1.5 rounded-campo border border-transparent px-2 font-display text-base font-bold text-texto transicao hover:border-borda-campo hover:bg-superficie hover:shadow-cartao active:scale-[0.98] max-lg:h-10"
+          >
+            <span className="truncate first-letter:uppercase">{tituloCurto.principal}</span>
+            {tituloCurto.ano && (
+              <span className="shrink-0 font-normal text-sm text-texto-fraco tabular-nums">{tituloCurto.ano}</span>
+            )}
+            <ChevronDown
+              aria-hidden="true"
+              focusable="false"
+              size={16}
+              className={cn("shrink-0 text-texto-fraco transition-transform duration-150", seletorAberto && "rotate-180")}
+            />
+          </button>
+          {seletorAberto && (
+            <div
+              id={`${base}-seletor-mes`}
+              role="dialog"
+              aria-label="Escolher mês e ano"
+              className="surge-popover origin-top-left absolute top-full left-0 z-30 mt-1 w-64 max-w-[calc(100vw-2rem)] rounded-painel border border-borda-campo bg-superficie p-3 shadow-cartao-alta"
+            >
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <Button
+                  variante="secundaria"
+                  tamanho="compacto"
+                  className="h-8 w-8 px-0"
+                  aria-label="Ano anterior"
+                  onClick={() => setAnoSeletor((a) => a - 1)}
+                >
+                  <ChevronLeft aria-hidden="true" focusable="false" size={14} />
+                </Button>
+                <label htmlFor={`${base}-ano`} className="sr-only">
+                  Ano
+                </label>
+                <select
+                  id={`${base}-ano`}
+                  aria-label="Ano"
+                  value={anoSeletor}
+                  onChange={(e) => setAnoSeletor(Number(e.target.value))}
+                  className="h-8 cursor-pointer rounded-input border border-borda-campo bg-superficie px-2 font-display text-sm font-bold text-texto tabular-nums transicao hover:border-texto"
+                >
+                  {anosDisponiveis.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  variante="secundaria"
+                  tamanho="compacto"
+                  className="h-8 w-8 px-0"
+                  aria-label="Próximo ano"
+                  onClick={() => setAnoSeletor((a) => a + 1)}
+                >
+                  <ChevronRight aria-hidden="true" focusable="false" size={14} />
+                </Button>
+              </div>
+              <div role="group" aria-label="Meses" className="grid grid-cols-3 gap-1">
+                {MESES.map((nomeMes, idx) => {
+                  const selecionado = anoSeletor === foco.a && idx === foco.m;
+                  const ehMesAtual = anoSeletor === diaDeHoje.a && idx === diaDeHoje.m;
+                  return (
+                    <button
+                      key={nomeMes}
+                      type="button"
+                      aria-pressed={selecionado}
+                      aria-label={`${nomeMes} de ${anoSeletor}`}
+                      onClick={() => {
+                        const ultimo = new Date(anoSeletor, idx + 1, 0).getDate();
+                        irPara({ a: anoSeletor, m: idx, d: Math.min(foco.d, ultimo) });
+                        setSeletorAberto(false);
+                        botaoPeriodo.current?.focus();
+                      }}
+                      className={cn(
+                        "h-8 cursor-pointer rounded-campo border px-1.5 text-xs font-semibold capitalize transicao active:scale-[0.97]",
+                        selecionado
+                          ? "border-primaria bg-primaria text-sobre-primaria"
+                          : ehMesAtual
+                            ? "border-borda-campo bg-selecao text-texto hover:border-texto"
+                            : "border-transparent bg-transparent text-texto hover:border-borda-campo hover:bg-trilho",
+                      )}
+                    >
+                      {nomeMes.slice(0, 3)}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-2.5 flex items-center justify-between border-t border-borda pt-2">
+                <Button
+                  variante="fantasma"
+                  tamanho="compacto"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => {
+                    irParaHoje();
+                    setSeletorAberto(false);
+                    botaoPeriodo.current?.focus();
+                  }}
+                >
+                  Ir para hoje
+                </Button>
+                <Button
+                  variante="fantasma"
+                  tamanho="compacto"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => {
+                    setSeletorAberto(false);
+                    botaoPeriodo.current?.focus();
+                  }}
+                >
+                  Fechar
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
         <button
           type="button"
           aria-expanded={opcoesAbertas}

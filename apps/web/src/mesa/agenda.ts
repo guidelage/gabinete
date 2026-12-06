@@ -108,6 +108,21 @@ export function tituloDaJanela(foco: Dia, escala: Escala): string {
   return `${de.d} a ${ate.d} de ${MESES[ate.m]} de ${ate.a}`;
 }
 
+const mesCurto = (m: number) => (MESES[m] ?? "").slice(0, 3);
+
+/** Formato compacto e escaneável para a barra do Cronograma (ex.: "30 nov – 6 dez" + "2026"; "7 – 13 dez" + "2026"). */
+export function tituloCurtoDaJanela(foco: Dia, escala: Escala): { principal: string; ano: string } {
+  if (escala === "mes") return { principal: MESES[foco.m] ?? "", ano: String(foco.a) };
+  const { de, ate } = janelaDe(foco, "semana");
+  if (de.a !== ate.a) {
+    return { principal: `${de.d} ${mesCurto(de.m)} ${de.a} – ${ate.d} ${mesCurto(ate.m)} ${ate.a}`, ano: "" };
+  }
+  if (de.m !== ate.m) {
+    return { principal: `${de.d} ${mesCurto(de.m)} – ${ate.d} ${mesCurto(ate.m)}`, ano: String(ate.a) };
+  }
+  return { principal: `${de.d} – ${ate.d} ${mesCurto(ate.m)}`, ano: String(ate.a) };
+}
+
 /** "12 de dezembro de 2026" */
 export function dataPorExtenso(dia: Dia): string {
   return `${dia.d} de ${MESES[dia.m]} de ${dia.a}`;

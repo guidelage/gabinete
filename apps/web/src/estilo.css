@@ -507,17 +507,23 @@
   --shadow-cartao-alta: var(--sombra-cartao-alta);
 }
 
-/* A curva da identidade (transitions.dev): sempre emitida, porque o CSS abaixo a usa por var(). */
+/* A curva da identidade (transitions.dev + física Apple/Linear): sempre emitida, porque o CSS abaixo usa var(). */
 @theme static {
-  /* Durações do movimento (REFERENCIAS-COMPONENTES.md): toque (hover, press, interruptor, aba, checklist), popover, e a
-     gaveta, o diálogo e o aviso (entrada mais longa que a saída). */
+  /* Durações do movimento (REFERENCIAS-COMPONENTES.md): micro (press/hover), toque (interruptor, aba, checklist),
+     popover, gaveta/diálogo e aviso (entrada mais longa que a saída, sempre interruptível). */
+  --dur-micro: 120ms;
   --dur-toque: 150ms;
   --dur-popover: 180ms;
-  --dur-gaveta: 220ms;
-  --dur-saida: 150ms;
+  --dur-gaveta: 240ms;
+  --dur-saida: 160ms;
+  --dur-aviso: 260ms;
   --ease-suave: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-snappy: cubic-bezier(0.2, 0.9, 0.3, 1);
+  /* Molas amortecidas em CSS linear() puro (sem bounce exagerado): suave (criticamente amortecida para superfícies) e
+     tátil (assentamento orgânico para switches, checkboxes e avisos). */
+  --ease-mola-suave: linear(0, 0.006, 0.025 2.8%, 0.101 6.1%, 0.539 18.9%, 0.721 25.3%, 0.849 31.5%, 0.937 38.1%, 0.968 41.8%, 0.991 45.7%, 1 56%, 1);
+  --ease-mola-tatil: linear(0, 0.011, 0.044 2.4%, 0.172 5.2%, 0.542 11.4%, 0.841 18.2%, 0.966 23.6%, 1.012 30.8%, 1.011 38.4%, 1.002 52.8%, 1 100%);
 }
 
 @layer base {
@@ -573,6 +579,11 @@
     outline-offset: 2px;
   }
 
+  ::selection {
+    background-color: var(--selecao);
+    color: var(--texto);
+  }
+
   /* Barras de rolagem finas (6px), na cor das bordas de campo, que ficam mais vivas no hover. Chromium e Safari usam
      o pseudo-elemento; o Firefox, as propriedades padrão (só quando o pseudo-elemento não existe, para não anular o de 6px). */
   @supports not selector(::-webkit-scrollbar) {
@@ -602,10 +613,10 @@
   }
 }
 
-/* Movimento: transição curta de cor, borda e deslocamento, com a curva suave da identidade; nenhuma com movimento
-   reduzido. */
+/* Movimento: transição curta de cor, borda, escala e deslocamento, com a curva suave da identidade; nenhuma com
+   movimento reduzido. */
 @utility transicao {
-  transition-property: color, background-color, border-color, opacity, translate, box-shadow;
+  transition-property: color, background-color, border-color, opacity, translate, scale, box-shadow;
   transition-duration: var(--dur-toque);
   transition-timing-function: var(--ease-suave);
 
@@ -644,11 +655,16 @@
   &::-webkit-progress-value {
     background: var(--estagio-a-fazer);
     border-radius: 2px;
-    transition: width var(--dur-toque) var(--ease-suave);
+    transition:
+      width var(--dur-gaveta) var(--ease-mola-suave),
+      background-color var(--dur-toque) var(--ease-suave);
   }
   &::-moz-progress-bar {
     background: var(--estagio-a-fazer);
     border-radius: 2px;
+    transition:
+      width var(--dur-gaveta) var(--ease-mola-suave),
+      background-color var(--dur-toque) var(--ease-suave);
   }
   &.completo::-webkit-progress-value {
     background: var(--sucesso);
@@ -658,17 +674,8 @@
   }
 }
 
-/* Abertura do <dialog>: só opacidade e um deslocamento curto, e nada com movimento reduzido. */
-@keyframes surgir {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
+/* Abertura e fechamento do <dialog> central: @starting-style + transition-behavior: allow-discrete em CSS puro.
+   Entrada com mola amortecida (scale 0.96 -> 1 + translateY 6px -> 0) e saída assimétrica mais rápida. */
 @keyframes velar {
   from {
     opacity: 0;
@@ -678,64 +685,96 @@
   }
 }
 @utility abre-suave {
-  &[open] {
-    animation: surgir var(--dur-gaveta) var(--ease-out-expo);
-  }
-  &[open]::backdrop {
-    animation: velar var(--dur-gaveta) var(--ease-out-expo);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    &[open],
-    &[open]::backdrop {
-      animation: none;
-    }
-  }
-}
-
-/* Gaveta lateral (Sheet): <dialog> nativo que desliza da direita. A entrada usa @starting-style e a saída usa
-   allow-discrete em display e overlay, tudo em CSS (sem style= inline, sem biblioteca). Com movimento reduzido,
-   aparece e some sem deslocamento. */
-@utility gaveta {
-  translate: 100% 0;
-  transition:
-    translate var(--dur-saida) var(--ease-suave),
-    overlay var(--dur-saida) allow-discrete,
-    display var(--dur-saida) allow-discrete;
+  opacity: 0;
+  scale: 0.96;
+  translate: 0 6px;
+  transition-property: opacity, scale, translate, overlay, display;
+  transition-duration: var(--dur-saida);
+  transition-timing-function: var(--ease-suave);
+  transition-behavior: allow-discrete;
 
   &[open] {
+    opacity: 1;
+    scale: 1;
     translate: 0 0;
-    transition:
-      translate var(--dur-gaveta) var(--ease-out-expo),
-      overlay var(--dur-gaveta) allow-discrete,
-      display var(--dur-gaveta) allow-discrete;
+    transition-duration: var(--dur-gaveta);
+    transition-timing-function: var(--ease-mola-suave);
+
+    @starting-style {
+      opacity: 0;
+      scale: 0.96;
+      translate: 0 6px;
+    }
   }
 
   &::backdrop {
     background-color: rgb(8 17 34 / 0);
-    transition:
-      background-color var(--dur-saida) var(--ease-suave),
-      overlay var(--dur-saida) allow-discrete,
-      display var(--dur-saida) allow-discrete;
+    transition-property: background-color, overlay, display;
+    transition-duration: var(--dur-saida);
+    transition-timing-function: var(--ease-suave);
+    transition-behavior: allow-discrete;
   }
 
   &[open]::backdrop {
     background-color: rgb(8 17 34 / 0.6);
-    transition:
-      background-color var(--dur-gaveta) var(--ease-out-expo),
-      overlay var(--dur-gaveta) allow-discrete,
-      display var(--dur-gaveta) allow-discrete;
-  }
+    transition-duration: var(--dur-gaveta);
+    transition-timing-function: var(--ease-out-expo);
 
-  @starting-style {
-    &[open] {
-      translate: 100% 0;
-    }
-    &[open]::backdrop {
+    @starting-style {
       background-color: rgb(8 17 34 / 0);
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
+    scale: 1;
+    translate: 0 0;
+    transition: none;
+    &::backdrop {
+      transition: none;
+    }
+  }
+}
+
+/* Gaveta lateral (Sheet): <dialog> nativo que desliza da direita. A entrada usa @starting-style e a saída usa
+   allow-discrete separado em display e overlay, tudo em CSS (sem style= inline, sem biblioteca). Com movimento reduzido,
+   aparece e some sem deslocamento. */
+@utility gaveta {
+  translate: 100% 0;
+  transition-property: translate, overlay, display;
+  transition-duration: var(--dur-saida);
+  transition-timing-function: var(--ease-suave);
+  transition-behavior: allow-discrete;
+
+  &[open] {
+    translate: 0 0;
+    transition-duration: var(--dur-gaveta);
+    transition-timing-function: var(--ease-mola-suave);
+
+    @starting-style {
+      translate: 100% 0;
+    }
+  }
+
+  &::backdrop {
+    background-color: rgb(8 17 34 / 0);
+    transition-property: background-color, overlay, display;
+    transition-duration: var(--dur-saida);
+    transition-timing-function: var(--ease-suave);
+    transition-behavior: allow-discrete;
+  }
+
+  &[open]::backdrop {
+    background-color: rgb(8 17 34 / 0.6);
+    transition-duration: var(--dur-gaveta);
+    transition-timing-function: var(--ease-out-expo);
+
+    @starting-style {
+      background-color: rgb(8 17 34 / 0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    translate: 0 0;
     transition: none;
     &::backdrop {
       transition: none;
@@ -755,29 +794,30 @@
   }
 }
 
-/* Aviso temporário (toast): entra subindo um pouco e sai esmaecendo; o estado vem do atributo data-estado. */
-@keyframes aviso-entra {
-  from {
-    opacity: 0;
-    translate: 0 8px;
-  }
-  to {
-    opacity: 1;
-    translate: 0 0;
-  }
-}
+/* Aviso temporário (toast) inspirado no Sonner em CSS puro: entra subindo com mola amortecida via @starting-style
+   (interruptível) e sai esmaecendo e recuando suavemente; empilhamento limpo sem style=. */
 @utility aviso-animado {
-  animation: aviso-entra var(--dur-gaveta) var(--ease-suave);
-  transition:
-    opacity var(--dur-saida) var(--ease-suave),
-    translate var(--dur-saida) var(--ease-suave);
+  opacity: 1;
+  translate: 0 0;
+  scale: 1;
+  transition-property: opacity, translate, scale;
+  transition-duration: var(--dur-aviso);
+  transition-timing-function: var(--ease-mola-tatil);
+
+  @starting-style {
+    opacity: 0;
+    translate: 0 12px;
+    scale: 0.96;
+  }
 
   &[data-estado="saindo"] {
     opacity: 0;
-    translate: 0 6px;
+    translate: 0 8px;
+    scale: 0.97;
+    transition-duration: var(--dur-saida);
+    transition-timing-function: var(--ease-suave);
   }
   @media (prefers-reduced-motion: reduce) {
-    animation: none;
     transition: none;
   }
 }
@@ -798,18 +838,81 @@
   }
 }
 
-/* View Transitions (alternar Quadro | Tabela): um esmaecer curto da página inteira. Sem a API, o navegador só troca;
-   com movimento reduzido, nem o esmaecer. */
+/* View Transitions: troca de visões (micro-deslize vertical + curva linear() amortecida, sem CLS) e reveal radial
+   no toggle Claro <-> Escuro (classe temporária `transicao-tema` no <html>, sem style= inline). */
+@utility visao-transicao {
+  view-transition-name: flow-conteudo;
+}
+html.transicao-tema .visao-transicao {
+  view-transition-name: none;
+}
+@keyframes visao-sai {
+  from {
+    opacity: 1;
+    translate: 0 0;
+  }
+  to {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+@keyframes visao-entra {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes tema-revela {
+  from {
+    clip-path: circle(0% at calc(100% - 28px) 28px);
+  }
+  to {
+    clip-path: circle(150% at calc(100% - 28px) 28px);
+  }
+}
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: var(--dur-popover);
   animation-timing-function: var(--ease-suave);
 }
+::view-transition-old(flow-conteudo) {
+  animation: visao-sai var(--dur-saida) var(--ease-suave) both;
+}
+::view-transition-new(flow-conteudo) {
+  animation: visao-entra var(--dur-gaveta) var(--ease-mola-suave) both;
+}
+html.transicao-tema::view-transition-old(root) {
+  animation: none;
+  z-index: 1;
+}
+html.transicao-tema::view-transition-new(root) {
+  z-index: 2;
+  animation: tema-revela 420ms var(--ease-mola-suave) both;
+}
+/* Troca de paleta ou modo dentro da janela de Temas: transição suave de cores sem esconder o <dialog>. */
+html.transicao-paleta,
+html.transicao-paleta *,
+html.transicao-paleta ::before,
+html.transicao-paleta ::after {
+  transition-property: background-color, border-color, color, fill, stroke, box-shadow;
+  transition-duration: 220ms;
+  transition-timing-function: var(--ease-suave);
+}
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
-    animation: none;
+    animation: none !important;
+  }
+  html.transicao-paleta,
+  html.transicao-paleta *,
+  html.transicao-paleta ::before,
+  html.transicao-paleta ::after {
+    transition: none !important;
   }
 }
 
@@ -840,45 +943,41 @@
 /* Gaveta do menu no celular: a mesma ideia da gaveta do card, vinda da esquerda. */
 @utility gaveta-esquerda {
   translate: -100% 0;
-  transition:
-    translate var(--dur-saida) var(--ease-suave),
-    overlay var(--dur-saida) allow-discrete,
-    display var(--dur-saida) allow-discrete;
+  transition-property: translate, overlay, display;
+  transition-duration: var(--dur-saida);
+  transition-timing-function: var(--ease-suave);
+  transition-behavior: allow-discrete;
 
   &[open] {
     translate: 0 0;
-    transition:
-      translate var(--dur-gaveta) var(--ease-out-expo),
-      overlay var(--dur-gaveta) allow-discrete,
-      display var(--dur-gaveta) allow-discrete;
+    transition-duration: var(--dur-gaveta);
+    transition-timing-function: var(--ease-mola-suave);
+
+    @starting-style {
+      translate: -100% 0;
+    }
   }
 
   &::backdrop {
     background-color: rgb(8 17 34 / 0);
-    transition:
-      background-color var(--dur-saida) var(--ease-suave),
-      overlay var(--dur-saida) allow-discrete,
-      display var(--dur-saida) allow-discrete;
+    transition-property: background-color, overlay, display;
+    transition-duration: var(--dur-saida);
+    transition-timing-function: var(--ease-suave);
+    transition-behavior: allow-discrete;
   }
 
   &[open]::backdrop {
     background-color: rgb(8 17 34 / 0.6);
-    transition:
-      background-color var(--dur-gaveta) var(--ease-out-expo),
-      overlay var(--dur-gaveta) allow-discrete,
-      display var(--dur-gaveta) allow-discrete;
-  }
+    transition-duration: var(--dur-gaveta);
+    transition-timing-function: var(--ease-out-expo);
 
-  @starting-style {
-    &[open] {
-      translate: -100% 0;
-    }
-    &[open]::backdrop {
+    @starting-style {
       background-color: rgb(8 17 34 / 0);
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
+    translate: 0 0;
     transition: none;
     &::backdrop {
       transition: none;
@@ -886,12 +985,12 @@
   }
 }
 
-/* Painéis que surgem junto ao botão (Filtrar, módulos, conta, seletores, calendário): opacidade e escala de 0,97 a 1 em
-   180ms. A origem da escala (origin-top, origin-bottom...) vem da classe de posição do painel. */
+/* Painéis que surgem junto ao botão (Filtrar, módulos, conta, seletores, calendário): opacidade e escala de 0,96 a 1 em
+   180ms via @starting-style (interruptível). A origem da escala (origin-top, origin-bottom...) vem da classe de posição. */
 @keyframes popover-entra {
   from {
     opacity: 0;
-    scale: 0.97;
+    scale: 0.96;
   }
   to {
     opacity: 1;
@@ -899,14 +998,24 @@
   }
 }
 @utility surge-popover {
-  animation: popover-entra var(--dur-popover) var(--ease-out-expo);
+  opacity: 1;
+  scale: 1;
+  transition-property: opacity, scale;
+  transition-duration: var(--dur-popover);
+  transition-timing-function: var(--ease-mola-suave);
+
+  @starting-style {
+    opacity: 0;
+    scale: 0.96;
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    animation: none;
+    transition: none;
   }
 }
 
-/* Caixa de seleção própria (sem imagem: a CSP não aceita data: URI): a marca é feita de bordas e entra girando e
-   crescendo em 150ms. Continua um <input type="checkbox"> nativo (teclado, rótulo e leitor de tela). */
+/* Caixa de seleção própria (sem imagem: a CSP não aceita data: URI): a marca é feita de bordas e entra com mola tátil
+   em 150ms. Continua um <input type="checkbox"> nativo (teclado, rótulo e leitor de tela). */
 @utility caixa-marca {
   appearance: none;
   position: relative;
@@ -918,7 +1027,12 @@
   background-color: var(--superficie);
   transition:
     background-color var(--dur-toque) var(--ease-snappy),
-    border-color var(--dur-toque) var(--ease-snappy);
+    border-color var(--dur-toque) var(--ease-snappy),
+    scale var(--dur-micro) var(--ease-snappy);
+
+  &:active:not(:disabled) {
+    scale: 0.92;
+  }
 
   &::after {
     content: "";
@@ -931,7 +1045,7 @@
     border-width: 0 2px 2px 0;
     rotate: 45deg;
     scale: 0;
-    transition: scale var(--dur-toque) var(--ease-snappy);
+    transition: scale var(--dur-popover) var(--ease-mola-tatil);
   }
 
   &:checked {
@@ -950,9 +1064,237 @@
 
   @media (prefers-reduced-motion: reduce) {
     transition: none;
+    &:active:not(:disabled) {
+      scale: 1;
+    }
     &::after {
       transition: none;
     }
+  }
+}
+
+/* Tachado animado da esquerda para a direita (L->R) no texto de item do checklist em CSS puro (zero style=): funciona
+   inclusive em texto com quebra de linha usando background-image + background-size. */
+@utility checklist-texto {
+  background-image: linear-gradient(currentColor, currentColor);
+  background-position: 0 56%;
+  background-repeat: no-repeat;
+  background-size: 0% 1.5px;
+  transition:
+    background-size var(--dur-gaveta) var(--ease-mola-suave),
+    color var(--dur-toque) var(--ease-suave);
+
+  &[data-feito="true"] {
+    background-size: 100% 1.5px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+/* Pouso suave do card recém-movido no Kanban (após drop otimista ou MenuMover): assentamento orgânico em mola linear(). */
+@keyframes card-pousa {
+  from {
+    opacity: 0.45;
+    translate: 0 -10px;
+    scale: 0.965;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+@utility card-pousou {
+  animation: card-pousa 320ms var(--ease-mola-tatil);
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+/* Indicador da zona de pouso da coluna-alvo no Kanban: expande suavemente com @starting-style. */
+@utility coluna-drop-indica {
+  opacity: 1;
+  scale: 1;
+  translate: 0 0;
+  transition:
+    opacity var(--dur-toque) var(--ease-mola-suave),
+    scale var(--dur-toque) var(--ease-mola-suave),
+    translate var(--dur-toque) var(--ease-mola-suave);
+
+  @starting-style {
+    opacity: 0;
+    scale: 0.96;
+    translate: 0 -4px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+/* Rotador tipográfico da manchete do Hub Base30: slot vertical + fade limpo, zero CLS e pausa em movimento reduzido. */
+@utility rotador-frase {
+  transition:
+    opacity 360ms var(--ease-mola-suave),
+    translate 400ms var(--ease-mola-suave),
+    filter 300ms var(--ease-suave);
+
+  &[data-rotador="ativo"] {
+    opacity: 1;
+    translate: 0 0;
+    filter: blur(0);
+  }
+
+  &[data-rotador="saindo"] {
+    opacity: 0;
+    translate: 0 -14px;
+    filter: blur(2px);
+    pointer-events: none;
+  }
+
+  &[data-rotador="aguardando"] {
+    opacity: 0;
+    translate: 0 14px;
+    filter: blur(2px);
+    pointer-events: none;
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    filter: none;
+    translate: 0 0;
+  }
+}
+
+/* Entrada horizontal sutil da lista de módulos na tela inicial (stagger não uniforme com gaps decrescentes). */
+@keyframes entrada-lado {
+  from {
+    opacity: 0;
+    translate: -12px 0;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@utility entrada-horizontal {
+  animation: entrada-lado 340ms var(--ease-mola-suave) both;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+@utility entrada-item-1 {
+  animation-delay: 140ms;
+}
+@utility entrada-item-2 {
+  animation-delay: 195ms;
+}
+@utility entrada-item-3 {
+  animation-delay: 240ms;
+}
+@utility entrada-item-4 {
+  animation-delay: 275ms;
+}
+@utility entrada-item-5 {
+  animation-delay: 305ms;
+}
+
+/* Check ativo dos cartões de seleção de paleta (janela de Temas): entrada tátil com mola suave. */
+@keyframes tema-check-pop {
+  from {
+    opacity: 0;
+    scale: 0.65;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+@utility tema-check-entra {
+  animation: tema-check-pop 220ms var(--ease-mola-tatil) both;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+/* Acordeão em CSS puro (grid-template-rows 0fr <-> 1fr): usado na seção Áreas recolhível da sidebar. */
+@utility acordeao-grade {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur-gaveta) var(--ease-mola-suave);
+
+  &[data-aberto="true"] {
+    grid-template-rows: 1fr;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+@utility acordeao-miolo {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Entrada coreografada editorial (tela de entrada do Base30): revelação curta, contida e sem exagero; conteúdo já
+   visível sem animação em movimento reduzido. */
+@keyframes entrada-sobe {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@utility entrada-revela {
+  animation: entrada-sobe 320ms var(--ease-mola-suave) both;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+@utility entrada-atraso-1 {
+  animation-delay: 55ms;
+}
+@utility entrada-atraso-2 {
+  animation-delay: 110ms;
+}
+@utility entrada-atraso-3 {
+  animation-delay: 165ms;
+}
+@utility entrada-atraso-4 {
+  animation-delay: 210ms;
+}
+
+/* Vibração discreta de validação em campo inválido (ex.: Gerenciar etiquetas). */
+@keyframes erro-sacode {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  25% {
+    translate: -5px 0;
+  }
+  50% {
+    translate: 4px 0;
+  }
+  75% {
+    translate: -2px 0;
+  }
+}
+@utility erro-vibra {
+  animation: erro-sacode 240ms var(--ease-suave);
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
   }
 }
 
@@ -1005,7 +1347,7 @@
     background: var(--acento);
     transform: scaleX(0);
     transform-origin: left;
-    transition: transform var(--dur-toque) var(--ease-suave);
+    transition: transform var(--dur-popover) var(--ease-mola-suave);
   }
 
   &[aria-current="page"]::after,
@@ -1052,8 +1394,12 @@
     border-radius: 4px;
     background-color: var(--texto-fraco);
     transition:
-      translate var(--dur-toque) var(--ease-snappy),
+      translate var(--dur-popover) var(--ease-mola-tatil),
       background-color var(--dur-toque) var(--ease-snappy);
+  }
+
+  &:active:not(:disabled)::after {
+    scale: 1.08 0.94;
   }
 
   &:checked {

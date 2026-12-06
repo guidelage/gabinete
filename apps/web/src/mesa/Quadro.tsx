@@ -159,6 +159,7 @@ export function Quadro({
   const [recarga, setRecarga] = useState(0);
   const [arrastando, setArrastando] = useState<CardLista | null>(null);
   const [alvo, setAlvo] = useState<string | null>(null);
+  const [recemMovido, setRecemMovido] = useState<string | null>(null);
   const [encerrar, setEncerrar] = useState<CardLista | null>(null);
   const [anuncio, setAnuncio] = useState("");
   // Colunas recolhidas em trilho de 3rem: Encerrados por padrão. Só em memória.
@@ -172,6 +173,7 @@ export function Quadro({
   const rolagemRef = useRef<HTMLDivElement>(null);
   const ancoraMenu = useRef<HTMLLIElement | null>(null);
   const autoRolagem = useRef({ raf: 0, direcao: 0 });
+  const timerPouso = useRef<number | null>(null);
   const aoMudarFiltrosRef = useRef(aoMudarFiltros);
   aoMudarFiltrosRef.current = aoMudarFiltros;
   const doLink = useRef({ areaId, areas, fecharLink: aoFecharCardDoLink });
@@ -409,11 +411,23 @@ export function Quadro({
     if (autoRolagem.current.raf !== 0) cancelAnimationFrame(autoRolagem.current.raf);
     autoRolagem.current.raf = 0;
   }
-  useEffect(() => pararAutoRolagem, []);
+  useEffect(
+    () => () => {
+      pararAutoRolagem();
+      if (timerPouso.current !== null) window.clearTimeout(timerPouso.current);
+    },
+    [],
+  );
 
   // --- movimento otimista ----------------------------------------------------------------------------------------
   /** O card já na coluna nova, antes da resposta: o total das colunas e o resumo acompanham. */
   function aplicarMovimento(card: CardLista, para: Status) {
+    setRecemMovido(card.id);
+    if (timerPouso.current !== null) window.clearTimeout(timerPouso.current);
+    timerPouso.current = window.setTimeout(() => {
+      setRecemMovido((atual) => (atual === card.id ? null : atual));
+      timerPouso.current = null;
+    }, 340);
     setPorStatus((atual) => ({
       ...atual,
       [card.status]: { ...atual[card.status], itens: atual[card.status].itens.filter((i) => i.id !== card.id) },
@@ -929,8 +943,8 @@ export function Quadro({
                     "relative flex min-h-0 shrink-0 snap-start flex-col rounded-painel border border-t-2 border-borda bg-trilho transicao",
                     recolhida ? "w-12" : "w-[17rem] max-sm:w-[calc(100vw-3rem)]",
                     col.estagio,
-                    aceita && "border-dashed border-borda-campo",
-                    alvo === col.id && "border-solid border-foco bg-cartao",
+                    aceita && "border-dashed border-borda-campo/80",
+                    alvo === col.id && "border-solid border-foco bg-selecao/45 ring-2 ring-foco/20",
                   )}
                 >
                   {recolhida ? (
@@ -949,7 +963,7 @@ export function Quadro({
                       </button>
                     </h2>
                   ) : (
-                    <h2 id={idTitulo} className="m-0 flex items-center gap-2 px-3 pt-2.5 pb-2 text-sm font-semibold">
+                    <h2 id={idTitulo} className="m-0 flex items-center gap-2 px-3 pt-2.5 pb-1.5 text-sm font-semibold">
                       <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", col.pontoEstagio)} />
                       <span data-titulo-coluna="" className="min-w-0 flex-1 truncate">
                         {col.titulo}
@@ -969,8 +983,16 @@ export function Quadro({
                     </h2>
                   )}
                   <div hidden={recolhida} className={cn("min-h-0 flex-1 flex-col", !recolhida && "flex")}>
-                    <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+                    <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-2">
                       {falha && <Alert variante="perigo">{mensagemDeErro(falha)}</Alert>}
+                      {alvo === col.id && itens.length > 0 && (
+                        <p
+                          aria-hidden="true"
+                          className="coluna-drop-indica m-0 mb-2 rounded-campo border border-dashed border-foco bg-superficie/95 px-2.5 py-1.5 text-center text-xs font-semibold text-texto shadow-cartao"
+                        >
+                          Solte para mover para {col.titulo}
+                        </p>
+                      )}
                       <ul className="m-0 flex list-none flex-col gap-2 p-0">
                         {itens.map((c) => {
                           const podeMenu = colunasDeDestino(c).length > 0;
@@ -982,6 +1004,7 @@ export function Quadro({
                                 aoAbrir={(card) => setAberto({ id: card.id })}
                                 arrastavel={podeMover(c)}
                                 arrastando={arrastando?.id === c.id}
+                                recemMovido={recemMovido === c.id}
                                 aoComecarArrastar={aoComecarArrastar}
                                 aoTerminarArrastar={aoTerminarArrastar}
                                 aoPedirMover={podeMenu ? (card) => setMoverDe(card.id) : undefined}

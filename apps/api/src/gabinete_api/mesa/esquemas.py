@@ -193,9 +193,32 @@ class EtiquetaNova(_Entrada):
 
 
 class EtiquetaMudanca(_Entrada):
-    """Só ativar e desativar: etiqueta não se renomeia nem se apaga (as marcações nos cards ficam)."""
+    """Ativar/desativar, renomear ou trocar a cor da etiqueta (ao menos um campo obrigatório)."""
 
-    ativa: bool
+    ativa: bool | None = None
+    nome: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TAMANHO_MAXIMO_NOME_ETIQUETA)]
+        | None
+    ) = None
+    cor: CorEtiqueta | None = None
+
+    @field_validator("nome", mode="after")
+    @classmethod
+    def _nome_limpo(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        valor = unicodedata.normalize("NFC", valor)
+        if _tem_controle(valor):
+            raise ValueError("nome com caractere de controle")
+        if not 1 <= len(valor) <= TAMANHO_MAXIMO_NOME_ETIQUETA:
+            raise ValueError("nome com tamanho inválido")
+        return valor
+
+    @model_validator(mode="after")
+    def _algum_campo(self) -> EtiquetaMudanca:
+        if self.ativa is None and self.nome is None and self.cor is None:
+            raise ValueError("informe ao menos um campo para alterar")
+        return self
 
 
 class EtiquetaNoCard(_Entrada):

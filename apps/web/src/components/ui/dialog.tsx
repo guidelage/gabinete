@@ -92,8 +92,6 @@ export function Dialog({
           : [
               "abre-suave m-auto max-h-[90vh] rounded-painel",
               tamanho === "largo" ? "w-[min(72rem,calc(100vw-2rem))]" : "w-[min(42rem,calc(100vw-2rem))]",
-              // Véu escuro nos dois temas: no claro, separa o diálogo do quadro de trás (com --fundo, ele sumia).
-              "backdrop:bg-veu/60",
             ],
         className,
       )}

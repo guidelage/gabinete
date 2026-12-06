@@ -8,30 +8,30 @@ padrões e as referências visuais estão em [REFERENCIAS.md](REFERENCIAS.md).
 
 ## 1. Sistema de movimento
 
-Inspirado em [transitions.dev](https://transitions.dev). Curvas nomeadas e durações fixas, em `apps/web/src/estilo.css`.
+Inspirado em [transitions.dev](https://transitions.dev) e na física de interfaces fluidas (Apple / Linear / Wise), 100% em CSS moderno puro (`0 style=`), em `apps/web/src/estilo.css`.
 
 | Curva | Valor | Para quê |
 | --- | --- | --- |
-| `--ease-suave` (`ease-suave`) | `cubic-bezier(0.22, 1, 0.36, 1)` | Padrão: cor, borda, opacidade, deslocamento curto |
-| `--ease-out-expo` (`ease-out-expo`) | `cubic-bezier(0.16, 1, 0.3, 1)` | O que surge de fora: gaveta, popover |
-| `--ease-snappy` (`ease-snappy`) | `cubic-bezier(0.2, 0.9, 0.3, 1)` | Resposta tátil: card, caixa de seleção |
+| `--ease-suave` (`ease-suave`) | `cubic-bezier(0.22, 1, 0.36, 1)` | Padrão: cor, borda, opacidade, saída assimétrica |
+| `--ease-out-expo` (`ease-out-expo`) | `cubic-bezier(0.16, 1, 0.3, 1)` | Véu (`::backdrop`) e deslocamentos rápidos |
+| `--ease-snappy` (`ease-snappy`) | `cubic-bezier(0.2, 0.9, 0.3, 1)` | Pressão e resposta imediata em cards e controles |
+| `--ease-mola-suave` | `linear(0, 0.006, 0.025 2.8%, … 1 56%, 1)` | Mola criticamente amortecida (sem bounce): diálogos, gavetas, popovers, acordeão, tachado L→R, abas |
+| `--ease-mola-tatil` | `linear(0, 0.011, 0.044 2.4%, … 1.012 30.8%, … 1 100%)` | Mola tátil contida: switches, checkmarks, toasts |
 
 | Situação | Duração | Como |
 | --- | --- | --- |
-| Interruptor, aba de visão, tooltip do menu | **150ms** (`--dur-toque`) | `interruptor`, `aba-visao` (`scaleX` 0 → 1 do filete) e `dica-menu`, só CSS |
-| Hover, foco, press | **120ms** | utilitário `transicao`; card com `-translate-y-px` no hover e `active:scale-[0.99]` |
-| Popover (Filtrar, módulos, conta, seletores, calendário) | **180ms** | utilitário `surge-popover`: `opacity` 0 → 1 e `scale` 0,97 → 1, com a origem da escala em `origin-top`, `origin-top-right` ou `origin-bottom` conforme o lado em que abre |
-| Gaveta (detalhe do card, menu no celular) | **220ms** ao abrir, **150ms** ao fechar (`--dur-gaveta`) | utilitários `gaveta` e `gaveta-esquerda`, com `@starting-style` e `transition-behavior: allow-discrete` no `<dialog>` |
-| Aviso (toast) | 220ms | `aviso-animado` |
-| Troca Quadro ↔ Tabela, de tema e de paleta | 180ms | View Transitions API, via `comTransicao()` (`lib/transicao.ts`) |
+| Pressão, hover, foco | **120ms** (`--dur-micro`) / **150ms** (`--dur-toque`) | utilitário `transicao`; botões com `active:scale-[0.98]`; card com `[@media(hover:hover)]:hover:-translate-y-px` |
+| Interruptor, aba de visão, tooltip, checkbox | **150ms** (`--dur-toque`) / **180ms** | `interruptor`, `aba-visao` (`scaleX` 0 → 1), `dica-menu`, `caixa-marca` |
+| Popover (Filtrar, módulos, conta, seletores, calendário, Mês/Ano) | **180ms** (`--dur-popover`) | `surge-popover` via `@starting-style`: `opacity` 0 → 1 e `scale` 0,96 → 1 com `--ease-mola-suave` |
+| Diálogo central, gaveta e acordeão | **240ms** ao abrir (`--dur-gaveta`), **160ms** ao fechar (`--dur-saida`) | `abre-suave`, `gaveta`, `gaveta-esquerda` (`@starting-style` + `transition-behavior: allow-discrete`), `acordeao-grade` |
+| Aviso (toast) | **260ms** (`--dur-aviso`) entrada / **160ms** saída | `aviso-animado` via `@starting-style` (inspirado no Sonner, em CSS puro) |
+| Troca de visões (`Quadro` ↔ `Tabela` ↔ `Cronograma` ↔ `Minha fila`), tema e paleta | **180ms** | View Transitions API (`comTransicao()` + `visao-transicao` no `<main>`) |
 
 Regras:
 
-- **`prefers-reduced-motion: reduce` desliga tudo**: transições, `surge-popover`, gaveta, aviso, esqueleto e a View
-  Transition. O estado final é o mesmo; só a animação some.
-- Só `opacity`, `translate`, `scale`, cor e sombra se animam (nada que force reflow, como `width` e `height`, exceto o
-  menu lateral, que anima a largura de propósito).
-- Nada de mola, parallax, brilho que corre nem animação que não seja resposta a uma ação.
+- **`prefers-reduced-motion: reduce` desliga deslocamentos, molas e loops**: transições, `surge-popover`, gaveta, aviso, esqueleto, View Transition e `<canvas>` interativo da entrada (quadro estático). O estado final e o feedback instantâneo continuam intactos.
+- Só `opacity`, `translate`, `scale`, cor, `background-size` (tachado L→R) e sombra se animam (além de `width` no menu lateral e `grid-template-rows` no acordeão).
+- Sem bounce exagerado, sem parallax, sem brilho que corre e sem biblioteca externa de animação.
 
 ## 2. Receitas de acabamento
 
@@ -150,6 +150,8 @@ desenho está no [ADR 0006](../adr/0006-anexos-do-card-storage-e-politica-de-arq
     comenta (aparece em Minha fila com selo discreto da área de origem e abre por link `#/mesa/card/<uuid>`), sem escrita
     e sem ver a lista de convidados. Bloqueio absoluto em `restrito` (suspensão imediata na conversão `interno -> restrito`
     sem apagar histórico) e regra de que `@handle` em comentário nunca concede acesso.
+- **PR #45: Sistema de Motion, Micro-interações, Refinos de UI e Passe Impeccable** (feito; 100% frontend + docs, `0 style=`, zero dependência nova).
+  - Física CSS moderna (`linear()` amortecido, `@starting-style`, `transition-behavior: allow-discrete`, View Transitions nomeadas em `<main>`), checklist com tachado animado L→R em CSS puro, correção do corte superior no 1º card do Kanban + drag tátil com pouso pós-drop, seletor rápido de Mês/Ano no Cronograma, Gerenciar etiquetas com pré-visualização ao vivo, sidebar com Áreas recolhível e atalhos rápidos, e tela inicial viva com `<canvas>` arquitetônico interativo.
 - **Condicionados a gate externo, sem número de PR:** **WhatsApp** (só saída de alerta operacional para a equipe, depois do
   aval jurídico e da Meta, sem conteúdo `Restrito` nem dado de cidadão) e **Google Calendar** (sincronização seletiva de
   prazos e audiências, depois da revisão do app no Google), cada um com a própria revisão de LGPD e de supply chain.

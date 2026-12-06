@@ -223,7 +223,11 @@ export function clienteFalso(sobrescrever: Partial<Record<keyof ClienteMesa, unk
       async (_n: { area_id: string | null; nome: string; cor: CorEtiqueta }): Promise<Resultado<Etiqueta>> =>
         falha(500, "http_500"),
     ),
-    mudarEtiqueta: vi.fn(async (_id: string, _ativa: boolean): Promise<Resultado<Etiqueta>> => falha(500, "http_500")),
+    mudarEtiqueta: vi.fn(
+      async (_id: string, _m: boolean | { ativa?: boolean; nome?: string; cor?: CorEtiqueta }): Promise<Resultado<Etiqueta>> =>
+        falha(500, "http_500"),
+    ),
+    excluirEtiqueta: vi.fn(async (_id: string): Promise<Resultado<null>> => ok(null)),
     etiquetasDoCard: vi.fn(async (_card: string) => ok<EtiquetaCard[]>([])),
     aplicarEtiqueta: vi.fn(
       async (_card: string, _e: string): Promise<Resultado<EtiquetaCard[]>> => falha(500, "http_500"),

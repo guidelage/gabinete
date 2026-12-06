@@ -188,10 +188,39 @@ def test_desativar_reativar_e_quem_nao_gere(cliente: TestClient) -> None:
     todas = cliente.get(lista, params={"inativas": "true"}, headers=_h(COORD_ATEND)).json()
     assert e["id"] in [x["id"] for x in todas]
     assert cliente.patch(url, json={"ativa": True}, headers=_h(COORD_ATEND)).json()["ativa"] is True
-    assert cliente.patch(url, json={"nome": "outro"}, headers=_h(COORD_ATEND)).status_code == 422
+    assert cliente.patch(url, json={}, headers=_h(COORD_ATEND)).status_code == 422
     assert (
         cliente.patch(f"/mesa/etiquetas/{uuid.uuid4()}", json={"ativa": False}, headers=_h(CHEFIA)).status_code == 404
     )
+
+
+def test_editar_nome_cor_e_excluir_com_cards(cliente: TestClient, saida: io.StringIO) -> None:
+    sufixo = uuid.uuid4().hex[:6]
+    e1 = _criar(cliente, COORD_ATEND, "atendimento", f"SENTINELA-UM-{sufixo}", "azul").json()
+    e2 = _criar(cliente, COORD_ATEND, "atendimento", f"SENTINELA-DOIS-{sufixo}", "verde").json()
+    url = f"/mesa/etiquetas/{e1['id']}"
+
+    # Renomear e trocar cor
+    r = cliente.patch(url, json={"nome": f"  SENTINELA-REN-{sufixo}  ", "cor": "roxo"}, headers=_h(COORD_ATEND))
+    assert r.status_code == 200
+    assert (r.json()["nome"], r.json()["cor"]) == (f"SENTINELA-REN-{sufixo}", "roxo")
+
+    # Colisão de nome no mesmo escopo -> 409
+    dup = cliente.patch(url, json={"nome": e2["nome"].lower()}, headers=_h(COORD_ATEND))
+    assert (dup.status_code, dup.json()["detail"]) == (409, "etiqueta_duplicada")
+
+    # Quem não gere recebe 403 ao editar ou excluir
+    assert cliente.patch(url, json={"cor": "ciano"}, headers=_h(ESTAGIARIA_ATEND)).status_code == 403
+    assert cliente.delete(url, headers=_h(ESTAGIARIA_ATEND)).status_code == 403
+
+    # Aplica em um card e exclui a etiqueta: desvincula do card com segurança
+    card = _card(f"card-del-{sufixo}")
+    aplicada = cliente.post(f"/mesa/cards/{card}/etiquetas", json={"etiqueta_id": e1["id"]}, headers=_h(COORD_ATEND))
+    assert aplicada.status_code == 201
+    assert cliente.delete(url, headers=_h(COORD_ATEND)).status_code == 204
+    assert cliente.delete(url, headers=_h(COORD_ATEND)).status_code == 404
+    assert cliente.get(f"/mesa/cards/{card}/etiquetas", headers=_h(COORD_ATEND)).json() == []
+    assert "SENTINELA" not in saida.getvalue()
 
 
 # --- aplicar no card ----------------------------------------------------------------------------------------------

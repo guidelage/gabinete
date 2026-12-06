@@ -827,8 +827,13 @@ export function criarCliente(buscar: Buscar = fetch) {
       pedir(buscar, `/mesa/areas/${seg(areaId)}/etiquetas${inativas ? "?inativas=true" : ""}`, listaDe(ehEtiqueta)),
     criarEtiqueta: (nova: { area_id: string | null; nome: string; cor: CorEtiqueta }) =>
       pedir(buscar, "/mesa/etiquetas", ehEtiqueta, { metodo: "POST", corpo: nova }),
-    mudarEtiqueta: (id: string, ativa: boolean) =>
-      pedir(buscar, `/mesa/etiquetas/${seg(id)}`, ehEtiqueta, { metodo: "PATCH", corpo: { ativa } }),
+    mudarEtiqueta: (id: string, mudanca: boolean | { ativa?: boolean; nome?: string; cor?: CorEtiqueta }) =>
+      pedir(buscar, `/mesa/etiquetas/${seg(id)}`, ehEtiqueta, {
+        metodo: "PATCH",
+        corpo: typeof mudanca === "boolean" ? { ativa: mudanca } : mudanca,
+      }),
+    excluirEtiqueta: (id: string) =>
+      pedir(buscar, `/mesa/etiquetas/${seg(id)}`, (v: unknown): v is null => v === null, { metodo: "DELETE" }),
     etiquetasDoCard: (cardId: string) =>
       pedir(buscar, `/mesa/cards/${seg(cardId)}/etiquetas`, listaDe(ehEtiquetaCard)),
     aplicarEtiqueta: (cardId: string, etiquetaId: string) =>

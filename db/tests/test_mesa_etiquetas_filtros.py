@@ -204,18 +204,45 @@ def test_coordenacao_nao_desativa_etiqueta_do_gabinete(db: psycopg.Connection) -
     assert db.execute("UPDATE mesa.etiqueta SET ativa = false WHERE id = %s", (e,)).rowcount == 0
 
 
-@pytest.mark.parametrize(
-    "comando",
-    [
-        "UPDATE mesa.etiqueta SET nome = 'Outro' WHERE id = %s",
-        "UPDATE mesa.etiqueta SET area_id = NULL WHERE id = %s",
-        "DELETE FROM mesa.etiqueta WHERE id = %s",
-    ],
-)
-def test_ninguem_renomeia_muda_de_area_nem_apaga(db: psycopg.Connection, comando: str) -> None:
+def test_ninguem_muda_area_da_etiqueta(db: psycopg.Connection) -> None:
     e = _etiqueta(db, CHEFIA, "atendimento", _nome())
     como(db, "app_api", CHEFIA)
-    recusa(db, comando, (e,), erro=IP)
+    recusa(db, "UPDATE mesa.etiqueta SET area_id = NULL WHERE id = %s", (e,), erro=IP)
+
+
+def test_coordenacao_edita_nome_e_cor_e_auditoria_nao_grava_nome(db: psycopg.Connection) -> None:
+    e = _etiqueta(db, COORD_ATEND, "atendimento", "SENTINELA-ANTES", "azul")
+    como(db, "app_api", COORD_ATEND)
+    assert (
+        db.execute(
+            "UPDATE mesa.etiqueta SET nome = %s, cor = %s WHERE id = %s",
+            ("SENTINELA-DEPOIS", "verde", e),
+        ).rowcount
+        == 1
+    )
+    como(db, "app_migrator")
+    assert consulta(db, "SELECT nome, cor FROM mesa.etiqueta WHERE id = %s", (e,)) == [("SENTINELA-DEPOIS", "verde")]
+    acoes = [a for (a,) in consulta(db, "SELECT acao FROM auditoria.evento WHERE recurso_id = %s ORDER BY id", (e,))]
+    assert acoes == ["etiqueta.criar", "etiqueta.editar"]
+    detalhes = consulta(db, "SELECT detalhe::text FROM auditoria.evento WHERE recurso_id = %s", (e,))
+    assert all("SENTINELA" not in d for (d,) in detalhes)
+
+
+def test_excluir_etiqueta_desvincula_cards_e_audita_sem_nome(db: psycopg.Connection) -> None:
+    e = _etiqueta(db, COORD_ATEND, "atendimento", "SENTINELA-APAGAR", "laranja")
+    t = tarefa(db, "atendimento", COORD_ATEND)
+    _aplicar(db, COORD_ATEND, t, e)
+    como(db, "app_api", ESTAGIARIA_ATEND)
+    assert db.execute("DELETE FROM mesa.etiqueta WHERE id = %s", (e,)).rowcount == 0
+    como(db, "app_api", COORD_ATEND)
+    assert db.execute("DELETE FROM mesa.etiqueta WHERE id = %s", (e,)).rowcount == 1
+    como(db, "app_migrator")
+    assert um(db, "SELECT count(*) FROM mesa.etiqueta WHERE id = %s", (e,)) == 0
+    assert um(db, "SELECT count(*) FROM mesa.tarefa_etiqueta WHERE etiqueta_id = %s", (e,)) == 0
+    acoes = [a for (a,) in consulta(db, "SELECT acao FROM auditoria.evento WHERE recurso_id = %s ORDER BY id", (e,))]
+    assert acoes == ["etiqueta.criar", "etiqueta.excluir"]
+    detalhes = consulta(db, "SELECT detalhe::text FROM auditoria.evento WHERE recurso_id = %s", (e,))
+    assert all("SENTINELA" not in d for (d,) in detalhes)
 
 
 def test_todo_usuario_le_o_catalogo(db: psycopg.Connection) -> None:

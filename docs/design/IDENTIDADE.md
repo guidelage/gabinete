@@ -247,16 +247,11 @@ que cobre o português). A CSP só aceita fonte da mesma origem (`font-src 'self
 
 ## 6. Movimento
 
-O sistema completo (curvas `--ease-suave`, `--ease-out-expo` e `--ease-snappy`, e as durações de 120ms, 180ms e 240ms) e
-as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md). Em resumo:
+O sistema completo (curvas `--ease-suave`, `--ease-out-expo`, `--ease-snappy`, as molas amortecidas em CSS `linear()` `--ease-mola-suave` e `--ease-mola-tatil`, e as durações de 120ms a 260ms) e as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md). Em resumo:
 
-- Tudo é CSS por classe: transição de 120ms em hover e press, popover de 180ms (`scale` 0,97 → 1 com opacidade), gaveta
-  de 220ms na abertura e 150ms no fechamento (`@starting-style`), View Transitions na troca Quadro ↔ Tabela, de tema e de paleta. Sem mola, sem parallax,
-  sem biblioteca de animação ou de posicionamento (elas injetam `style=`, que a CSP bloqueia).
-- Tokens de duração do #40: `--dur-toque` (150 ms: interruptor, aba, tooltip), `--dur-popover` (180 ms) e `--dur-gaveta`
-  (220 ms ao abrir, 150 ms ao fechar). Utilitários só de classe: `dica-menu` (tooltip CSS do menu recolhido),
-  `aba-visao` (filete de 2px que cresce da esquerda, `scaleX` 0 → 1) e `interruptor`.
-- `prefers-reduced-motion: reduce` desliga tudo.
+- Tudo é CSS moderno puro por classe (`0 style=`, zero `<style>` injetado, zero biblioteca de animação): micro-interações táteis (`--dur-micro` 120ms, `--dur-toque` 150ms, pressão `active:scale-[0.98]`), popovers com `@starting-style` (`--dur-popover` 180ms), diálogos e gavetas com `@starting-style` + `transition-behavior: allow-discrete` (`--dur-gaveta` 240ms na abertura, `--dur-saida` 160ms no fechamento), toasts empilhados (`--dur-aviso` 260ms) e View Transitions nomeadas (`visao-transicao` no conteúdo principal) na troca entre Quadro, Tabela, Cronograma, Minha fila, tema e paleta.
+- Utilitários de classe do #40 e #45: `dica-menu`, `aba-visao`, `interruptor`, `checklist-texto` (tachado animado L→R em CSS puro), `acordeao-grade` (`grid-template-rows` na sidebar), `card-pousou` (pouso suave pós-drop no Kanban) e `entrada-revela` (entrada coreografada na tela inicial).
+- `prefers-reduced-motion: reduce` desliga deslocamentos, molas, View Transitions e o loop de animação do `<canvas>`, mantendo feedback instantâneo.
 
 ## 7. Tema claro e escuro
 
@@ -345,6 +340,7 @@ sistema. Em staging e produção o cookie nunca é gravado.
 | #42 | Flow30 sem Esforço, visão "Todas as áreas" para chefia e deputado e tema Base30 na tela de login do Dex de dev |
 | #43 | "Quem sou eu" fundido no Perfil, `@handle` único para menções, barra de abas sem rolagem vertical e login do Dex de dev com a marca oficial, em PT-BR e sincronizado com a paleta |
 | #44 | Colaboração cruzada segura por convite explícito em cards `interno` (`ConvitesCard`, bloqueio em `restrito` e selo da área de origem em Minha fila; ADR 0013) |
+| #45 | Sistema de motion e física CSS (`linear()`, `@starting-style`, `allow-discrete`, View Transitions nomeadas), checklist vivo com tachado L→R, fix do topo do Kanban e drag tátil, seletor rápido Mês/Ano no Cronograma, Gerenciar etiquetas com prévia ao vivo, sidebar com Áreas recolhível e atalhos, e tela inicial viva com `<canvas>` interativo |
 | Sem número | WhatsApp e Google Calendar (gates externos), exportação e impressão |
 
 O detalhe de cada um (e as exigências de segurança) está em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md).

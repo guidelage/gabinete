@@ -107,7 +107,7 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
         aria-controls={`${id}-painel`}
         onClick={() => setAberto((v) => !v)}
         className={cn(
-          "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-campo border bg-superficie px-3 text-sm font-medium transicao",
+          "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-campo border bg-superficie px-3 text-sm font-medium transicao active:scale-[0.98] motion-reduce:active:scale-100",
           total > 0 ? "border-primaria text-texto" : "border-borda-campo text-texto hover:border-texto-fraco",
         )}
       >

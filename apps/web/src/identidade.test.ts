@@ -1,13 +1,14 @@
 /// <reference types="node" />
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
 import { PALETAS, type Paleta } from "./tema";
 
 // As regras de docs/design/IDENTIDADE.md, conferidas no código: tokens, contraste e o que a CSP não deixa.
-const SRC = new URL(".", import.meta.url).pathname;
+const SRC = fileURLToPath(new URL(".", import.meta.url));
 const css = readFileSync(new URL("./estilo.css", import.meta.url), "utf-8");
 
 function bloco(seletor: string): Record<string, string> {

@@ -199,7 +199,7 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
               type="button"
               aria-pressed={paradosLigado}
               onClick={() => mudarAtividade(paradosLigado ? null : "parado_7d")}
-              className={cn(CHIP, "cursor-pointer border-l-borda-campo text-left hover:border-texto-fraco", paradosLigado && "bg-selecao")}
+              className={cn(CHIP, "cursor-pointer border-l-borda-campo text-left transicao hover:border-texto-fraco hover:shadow-cartao active:scale-[0.985]", paradosLigado && "bg-selecao")}
             >
               <span className="font-display text-lg leading-none font-bold tabular-nums">{parados}</span>
               <span className="text-xs text-texto-fraco">Parados há mais de 7 dias</span>

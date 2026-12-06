@@ -10,7 +10,7 @@ import { Carregando, Esqueleto } from "./components/ui/esqueleto";
 import { Shell, type ItemAcao } from "./components/ui/shell";
 import { ThemeToggle } from "./components/ui/theme-toggle";
 import { ProvedorAvisos } from "./components/ui/toast";
-import { comTransicao } from "./lib/transicao";
+import { comTransicao, comTransicaoPaleta } from "./lib/transicao";
 import { TODAS_AS_AREAS, criarCliente, type Area, type Falha, type FiltrosQuadro } from "./mesa/api";
 import { Alert } from "./components/ui/alert";
 import { mensagemDeErro } from "./mesa/regras";
@@ -38,8 +38,11 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const [estado, setEstado] = useState<Estado>({ tipo: "carregando" });
   const [saindo, setSaindo] = useState(false);
   const { efetivo, escolha, paleta, alternarTema: alternarTemaSemTransicao, definirEscolha, definirPaleta } = useTema();
-  // Trocar tema ou paleta passa pela View Transition (quando o navegador tem); sem ela, a troca é direta.
-  const alternarTema = useCallback(() => comTransicao(alternarTemaSemTransicao), [alternarTemaSemTransicao]);
+  // Toggle Claro <-> Escuro usa View Transition com reveal radial em CSS puro (classe temporária transicao-tema).
+  const alternarTema = useCallback(
+    () => comTransicao(alternarTemaSemTransicao, "transicao-tema"),
+    [alternarTemaSemTransicao],
+  );
   const [temasAberto, setTemasAberto] = useState(false);
   const [perfilAberto, setPerfilAberto] = useState(false);
   const [areas, setAreas] = useState<Area[] | null>(null);
@@ -260,8 +263,8 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         <PainelTemas
           escolha={escolha}
           paleta={paleta}
-          aoMudarEscolha={(e) => comTransicao(() => definirEscolha(e))}
-          aoMudarPaleta={(p) => comTransicao(() => definirPaleta(p))}
+          aoMudarEscolha={(e) => comTransicaoPaleta(() => definirEscolha(e))}
+          aoMudarPaleta={(p) => comTransicaoPaleta(() => definirPaleta(p))}
           aoFechar={() => setTemasAberto(false)}
         />
       )}

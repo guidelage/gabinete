@@ -79,13 +79,34 @@ def criar_etiqueta(nova: EtiquetaNova, ctx: Ctx) -> dict[str, Any]:
 
 @router.patch("/etiquetas/{etiqueta_id}")
 def mudar_etiqueta(etiqueta_id: UUID, mudanca: EtiquetaMudanca, ctx: Ctx) -> dict[str, Any]:
-    """Desativar ou reativar. Sem permissão, a RLS não acha a linha: como o catálogo é visível, é 403; se não, 404."""
-    mudou = ctx.conn.execute("UPDATE mesa.etiqueta SET ativa = %s WHERE id = %s", (mudanca.ativa, etiqueta_id)).rowcount
+    """Ativar/desativar, renomear ou trocar a cor. Sem permissão, a RLS não acha a linha: 403 se existe, 404 se não."""
+    campos: list[tuple[str, Any]] = []
+    if mudanca.ativa is not None:
+        campos.append(("ativa", mudanca.ativa))
+    if mudanca.nome is not None:
+        campos.append(("nome", mudanca.nome))
+    if mudanca.cor is not None:
+        campos.append(("cor", mudanca.cor))
+    sets = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(c)) for c, _ in campos)
+    valores = [v for _, v in campos] + [etiqueta_id]
+    with _erros_do_banco():
+        mudou = ctx.conn.execute(sql.SQL("UPDATE mesa.etiqueta SET {} WHERE id = %s").format(sets), valores).rowcount
     if mudou == 0:
         if ctx.conn.execute("SELECT 1 FROM mesa.etiqueta WHERE id = %s", (etiqueta_id,)).fetchone() is None:
             _nao_encontrado()
         raise InsufficientPrivilege("sem permissão para gerir a etiqueta")
     return _ler_etiqueta(ctx, etiqueta_id)
+
+
+@router.delete("/etiquetas/{etiqueta_id}", status_code=204)
+def excluir_etiqueta(etiqueta_id: UUID, ctx: Ctx) -> Response:
+    """Exclui a etiqueta e desvincula de todos os cards (CASCADE). Sem permissão: 403 se existe, 404 se não."""
+    apagado = ctx.conn.execute("DELETE FROM mesa.etiqueta WHERE id = %s", (etiqueta_id,)).rowcount
+    if apagado == 0:
+        if ctx.conn.execute("SELECT 1 FROM mesa.etiqueta WHERE id = %s", (etiqueta_id,)).fetchone() is None:
+            _nao_encontrado()
+        raise InsufficientPrivilege("sem permissão para excluir a etiqueta")
+    return Response(status_code=204)
 
 
 @router.get("/cards/{card_id}/etiquetas")

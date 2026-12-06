@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import unicodedata
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator, model_validator
 
 Status = Literal["backlog", "a_fazer", "em_andamento", "aguardando_terceiro", "em_revisao", "concluido", "cancelado"]
 # "urgente" desde a migration 0010.
@@ -245,3 +245,19 @@ class ItemMudanca(_Entrada):
 
     texto: TextoItem | None = None
     feito: StrictBool | None = None
+
+
+# --- convites de colaboração cruzada (migration 0025, ADR 0013) -----------------------------------------------------
+class ConviteNovo(_Entrada):
+    """Dar acesso de leitura e comentário em card `interno`: por `@handle` ou por `usuario_id` (exatamente um)."""
+
+    usuario_id: UUID | None = None
+    handle: Annotated[str, Field(max_length=100)] | None = None
+
+    @model_validator(mode="after")
+    def _exatamente_um_alvo(self) -> Self:
+        tem_id = self.usuario_id is not None
+        tem_handle = self.handle is not None
+        if tem_id == tem_handle:
+            raise ValueError("informe exatamente usuario_id ou handle")
+        return self

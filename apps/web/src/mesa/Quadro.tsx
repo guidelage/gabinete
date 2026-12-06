@@ -608,9 +608,27 @@ export function Quadro({
   }
   if (visiveis.length === 0) {
     return (
-      <Alert>
-        Você não faz parte de nenhuma área da Mesa. Os cards em que você for responsável aparecem em Minha fila.
-      </Alert>
+      <>
+        <Alert>
+          Você não faz parte de nenhuma área da Mesa. Os cards em que você for responsável ou convidado aparecem em Minha fila.
+        </Alert>
+        {aberto !== null && (
+          <DetalheCard
+            cliente={cliente}
+            cardId={aberto.id}
+            areas={areas}
+            usuarioId={usuarioId}
+            usuarioNome={usuarioNome}
+            usuarioHandle={usuarioHandle}
+            {...(aberto.intencao ? { intencao: aberto.intencao } : {})}
+            aoFechar={() => {
+              setAberto(null);
+              aoFecharCardDoLink?.();
+            }}
+            aoMudar={recarregar}
+          />
+        )}
+      </>
     );
   }
 

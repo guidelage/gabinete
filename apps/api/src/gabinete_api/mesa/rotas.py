@@ -72,6 +72,9 @@ _COLUNAS_LISTA = sql.SQL(
        (SELECT count(*)::integer FROM mesa.comentario c WHERE c.tarefa_id = t.id) AS comentarios_total,
        (SELECT count(*)::integer FROM mesa.link_tarefa l WHERE l.tarefa_id = t.id) AS links_total,
        (SELECT count(*)::integer FROM mesa.anexo x WHERE x.tarefa_id = t.id) AS anexos_total,
+       (t.confidencialidade = 'interno'
+        AND EXISTS (SELECT 1 FROM mesa.convite_card cv
+                     WHERE cv.tarefa_id = t.id AND cv.usuario_id = app.usuario_atual())) AS convidado,
        t.sla_vence_em, t.sla_primeira_acao_vence_em,
        mesa.sla_situacao(t) AS sla_situacao, mesa.sla_relogio(t) AS sla_relogio,
        mesa.situacao_prazo(t) AS situacao_prazo,
@@ -131,11 +134,16 @@ _POR_RESTRICAO = {
     "anexo_teto_por_pessoa": "limite_de_envios",
     "comentario_mencionados_teto": "mencionados_demais",
     "observador_teto_por_card": "limite_de_observadores",
+    "convite_card_apenas_interno": "card_restrito_sem_convite",
+    "convite_card_teto_por_card": "limite_de_convites",
+    "convite_card_nao_a_si_mesmo": "convite_a_si_mesmo",
+    "convite_card_usuario_inativo": "usuario_inativo",
 }
 # Unicidade violada: 409 com código fixo.
 _POR_UNICIDADE = {
     "etiqueta_nome_unico": "etiqueta_duplicada",
     "tarefa_etiqueta_pkey": "etiqueta_ja_aplicada",
+    "convite_card_pkey": "convite_ja_existe",
 }
 _POR_MENSAGEM = (
     ("Transição de status", "transicao_invalida"),
@@ -536,9 +544,17 @@ def resumo_da_area(
 def minha_fila(
     ctx: Ctx, atividade: FaixaDeAtividade = None, limite: Limite = LIMITE_PADRAO, cursor: Cursor = None
 ) -> dict[str, Any]:
-    """Cards em que a pessoa da sessão é a responsável, fora os concluídos e cancelados. O filtro de atividade é o
-    mesmo do quadro (a regra mora em `_filtros_do_quadro`)."""
-    filtros, params = _filtros_do_quadro(None, None, "meus", None, None, None, atividade)
+    """Cards abertos em que a pessoa da sessão é a responsável OU recebeu convite explícito (enquanto o card é
+    `interno`; ADR 0013). O filtro de atividade é o mesmo do quadro (a regra mora em `_filtros_do_quadro`)."""
+    filtros, params = _filtros_do_quadro(None, None, None, None, None, None, atividade)
+    filtros.append(
+        sql.SQL(
+            "(t.responsavel_id = app.usuario_atual()"
+            " OR (t.confidencialidade = 'interno'"
+            "     AND EXISTS (SELECT 1 FROM mesa.convite_card cv"
+            "                  WHERE cv.tarefa_id = t.id AND cv.usuario_id = app.usuario_atual())))"
+        )
+    )
     filtros.append(sql.SQL("NOT (t.status = ANY (%s))"))
     params.append(list(FINAIS))
     return _listar(ctx, filtros, params, limite, cursor)

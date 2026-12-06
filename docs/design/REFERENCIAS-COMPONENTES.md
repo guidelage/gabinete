@@ -145,6 +145,11 @@ desenho está no [ADR 0006](../adr/0006-anexos-do-card-storage-e-politica-de-arq
     checklist; Etiquetas; `Ctrl+K` unificado; Temas com amostra de 3 faixas.
   - **Backlog que sobra:** "novo card nesta data" e arrastar para reagendar no Cronograma; o indicador amarelo da aba nas
     paletas claras Marinho e Floresta é fraco como linha (revisar `--acento` de aba).
+- **PR #44: Colaboração cruzada segura** (feito; ADR 0013).
+  - Convite explícito por pessoa (`mesa.convite_card`, teto de 20 por card) restrito a cards `interno`: convidado lê e
+    comenta (aparece em Minha fila com selo discreto da área de origem e abre por link `#/mesa/card/<uuid>`), sem escrita
+    e sem ver a lista de convidados. Bloqueio absoluto em `restrito` (suspensão imediata na conversão `interno -> restrito`
+    sem apagar histórico) e regra de que `@handle` em comentário nunca concede acesso.
 - **Condicionados a gate externo, sem número de PR:** **WhatsApp** (só saída de alerta operacional para a equipe, depois do
   aval jurídico e da Meta, sem conteúdo `Restrito` nem dado de cidadão) e **Google Calendar** (sincronização seletiva de
   prazos e audiências, depois da revisão do app no Google), cada um com a própria revisão de LGPD e de supply chain.

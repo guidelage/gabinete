@@ -106,6 +106,7 @@ As views (`v_bandeiras_por_ciclo`, `v_autoavaliacao_blocos`, `v_esforco_bandeira
 | `tarefa_atividade` | Interno; **herda o nível do card** | A marca de **quando** o card teve trabalho (`0022`): `tarefa_id` e `ultima_em`. **Nunca guarda quem**, para não virar medição de pessoas | ligada. Lê quem vê o card; só gatilhos `SECURITY DEFINER` escrevem (nenhum papel de aplicação tem escrita) |
 | `evento_tarefa` | Interno | Histórico de status (base do SLA) | ligada. Gravado só pelo gatilho; só quem vê o card; imutável |
 | `compartilhamento` | Interno | Que área vê qual card | ligada. Não mostra card restrito para quem não pode vê-lo; só card interno pode ser compartilhado |
+| `convite_card` | Interno; **herda o nível do card** | Convite explícito por pessoa em card `interno` (`0025`, [ADR 0013](../adr/0013-colaboracao-cruzada-convite-card.md)): `tarefa_id`, `usuario_id`, `concedido_por`, `origem` (`manual`) e `criado_em`. **Só ids e enum**, sem texto | ligada. Só card `interno` aceita convite (na escrita e na leitura: se virar `restrito`, perde efeito na hora sem apagar a linha). Concede, lista todos e revoga só quem escreve na área do card; o convidado lê só a própria linha; até 20 por card; zero acesso para workers, intake e auditor. Auditoria `tarefa.convidar` e `tarefa.revogar_convite` só com ids |
 | `politica_sla` | Interno | Valores internos de SLA, não prazos legais | ligada. Escreve só a chefia |
 | `tipo_demanda`, `transicao_permitida` | Interno | Catálogo | sem. Só leitura para a aplicação |
 

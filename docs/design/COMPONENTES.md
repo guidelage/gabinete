@@ -94,8 +94,8 @@ Regras para todos:
   (visível ou `sr-only`: "vencido", "itens do checklist feitos").
 - **Detalhe do card:** `Dialog` `variante="gaveta"` (painel à direita) em duas colunas (empilhadas no celular). Responsável é `Combobox` e prazo interno é `DatePicker`. Principal: título como cabeçalho
   editável limpo (borda só no hover e no foco, rótulo `sr-only`), descrição, checklist e o histórico como linha do
-  tempo (avatar de quem fez, linha vertical, data em `tabular-nums`). Lateral num painel `--trilho`: status e botões
-  de mudança e as propriedades. "Salvar alterações" fica no `rodape` do `Dialog`, fora da área que rola.
+  tempo (avatar de quem fez, linha vertical, data em `tabular-nums`). Lateral num painel `--trilho`: acompanhar (`SeguirCard`), acesso por convite (`ConvitesCard`, só para quem escreve na área), status e botões
+  de mudança, prazos e as propriedades. "Salvar alterações" fica no `rodape` do `Dialog`, fora da área que rola.
   O motivo da mudança fica recolhido ("Adicionar motivo"); cancelar e confirmar exceção de WIP pedem o motivo.
 - **SLA (`SeloSla`, `PrazosCard`):** a situação vem pronta do banco (regras em
   [calendario-e-sla.md](../dados/calendario-e-sla.md)). O selo do cartão e da Minha fila só aparece em atenção
@@ -140,6 +140,14 @@ Regras para todos:
 - **Comentários (`ComentariosCard`, detalhe):** lista do mais antigo ao mais novo, com avatar, nome e data; `Textarea`
   com rótulo em `sr-only`, envio pelo botão "Comentar" ou por Ctrl+Enter (Enter sozinho quebra a linha). Comenta quem vê
   o card, também encerrado. Comentar e mexer em link não recarregam o card: o rascunho do formulário fica intacto.
+- **Acesso por convite (`ConvitesCard`, detalhe; PR #44, ADR 0013):** seção na coluna lateral visível **apenas para quem
+  escreve na área do card** (convidados, áreas compartilhadas e demais leitores não veem a lista nem chamam `/convites`).
+  Em card `interno`, lista os convidados ativos (`Avatar`, nome, `@handle` em `font-mono` e áreas) com botão "Revogar
+  acesso de {nome}" e um combobox ARIA 1.2 ("Dar acesso a @handle ou nome", `aria-activedescendant`, setas e Enter sem
+  submeter o `#form-card`, `Esc` fechando só a lista sem fechar o `<dialog>`) acompanhado do botão secundário "Dar
+  acesso" (teto de 20 convites por card). Em card `restrito`, mostra bloqueio explicativo com ícone `Lock` informando que
+  cards restritos não aceitam convites entre áreas e que convites anteriores ficam suspensos, sem consultar a API. Menção
+  (`@handle`) em comentário nunca concede acesso.
 - **Checklists nomeados (`ChecklistCard`, ADR 0011):** vários por card (até 10, 50 itens cada e 200 por card), cada um com
   título (`h4`), `<progress>` e itens. Cada item é uma caixa nativa com `<label>`; marcar, adicionar (Enter ou botão) e
   remover (botão com `aria-label` "Remover item: …") gravam na hora e **não mexem na versão do card** (duas pessoas no
@@ -153,9 +161,11 @@ Regras para todos:
 - **Fotos da equipe (`FotosDaEquipe`, só chefia):** seção do `PainelPerfil` que lista as pessoas ativas com foto, menos a
   própria. "Remover foto de {nome}" abre, **em linha**, um `Select` com o motivo (lista fechada, obrigatório) e os botões
   "Confirmar remoção" e "Cancelar"; ao confirmar, aviso "Foto removida". Quem não é chefia não vê a seção.
-- **Minha fila:** lista operacional, uma linha por card (a linha inteira é um botão que abre o detalhe): título,
-  área, status, prioridade em cor, alerta de prazo e checklist. No celular, prazo e checklist descem para uma
-  segunda linha.
+- **Minha fila:** lista operacional transversal às áreas (cards abertos sob responsabilidade da pessoa e cards `interno`
+  de outras áreas em que ela foi convidada), uma linha por card (a linha inteira é um botão que abre o detalhe): título,
+  área (ou selo discreto `Convidado · {Área}` em `data-convidado-area` nos cards recebidos por convite), status,
+  prioridade em cor, alerta de prazo e checklist. Cards convidados cujo responsável é outra pessoa não inflam o indicador
+  pessoal `WIP x/3` do Pulso. No celular, prazo e checklist descem para uma segunda linha.
 - **Filtros (`FiltrosMesa`):** popover próprio no padrão *disclosure* do `MenuConta`: botão "Filtrar" com
   `aria-expanded` e `aria-controls`, contador em pílula e "N filtros ativos" em `sr-only`; Esc fecha e devolve o foco;
   clique fora fecha; posição só por classes. Painel `role="group"` com controles nativos: responsável (`Combobox`:

@@ -18,6 +18,7 @@ import type { Area, Card, ClienteMesa, Evento, Falha, Membro, Prioridade, Status
 import { AnexosCard } from "./AnexosCard";
 import { ChecklistCard } from "./ChecklistCard";
 import { ComentariosCard } from "./ComentariosCard";
+import { ConvitesCard } from "./ConvitesCard";
 import { EtiquetasCard } from "./EtiquetasCard";
 import { LinksCard } from "./LinksCard";
 import { PrazosCard } from "./PrazosCard";
@@ -495,6 +496,12 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
               {/* Seguir vale também para card encerrado e para quem só lê (não grava o card, só o próprio acompanhamento). */}
               <SeguirCard cliente={cliente} cardId={card.id} />
               <Separator />
+              {podeEscrever && (
+                <>
+                  <ConvitesCard cliente={cliente} cardId={card.id} confidencialidade={card.confidencialidade} />
+                  <Separator />
+                </>
+              )}
               <section aria-labelledby="t-status" className="mb-4">
                 <h3 id="t-status" className="etiqueta m-0 mb-2 text-texto-fraco">
                   Status

@@ -344,6 +344,7 @@ sistema. Em staging e produção o cookie nunca é gravado.
 | #40 | Rodada de UX e UI (Impeccable Critique & Polish): paleta NOVO no lugar da Terracota, cabeçalho com abas de visão, quadro, cartão e Tabela refeitos, Minha fila e Cronograma, `Abas` e `Interruptor`, Perfil em abas, sininho, Etiquetas, `Ctrl+K` e Temas |
 | #42 | Flow30 sem Esforço, visão "Todas as áreas" para chefia e deputado e tema Base30 na tela de login do Dex de dev |
 | #43 | "Quem sou eu" fundido no Perfil, `@handle` único para menções, barra de abas sem rolagem vertical e login do Dex de dev com a marca oficial, em PT-BR e sincronizado com a paleta |
+| #44 | Colaboração cruzada segura por convite explícito em cards `interno` (`ConvitesCard`, bloqueio em `restrito` e selo da área de origem em Minha fila; ADR 0013) |
 | Sem número | WhatsApp e Google Calendar (gates externos), exportação e impressão |
 
 O detalhe de cada um (e as exigências de segurança) está em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md).

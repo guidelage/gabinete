@@ -420,9 +420,14 @@ export function ChecklistCard({ cliente, cardId, iniciais, podeEditar, aoMudar }
                         />
                         <label
                           htmlFor={id}
-                          className={cn("min-w-0 flex-1 pt-0.5 text-sm transicao", item.feito && "text-texto-fraco line-through")}
+                          className={cn(
+                            "min-w-0 flex-1 cursor-pointer pt-0.5 text-sm transicao",
+                            item.feito ? "text-texto-fraco" : "text-texto",
+                          )}
                         >
-                          {item.texto}
+                          <span data-feito={item.feito ? "true" : "false"} className="checklist-texto inline">
+                            {item.texto}
+                          </span>
                         </label>
                         {podeEditar && (
                           // No mouse as ações aparecem no hover e no foco; no toque ficam sempre visíveis.

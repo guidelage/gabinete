@@ -1,4 +1,4 @@
-import { Menu, PanelLeftClose, PanelLeftOpen, Search, X, type LucideIcon } from "lucide-react";
+import { ChevronDown, Menu, PanelLeftClose, PanelLeftOpen, Search, X, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/cn";
@@ -100,47 +100,111 @@ function ItemBotao({ item, recolhido, aoNavegar }: { item: ItemAcao; recolhido: 
   );
 }
 
-function Secao({ id, titulo, recolhido, children }: { id: string; titulo: string; recolhido: boolean; children: React.ReactNode }) {
-  return (
-    <>
-      <p id={id} className={cn("etiqueta m-0 px-4 pt-4 pb-1.5 text-sobre-menu-fraco", recolhido && "sr-only")}>
-        {titulo}
-      </p>
-      <ul aria-labelledby={id} className="m-0 list-none p-0">
-        {children}
-      </ul>
-    </>
-  );
-}
-
 function ConteudoMenu({
   areas,
   configuracoes,
   recolhido,
+  areasAbertas,
+  aoAlternarAreas,
+  aoAbrirPaleta,
   aoNavegar,
 }: {
   areas: ItemAcao[];
   configuracoes: ItemAcao[];
   recolhido: boolean;
+  areasAbertas: boolean;
+  aoAlternarAreas: () => void;
+  aoAbrirPaleta: () => void;
   aoNavegar?: () => void;
 }) {
   const base = useId();
   const nav = aoNavegar ? { aoNavegar } : {};
+  const areaAtiva = areas.find((a) => a.atual);
+  const listaExpandida = recolhido || areasAbertas;
+
   return (
     <>
+      {!recolhido && (
+        <div className="px-3 pt-3 pb-1">
+          <button
+            type="button"
+            onClick={() => {
+              aoNavegar?.();
+              aoAbrirPaleta();
+            }}
+            title="Busca rápida (Ctrl K)"
+            className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-input border border-sobre-menu-fraco/25 bg-menu-ativo/45 px-2.5 text-sm text-sobre-menu-fraco transicao hover:border-sobre-menu-fraco/50 hover:bg-menu-ativo hover:text-sobre-menu active:scale-[0.985] focus-visible:outline-acento"
+          >
+            <Search aria-hidden="true" focusable="false" size={15} className="shrink-0" />
+            <span className="min-w-0 flex-1 truncate text-left">Ir para…</span>
+            <kbd className="rounded-campo border border-sobre-menu-fraco/30 px-1.5 py-px font-mono text-[0.6875rem] text-sobre-menu-fraco">
+              Ctrl K
+            </kbd>
+          </button>
+        </div>
+      )}
       {areas.length > 0 && (
-        <Secao id={`${base}-areas`} titulo="Áreas" recolhido={recolhido}>
-          {areas.map((a) => (
-            <ItemBotao key={a.rotulo} item={a} recolhido={recolhido} {...nav} />
-          ))}
-        </Secao>
+        <div className="pt-2">
+          {recolhido ? (
+            <p id={`${base}-areas`} className="sr-only">
+              Áreas
+            </p>
+          ) : (
+            <button
+              type="button"
+              aria-expanded={areasAbertas}
+              aria-controls={`${base}-areas-lista`}
+              onClick={aoAlternarAreas}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-2 text-left text-sobre-menu-fraco transicao hover:text-sobre-menu focus-visible:outline-acento"
+            >
+              <span id={`${base}-areas`} className="etiqueta m-0">
+                Áreas
+              </span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                {!areasAbertas && areaAtiva && (
+                  <span className="max-w-[7.5rem] truncate rounded-campo border border-acento/50 bg-menu-ativo px-1.5 py-0.5 text-[0.6875rem] font-semibold text-sobre-menu">
+                    {areaAtiva.rotulo}
+                  </span>
+                )}
+                <ChevronDown
+                  aria-hidden="true"
+                  focusable="false"
+                  size={14}
+                  className={cn("shrink-0 transition-transform duration-150", !areasAbertas && "-rotate-90")}
+                />
+              </span>
+            </button>
+          )}
+          <div
+            id={`${base}-areas-lista`}
+            data-aberto={listaExpandida ? "true" : "false"}
+            aria-hidden={!listaExpandida}
+            inert={!listaExpandida}
+            className="acordeao-grade"
+          >
+            <div className="acordeao-miolo">
+              <ul aria-labelledby={`${base}-areas`} className="m-0 list-none p-0">
+                {areas.map((a) => (
+                  <ItemBotao key={a.rotulo} item={a} recolhido={recolhido} {...nav} />
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
       )}
       {configuracoes.length > 0 && (
-        <ul aria-label="Configurações do quadro" className="m-0 mt-auto list-none border-t border-sobre-menu-fraco/20 p-0 py-2">
-          {configuracoes.map((c) => (
-            <ItemBotao key={c.rotulo} item={c} recolhido={recolhido} {...nav} />
-          ))}
-        </ul>
+        <div className="mt-auto border-t border-sobre-menu-fraco/20 py-2">
+          {!recolhido && (
+            <p aria-hidden="true" className="etiqueta m-0 px-4 pt-1 pb-1.5 text-sobre-menu-fraco">
+              Configurações
+            </p>
+          )}
+          <ul aria-label="Configurações do quadro" className="m-0 list-none p-0">
+            {configuracoes.map((c) => (
+              <ItemBotao key={c.rotulo} item={c} recolhido={recolhido} {...nav} />
+            ))}
+          </ul>
+        </div>
       )}
     </>
   );
@@ -172,6 +236,7 @@ export function Shell({
   const ocupa = largura === "larga";
   const { abrirPaleta, trecho } = useShell();
   const [recolhido, setRecolhido] = useState(false);
+  const [areasAbertas, setAreasAbertas] = useState(true);
   const [gaveta, setGaveta] = useState(false);
   const idMenu = useId();
   const gavetaRef = useRef<HTMLDialogElement>(null);
@@ -245,7 +310,14 @@ export function Shell({
             {!recolhido && <AppSwitcher className="static" painelClassName="inset-x-2" />}
           </div>
           <nav id={idMenu} aria-label="Principal" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            <ConteudoMenu areas={areas} configuracoes={configuracoes} recolhido={recolhido} />
+            <ConteudoMenu
+              areas={areas}
+              configuracoes={configuracoes}
+              recolhido={recolhido}
+              areasAbertas={areasAbertas}
+              aoAlternarAreas={() => setAreasAbertas((v) => !v)}
+              aoAbrirPaleta={abrirPaleta}
+            />
           </nav>
           {/* O botão de recolher mora no rodapé: some a linha extra sob o logotipo. */}
           <div className={cn("shrink-0 border-t border-sobre-menu-fraco/20 py-1", recolhido ? "flex justify-center" : "px-2")}>
@@ -288,6 +360,9 @@ export function Shell({
                 areas={areas}
                 configuracoes={configuracoes}
                 recolhido={false}
+                areasAbertas={areasAbertas}
+                aoAlternarAreas={() => setAreasAbertas((v) => !v)}
+                aoAbrirPaleta={abrirPaleta}
                 aoNavegar={() => setGaveta(false)}
               />
             )}
@@ -340,7 +415,7 @@ export function Shell({
                 onClick={abrirPaleta}
                 aria-label="Busca rápida (Ctrl K)"
                 title="Busca rápida (Ctrl K)"
-                className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-input border border-borda-campo bg-superficie px-2.5 text-sm text-texto-fraco transicao hover:border-texto hover:text-texto max-lg:h-10"
+                className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-input border border-borda-campo/80 bg-superficie px-2.5 text-sm text-texto-fraco transicao hover:border-texto-fraco hover:bg-trilho/60 hover:text-texto hover:shadow-cartao active:scale-[0.985] max-lg:h-10"
               >
                 <Search aria-hidden="true" focusable="false" size={16} />
                 <span className="hidden sm:inline">Buscar</span>
@@ -355,7 +430,7 @@ export function Shell({
           id="conteudo"
           tabIndex={-1}
           className={cn(
-            "mx-auto w-full min-w-0 flex-1 px-4 py-6 outline-none lg:px-6",
+            "visao-transicao mx-auto w-full min-w-0 flex-1 px-4 py-6 outline-none lg:px-6",
             ocupa && "flex min-h-0 flex-col overflow-y-auto py-4 lg:py-5",
             limite,
           )}
@@ -385,7 +460,16 @@ function BotaoRecolher({ recolhido, aoAlternar, controla }: { recolhido: boolean
       )}
     >
       <Icone aria-hidden="true" focusable="false" size={18} />
-      {!recolhido && <span aria-hidden="true">Recolher o menu</span>}
+      {!recolhido && (
+        <>
+          <span aria-hidden="true" className="min-w-0 flex-1 truncate text-left">
+            Recolher o menu
+          </span>
+          <kbd aria-hidden="true" className="rounded-campo border border-sobre-menu-fraco/25 px-1.5 py-px font-mono text-[0.6875rem] text-sobre-menu-fraco">
+            Ctrl B
+          </kbd>
+        </>
+      )}
     </button>
   );
 }

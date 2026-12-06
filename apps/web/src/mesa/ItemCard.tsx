@@ -15,6 +15,8 @@ interface ItemCardProps {
   /** Arrastar e soltar: só quando a pessoa pode mover o card. O teclado usa a tecla M ou os botões do detalhe. */
   arrastavel?: boolean;
   arrastando?: boolean;
+  /** Pouso suave após drop otimista ou movimentação pelo menu. */
+  recemMovido?: boolean;
   aoComecarArrastar?: (card: CardLista, e: DragEvent<HTMLButtonElement>) => void;
   aoTerminarArrastar?: () => void;
   /** Tecla M no cartão focado: a tela abre o menu "Mover para…". Só passa quando há para onde mover. */
@@ -47,6 +49,7 @@ export function ItemCard({
   aoAbrir,
   arrastavel = false,
   arrastando = false,
+  recemMovido = false,
   aoComecarArrastar,
   aoTerminarArrastar,
   aoPedirMover,
@@ -86,10 +89,11 @@ export function ItemCard({
       aria-describedby={aoPedirMover ? descritoPor : undefined}
       className={cn(
         "group relative block w-full cursor-pointer overflow-hidden rounded-painel border border-borda-cartao bg-cartao py-2.5 pr-3 pl-4 text-left text-texto",
-        "shadow-cartao transition-[translate,scale,box-shadow,border-color,opacity] duration-150 ease-snappy hover:-translate-y-px hover:border-texto-fraco hover:shadow-cartao-alta",
-        "active:translate-y-0 active:scale-[0.99] motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100",
+        "shadow-cartao transition-[translate,scale,box-shadow,border-color,opacity,background-color] duration-150 ease-snappy [@media(hover:hover)]:hover:-translate-y-px hover:border-texto-fraco hover:shadow-cartao-alta",
+        "active:translate-y-0 active:scale-[0.985] motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100",
         arrastavel && "cursor-grab active:cursor-grabbing",
-        arrastando && "scale-[0.97] opacity-50 shadow-none",
+        arrastando && "scale-[0.98] border-dashed border-borda-campo bg-canvas/70 opacity-50 shadow-none",
+        recemMovido && "card-pousou",
       )}
     >
       {/* Filete lateral de 3px: o mesmo sinal do prazo atrasado ou em atenção (não é um sinal a mais). */}

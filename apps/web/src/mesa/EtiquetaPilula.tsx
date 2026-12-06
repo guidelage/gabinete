@@ -21,12 +21,13 @@ export function EtiquetaPilula({ etiqueta, compacta = false, className, children
     <span
       title={etiqueta.ativa ? etiqueta.nome : `${etiqueta.nome} (desativada)`}
       className={cn(
-        "inline-flex max-w-full min-w-0 items-center gap-1 rounded-campo border font-medium",
+        "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-campo border font-medium transicao",
         compacta ? "px-1.5 text-xs leading-4" : "px-2 py-0.5 text-xs",
         CLASSE_ETIQUETA[etiqueta.cor],
         className,
       )}
     >
+      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
       <span className="truncate">{etiqueta.nome}</span>
       {!etiqueta.ativa && <span className="sr-only"> (desativada)</span>}
       {children}

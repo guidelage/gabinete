@@ -84,7 +84,7 @@ export function KpisArea({ cliente, areaId, recarga, liberado, ligados, aoAltern
             aria-pressed={ligado}
             onClick={() => aoAlternar(k.id)}
             className={cn(
-              "flex min-h-12 cursor-pointer flex-col items-start justify-center gap-0.5 rounded-painel border border-t-[3px] border-borda-cartao bg-cartao px-3 py-1.5 text-left text-texto transicao hover:border-texto-fraco max-lg:min-h-14",
+              "flex min-h-12 cursor-pointer flex-col items-start justify-center gap-0.5 rounded-painel border border-t-[3px] border-borda-cartao bg-cartao px-3 py-1.5 text-left text-texto transicao hover:border-texto-fraco hover:shadow-cartao active:scale-[0.985] motion-reduce:active:scale-100 max-lg:min-h-14",
               k.filete,
               ligado && "border-texto-fraco bg-selecao",
             )}

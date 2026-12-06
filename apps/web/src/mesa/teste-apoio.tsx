@@ -10,7 +10,9 @@ import type {
   Checklist,
   ClienteMesa,
   Comentario,
+  ConviteCard,
   CorEtiqueta,
+  ElegivelConvite,
   Etiqueta,
   EtiquetaCard,
   EstadoSeguir,
@@ -184,6 +186,13 @@ export function clienteFalso(sobrescrever: Partial<Record<keyof ClienteMesa, unk
     definirSeguir: vi.fn(
       async (_card: string, seguindo: boolean): Promise<Resultado<EstadoSeguir>> => ok({ seguindo, total: seguindo ? 2 : 1 }),
     ),
+    convites: vi.fn(async (_card: string) => ok<ConviteCard[]>([])),
+    elegiveisConvite: vi.fn(async (_card: string) => ok<ElegivelConvite[]>([])),
+    convidar: vi.fn(
+      async (_card: string, _alvo: { usuario_id: string } | { handle: string }): Promise<Resultado<ConviteCard>> =>
+        falha(500, "http_500"),
+    ),
+    revogarConvite: vi.fn(async (_card: string, _usuario: string): Promise<Resultado<null>> => ok(null)),
     mencionaveis: vi.fn(async (_card: string) => ok<Mencionavel[]>([])),
     links: vi.fn(async (_card: string) => ok<LinkCard[]>([])),
     incluirLink: vi.fn(

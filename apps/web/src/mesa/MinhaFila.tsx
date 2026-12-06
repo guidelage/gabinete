@@ -121,7 +121,7 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
   const agora = Date.now();
   const atrasados = porGrupo.get("atrasados")?.length ?? 0;
   const atencao = porGrupo.get("atencao")?.length ?? 0;
-  const emAndamento = lista.filter((c) => c.status === "em_andamento").length;
+  const emAndamento = lista.filter((c) => c.status === "em_andamento" && !(c.convidado && c.responsavel_id !== usuarioId)).length;
   const parados = lista.filter((c) => agora - new Date(c.ultima_atividade_em).getTime() > SETE_DIAS_MS).length;
   const paradosLigado = atividade === "parado_7d";
 
@@ -276,8 +276,17 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
                               )}
                               {c.titulo}
                             </span>
-                            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-texto-fraco">
-                              <span>{nomeArea(c)}</span>
+                            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-texto-fraco">
+                              {c.convidado ? (
+                                <span
+                                  data-convidado-area
+                                  className="inline-flex items-center gap-1 rounded-campo border border-borda-cartao bg-trilho px-1.5 py-0 font-medium text-texto-fraco"
+                                >
+                                  Convidado · {nomeArea(c)}
+                                </span>
+                              ) : (
+                                <span>{nomeArea(c)}</span>
+                              )}
                               <span aria-hidden="true">·</span>
                               <span>{ROTULO_STATUS[c.status]}</span>
                               {c.tem_descricao && <span className="sr-only">Tem descrição</span>}

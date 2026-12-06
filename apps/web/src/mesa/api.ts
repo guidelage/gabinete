@@ -177,6 +177,8 @@ export interface CardLista {
   /** Situação de prazo (0015), a mesma regra do filtro. */
   situacao_prazo: SituacaoPrazo | null;
   etiquetas: EtiquetaCard[];
+  /** Card de outra área em que esta pessoa entrou por convite explícito (migration 0025; só leitura e comentário). */
+  convidado?: boolean | undefined;
 }
 
 /** Comentário do card (mesa.comentario): imutável; comenta quem vê o card, também encerrado. */
@@ -203,6 +205,28 @@ export interface Mencionavel {
 export interface EstadoSeguir {
   seguindo: boolean;
   total: number;
+}
+
+/** Convite explícito em card `interno` (`mesa.convite_card`, migration 0025): lê e comenta, sem escrita. */
+export interface ConviteCard {
+  tarefa_id: string;
+  usuario_id: string;
+  nome: string;
+  avatar_versao: number | null;
+  handle: string | null;
+  areas: string[];
+  concedido_por: string | null;
+  concedido_por_nome: string | null;
+  criado_em: string;
+}
+
+/** Pessoa ativa da equipe elegível a receber convite neste card `interno` (sem e-mail, até 200). */
+export interface ElegivelConvite {
+  id: string;
+  nome: string;
+  avatar_versao: number | null;
+  handle: string | null;
+  areas: string[];
 }
 
 /** Link do card (mesa.link_tarefa): só https, sem credenciais; o domínio vem calculado pelo banco. */
@@ -389,6 +413,34 @@ export function ehEstadoSeguir(v: unknown): v is EstadoSeguir {
   );
 }
 
+const ehListaDeTextos = (v: unknown): v is string[] => Array.isArray(v) && v.every(ehTexto);
+
+export function ehConviteCard(v: unknown): v is ConviteCard {
+  return (
+    ehObjeto(v) &&
+    ehTexto(v.tarefa_id) &&
+    ehTexto(v.usuario_id) &&
+    ehTexto(v.nome) &&
+    ehVersaoDeFotoOuNula(v.avatar_versao) &&
+    ehTextoOuNulo(v.handle) &&
+    ehListaDeTextos(v.areas) &&
+    ehTextoOuNulo(v.concedido_por) &&
+    ehTextoOuNulo(v.concedido_por_nome) &&
+    ehTexto(v.criado_em)
+  );
+}
+
+export function ehElegivelConvite(v: unknown): v is ElegivelConvite {
+  return (
+    ehObjeto(v) &&
+    ehTexto(v.id) &&
+    ehTexto(v.nome) &&
+    ehVersaoDeFotoOuNula(v.avatar_versao) &&
+    ehTextoOuNulo(v.handle) &&
+    ehListaDeTextos(v.areas)
+  );
+}
+
 export function ehLinkCard(v: unknown): v is LinkCard {
   return (
     ehObjeto(v) &&
@@ -505,7 +557,8 @@ export function ehCardLista(v: unknown): v is CardLista {
     typeof v.anexos_total === "number" &&
     ehSituacaoPrazoOuNula(v.situacao_prazo) &&
     Array.isArray(v.etiquetas) &&
-    v.etiquetas.every(ehEtiquetaCard)
+    v.etiquetas.every(ehEtiquetaCard) &&
+    (v.convidado === undefined || typeof v.convidado === "boolean")
   );
 }
 
@@ -702,6 +755,15 @@ export function criarCliente(buscar: Buscar = fetch) {
     seguir: (cardId: string) => pedir(buscar, `/mesa/cards/${seg(cardId)}/seguir`, ehEstadoSeguir),
     definirSeguir: (cardId: string, seguindo: boolean) =>
       pedir(buscar, `/mesa/cards/${seg(cardId)}/seguir`, ehEstadoSeguir, { metodo: "PUT", corpo: { seguindo } }),
+    convites: (cardId: string) => pedir(buscar, `/mesa/cards/${seg(cardId)}/convites`, listaDe(ehConviteCard)),
+    elegiveisConvite: (cardId: string) =>
+      pedir(buscar, `/mesa/cards/${seg(cardId)}/convites/elegiveis`, listaDe(ehElegivelConvite)),
+    convidar: (cardId: string, alvo: { usuario_id: string } | { handle: string }) =>
+      pedir(buscar, `/mesa/cards/${seg(cardId)}/convites`, ehConviteCard, { metodo: "POST", corpo: alvo }),
+    revogarConvite: (cardId: string, usuarioId: string) =>
+      pedir(buscar, `/mesa/cards/${seg(cardId)}/convites/${seg(usuarioId)}`, (v: unknown): v is null => v === null, {
+        metodo: "DELETE",
+      }),
     mencionaveis: (cardId: string) => pedir(buscar, `/mesa/cards/${seg(cardId)}/mencionaveis`, listaDe(ehMencionavel)),
     links: (cardId: string) => pedir(buscar, `/mesa/cards/${seg(cardId)}/links`, listaDe(ehLinkCard)),
     incluirLink: (cardId: string, link: { titulo: string; url: string }) =>

@@ -32,6 +32,7 @@ class Card:
     criado_por: str
     responsavel: str | None = None
     compartilhado_com: tuple[str, ...] = ()
+    convidados: tuple[str, ...] = ()
 
 
 PERFIS = {  # o seed sintético (db/seeds/0001_sintetico.sql)
@@ -57,10 +58,22 @@ CARDS = {
     "atendimento_restrito_compartilhado_fisc": Card(
         "atendimento", "restrito", COORD_ATEND, compartilhado_com=("fiscalizacao",)
     ),
+    "atendimento_interno_convidado_fisc": Card("atendimento", "interno", COORD_ATEND, convidados=(ASSESSOR_FISC,)),
+    "atendimento_restrito_apos_convite_fisc": Card("atendimento", "restrito", COORD_ATEND, convidados=(ASSESSOR_FISC,)),
     "chefia_interno": Card("chefia", "interno", CHEFIA),
 }
 
-ACOES = ("ler_card", "ler_comentario", "ler_historico", "ler_compartilhamento", "atualizar", "comentar", "compartilhar")
+ACOES = (
+    "ler_card",
+    "ler_comentario",
+    "ler_historico",
+    "ler_compartilhamento",
+    "ler_convites",
+    "atualizar",
+    "comentar",
+    "compartilhar",
+    "convidar",
+)
 
 
 # --- Oráculo: a regra escrita a partir da especificação -----------------------------------------------------------
@@ -70,7 +83,13 @@ def _alto(p: Perfil) -> bool:
 
 def visivel(p: Perfil, c: Card) -> bool:
     if c.confidencialidade == "interno":
-        return _alto(p) or c.area in p.areas or c.responsavel == p.id or any(a in p.areas for a in c.compartilhado_com)
+        return (
+            _alto(p)
+            or c.area in p.areas
+            or c.responsavel == p.id
+            or any(a in p.areas for a in c.compartilhado_com)
+            or p.id in c.convidados
+        )
     return _alto(p) or p.id in (c.responsavel, c.criado_por) or p.areas.get(c.area) in ("coordenador", "assessor")
 
 
@@ -84,17 +103,19 @@ def esperado(p: Perfil, c: Card, acao: str) -> bool:
     if acao == "ler_compartilhamento":
         envolvido = _alto(p) or c.area in p.areas or any(a in p.areas for a in c.compartilhado_com)
         return bool(c.compartilhado_com) and envolvido and (c.confidencialidade == "interno" or visivel(p, c))
+    if acao == "ler_convites":
+        return bool(c.convidados) and visivel(p, c) and (escreve_na_area(p, c) or p.id in c.convidados)
     if acao == "atualizar":
         return visivel(p, c) and escreve_na_area(p, c)
-    if acao == "compartilhar":  # só card interno sai da área
+    if acao in ("compartilhar", "convidar"):  # só card interno sai da área
         return c.confidencialidade == "interno" and visivel(p, c) and escreve_na_area(p, c)
     raise AssertionError(acao)
 
 
 # --- Execução no banco ---------------------------------------------------------------------------------------------
 def _montar(db: psycopg.Connection, c: Card) -> str:
-    """Cria o card como dono das tabelas, com um comentário e os compartilhamentos do cenário."""
-    campos: dict[str, object] = {"confidencialidade": c.confidencialidade}
+    """Cria o card como dono das tabelas, com um comentário, os compartilhamentos e os convites do cenário."""
+    campos: dict[str, object] = {"confidencialidade": "interno" if c.convidados else c.confidencialidade}
     if c.responsavel:
         campos["responsavel_id"] = c.responsavel
     t = tarefa(db, c.area, c.criado_por, **campos)
@@ -104,6 +125,13 @@ def _montar(db: psycopg.Connection, c: Card) -> str:
             "INSERT INTO mesa.compartilhamento (tarefa_id, area_id, compartilhado_por) VALUES (%s, %s, %s)",
             (t, area(db, a), c.criado_por),
         )
+    for u in c.convidados:
+        db.execute(
+            "INSERT INTO mesa.convite_card (tarefa_id, usuario_id, concedido_por) VALUES (%s, %s, %s)",
+            (t, u, c.criado_por),
+        )
+    if c.convidados and c.confidencialidade == "restrito":
+        db.execute("UPDATE mesa.tarefa SET confidencialidade = 'restrito' WHERE id = %s", (t,))
     return t
 
 
@@ -117,20 +145,27 @@ def _executar(db: psycopg.Connection, p: Perfil, t: str, acao: str) -> bool:
         return bool(um(db, "SELECT count(*) FROM mesa.evento_tarefa WHERE tarefa_id = %s", (t,)))
     if acao == "ler_compartilhamento":
         return bool(um(db, "SELECT count(*) FROM mesa.compartilhamento WHERE tarefa_id = %s", (t,)))
+    if acao == "ler_convites":
+        return bool(um(db, "SELECT count(*) FROM mesa.convite_card WHERE tarefa_id = %s", (t,)))
     if acao == "atualizar":
         return db.execute("UPDATE mesa.tarefa SET prioridade = 'alta' WHERE id = %s", (t,)).rowcount == 1
-    sql_escrita = {
+    alvo_convite = AUDITOR if p.id != AUDITOR else ADMIN_ID
+    sql_escrita: tuple[str, tuple[object, ...]] = {
         "comentar": ("INSERT INTO mesa.comentario (tarefa_id, autor_id, texto) VALUES (%s, %s, 'oi')", (t, p.id)),
         "compartilhar": (
             "INSERT INTO mesa.compartilhamento (tarefa_id, area_id, compartilhado_por)"
             " SELECT %s, id, %s FROM core.area WHERE codigo = 'comunicacao'",
             (t, p.id),
         ),
+        "convidar": (
+            "INSERT INTO mesa.convite_card (tarefa_id, usuario_id, concedido_por) VALUES (%s, %s, %s)",
+            (t, alvo_convite, p.id),
+        ),
     }[acao]
     try:
         with db.transaction():
             db.execute(*sql_escrita)
-    except IP:
+    except IP, psycopg.errors.CheckViolation:
         return False
     return True
 

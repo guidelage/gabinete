@@ -66,7 +66,11 @@ describe("checklists nomeados: leitura e progresso", () => {
     expect(tela.caixa.textContent).toContain("100%");
     expect(tela.caixa.textContent).toContain("2 de 3"); // total geral no cabeçalho
     const ler = [...tela.caixa.querySelectorAll("label")].find((l) => l.textContent === "Ler");
-    expect(ler?.className).toContain("line-through");
+    expect(ler?.className).toContain("text-texto-fraco");
+    const riscado = ler?.querySelector("[data-feito='true']");
+    expect(riscado?.className).toContain("checklist-texto");
+    const responder = [...tela.caixa.querySelectorAll("label")].find((l) => l.textContent === "Responder");
+    expect(responder?.querySelector("[data-feito='false']")?.className).toContain("checklist-texto");
     expect(tela.caixa.querySelector("[style]")).toBeNull();
   });
 

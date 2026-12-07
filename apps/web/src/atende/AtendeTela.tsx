@@ -17,6 +17,7 @@ import {
   ROTULO_CANAL,
   ROTULO_STATUS_ATENDE,
   mensagemErroAtende,
+  type AreaDestino,
   type CanalAbertura,
   type ClienteAtende,
   type DemandaResumo,
@@ -63,6 +64,7 @@ export function AtendeTela({
   const [porStatus, setPorStatus] = useState<Record<string, number>>({});
   const [podeEscrever, setPodeEscrever] = useState(false);
   const [exigeMotivoContato, setExigeMotivoContato] = useState(false);
+  const [areasDestino, setAreasDestino] = useState<AreaDestino[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
 
@@ -107,6 +109,7 @@ export function AtendeTela({
       setPorStatus(r.dados.por_status);
       setPodeEscrever(r.dados.pode_escrever);
       setExigeMotivoContato(r.dados.exige_motivo_contato);
+      if (r.dados.areas_destino) setAreasDestino(r.dados.areas_destino);
     },
     [cliente, statusFiltro, canalFiltro, protocoloAplicado],
   );
@@ -493,6 +496,7 @@ export function AtendeTela({
           demandaId={demandaAberta}
           podeEscrever={podeEscrever}
           exigeMotivoContato={exigeMotivoContato}
+          areasDestino={areasDestino}
           aoFechar={() => {
             setAbertoId(null);
             if (protocoloDoLink) aoFecharProtocoloDoLink();

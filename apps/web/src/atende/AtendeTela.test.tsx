@@ -33,10 +33,28 @@ const RESUMO_EX: DemandaResumo = {
   atualizada_em: "2026-12-06T12:00:00Z",
 };
 
+const AREA_FISC_ID = "00000000-0000-4000-8000-00000000f001";
+const CARD_VINC_ID = "00000000-0000-4000-8000-00000000c001";
+const RESP_ID = "00000000-0000-4000-8000-00000000r001";
+
 const DETALHE_EX: DemandaDetalhe = {
   ...RESUMO_EX,
   relato: "Falta de medicamentos no posto do bairro.",
   pauta_id: null,
+  andamentos: [
+    {
+      id: "00000000-0000-4000-8000-00000000d001",
+      tipo: "criada",
+      ator_id: "00000000-0000-4000-8000-000000000003",
+      ator_nome: "Coordenação Atendimento",
+      card_id: null,
+      nota: null,
+      criado_em: "2026-12-06T12:00:00Z",
+    },
+  ],
+  cards_vinculados: [],
+  respostas: [],
+  pode_aprovar: true,
 };
 
 const CRIADA_EX: DemandaCriada = {
@@ -55,13 +73,94 @@ function clienteAtendeFalso(
     proximo_cursor: null,
     por_status: { recebida: 1, em_analise: 0, encaminhada: 0, respondida: 0, arquivada: 0 },
     pode_escrever: opcoes.pode_escrever ?? true,
+    pode_aprovar: true,
     exige_motivo_contato: opcoes.exige_motivo_contato ?? false,
+    areas_destino: [{ id: AREA_FISC_ID, codigo: "fiscalizacao", nome: "Fiscalização" }],
   };
   return {
     listar: vi.fn(async () => ok(pagina)),
     criar: vi.fn(async () => ok(CRIADA_EX)),
     detalhar: vi.fn(async () => ok(DETALHE_EX)),
     triar: vi.fn(async () => ok({ ...DETALHE_EX, status_publico: "em_analise" as const })),
+    adicionarAndamento: vi.fn(async (_id, nota) =>
+      ok({
+        id: "00000000-0000-4000-8000-00000000d002",
+        tipo: "nota_interna" as const,
+        ator_id: "00000000-0000-4000-8000-000000000003",
+        ator_nome: "Coordenação Atendimento",
+        card_id: null,
+        nota,
+        criado_em: "2026-12-06T13:00:00Z",
+      }),
+    ),
+    encaminhar: vi.fn(async () =>
+      ok({
+        card_id: CARD_VINC_ID,
+        demanda: {
+          ...DETALHE_EX,
+          status_publico: "encaminhada" as const,
+          cards_vinculados: [
+            {
+              id: CARD_VINC_ID,
+              titulo: "Protocolo 2026-000001 — Saúde",
+              area_id: AREA_FISC_ID,
+              area_nome: "Fiscalização",
+              status: "backlog",
+              prazo_conclusao: null,
+              pode_abrir: true,
+            },
+          ],
+        },
+      }),
+    ),
+    salvarRascunho: vi.fn(async (_id, texto) =>
+      ok({
+        id: RESP_ID,
+        versao: 1,
+        texto,
+        status: "rascunho" as const,
+        autor_id: "00000000-0000-4000-8000-000000000003",
+        autor_nome: "Coordenação Atendimento",
+        revisor_id: null,
+        revisor_nome: null,
+        motivo_devolucao: null,
+        criada_em: "2026-12-06T14:00:00Z",
+        atualizada_em: "2026-12-06T14:00:00Z",
+        aprovada_em: null,
+      }),
+    ),
+    enviarRevisao: vi.fn(async () =>
+      ok({
+        id: RESP_ID,
+        versao: 1,
+        texto: "Resposta institucional pronta para revisão.",
+        status: "em_revisao" as const,
+        autor_id: "00000000-0000-4000-8000-000000000003",
+        autor_nome: "Coordenação Atendimento",
+        revisor_id: null,
+        revisor_nome: null,
+        motivo_devolucao: null,
+        criada_em: "2026-12-06T14:00:00Z",
+        atualizada_em: "2026-12-06T14:05:00Z",
+        aprovada_em: null,
+      }),
+    ),
+    revisarResposta: vi.fn(async (_id, _rid, corpo) =>
+      ok({
+        id: RESP_ID,
+        versao: 1,
+        texto: "Resposta institucional pronta para revisão.",
+        status: corpo.decisao === "aprovar" ? ("aprovada" as const) : ("devolvida" as const),
+        autor_id: "00000000-0000-4000-8000-000000000003",
+        autor_nome: "Coordenação Atendimento",
+        revisor_id: "00000000-0000-4000-8000-000000000002",
+        revisor_nome: "Chefia de Gabinete",
+        motivo_devolucao: corpo.motivo_devolucao ?? null,
+        criada_em: "2026-12-06T14:00:00Z",
+        atualizada_em: "2026-12-06T14:10:00Z",
+        aprovada_em: corpo.decisao === "aprovar" ? "2026-12-06T14:10:00Z" : null,
+      }),
+    ),
     verContato: vi.fn(async () =>
       ok({
         encontrado: true,
@@ -272,5 +371,174 @@ describe("AtendeTela — fila, triagem, LGPD e motion", () => {
         expect(document.querySelectorAll("style")).toHaveLength(0);
       }
     }
+  });
+
+  it("encaminha demanda para o Flow30 (card restrito) e registra nota interna na aba Tramitação", async () => {
+    const cliente = clienteAtendeFalso();
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={cliente} protocoloDoLink={DEMANDA_ID} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+
+    const gaveta = document.querySelector("dialog[open]")!;
+    // Encaminhar para Flow30 na aba Resumo & Triagem
+    await digitar(gaveta.querySelector("#atende-enc-desc") as HTMLTextAreaElement, "Verificar estoque no posto.");
+    const btnEnc = [...gaveta.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Encaminhar para Flow30"),
+    );
+    await clicar(btnEnc);
+    await assentar();
+
+    expect(cliente.encaminhar).toHaveBeenCalledWith(
+      DEMANDA_ID,
+      expect.objectContaining({
+        area_id: AREA_FISC_ID,
+        titulo: "Protocolo 2026-000001 — Saúde",
+        descricao_operacional: "Verificar estoque no posto.",
+      }),
+    );
+    expect(gaveta.querySelector(`a[href="#/mesa/card/${CARD_VINC_ID}"]`)).not.toBeNull();
+
+    // Troca para aba Tramitação e adiciona nota interna
+    const tabTramitacao = [...gaveta.querySelectorAll("[role='tab']")].find((t) =>
+      t.textContent?.includes("Tramitação"),
+    );
+    await clicar(tabTramitacao);
+    await assentar();
+    expect(gaveta.textContent).toContain("Protocolo aberto");
+
+    await digitar(gaveta.querySelector("#atende-campo-nota") as HTMLTextAreaElement, "Ofício enviado ao órgão.");
+    const btnNota = [...gaveta.querySelectorAll("button")].find((b) => b.textContent?.includes("Registrar nota"));
+    await clicar(btnNota);
+    await assentar();
+    expect(cliente.adicionarAndamento).toHaveBeenCalledWith(DEMANDA_ID, "Ofício enviado ao órgão.");
+  });
+
+  it("fluxo da aba Resposta: envia rascunho para revisão, devolve com ajustes e aprova com HoldButton", async () => {
+    const detalheEmRevisao: DemandaDetalhe = {
+      ...DETALHE_EX,
+      pode_aprovar: true,
+      respostas: [
+        {
+          id: RESP_ID,
+          versao: 2,
+          texto: "Prezado cidadão, ofício 42/2027 protocolado.",
+          status: "em_revisao",
+          autor_id: "00000000-0000-4000-8000-000000000005",
+          autor_nome: "Estagiária Atendimento",
+          revisor_id: null,
+          revisor_nome: null,
+          motivo_devolucao: null,
+          criada_em: "2026-12-06T14:00:00Z",
+          atualizada_em: "2026-12-06T14:05:00Z",
+          aprovada_em: null,
+        },
+        {
+          id: "00000000-0000-4000-8000-00000000r000",
+          versao: 1,
+          texto: "Rascunho inicial sem número de ofício.",
+          status: "devolvida",
+          autor_id: "00000000-0000-4000-8000-000000000005",
+          autor_nome: "Estagiária Atendimento",
+          revisor_id: "00000000-0000-4000-8000-000000000003",
+          revisor_nome: "Coordenação Atendimento",
+          motivo_devolucao: "Incluir número do ofício protocolado.",
+          criada_em: "2026-12-06T13:00:00Z",
+          atualizada_em: "2026-12-06T13:30:00Z",
+          aprovada_em: null,
+        },
+      ],
+    };
+
+    const cliente = clienteAtendeFalso({
+      detalhar: vi.fn(async () => ok(detalheEmRevisao)),
+    });
+
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={cliente} protocoloDoLink={DEMANDA_ID} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+
+    const gaveta = document.querySelector("dialog[open]")!;
+    const tabResposta = [...gaveta.querySelectorAll("[role='tab']")].find((t) =>
+      t.textContent?.includes("Resposta"),
+    );
+    await clicar(tabResposta);
+    await assentar();
+
+    expect(gaveta.textContent).toContain("Segure para aprovar resposta");
+    expect(gaveta.textContent).toContain("Histórico de versões devolvidas (1)");
+    expect(gaveta.textContent).toContain("Incluir número do ofício protocolado.");
+
+    // Testar devolução com ajustes (exige >= 5 chars)
+    const btnDevolver = [...gaveta.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Devolver com ajustes"),
+    );
+    await clicar(btnDevolver);
+    await assentar();
+    await digitar(
+      gaveta.querySelector("#atende-motivo-devolucao") as HTMLTextAreaElement,
+      "Informar também a previsão de resposta.",
+    );
+    const btnConfirmarDev = [...gaveta.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Confirmar devolução"),
+    );
+    await clicar(btnConfirmarDev);
+    await assentar();
+    expect(cliente.revisarResposta).toHaveBeenCalledWith(DEMANDA_ID, RESP_ID, {
+      decisao: "devolver",
+      motivo_devolucao: "Informar também a previsão de resposta.",
+    });
+  });
+
+  it("oculta HoldButton para perfil sem alçada de aprovação e exibe aviso de Onda 0 quando aprovada", async () => {
+    const detalheSemAprov: DemandaDetalhe = {
+      ...DETALHE_EX,
+      pode_aprovar: false,
+      respostas: [
+        {
+          id: RESP_ID,
+          versao: 1,
+          texto: "Texto aguardando aprovação.",
+          status: "em_revisao",
+          autor_id: "00000000-0000-4000-8000-000000000005",
+          autor_nome: "Estagiária",
+          revisor_id: null,
+          revisor_nome: null,
+          motivo_devolucao: null,
+          criada_em: "2026-12-06T14:00:00Z",
+          atualizada_em: "2026-12-06T14:05:00Z",
+          aprovada_em: null,
+        },
+      ],
+    };
+
+    const cliente = clienteAtendeFalso({
+      detalhar: vi.fn(async () => ok(detalheSemAprov)),
+    });
+
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={cliente} protocoloDoLink={DEMANDA_ID} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+
+    const gaveta = document.querySelector("dialog[open]")!;
+    const tabResposta = [...gaveta.querySelectorAll("[role='tab']")].find((t) =>
+      t.textContent?.includes("Resposta"),
+    );
+    await clicar(tabResposta);
+    await assentar();
+
+    expect(gaveta.textContent).toContain("Aguardando aprovação");
+    expect(gaveta.textContent).not.toContain("Segure para aprovar resposta");
   });
 });

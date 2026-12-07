@@ -377,6 +377,16 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
             {/* Coluna principal */}
             <div className="min-w-0">
+              {card.demanda_id && areas.some((a) => a.codigo === "atendimento") && (
+                <div className="mb-3">
+                  <a
+                    href={`#/atende/protocolo/${card.demanda_id}`}
+                    className="inline-flex items-center gap-1.5 rounded-campo border border-borda-cartao bg-trilho px-2.5 py-0.5 text-xs font-semibold text-link no-underline transicao hover:border-foco"
+                  >
+                    Origem: Protocolo
+                  </a>
+                </div>
+              )}
               {editavel ? (
                 <>
                   {/* Título como cabeçalho limpo: a borda só aparece no hover e no foco (o rótulo fica para o leitor). */}

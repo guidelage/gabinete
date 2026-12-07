@@ -314,3 +314,222 @@ def test_buscar_demandas_por_indice_audita_e_bloqueia_nao_autorizados(db: psycop
     assert buscas[0] == ("atendimento.busca_contato", {"campo": "telefone", "total": 1})
     assert TEL_IDX.hex() not in str(buscas)
     assert EMAIL_IDX.hex() not in str(buscas)
+
+
+# --- Migration 0029: tramitação, ponte segura com Flow30 e portão em_revisao ------------------------------------------
+
+
+def test_portao_em_revisao_bloqueia_respondida_sem_aprovacao(db: psycopg.Connection) -> None:
+    did = _criar_demanda_api(db, COORD_ATEND)
+
+    # UPDATE direto para 'respondida' sem resposta aprovada falha no banco.
+    recusa(
+        db,
+        "UPDATE atendimento.demanda SET status_publico = 'respondida' WHERE id = %s",
+        (did,),
+        erro=CV,
+        contem="aprovada",
+    )
+
+    # Mesmo com rascunho ou em_revisao (ainda não aprovada), continua bloqueado.
+    rid = str(
+        um(
+            db,
+            """INSERT INTO atendimento.resposta (demanda_id, versao, texto, autor_id)
+               VALUES (%s, 1, 'Rascunho inicial de resposta institucional', %s) RETURNING id""",
+            (did, COORD_ATEND),
+        )
+    )
+    recusa(
+        db,
+        "UPDATE atendimento.demanda SET status_publico = 'respondida' WHERE id = %s",
+        (did,),
+        erro=CV,
+    )
+    db.execute("UPDATE atendimento.resposta SET status = 'em_revisao' WHERE id = %s", (rid,))
+    recusa(
+        db,
+        "UPDATE atendimento.demanda SET status_publico = 'respondida' WHERE id = %s",
+        (did,),
+        erro=CV,
+    )
+
+    # INSERT direto de demanda já como 'respondida' também é bloqueado.
+    protocolo = um(db, "SELECT atendimento.novo_protocolo()")
+    recusa(
+        db,
+        """INSERT INTO atendimento.demanda (protocolo, codigo_consulta_hash, canal, relato, status_publico)
+           VALUES (%s, %s, 'presencial', 'Tentativa direta', 'respondida')""",
+        (protocolo, HASH),
+        erro=CV,
+    )
+
+
+def test_fluxo_completo_resposta_devolucao_aprovacao_e_imutabilidade(db: psycopg.Connection) -> None:
+    did = _criar_demanda_api(db, ESTAGIARIA_ATEND)
+
+    # Estagiária cria rascunho v1 e envia para revisão.
+    como(db, "app_api", ESTAGIARIA_ATEND)
+    r1 = str(
+        um(
+            db,
+            """INSERT INTO atendimento.resposta (demanda_id, versao, texto, autor_id)
+               VALUES (%s, 1, 'Texto v1 sigiloso-sentinela-resp1', %s) RETURNING id""",
+            (did, ESTAGIARIA_ATEND),
+        )
+    )
+    # Não pode pular direto de rascunho para aprovada.
+    recusa(db, "UPDATE atendimento.resposta SET status = 'aprovada' WHERE id = %s", (r1,), erro=CV)
+
+    db.execute("UPDATE atendimento.resposta SET status = 'em_revisao' WHERE id = %s", (r1,))
+    db.execute(
+        "INSERT INTO atendimento.andamento (demanda_id, tipo, ator_id) VALUES (%s, 'resposta_revisao', %s)",
+        (did, ESTAGIARIA_ATEND),
+    )
+
+    # Estagiária e assessor de outra área não podem aprovar nem devolver.
+    for uid in (ESTAGIARIA_ATEND, ASSESSOR_FISC, AUDITOR, ADMIN_ID):
+        como(db, "app_api", uid)
+        recusa(db, "SELECT * FROM atendimento.revisar_resposta(%s, 'aprovar')", (r1,), erro=IP)
+        recusa(db, "SELECT * FROM atendimento.revisar_resposta(%s, 'devolver', 'motivo valido')", (r1,), erro=IP)
+    como(db, "app_api", ESTAGIARIA_ATEND)
+    recusa(db, "UPDATE atendimento.resposta SET status = 'aprovada' WHERE id = %s", (r1,), erro=IP)
+
+    # Texto em revisão não pode ser editado diretamente.
+    como(db, "app_api", COORD_ATEND)
+    recusa(
+        db,
+        "UPDATE atendimento.resposta SET texto = 'alterado em revisao' WHERE id = %s",
+        (r1,),
+        erro=CV,
+    )
+
+    # Devolução exige motivo >= 5 caracteres.
+    recusa(db, "SELECT * FROM atendimento.revisar_resposta(%s, 'devolver', 'curt')", (r1,), erro=CV)
+    db.execute(
+        "SELECT * FROM atendimento.revisar_resposta(%s, 'devolver', 'Ajustar prazo institucional sentinela-devol')",
+        (r1,),
+    )
+    assert um(db, "SELECT status FROM atendimento.resposta WHERE id = %s", (r1,)) == "devolvida"
+    # Resposta devolvida é imutável.
+    recusa(db, "UPDATE atendimento.resposta SET status = 'rascunho' WHERE id = %s", (r1,), erro=IP)
+    recusa(db, "DELETE FROM atendimento.resposta WHERE id = %s", (r1,), erro=IP)
+
+    # Nova versão v2 -> em_revisao -> aprovada pelo DEPUTADO -> demanda vira respondida.
+    como(db, "app_api", ESTAGIARIA_ATEND)
+    r2 = str(
+        um(
+            db,
+            """INSERT INTO atendimento.resposta (demanda_id, versao, texto, autor_id)
+               VALUES (%s, 2, 'Texto v2 final sentinela-resp2', %s) RETURNING id""",
+            (did, ESTAGIARIA_ATEND),
+        )
+    )
+    db.execute("UPDATE atendimento.resposta SET status = 'em_revisao' WHERE id = %s", (r2,))
+
+    como(db, "app_api", DEPUTADO)
+    assert um(db, "SELECT atendimento.pode_aprovar_resposta()") is True
+    db.execute("SELECT * FROM atendimento.revisar_resposta(%s, 'aprovar')", (r2,))
+    assert um(db, "SELECT status FROM atendimento.resposta WHERE id = %s", (r2,)) == "aprovada"
+    assert um(db, "SELECT aprovada_em IS NOT NULL FROM atendimento.resposta WHERE id = %s", (r2,)) is True
+    assert um(db, "SELECT status_publico FROM atendimento.demanda WHERE id = %s", (did,)) == "respondida"
+
+    # Resposta aprovada é imutável e impede novas versões.
+    como(db, "app_api", CHEFIA)
+    recusa(db, "UPDATE atendimento.resposta SET texto = 'tentativa' WHERE id = %s", (r2,), erro=IP)
+    recusa(
+        db,
+        """INSERT INTO atendimento.resposta (demanda_id, versao, texto, autor_id)
+           VALUES (%s, 3, 'Versão 3 indevida', %s)""",
+        (did, CHEFIA),
+        erro=CV,
+    )
+
+    # Andamento é imutável (nem UPDATE nem DELETE).
+    andamento_id = str(
+        um(db, "SELECT id FROM atendimento.andamento WHERE demanda_id = %s ORDER BY criado_em LIMIT 1", (did,))
+    )
+    recusa(db, "UPDATE atendimento.andamento SET nota = 'adulterado' WHERE id = %s", (andamento_id,), erro=IP)
+    recusa(db, "DELETE FROM atendimento.andamento WHERE id = %s", (andamento_id,), erro=IP)
+
+    # Auditoria 100% sem texto de resposta nem motivo de devolução.
+    como(db, "app_auditor")
+    eventos = consulta(
+        db,
+        "SELECT acao, recurso, detalhe FROM auditoria.evento"
+        " WHERE recurso IN ('atendimento.resposta', 'atendimento.andamento') ORDER BY seq",
+    )
+    assert any(e[0] == "atendimento.resposta_criar" for e in eventos)
+    assert any(e[0] == "atendimento.resposta_atualizar" and e[2].get("status_para") == "aprovada" for e in eventos)
+    assert any(e[0] == "atendimento.andamento_criar" and e[2].get("tipo") == "resposta_aprovada" for e in eventos)
+    texto_auditoria = str(eventos)
+    assert "sentinela-resp1" not in texto_auditoria
+    assert "sentinela-resp2" not in texto_auditoria
+    assert "sentinela-devol" not in texto_auditoria
+
+
+def test_ponte_segura_flow30_cria_card_restrito_sem_pii_e_respeita_rls(db: psycopg.Connection) -> None:
+    did = _criar_demanda_api(db, COORD_ATEND)
+    area_fisc = str(um(db, "SELECT id FROM core.area WHERE codigo = 'fiscalizacao'"))
+
+    # Perfis sem escrita no atendimento não podem encaminhar.
+    for uid in (DEPUTADO, ASSESSOR_FISC, AUDITOR, ADMIN_ID):
+        como(db, "app_api", uid)
+        recusa(
+            db,
+            "SELECT atendimento.encaminhar_para_mesa(%s, %s, 'Card indevido')",
+            (did, area_fisc),
+            erro=IP,
+        )
+
+    # Coordenador do atendimento encaminha para Fiscalização (outra área) sem relaxar RLS de mesa.tarefa.
+    como(db, "app_api", COORD_ATEND)
+    card_id = str(
+        um(
+            db,
+            """SELECT atendimento.encaminhar_para_mesa(
+                 %s, %s,
+                 'Protocolo encaminhado — Saúde sentinela-titulo',
+                 'Resumo operacional sentinela-desc',
+                 'alta', NULL
+               )""",
+            (did, area_fisc),
+        )
+    )
+
+    assert um(db, "SELECT status_publico FROM atendimento.demanda WHERE id = %s", (did,)) == "encaminhada"
+
+    # Card nasceu restrito, origem='demanda', demanda_id preenchido e status='backlog'.
+    card = consulta(
+        db,
+        "SELECT origem, demanda_id::text, confidencialidade, status, area_id::text, prioridade"
+        " FROM mesa.tarefa WHERE id = %s",
+        (card_id,),
+    )
+    assert card == [("demanda", did, "restrito", "backlog", area_fisc, "alta")]
+
+    # cards_vinculados mostra pode_abrir=True para quem vê o card (COORD_ATEND criador, CHEFIA, DEPUTADO)
+    # e pode_abrir=False para ESTAGIARIA_ATEND (card restrito em fiscalizacao criado por outro).
+    for uid, esperado in ((COORD_ATEND, True), (CHEFIA, True), (DEPUTADO, True), (ESTAGIARIA_ATEND, False)):
+        como(db, "app_api", uid)
+        vinc = consulta(db, "SELECT id::text, pode_abrir FROM atendimento.cards_vinculados(%s)", (did,))
+        assert vinc == [(card_id, esperado)], uid
+
+    # Quem não é do atendimento não chama cards_vinculados.
+    como(db, "app_api", ASSESSOR_FISC)
+    recusa(db, "SELECT * FROM atendimento.cards_vinculados(%s)", (did,), erro=IP)
+    # Mas o assessor de fiscalização vê o card restrito na sua própria área!
+    assert um(db, "SELECT count(*) FROM mesa.tarefa WHERE id = %s", (card_id,)) == 1
+
+    # Auditoria do encaminhamento tem apenas UUIDs e metadados, sem título/descrição/PII.
+    como(db, "app_auditor")
+    ev = consulta(
+        db,
+        "SELECT acao, detalhe FROM auditoria.evento WHERE acao = 'atendimento.demanda_encaminhar' AND recurso_id = %s",
+        (did,),
+    )
+    assert len(ev) == 1
+    assert ev[0][1]["card_id"] == card_id
+    assert ev[0][1]["confidencialidade"] == "restrito"
+    assert "sentinela-titulo" not in str(ev)
+    assert "sentinela-desc" not in str(ev)

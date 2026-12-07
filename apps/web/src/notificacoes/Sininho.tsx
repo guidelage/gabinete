@@ -59,6 +59,8 @@ interface SininhoProps {
   cliente: ClienteNotificacoes;
   /** Só para os testes: o sorteio da variação da espera (padrão: Math.random). */
   aleatorio?: () => number;
+  /** Incrementar para abrir o painel externamente (ex.: clique no KPI de avisos do Hub Base30). */
+  sinalAbrir?: number;
 }
 
 /**
@@ -72,7 +74,7 @@ interface SininhoProps {
  *   autor, gerado pelo worker) diz qual prazo e em que ponto está, com um ícone decorativo nas cores do selo do card.
  * - Perdeu o acesso ao card: a notificação some da lista e da contagem (a API só devolve o que a pessoa ainda vê).
  */
-export function Sininho({ cliente, aleatorio }: SininhoProps) {
+export function Sininho({ cliente, aleatorio, sinalAbrir = 0 }: SininhoProps) {
   const { avisar } = useAvisos();
   const { naoLidas, atualizar, ajustar } = useContagemDeNotificacoes(cliente, aleatorio);
   const [aberto, setAberto] = useState(false);
@@ -105,6 +107,10 @@ export function Sininho({ cliente, aleatorio }: SininhoProps) {
     },
     [cliente],
   );
+
+  useEffect(() => {
+    if (sinalAbrir > 0) setAberto(true);
+  }, [sinalAbrir]);
 
   useEffect(() => {
     if (aberto) void carregar(aba);

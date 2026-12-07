@@ -122,7 +122,7 @@ describe("#/eu (antigo 'Quem sou eu') abre o Perfil (PR #43)", () => {
     expect(gaveta()?.textContent).toContain("Perfil");
     expect(gaveta()?.textContent).toContain("@handle");
     expect(gaveta()?.textContent).toContain("Atendimento");
-    expect(window.location.hash).toBe("#/mesa");
+    expect(window.location.hash).toBe("#/inicio");
   });
 
   it("depois de logado, trocar o hash para #/eu abre o Perfil e mantém a visão em que a pessoa estava", async () => {

@@ -1,4 +1,4 @@
-import { CalendarRange, Columns3, ListTodo, Moon, Palette, Sun, Table2, Tags, UserRound } from "lucide-react";
+import { CalendarRange, Columns3, Home, ListTodo, Moon, Palette, Sun, Table2, Tags, UserRound } from "lucide-react";
 import { MotionConfig } from "motion/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -14,6 +14,7 @@ import { ProvedorAvisos } from "./components/ui/toast";
 import { comTransicao, comTransicaoPaleta } from "./lib/transicao";
 import { TODAS_AS_AREAS, criarCliente, type Area, type Falha, type FiltrosQuadro } from "./mesa/api";
 import { Alert } from "./components/ui/alert";
+import { HubInicio } from "./hub/HubInicio";
 import { mensagemDeErro } from "./mesa/regras";
 import { MinhaFila } from "./mesa/MinhaFila";
 import { Quadro, type Modo } from "./mesa/Quadro";
@@ -28,6 +29,7 @@ import { useTema } from "./useTema";
 
 /** Trilha de cada tela: o módulo e, dentro dele, onde a pessoa está (a área entra por conta da tela). */
 const TRILHA: Record<Rota, string[]> = {
+  inicio: ["Base30", "Início"],
   mesa: ["Flow30"],
   tabela: ["Flow30", "Tabela"],
   cronograma: ["Flow30", "Cronograma"],
@@ -46,6 +48,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   );
   const [temasAberto, setTemasAberto] = useState(false);
   const [perfilAberto, setPerfilAberto] = useState(false);
+  const [sinalAbrirAvisos, setSinalAbrirAvisos] = useState(0);
   const [areas, setAreas] = useState<Area[] | null>(null);
   const [falhaAreas, setFalhaAreas] = useState<Falha | null>(null);
   const [areaId, setAreaId] = useState("");
@@ -161,11 +164,24 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     [podeGerirEtiquetas],
   );
 
-  // Comandos de qualquer tela (Ctrl+K): ir para cada visão e trocar o tema. As áreas e os cards vêm do Quadro.
+  const itemInicio = useMemo<ItemAcao>(
+    () => ({
+      rotulo: "Início",
+      icone: Home,
+      atual: rota === "inicio",
+      aoClicar: () => {
+        window.location.hash = "#/inicio";
+      },
+    }),
+    [rota],
+  );
+
+  // Comandos de qualquer tela (Ctrl+K): ir para o Hub, cada visão e trocar o tema. As áreas e os cards vêm do Quadro.
   const comandos = useMemo<Comando[]>(
     () =>
       autenticado
         ? [
+            { id: "ir-inicio", rotulo: "Ir para Início (Base30)", grupo: "Ir para", icone: Home, palavras: "hub home base30 inicio painel", executar: () => { window.location.hash = "#/inicio"; } },
             { id: "ir-quadro", rotulo: "Ir para o Quadro", grupo: "Ir para", icone: Columns3, palavras: "mesa flow kanban", executar: () => { window.location.hash = "#/mesa"; } },
             { id: "ir-tabela", rotulo: "Ir para a Tabela", grupo: "Ir para", icone: Table2, palavras: "mesa flow lista", executar: () => { window.location.hash = "#/tabela"; } },
             { id: "ir-cronograma", rotulo: "Ir para o Cronograma", grupo: "Ir para", icone: CalendarRange, palavras: "calendário prazos mês semana agenda flow", executar: () => { window.location.hash = "#/cronograma"; } },
@@ -190,7 +206,16 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   // como ela passou a aparecer (só muda quando a pessoa edita o perfil, então perder o filtro nessa hora é aceitável).
   const chavePerfil = `${usuario.nome}|${usuario.avatar_versao ?? 0}`;
   const conteudo =
-    ehMesa ? (
+    rota === "inicio" ? (
+      <HubInicio
+        key={chavePerfil}
+        usuario={usuario}
+        cliente={cliente}
+        clienteNotificacoes={clienteNotificacoes}
+        areas={areas}
+        aoAbrirAvisos={() => setSinalAbrirAvisos((n) => n + 1)}
+      />
+    ) : ehMesa ? (
       falhaAreas ? (
         <Alert variante="perigo">{mensagemDeErro(falhaAreas)}</Alert>
       ) : areas === null ? (
@@ -229,12 +254,13 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
       aoAlternarTema={alternarTema}
       largura={ehMesa ? "larga" : "padrao"}
       comMenu
+      inicio={itemInicio}
       areas={itensAreas}
       configuracoes={configuracoes}
       trilha={TRILHA[rota]}
       acoes={
         <>
-          <Sininho cliente={clienteNotificacoes} />
+          <Sininho cliente={clienteNotificacoes} sinalAbrir={sinalAbrirAvisos} />
           <MenuConta
             nome={usuario.nome}
             handle={usuario.handle}

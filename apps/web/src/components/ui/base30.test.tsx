@@ -560,7 +560,8 @@ describe("Shell: menu lateral", () => {
     expect(document.querySelector("aside a[aria-current='page']")).toBeNull(); // sem Visões no menu
     expect(document.querySelector("aside")?.textContent).not.toContain("Visões");
     expect(document.getElementById("estado")?.textContent).toBe("false");
-    await clicar(document.querySelector("[aria-label='Busca rápida (Ctrl K)']"));
+    expect(document.querySelector("header [aria-label='Abrir busca rápida de comandos']")).not.toBeNull();
+    await tecla(document, "k", { ctrlKey: true });
     expect(document.getElementById("estado")?.textContent).toBe("true");
   });
 

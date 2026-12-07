@@ -1,0 +1,353 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { App } from "../App";
+import type { Usuario } from "../api";
+import { ProvedorAvisos } from "../components/ui/toast";
+import type { Card } from "../mesa/api";
+import {
+  AREA_ATEND,
+  AREA_FISC,
+  area,
+  card,
+  clicar,
+  clienteFalso,
+  esperar,
+  montar,
+  ok,
+  pagina,
+} from "../mesa/teste-apoio";
+import type { ClienteNotificacoes } from "../notificacoes/api";
+import { rotaDoHash } from "../rota";
+import { PALETAS } from "../tema";
+import { HubInicio, dataEditorialHoje, saudacaoDoHorario } from "./HubInicio";
+
+let tela: ReturnType<typeof montar> | undefined;
+
+const USUARIO: Usuario = {
+  id: "00000000-0000-4000-8000-000000000003",
+  nome: "Gabriel Costenaro",
+  nome_institucional: "Gabriel Costenaro",
+  nome_exibicao: null,
+  handle: "gabriel.costenaro",
+  avatar_versao: null,
+  areas: ["atendimento", "fiscalizacao"],
+  papeis: ["chefia"],
+  url_conta: null,
+};
+
+const ATEND = area({ id: AREA_ATEND, codigo: "atendimento", nome: "Atendimento", membro: true, pode_escrever: true });
+const FISC = area({ id: AREA_FISC, codigo: "fiscalizacao", nome: "Fiscalização", pode_escrever: true });
+const AGORA = new Date(2026, 11, 6, 10, 30, 0); // domingo, 6 de dezembro de 2026, 10:30
+
+function clienteNotifFalso(naoLidas = 3): ClienteNotificacoes {
+  return {
+    contagem: vi.fn(async () => ok({ nao_lidas: naoLidas })),
+    listar: vi.fn(async () => ok({ itens: [], proximo_cursor: null })),
+    marcarLida: vi.fn(async () => ok(null)),
+    marcarTodasComoLidas: vi.fn(async () => ok({ marcadas: 0 })),
+  };
+}
+
+async function assentar(): Promise<void> {
+  for (let i = 0; i < 6; i += 1) await esperar();
+}
+
+afterEach(() => {
+  tela?.desmontar();
+  tela = undefined;
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+  window.location.hash = "";
+  document.documentElement.removeAttribute("data-paleta");
+  document.documentElement.removeAttribute("data-tema");
+});
+
+describe("HubInicio — dados reais, módulos e interações", () => {
+  const CARDS: Card[] = [
+    card({
+      id: "00000000-0000-4000-8000-000000000101",
+      titulo: "Ofício vencido de saúde",
+      status: "em_andamento",
+      prioridade: "urgente",
+      prazo_interno: "2026-12-01",
+      situacao_prazo: "atrasado",
+      responsavel_id: USUARIO.id,
+      area_id: AREA_ATEND,
+    }),
+    card({
+      id: "00000000-0000-4000-8000-000000000102",
+      titulo: "Vistoria que vence hoje",
+      status: "a_fazer",
+      prioridade: "alta",
+      prazo_interno: "2026-12-06",
+      situacao_prazo: "atencao",
+      responsavel_id: USUARIO.id,
+      area_id: AREA_FISC,
+      area_codigo: "fiscalizacao",
+      convidado: true,
+    }),
+    card({
+      id: "00000000-0000-4000-8000-000000000103",
+      titulo: "Relatório em andamento",
+      status: "em_andamento",
+      prioridade: "media",
+      prazo_interno: "2026-12-15",
+      situacao_prazo: "em_dia",
+      responsavel_id: USUARIO.id,
+      area_id: AREA_ATEND,
+    }),
+    card({
+      id: "00000000-0000-4000-8000-000000000104",
+      titulo: "Card convidado em andamento de outra pessoa",
+      status: "em_andamento",
+      prioridade: "baixa",
+      prazo_interno: null,
+      situacao_prazo: "sem_prazo",
+      responsavel_id: "00000000-0000-4000-8000-000000000999",
+      area_id: AREA_FISC,
+      area_codigo: "fiscalizacao",
+      convidado: true,
+    }),
+    card({
+      id: "00000000-0000-4000-8000-000000000105",
+      titulo: "Demanda de rotina 5",
+      status: "backlog",
+      prioridade: "media",
+      prazo_interno: null,
+      situacao_prazo: "sem_prazo",
+      responsavel_id: USUARIO.id,
+      area_id: AREA_ATEND,
+    }),
+    card({
+      id: "00000000-0000-4000-8000-000000000106",
+      titulo: "Demanda excedente 6 (fora dos top 5)",
+      status: "backlog",
+      prioridade: "baixa",
+      prazo_interno: null,
+      situacao_prazo: "sem_prazo",
+      responsavel_id: USUARIO.id,
+      area_id: AREA_ATEND,
+    }),
+  ];
+
+  it("renderiza cabeçalho editorial, 4 KPIs reais com WIP sem inflar convidados, 5 módulos e top 5 da fila", async () => {
+    const cliente = clienteFalso({
+      minhaFila: vi.fn(async () => pagina(CARDS)),
+    });
+    const notif = clienteNotifFalso(4);
+    const aoAbrirAvisos = vi.fn();
+
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <HubInicio
+          usuario={USUARIO}
+          cliente={cliente}
+          clienteNotificacoes={notif}
+          areas={[ATEND, FISC]}
+          aoAbrirAvisos={aoAbrirAvisos}
+          agora={AGORA}
+        />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+
+    // Cabeçalho editorial
+    expect(document.body.textContent).toContain("Plataforma Base30 · Gabinete Gabriel Costenaro");
+    expect(document.querySelector("h1")?.textContent).toContain("Bom dia, Gabriel");
+    expect(document.body.textContent).toContain("@gabriel.costenaro");
+    expect(document.body.textContent).toContain(dataEditorialHoje(AGORA));
+
+    // Pulso Real (4 KPIs)
+    const pulso = document.querySelector("section[aria-label='Pulso real']")!;
+    expect(pulso.textContent).toContain("Na minha fila");
+    expect(pulso.textContent).toContain("6");
+    expect(pulso.textContent).toContain("Atrasadas / Hoje");
+    expect(pulso.textContent).toContain("2"); // 1 atrasada + 1 vence hoje
+    expect(pulso.textContent).toContain("2/3"); // WIP exclui convidado de terceiro
+    expect(pulso.querySelector("[data-barra-segmentada]")).not.toBeNull();
+    expect(pulso.textContent).toContain("Avisos não lidos");
+    expect(pulso.textContent).toContain("4");
+
+    // Grade dos 5 módulos (01..05)
+    const modulos = [...document.querySelectorAll("article[data-modulo]")];
+    expect(modulos).toHaveLength(5);
+    expect(modulos[0]?.textContent).toContain("01");
+    expect(modulos[0]?.textContent).toContain("Flow30");
+    expect(modulos[0]?.textContent).toContain("Ativo");
+    expect(modulos[0]?.textContent).toContain("2 áreas · 6 na sua fila");
+    expect(modulos[1]?.textContent).toContain("02");
+    expect(modulos[1]?.textContent).toContain("Atende30");
+    expect(modulos[1]?.textContent).toContain("Próximo módulo");
+    expect(modulos[1]?.getAttribute("aria-disabled")).toBe("true");
+    for (const futuro of modulos.slice(2)) {
+      expect(futuro.textContent).toContain("Em breve");
+      expect(futuro.getAttribute("aria-disabled")).toBe("true");
+    }
+
+    // Atalhos diretos do Flow30
+    const atalhos = [...document.querySelectorAll("nav[aria-label='Atalhos do Flow30'] a")].map((a) =>
+      a.getAttribute("href"),
+    );
+    expect(atalhos).toEqual(["#/mesa", "#/tabela", "#/cronograma", "#/fila"]);
+
+    // Bloco "Sua fila agora": no máximo 5 itens, ordenados por urgência, com link direto #/mesa/card/<uuid>
+    const itens = [...document.querySelectorAll("section[aria-labelledby='hub-fila-titulo'] li a")];
+    expect(itens).toHaveLength(5);
+    expect(itens[0]?.textContent).toContain("Ofício vencido de saúde");
+    expect(itens[0]?.getAttribute("href")).toBe("#/mesa/card/00000000-0000-4000-8000-000000000101");
+    expect(itens[1]?.textContent).toContain("Vistoria que vence hoje");
+    expect(itens[1]?.textContent).toContain("Convidado · Fiscalização");
+    expect(document.body.textContent).not.toContain("Demanda excedente 6");
+
+    // Clique nos KPIs
+    const botoesKpi = [...pulso.querySelectorAll("button")];
+    await clicar(botoesKpi[0]);
+    expect(window.location.hash).toBe("#/fila");
+    await clicar(botoesKpi[2]);
+    expect(window.location.hash).toBe("#/mesa");
+    await clicar(botoesKpi[3]);
+    expect(aoAbrirAvisos).toHaveBeenCalledTimes(1);
+
+    // CSP: zero <style> injetado
+    expect(document.querySelectorAll("style")).toHaveLength(0);
+  });
+
+  it("exibe estado vazio limpo e positivo quando a fila está vazia, com botão para o Quadro e Nova demanda", async () => {
+    const cliente = clienteFalso({
+      minhaFila: vi.fn(async () => pagina([])),
+    });
+    const notif = clienteNotifFalso(0);
+
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <HubInicio
+          usuario={USUARIO}
+          cliente={cliente}
+          clienteNotificacoes={notif}
+          areas={[ATEND]}
+          aoAbrirAvisos={vi.fn()}
+          agora={AGORA}
+        />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+
+    expect(document.body.textContent).toContain("Sua fila está em dia");
+    expect(document.querySelector("a[href='#/mesa']")?.textContent).toContain("Abrir Flow30");
+    const btnNova = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Nova demanda"));
+    await clicar(btnNova);
+    await assentar();
+    expect(document.querySelector("dialog[open]")?.textContent).toContain("Novo card");
+  });
+
+  it("saudação acompanha o período do dia", () => {
+    expect(saudacaoDoHorario(new Date(2026, 11, 6, 8, 0))).toBe("Bom dia");
+    expect(saudacaoDoHorario(new Date(2026, 11, 6, 14, 0))).toBe("Boa tarde");
+    expect(saudacaoDoHorario(new Date(2026, 11, 6, 20, 0))).toBe("Boa noite");
+  });
+
+  it("suporta as 4 paletas × 2 modos usando apenas tokens semânticos", async () => {
+    const cliente = clienteFalso({ minhaFila: vi.fn(async () => pagina([])) });
+    const notif = clienteNotifFalso(0);
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <HubInicio
+          usuario={USUARIO}
+          cliente={cliente}
+          clienteNotificacoes={notif}
+          areas={[ATEND]}
+          aoAbrirAvisos={vi.fn()}
+          agora={AGORA}
+        />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+
+    for (const paleta of PALETAS) {
+      for (const modo of ["claro", "escuro"] as const) {
+        document.documentElement.dataset.paleta = paleta;
+        document.documentElement.dataset.tema = modo;
+        expect(document.querySelector("h1")?.textContent).toContain("Bom dia, Gabriel");
+        expect(document.querySelectorAll("style")).toHaveLength(0);
+      }
+    }
+  });
+});
+
+describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
+  const POR_STATUS = {
+    backlog: 0,
+    a_fazer: 0,
+    em_andamento: 0,
+    aguardando_terceiro: 0,
+    em_revisao: 0,
+    concluido: 0,
+    cancelado: 0,
+  };
+
+  function json(corpo: unknown, status = 200): Response {
+    return new Response(JSON.stringify(corpo), { status, headers: { "Content-Type": "application/json" } });
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (entrada: string | URL | Request) => {
+        const url = String(entrada);
+        if (url === "/me") return json(USUARIO);
+        if (url === "/mesa/areas") return json([ATEND, FISC]);
+        if (url === "/mesa/notificacoes/contagem") return json({ nao_lidas: 2 });
+        if (url.includes("/resumo")) return json({ area_id: AREA_ATEND, por_status: POR_STATUS, total: 0 });
+        return json({ itens: [], proximo_cursor: null });
+      }),
+    );
+  });
+
+  it("sem hash abre o Hub Inicial Base30, marca Início na sidebar e registra comando no Ctrl+K", async () => {
+    window.location.hash = "";
+    tela = montar();
+    await tela.render(<App />);
+    await assentar();
+
+    expect(document.querySelector("h1")?.textContent).toContain("Gabriel");
+    expect(document.body.textContent).toContain("Módulos do ecossistema");
+    expect(document.querySelector("nav[aria-label='Principal'] [aria-current='true']")?.textContent).toContain("Início");
+    expect(document.querySelector("a[href='#/inicio'][aria-label='Ir para Início (Base30)']")).not.toBeNull();
+
+    // CommandButton contém o comando "Ir para Início (Base30)"
+    const btnBusca = document.querySelector("button[aria-label='Abrir busca rápida de comandos']");
+    await clicar(btnBusca);
+    await assentar();
+    expect(document.body.textContent).toContain("Ir para Início (Base30)");
+  });
+
+  it("preserva deep-links diretos (#/mesa, #/tabela, #/cronograma, #/minha-fila, #/perfil, #/mesa/card/<uuid>)", async () => {
+    expect(rotaDoHash("#/inicio")).toBe("inicio");
+    expect(rotaDoHash("#/mesa")).toBe("mesa");
+    expect(rotaDoHash("#/tabela")).toBe("tabela");
+    expect(rotaDoHash("#/cronograma")).toBe("cronograma");
+    expect(rotaDoHash("#/fila")).toBe("fila");
+    expect(rotaDoHash("#/minha-fila")).toBe("fila");
+    expect(rotaDoHash("#/mesa/card/00000000-0000-4000-8000-000000000101")).toBe("mesa");
+
+    // #/minha-fila abre direto a Minha fila sem redirecionar para #/inicio
+    window.location.hash = "#/minha-fila";
+    tela = montar();
+    await tela.render(<App />);
+    await assentar();
+    expect(document.querySelector("h1")?.textContent).toContain("Minha fila");
+
+    // #/perfil abre o PainelPerfil diretamente
+    await act(async () => {
+      window.location.hash = "#/perfil";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    await assentar();
+    expect(document.querySelector("dialog[open]")?.textContent).toContain("Perfil");
+  });
+});

@@ -5,8 +5,9 @@ contrato de componente (isso está em [COMPONENTES.md](COMPONENTES.md)): o movim
 o estilo **Suíço Moderno (Linear/Apple)**, as receitas de acabamento, as proibições que tiram a "cara de IA" e o
 backlog de produto dos próximos PRs. Segue a CSP cirúrgica do [ADR 0014](../adr/0014-csp-style-src-attr-e-motion.md):
 `0 <style>` injetado, `0 <script>` inline, visual estático 100% em classes e tokens, e `motion/react` via
-`style-src-attr 'unsafe-inline'` para física de mola real e transições de layout FLIP. Os padrões e as referências
-visuais estão em [REFERENCIAS.md](REFERENCIAS.md).
+`style-src-attr 'unsafe-inline'` para física de mola real e transições de layout FLIP. O catálogo oficial de presets e
+peças de motion por faixa está em [CATALOGO-MOTION.md](CATALOGO-MOTION.md), e as referências visuais gerais em
+[REFERENCIAS.md](REFERENCIAS.md).
 
 ## 1. Regra Máxima da Dopamina & Sistema de Movimento
 

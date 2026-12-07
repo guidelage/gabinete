@@ -202,7 +202,9 @@ describe("PR #45: Sidebar com Áreas recolhível e atalhos rápidos", () => {
     expect(listaEl?.getAttribute("data-aberto")).toBe("false");
     // Mesmo recolhido, o selo da área ativa fica visível no cabeçalho da seção
     expect(btnAreas?.textContent).toContain("Chefia");
-    expect(aside?.textContent).toContain("Ir para…");
+    // A busca rápida vive no CommandButton da barra superior (sem duplicação na sidebar); rodapé usa "Recolher"
+    expect(aside?.textContent).not.toContain("Ir para…");
+    expect(aside?.textContent).toContain("Recolher");
     expect(tela.caixa.querySelector("style")).toBeNull();
   });
 });

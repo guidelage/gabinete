@@ -1,4 +1,4 @@
-import { ChevronDown, Menu, PanelLeftClose, PanelLeftOpen, Search, X, type LucideIcon } from "lucide-react";
+import { ChevronDown, Menu, PanelLeftClose, PanelLeftOpen, X, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/cn";
@@ -44,8 +44,10 @@ export function NomeModulo({ base, tom = "menu", ativo = false, className }: Nom
 interface ShellProps {
   temaEfetivo: TemaEfetivo;
   aoAlternarTema: () => void;
-  /** Com sessão: mostra o menu lateral (áreas e configurações). As visões (Quadro, Tabela, Cronograma, Minha fila) moram nas abas do cabeçalho de cada tela. */
+  /** Com sessão: mostra o menu lateral (início, áreas e configurações). As visões (Quadro, Tabela, Cronograma, Minha fila) moram nas abas do cabeçalho de cada tela. */
   comMenu?: boolean;
+  /** Item principal de entrada do Base30 no topo da sidebar (Início -> #/inicio). */
+  inicio?: ItemAcao;
   /** Áreas (quadros) que a pessoa vê: trocar de área é um clique. */
   areas?: ItemAcao[];
   /** Configurações do quadro: Etiquetas (quem pode) e Temas. */
@@ -109,20 +111,20 @@ function ItemBotao({ item, recolhido, aoNavegar }: { item: ItemAcao; recolhido: 
 }
 
 function ConteudoMenu({
+  inicio,
   areas,
   configuracoes,
   recolhido,
   areasAbertas,
   aoAlternarAreas,
-  aoAbrirPaleta,
   aoNavegar,
 }: {
+  inicio?: ItemAcao | undefined;
   areas: ItemAcao[];
   configuracoes: ItemAcao[];
   recolhido: boolean;
   areasAbertas: boolean;
   aoAlternarAreas: () => void;
-  aoAbrirPaleta: () => void;
   aoNavegar?: () => void;
 }) {
   const base = useId();
@@ -132,24 +134,11 @@ function ConteudoMenu({
 
   return (
     <>
-      {!recolhido && (
-        <div className="px-3 pt-3 pb-1">
-          <button
-            type="button"
-            onClick={() => {
-              aoNavegar?.();
-              aoAbrirPaleta();
-            }}
-            aria-label="Busca rápida (Ctrl K)"
-            title="Busca rápida (Ctrl K)"
-            className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-input border border-sobre-menu-fraco/20 bg-menu-ativo/45 px-2.5 text-sm text-sobre-menu-fraco transicao [@media(any-hover:hover)]:hover:border-sobre-menu-fraco/45 [@media(any-hover:hover)]:hover:bg-menu-ativo [@media(any-hover:hover)]:hover:text-sobre-menu active:scale-[0.97] focus-visible:outline-acento"
-          >
-            <Search aria-hidden="true" focusable="false" size={15} className="shrink-0" />
-            <span className="min-w-0 flex-1 truncate text-left">Ir para…</span>
-            <kbd className="rounded-campo border border-sobre-menu-fraco/30 px-1.5 py-px font-mono text-[0.6875rem] text-sobre-menu-fraco">
-              Ctrl K
-            </kbd>
-          </button>
+      {inicio && (
+        <div className="pt-2">
+          <ul aria-label="Base30" className="m-0 flex list-none flex-col gap-0.5 p-0">
+            <ItemBotao item={inicio} recolhido={recolhido} {...nav} />
+          </ul>
         </div>
       )}
       {areas.length > 0 && (
@@ -234,6 +223,7 @@ export function Shell({
   temaEfetivo,
   aoAlternarTema,
   comMenu = false,
+  inicio,
   areas = [],
   configuracoes = [],
   trilha = [],
@@ -243,7 +233,7 @@ export function Shell({
 }: ShellProps) {
   const limite = largura === "larga" ? "max-w-[1600px]" : "max-w-7xl";
   const ocupa = largura === "larga";
-  const { abrirPaleta, trecho } = useShell();
+  const { trecho } = useShell();
   const [recolhido, setRecolhido] = useState(false);
   const [areasAbertas, setAreasAbertas] = useState(true);
   const [gaveta, setGaveta] = useState(false);
@@ -315,17 +305,23 @@ export function Shell({
           )}
         >
           <div className={cn("relative flex h-[52px] shrink-0 items-center border-b border-sobre-menu-fraco/20", recolhido ? "justify-center" : "justify-between pr-2 pl-4")}>
-            <MarcaBase30 variante={recolhido ? "compacta" : "completa"} sobreMarca />
+            <a
+              href="#/inicio"
+              aria-label="Ir para Início (Base30)"
+              className="inline-flex items-center rounded-campo no-underline transicao focus-visible:outline-acento"
+            >
+              <MarcaBase30 variante={recolhido ? "compacta" : "completa"} sobreMarca />
+            </a>
             {!recolhido && <AppSwitcher className="static" painelClassName="inset-x-2" />}
           </div>
           <nav id={idMenu} aria-label="Principal" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <ConteudoMenu
+              inicio={inicio}
               areas={areas}
               configuracoes={configuracoes}
               recolhido={recolhido}
               areasAbertas={areasAbertas}
               aoAlternarAreas={() => setAreasAbertas((v) => !v)}
-              aoAbrirPaleta={abrirPaleta}
             />
           </nav>
           {/* O botão de recolher mora no rodapé: some a linha extra sob o logotipo. */}
@@ -350,7 +346,14 @@ export function Shell({
           className="gaveta-esquerda m-0 mr-auto h-dvh max-h-dvh w-[min(18rem,85vw)] flex-col overflow-hidden rounded-none border-0 bg-menu p-0 text-sobre-menu open:flex lg:hidden"
         >
           <div className="relative flex h-[52px] shrink-0 items-center justify-between border-b border-sobre-menu-fraco/20 pr-2 pl-4">
-            <MarcaBase30 sobreMarca />
+            <a
+              href="#/inicio"
+              aria-label="Ir para Início (Base30)"
+              onClick={() => setGaveta(false)}
+              className="inline-flex items-center rounded-campo no-underline transicao focus-visible:outline-acento"
+            >
+              <MarcaBase30 sobreMarca />
+            </a>
             <span className="flex items-center">
               <AppSwitcher className="static" painelClassName="inset-x-2" aoEscolher={() => setGaveta(false)} />
             <button
@@ -366,12 +369,12 @@ export function Shell({
           <nav aria-label="Principal (celular)" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             {gaveta && (
               <ConteudoMenu
+                inicio={inicio}
                 areas={areas}
                 configuracoes={configuracoes}
                 recolhido={false}
                 areasAbertas={areasAbertas}
                 aoAlternarAreas={() => setAreasAbertas((v) => !v)}
-                aoAbrirPaleta={abrirPaleta}
                 aoNavegar={() => setGaveta(false)}
               />
             )}
@@ -460,7 +463,7 @@ function BotaoRecolher({ recolhido, aoAlternar, controla }: { recolhido: boolean
       {!recolhido && (
         <>
           <span aria-hidden="true" className="min-w-0 flex-1 truncate text-left">
-            Recolher o menu
+            Recolher
           </span>
           <kbd aria-hidden="true" className="rounded-campo border border-sobre-menu-fraco/25 px-1.5 py-px font-mono text-[0.6875rem] text-sobre-menu-fraco">
             Ctrl B

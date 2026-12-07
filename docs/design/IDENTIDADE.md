@@ -2,7 +2,8 @@
 
 Constituição visual do `apps/web`. Vale para toda tela e todo componente, junto com
 [COMPONENTES.md](COMPONENTES.md), o playbook de movimento e acabamento em
-[REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md) e a CSP cirúrgica do BFF ([ADR 0014](../adr/0014-csp-style-src-attr-e-motion.md)). A fonte primária da marca é a skill
+[REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md), o catálogo oficial de motion em
+[CATALOGO-MOTION.md](CATALOGO-MOTION.md) e a CSP cirúrgica do BFF ([ADR 0014](../adr/0014-csp-style-src-attr-e-motion.md)). A fonte primária da marca é a skill
 [`identidade-visual-costenaro`](../../.claude/skills/identidade-visual-costenaro/SKILL.md) (paleta, tipografia,
 geometria e tokens); este documento registra como ela foi aplicada ao `apps/web` e as regras de engenharia que
 vencem qualquer decisão de estilo: `script-src 'self'`, `style-src-elem 'self'` (zero `<style>` injetado e zero `<script>`
@@ -255,7 +256,7 @@ que cobre o português). A CSP só aceita fonte da mesma origem (`font-src 'self
 
 ## 6. Movimento — Regra Máxima da Dopamina
 
-O sistema completo (curvas `--ease-suave`, `--ease-out-expo`, `--ease-snappy`, as molas amortecidas em CSS `linear()` `--ease-mola-suave` e `--ease-mola-tatil`, as molas físicas do `motion/react` autorizadas pelo [ADR 0014](../adr/0014-csp-style-src-attr-e-motion.md) e as durações de 120ms a 260ms) e as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md). Em resumo:
+O sistema completo (curvas `--ease-suave`, `--ease-out-expo`, `--ease-snappy`, as molas amortecidas em CSS `linear()` `--ease-mola-suave` e `--ease-mola-tatil`, as molas físicas do `motion/react` autorizadas pelo [ADR 0014](../adr/0014-csp-style-src-attr-e-motion.md) e as durações de 120ms a 260ms) e as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md), e os presets oficiais de mola (`follow`, `settle`, `soft`, `lead`/`trail`, `pop`, `fade`, `stagger`) junto com o catálogo de peças em 3 faixas moram em [CATALOGO-MOTION.md](CATALOGO-MOTION.md). Em resumo:
 
 - **CSS moderno + `motion/react` (ADR 0014):** visual estático 100% em classes e tokens (`0 <style>` injetado, `0 <script>` inline); `motion/react` (via `style-src-attr 'unsafe-inline'`) alimenta física de mola interrompível, layout FLIP (`layout` / `AnimatePresence`) no Kanban, `CommandButton` (`Ctrl+K`) com teclas reativas (`useMotionValue` + `useSpring`) e indicadores segmentados deslizantes (`layoutId`).
 - Micro-interações táteis: `--dur-micro` (120ms), `--dur-toque` (150ms), pressão `active:scale-[0.97]` e hover protegido por `@media (any-hover: hover)`; popovers com `@starting-style` (`--dur-popover` 180ms), diálogos e gavetas com `@starting-style` + `transition-behavior: allow-discrete` (`--dur-gaveta` 240ms na abertura, `--dur-saida` 160ms no fechamento), toasts empilhados (`--dur-aviso` 260ms) e View Transitions nomeadas (`visao-transicao` no conteúdo principal) na troca entre Quadro, Tabela, Cronograma, Minha fila, tema e paleta.
@@ -351,6 +352,7 @@ sistema. Em staging e produção o cookie nunca é gravado.
 | #44 | Colaboração cruzada segura por convite explícito em cards `interno` (`ConvitesCard`, bloqueio em `restrito` e selo da área de origem em Minha fila; ADR 0013) |
 | #45 | Sistema de motion e física CSS (`linear()`, `@starting-style`, `allow-discrete`, View Transitions nomeadas), checklist vivo com tachado L→R, fix do topo do Kanban e drag tátil, seletor rápido Mês/Ano no Cronograma, Gerenciar etiquetas com prévia ao vivo, sidebar com Áreas recolhível e atalhos, e tela inicial viva com `<canvas>` interativo |
 | #46 | ADR 0014 (`style-src-attr 'unsafe-inline'` + `motion/react`), Regra Máxima da Dopamina & Suíço Moderno (Linear/Apple), Kanban com física real (abertura de espaço em mola + pouso elástico amortecido), `CommandButton` (`Ctrl+K`) integrado ao Flow30, e redesign Apple/Linear (árvore lateral limpa, seletor segmentado de tema no menu da conta, barras segmentadas de progresso/pulso e mini-cards de anexos com `×` discreto) |
+| #47 | Hub Inicial Base30 (`#/inicio`) como entrada autenticada com pulso real, grade de módulos `01`–`05` e "Sua fila agora", além do Catálogo Oficial de Motion (`CATALOGO-MOTION.md`) |
 | Sem número | WhatsApp e Google Calendar (gates externos), exportação e impressão |
 
 O detalhe de cada um (e as exigências de segurança) está em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md).

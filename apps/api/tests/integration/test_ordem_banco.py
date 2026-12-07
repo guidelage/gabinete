@@ -85,9 +85,19 @@ def test_reordenar_mesma_coluna_mover_com_posicao_e_persistir(cliente: TestClien
         assert r.status_code == 200, r.text
 
     def listar_ids(status: str) -> list[str]:
-        r = cliente.get(f"/mesa/cards?area_id={area}&status={status}&ordenar=posicao", headers=_h(COORD_ATEND))
-        assert r.status_code == 200, r.text
-        return [str(item["id"]) for item in r.json()["itens"]]
+        ids: list[str] = []
+        cursor: str | None = None
+        while True:
+            url = f"/mesa/cards?area_id={area}&status={status}&ordenar=posicao"
+            if cursor:
+                url += f"&cursor={cursor}"
+            r = cliente.get(url, headers=_h(COORD_ATEND))
+            assert r.status_code == 200, r.text
+            corpo = r.json()
+            ids.extend(str(item["id"]) for item in corpo["itens"])
+            cursor = corpo["proximo_cursor"]
+            if not cursor:
+                return ids
 
     assert listar_ids("backlog")[:3] == [a["id"], b["id"], c["id"]]
 
@@ -140,7 +150,9 @@ def test_reordenar_mesma_coluna_mover_com_posicao_e_persistir(cliente: TestClien
         headers=_h(COORD_ATEND),
     )
     assert r.status_code == 200, r.text
-    assert listar_ids("a_fazer")[-1] == b["id"]
+    ids_finais = listar_ids("a_fazer")
+    assert ids_finais[-1] == b["id"]
+    assert r.json()["ordem"] == len(ids_finais) - 1
 
 
 def test_rls_bloqueia_reordenar_sem_permissao_de_escrita(cliente: TestClient) -> None:

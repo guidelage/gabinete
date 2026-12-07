@@ -99,6 +99,11 @@ class Movimento(_Entrada):
     motivo: TextoCurto | None = None
     cancelado_motivo: TextoCurto | None = None
     excecao_wip: bool = False
+    # Posição desejada na coluna (0 = topo). Quando informada com `para == status atual`, reordena na mesma coluna.
+    posicao: int | None = Field(default=None, ge=0)
+
+
+OrdenacaoCards = Literal["recentes", "posicao"]
 
 
 # --- comentários e links (migration 0014) ----------------------------------------------------------------------------

@@ -1,14 +1,30 @@
 # Playbook de acabamento, movimento e backlog de produto
 
 Guia permanente do `apps/web` para o que **não** é cor nem token (isso está em [IDENTIDADE.md](IDENTIDADE.md)) nem
-contrato de componente (isso está em [COMPONENTES.md](COMPONENTES.md)): o movimento, as receitas de acabamento, as
-proibições que tiram a "cara de IA" e o backlog de produto dos próximos PRs. Tudo aqui é CSS puro por classe, dentro da
-CSP estrita do BFF: zero `style=`, zero `<style>` injetado, nenhuma biblioteca de animação ou de posicionamento. Os
-padrões e as referências visuais estão em [REFERENCIAS.md](REFERENCIAS.md).
+contrato de componente (isso está em [COMPONENTES.md](COMPONENTES.md)): o movimento, a **Regra Máxima da Dopamina**,
+o estilo **Suíço Moderno (Linear/Apple)**, as receitas de acabamento, as proibições que tiram a "cara de IA" e o
+backlog de produto dos próximos PRs. Segue a CSP cirúrgica do [ADR 0014](../adr/0014-csp-style-src-attr-e-motion.md):
+`0 <style>` injetado, `0 <script>` inline, visual estático 100% em classes e tokens, e `motion/react` via
+`style-src-attr 'unsafe-inline'` para física de mola real e transições de layout FLIP. Os padrões e as referências
+visuais estão em [REFERENCIAS.md](REFERENCIAS.md).
 
-## 1. Sistema de movimento
+## 1. Regra Máxima da Dopamina & Sistema de Movimento
 
-Inspirado em [transitions.dev](https://transitions.dev) e na física de interfaces fluidas (Apple / Linear / Wise), 100% em CSS moderno puro (`0 style=`), em `apps/web/src/estilo.css`.
+Inspirado em [transitions.dev](https://transitions.dev) e na física de interfaces fluidas (Apple / Linear / Wise),
+combinando CSS moderno (`apps/web/src/estilo.css`) e **`motion/react`** ([ADR 0014](../adr/0014-csp-style-src-attr-e-motion.md)):
+
+- **Regra Máxima da Dopamina & Física Tátil:** toda interação central — arrastar e despejar card entre colunas, marcar
+  checklist, disparar `Ctrl+K` (`CommandButton`), trocar aba/modo/tema, criar/editar etiqueta — deve entregar prazer
+  tátil imediato: física de mola amortecida, peso ao pegar/soltar, deslocamento real dos elementos vizinhos (`layout`) e
+  feedback instantâneo na pressão (`scale(0.97)`).
+- **Suíço Moderno (Linear/Apple) nas 4 paletas × 2 modos:**
+  - Profundidade por **escada de 4 degraus de superfície tonal + hairlines translúcidas (`0.5px–1px`)** em vez de bordas
+    duras ou sombras pesadas.
+  - **Escada tipográfica de 4 níveis** (principal, secundário, mudo, sutil), pesos intermediários (`510`/`590` na fonte
+    variável) e *sentence case* sem caixa alta excessiva.
+  - **Cor racionada:** cor de marca e status como sinais cirúrgicos (ponto de etiqueta, anel de foco, interruptor,
+    indicador ativo).
+  - Controles compactos com pressão `scale(0.97)` e hover sempre protegido por `@media (any-hover: hover)`.
 
 | Curva | Valor | Para quê |
 | --- | --- | --- |
@@ -29,9 +45,9 @@ Inspirado em [transitions.dev](https://transitions.dev) e na física de interfac
 
 Regras:
 
-- **`prefers-reduced-motion: reduce` desliga deslocamentos, molas e loops**: transições, `surge-popover`, gaveta, aviso, esqueleto, View Transition e `<canvas>` interativo da entrada (quadro estático). O estado final e o feedback instantâneo continuam intactos.
-- Só `opacity`, `translate`, `scale`, cor, `background-size` (tachado L→R) e sombra se animam (além de `width` no menu lateral e `grid-template-rows` no acordeão).
-- Sem bounce exagerado, sem parallax, sem brilho que corre e sem biblioteca externa de animação.
+- **`prefers-reduced-motion: reduce` desliga deslocamentos, molas e loops** (CSS + `<MotionConfig reducedMotion="user">` + `useReducedMotion()`): transições, `surge-popover`, gaveta, aviso, esqueleto, View Transition, molas do `motion/react` e `<canvas>` interativo da entrada (quadro estático). O estado final e o feedback instantâneo continuam intactos.
+- Só `opacity`, `transform` (`translate`, `scale`, `rotate`), cor, `background-size` (tachado L→R) e sombra se animam (além de `width` no menu lateral, `grid-template-rows` no acordeão e FLIP `layout` do `motion/react`).
+- Sem bounce exagerado, sem parallax e sem brilho que corre. `style=` só entra via bindings do `motion/react` (nunca para estilização estática nem com dado de usuário).
 
 ## 2. Receitas de acabamento
 
@@ -68,7 +84,7 @@ Antes de abrir o PR de interface, confira cada item. Qualquer "sim" reprova.
       o botão principal "Novo card", o filete de 4px do item ativo e alertas reais (atenção, prioridade Alta).
 - [ ] Gradiente, brilho, vidro fosco, sombra difusa, emoji ou ilustração genérica?
 - [ ] Algum hex em componente (`#133A68` etc.)? Só tokens.
-- [ ] Algum `style=`, `<style>` injetado, fonte de fora ou biblioteca de animação?
+- [ ] Algum `<style>` injetado, `<script>` inline, fonte de fora ou `style=` estático ad-hoc fora de bindings do `motion/react`?
 - [ ] Texto fino em amarelo sobre fundo claro?
 - [ ] A cor é o único sinal de algo (status, erro, módulo)? Sempre há texto ou ícone com nome.
 - [ ] Tela conferida só em um tema, ou só em uma paleta? São 4 paletas × 2 modos.

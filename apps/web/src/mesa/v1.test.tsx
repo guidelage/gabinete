@@ -9,7 +9,22 @@ import { ItemCard } from "./ItemCard";
 import { NovoCard } from "./NovoCard";
 import { Quadro } from "./Quadro";
 import { TRANSICOES, urlSegura } from "./regras";
-import { AREA_ATEND, EU, area, botao, card, clicar, clienteFalso, digitar, esperar, montar, ok } from "./teste-apoio";
+import {
+  AREA_ATEND,
+  EU,
+  area,
+  botao,
+  card,
+  clicar,
+  clienteFalso,
+  digitar,
+  esperar,
+  iniciarArrastoDnd,
+  montar,
+  moverSobreColunaDnd,
+  ok,
+  soltarArrastoDnd,
+} from "./teste-apoio";
 
 let tela: ReturnType<typeof montar>;
 afterEach(() => tela?.desmontar());
@@ -66,17 +81,13 @@ describe("fluxo livre entre as colunas abertas", () => {
     });
     tela = montar();
     await tela.render(<Quadro cliente={cliente} usuarioId={EU} />);
-    const cartao = [...tela.caixa.querySelectorAll("li button")].find((b) => b.textContent?.includes("Do backlog"));
+    const cartao = [...tela.caixa.querySelectorAll<HTMLButtonElement>("li button")].find((b) => b.textContent?.includes("Do backlog"));
     const coluna = tela.caixa.querySelector("section[aria-labelledby='col-em_andamento']");
-    await act(async () => {
-      cartao?.dispatchEvent(new Event("dragstart", { bubbles: true }));
-    });
+    await iniciarArrastoDnd(tela.caixa, cartao);
     expect(coluna?.className).toContain("border-dashed"); // aceita o drop
-    await act(async () => {
-      coluna?.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }));
-    });
-    await esperar();
-    expect(cliente.mover).toHaveBeenCalledWith(c.id, { para: "em_andamento", versao: 3 });
+    await moverSobreColunaDnd("em_andamento");
+    await soltarArrastoDnd("em_andamento");
+    expect(cliente.mover).toHaveBeenCalledWith(c.id, { para: "em_andamento", versao: 3, posicao: 0 });
   });
 });
 

@@ -14,30 +14,24 @@ import {
   AREA_ATEND,
   EU,
   area,
+  arrastarCardParaColuna,
   botao,
   card,
   clicar,
   clienteFalso,
-  esperar,
   falha,
+  iniciarArrastoDnd,
   montar,
+  moverSobreColunaDnd,
   ok,
   pagina,
+  soltarArrastoDnd,
 } from "./teste-apoio";
 
 let tela: ReturnType<typeof montar>;
 afterEach(() => tela?.desmontar());
 
 const ATEND = area({ id: AREA_ATEND, codigo: "atendimento", nome: "Atendimento", membro: true, coordena: true });
-
-/** Dispara um evento de arrastar (o React só olha o tipo; sem dataTransfer, como em alguns navegadores). */
-async function arrastar(el: Element | null | undefined, tipo: "dragstart" | "dragover" | "drop" | "dragend") {
-  if (!el) throw new Error(`alvo do ${tipo} não existe`);
-  await act(async () => {
-    el.dispatchEvent(new Event(tipo, { bubbles: true, cancelable: true }));
-  });
-  await esperar();
-}
 
 const coluna = (id: string) => tela.caixa.querySelector(`section[aria-labelledby='col-${id}']`);
 const cartao = (titulo: string) =>
@@ -56,38 +50,39 @@ async function quadroCom(cards: Card[], sobrescrever: Record<string, unknown> = 
   return cliente;
 }
 
-describe("arrastar e soltar (HTML5 nativo)", () => {
+describe("arrastar e soltar (@dnd-kit/core + DragOverlay)", () => {
   it("só o card que a pessoa pode mover é arrastável; encerrado e área só de leitura, não", async () => {
     const aberto = card({ titulo: "Aberto", status: "a_fazer" });
     const fechado = card({ titulo: "Fechado", status: "concluido" });
     await quadroCom([aberto, fechado]);
-    expect(cartao("Aberto")?.getAttribute("draggable")).toBe("true");
-    expect(cartao("Fechado")?.getAttribute("draggable")).toBe("false");
+    expect(cartao("Aberto")?.getAttribute("data-arrastavel")).toBe("true");
+    expect(cartao("Fechado")?.getAttribute("data-arrastavel")).toBeNull();
     tela.desmontar();
 
     await quadroCom([aberto], {}, area({ id: AREA_ATEND, codigo: "atendimento", nome: "Atendimento", pode_escrever: false }));
-    expect(cartao("Aberto")?.getAttribute("draggable")).toBe("false");
+    expect(cartao("Aberto")?.getAttribute("data-arrastavel")).toBeNull();
   });
 
   it("soltar numa coluna válida move pela API com a versão e anuncia; inválida não aceita nem chama", async () => {
     const c = card({ titulo: "Mover", status: "a_fazer", versao: 4 });
     const cliente = await quadroCom([c]);
 
-    await arrastar(cartao("Mover"), "dragstart");
+    await iniciarArrastoDnd(tela.caixa, cartao("Mover"));
     expect(cartao("Mover")?.className).toContain("opacity-50");
-    // Fluxo livre (0023): toda outra coluna aberta é alvo; a coluna em que o card já está não é, e soltar nela não faz nada.
+    // Fluxo livre (0023): toda outra coluna aberta é alvo; a própria coluna aceita reordenação, mas soltar na mesma posição não chama API.
     for (const id of ["backlog", "em_andamento", "aguardando_terceiro", "em_revisao"]) {
-      expect(coluna(id)?.className).toContain("border-dashed");
+      expect(coluna(id)?.className).toMatch(/border-dashed|border-foco/);
     }
     expect(coluna("a_fazer")?.className).not.toContain("border-dashed");
-    await arrastar(coluna("a_fazer"), "drop");
+    await moverSobreColunaDnd("a_fazer");
+    await soltarArrastoDnd("a_fazer");
     expect(cliente.mover).not.toHaveBeenCalled();
 
-    await arrastar(cartao("Mover"), "dragstart");
-    await arrastar(coluna("em_andamento"), "dragover");
+    await iniciarArrastoDnd(tela.caixa, cartao("Mover"));
+    await moverSobreColunaDnd("em_andamento");
     expect(coluna("em_andamento")?.className).toContain("border-foco");
-    await arrastar(coluna("em_andamento"), "drop");
-    expect(cliente.mover).toHaveBeenCalledWith(c.id, { para: "em_andamento", versao: 4 });
+    await soltarArrastoDnd("em_andamento");
+    expect(cliente.mover).toHaveBeenCalledWith(c.id, { para: "em_andamento", versao: 4, posicao: 0 });
     expect(tela.caixa.textContent).toContain('"Mover" movido para Em andamento.');
   });
 
@@ -96,14 +91,12 @@ describe("arrastar e soltar (HTML5 nativo)", () => {
     const outro = card({ titulo: "Cancelar este", status: "em_revisao", versao: 5 });
     const cliente = await quadroCom([c, outro]);
 
-    await arrastar(cartao("Fechar"), "dragstart");
-    await arrastar(coluna("encerrado"), "drop");
+    await arrastarCardParaColuna(tela.caixa, cartao("Fechar"), "encerrado");
     expect(document.body.textContent).toContain("Como encerrar este card?");
     await clicar(botao(document.body, "Concluir"));
     expect(cliente.mover).toHaveBeenCalledWith(c.id, { para: "concluido", versao: 2 });
 
-    await arrastar(cartao("Cancelar este"), "dragstart");
-    await arrastar(coluna("encerrado"), "drop");
+    await arrastarCardParaColuna(tela.caixa, cartao("Cancelar este"), "encerrado");
     await clicar(botao(document.body, "Cancelar card (pede o motivo)"));
     expect(cliente.mover).toHaveBeenCalledTimes(1); // cancelar não sai sem motivo
     expect(document.getElementById("motivo-cancelamento")).not.toBeNull();
@@ -112,8 +105,7 @@ describe("arrastar e soltar (HTML5 nativo)", () => {
   it("sem permissão de concluir, Encerrados só oferece cancelar", async () => {
     const c = card({ titulo: "Sem concluir", status: "em_revisao" });
     await quadroCom([c], {}, area({ id: AREA_ATEND, codigo: "atendimento", nome: "Atendimento", pode_concluir: false }));
-    await arrastar(cartao("Sem concluir"), "dragstart");
-    await arrastar(coluna("encerrado"), "drop");
+    await arrastarCardParaColuna(tela.caixa, cartao("Sem concluir"), "encerrado");
     expect(botao(document.body, "Concluir")).toBeUndefined();
     expect(botao(document.body, "Cancelar card (pede o motivo)")).toBeDefined();
   });
@@ -121,8 +113,7 @@ describe("arrastar e soltar (HTML5 nativo)", () => {
   it("limite de WIP ao soltar abre o detalhe já no fluxo de exceção, com motivo obrigatório para quem coordena", async () => {
     const c = card({ titulo: "Cheio", status: "a_fazer" });
     const cliente = await quadroCom([c], { mover: async () => falha(409, "limite_wip") });
-    await arrastar(cartao("Cheio"), "dragstart");
-    await arrastar(coluna("em_andamento"), "drop");
+    await arrastarCardParaColuna(tela.caixa, cartao("Cheio"), "em_andamento");
     // 1ª tentativa no quadro, 2ª no detalhe (que segue a intenção e recebe o erro com a saída certa).
     expect(cliente.mover).toHaveBeenCalledTimes(2);
     expect(document.getElementById("motivo-excecao")).not.toBeNull();

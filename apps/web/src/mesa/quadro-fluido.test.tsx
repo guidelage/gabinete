@@ -7,7 +7,19 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ProvedorAvisos } from "../components/ui/toast";
 import { criarCliente, type Card, type Resultado, type Status } from "./api";
 import { Quadro } from "./Quadro";
-import { AREA_ATEND, EU, area, card, clienteFalso, esperar, falha, montar, ok, pagina } from "./teste-apoio";
+import {
+  AREA_ATEND,
+  EU,
+  area,
+  arrastarCardParaColuna,
+  card,
+  clienteFalso,
+  esperar,
+  falha,
+  montar,
+  ok,
+  pagina,
+} from "./teste-apoio";
 
 let tela: ReturnType<typeof montar>;
 afterEach(() => tela?.desmontar());
@@ -15,22 +27,13 @@ afterEach(() => tela?.desmontar());
 const ATEND = area({ id: AREA_ATEND, codigo: "atendimento", nome: "Atendimento", membro: true, coordena: false });
 const COORD = { ...ATEND, coordena: true };
 
-async function arrastar(el: Element | null | undefined, tipo: "dragstart" | "dragover" | "drop" | "dragend") {
-  if (!el) throw new Error(`alvo do ${tipo} não existe`);
-  await act(async () => {
-    el.dispatchEvent(new Event(tipo, { bubbles: true, cancelable: true }));
-  });
-  await esperar();
-}
-
 const coluna = (id: string) => tela.caixa.querySelector(`section[aria-labelledby='col-${id}']`);
 const cartaoEm = (colunaId: string, titulo: string) =>
   [...(coluna(colunaId)?.querySelectorAll<HTMLButtonElement>("li button") ?? [])].find((b) => b.textContent?.includes(titulo));
 const detalheAberto = () => document.querySelector("dialog[open] [id='t-status'], [aria-labelledby='t-status']") !== null;
 
 async function mover(titulo: string, de: string, para: string) {
-  await arrastar(cartaoEm(de, titulo), "dragstart");
-  await arrastar(coluna(para), "drop");
+  await arrastarCardParaColuna(tela.caixa, cartaoEm(de, titulo), para);
 }
 
 async function quadroCom(cards: Card[], sobrescrever: Record<string, unknown> = {}, a = ATEND) {
@@ -62,7 +65,7 @@ describe("movimento otimista", () => {
 
     await mover("Otimista", "a_fazer", "aguardando_terceiro");
     // O servidor ainda não respondeu: o card já está na coluna nova e saiu da antiga.
-    expect(cliente.mover).toHaveBeenCalledWith(c.id, { para: "aguardando_terceiro", versao: 4 });
+    expect(cliente.mover).toHaveBeenCalledWith(c.id, { para: "aguardando_terceiro", versao: 4, posicao: 0 });
     expect(cartaoEm("aguardando_terceiro", "Otimista")).toBeDefined();
     expect(cartaoEm("a_fazer", "Otimista")).toBeUndefined();
 
@@ -73,14 +76,14 @@ describe("movimento otimista", () => {
 
     // O próximo movimento já usa a versão que o servidor devolveu.
     await mover("Otimista", "aguardando_terceiro", "em_revisao");
-    expect(cliente.mover).toHaveBeenLastCalledWith(c.id, { para: "em_revisao", versao: 5 });
+    expect(cliente.mover).toHaveBeenLastCalledWith(c.id, { para: "em_revisao", versao: 5, posicao: 0 });
   });
 
   it("anda para trás e para qualquer coluna aberta, sem etapa intermediária (backlog -> em revisão)", async () => {
     const c = card({ titulo: "Livre", status: "backlog", versao: 1 });
     const cliente = await quadroCom([c], { mover: async () => ok({ ...c, status: "em_revisao" as const, versao: 2 }) });
     await mover("Livre", "backlog", "em_revisao");
-    expect(cliente.mover).toHaveBeenCalledWith(c.id, { para: "em_revisao", versao: 1 });
+    expect(cliente.mover).toHaveBeenCalledWith(c.id, { para: "em_revisao", versao: 1, posicao: 0 });
     expect(cartaoEm("em_revisao", "Livre")).toBeDefined();
   });
 
@@ -106,7 +109,7 @@ describe("recusa do servidor", () => {
     expect(cliente.card).not.toHaveBeenCalled();
     // A versão voltou ao que era: um novo arrasto usa a versão 3.
     await mover("Recusado", "a_fazer", "backlog");
-    expect(cliente.mover).toHaveBeenLastCalledWith(c.id, { para: "backlog", versao: 3 });
+    expect(cliente.mover).toHaveBeenLastCalledWith(c.id, { para: "backlog", versao: 3, posicao: 0 });
   });
 
   it("limite de WIP para quem NÃO coordena: aviso claro, o detalhe não abre", async () => {
@@ -133,8 +136,7 @@ describe("recusa do servidor", () => {
   ])("concluir recusado por %s: aviso explícito, o card volta e o detalhe não abre", async (codigo, trecho) => {
     const c = card({ titulo: "Concluir", status: "em_andamento", versao: 2 });
     const cliente = await quadroCom([c], { mover: async () => falha(422, codigo) });
-    await arrastar(cartaoEm("em_andamento", "Concluir"), "dragstart");
-    await arrastar(coluna("encerrado"), "drop");
+    await mover("Concluir", "em_andamento", "encerrado");
     const concluir = [...document.querySelectorAll("button")].find((b) => b.textContent === "Concluir");
     await act(async () => concluir?.click());
     await esperar();

@@ -154,6 +154,8 @@ export interface CardLista {
   prazo_interno: string | null;
   confidencialidade: Confidencialidade;
   versao: number;
+  /** Posição persistida na coluna do Kanban (0 = topo, migration 0027). */
+  ordem?: number | undefined;
   criado_por: string;
   criado_em: string;
   cancelado_motivo: string | null;
@@ -797,13 +799,20 @@ export function criarCliente(buscar: Buscar = fetch) {
         metodo: "DELETE",
       }),
     cards: (
-      filtro: { areaId: string; status: Status | readonly Status[]; limite?: number; cursor?: string | null } & {
+      filtro: {
+        areaId: string;
+        status: Status | readonly Status[];
+        limite?: number;
+        cursor?: string | null;
+        ordenar?: "recentes" | "posicao";
+      } & {
         filtros?: FiltrosQuadro;
       },
     ) => {
       const q = new URLSearchParams({ area_id: filtro.areaId });
       for (const s of typeof filtro.status === "string" ? [filtro.status] : filtro.status) q.append("status", s);
       q.set("limite", String(filtro.limite ?? 20));
+      if (filtro.ordenar && filtro.ordenar !== "recentes") q.set("ordenar", filtro.ordenar);
       for (const [k, v] of parametrosDosFiltros(filtro.filtros ?? {})) q.append(k, v);
       if (filtro.cursor) q.set("cursor", filtro.cursor);
       return pedir(buscar, `/mesa/cards?${q.toString()}`, ehPagina);
@@ -865,7 +874,14 @@ export function criarCliente(buscar: Buscar = fetch) {
       pedir(buscar, `/mesa/cards/${seg(id)}`, ehCard, { metodo: "PATCH", corpo: dados }),
     mover: (
       id: string,
-      mov: { para: Status; versao: number; motivo?: string; cancelado_motivo?: string; excecao_wip?: boolean },
+      mov: {
+        para: Status;
+        versao: number;
+        motivo?: string;
+        cancelado_motivo?: string;
+        excecao_wip?: boolean;
+        posicao?: number;
+      },
     ) => pedir(buscar, `/mesa/cards/${seg(id)}/mover`, ehCardLista, { metodo: "POST", corpo: mov }),
   };
 }

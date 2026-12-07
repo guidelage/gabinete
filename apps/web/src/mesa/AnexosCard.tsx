@@ -222,32 +222,47 @@ export function AnexosCard({ cliente, cardId, podeEditar, restrito, aoMudar }: A
         <p className="m-0 mb-2 text-sm text-texto-fraco">Nenhum anexo.</p>
       )}
       {((lista !== null && lista.length > 0) || enviando > 0) && (
-        <ul className="m-0 mb-3 list-none p-0">
+        <ul className="m-0 mb-3 grid list-none grid-cols-2 gap-2.5 p-0 sm:grid-cols-3">
           {(lista ?? []).map((a) => {
             const imagem = ehImagem(a.tipo_mime);
             const indice = imagens.findIndex((i) => i.id === a.id);
             return (
-              <li key={a.id} className="flex items-center gap-3 border-b border-borda py-2 last:border-b-0">
+              <li
+                key={a.id}
+                className="group relative flex flex-col overflow-hidden rounded-painel border border-borda-cartao bg-superficie p-2 shadow-cartao transicao [@media(any-hover:hover)]:hover:border-texto-fraco [@media(any-hover:hover)]:hover:shadow-cartao-alta"
+              >
+                {podeEditar && confirmando !== a.id && (
+                  <button
+                    type="button"
+                    aria-label={`Remover anexo: ${a.nome}`}
+                    title="Remover anexo"
+                    onClick={() => setConfirmando(a.id)}
+                    className="absolute top-1.5 right-1.5 z-10 inline-flex size-6 cursor-pointer items-center justify-center rounded-full border border-borda-cartao bg-superficie/90 text-texto-fraco shadow-cartao transicao active:scale-[0.95] [@media(any-hover:hover)]:hover:border-perigo [@media(any-hover:hover)]:hover:text-perigo"
+                  >
+                    <X aria-hidden="true" focusable="false" size={13} />
+                  </button>
+                )}
+
                 {imagem ? (
                   <button
                     type="button"
                     aria-label={`Abrir imagem: ${a.nome}`}
                     title="Abrir imagem"
                     onClick={() => setAberto(indice)}
-                    className="shrink-0 cursor-pointer rounded-campo border border-borda bg-trilho p-0 transicao hover:border-texto-fraco"
+                    className="mb-2 block h-20 w-full shrink-0 cursor-pointer overflow-hidden rounded-campo border border-borda bg-trilho p-0 transicao [@media(any-hover:hover)]:hover:border-texto-fraco"
                   >
                     {a.tem_miniatura ? (
                       <img
                         src={urlDoAnexo(cardId, a.id, "miniatura")}
                         alt=""
-                        width={48}
-                        height={48}
+                        width={96}
+                        height={80}
                         loading="lazy"
                         decoding="async"
-                        className="block size-12 rounded-campo object-cover"
+                        className="block h-full w-full object-cover"
                       />
                     ) : (
-                      <span className="flex size-12 items-center justify-center text-texto-fraco">
+                      <span className="flex h-full w-full items-center justify-center text-texto-fraco">
                         <Paperclip aria-hidden="true" focusable="false" size={18} />
                       </span>
                     )}
@@ -255,23 +270,41 @@ export function AnexosCard({ cliente, cardId, podeEditar, restrito, aoMudar }: A
                 ) : (
                   <span
                     aria-hidden="true"
-                    className="flex size-12 shrink-0 items-center justify-center rounded-campo border border-borda bg-trilho text-texto-fraco"
+                    className="mb-2 flex h-20 w-full shrink-0 flex-col items-center justify-center gap-1 rounded-campo border border-borda bg-trilho text-texto-fraco"
                   >
-                    <FileText focusable="false" size={20} />
+                    <FileText focusable="false" size={22} />
+                    <span className="etiqueta text-[0.625rem]">{ROTULO_TIPO[a.tipo_mime]}</span>
                   </span>
                 )}
-                <div className="min-w-0 flex-1">
-                  <p className="m-0 truncate text-sm font-semibold" title={a.nome}>
-                    {a.nome}
-                  </p>
-                  <p className="m-0 text-xs text-texto-fraco tabular-nums">
-                    {ROTULO_TIPO[a.tipo_mime]} · {tamanhoLegivel(a.tamanho_bytes)}
-                    {imagem && a.largura !== null && a.altura !== null && ` · ${a.largura}×${a.altura}`} ·{" "}
-                    {dataCurta(a.criado_em)}
-                  </p>
+
+                <div className="flex min-w-0 items-start justify-between gap-1">
+                  <div className="min-w-0 flex-1">
+                    <p className="m-0 truncate text-xs font-semibold text-texto" title={a.nome}>
+                      {a.nome}
+                    </p>
+                    <p className="m-0 mt-0.5 truncate text-[0.6875rem] text-texto-fraco tabular-nums">
+                      {ROTULO_TIPO[a.tipo_mime]} · {tamanhoLegivel(a.tamanho_bytes)}
+                      {imagem && a.largura !== null && a.altura !== null && ` · ${a.largura}×${a.altura}`} ·{" "}
+                      {dataCurta(a.criado_em)}
+                    </p>
+                  </div>
+                  <a
+                    href={urlDoAnexo(cardId, a.id, "arquivo", true)}
+                    download
+                    aria-label={`Baixar: ${a.nome}`}
+                    title="Baixar"
+                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-campo border border-transparent text-texto-fraco transicao [@media(any-hover:hover)]:hover:border-borda-campo [@media(any-hover:hover)]:hover:text-texto"
+                  >
+                    <Download aria-hidden="true" focusable="false" size={14} />
+                  </a>
                 </div>
-                {confirmando === a.id ? (
-                  <div className="flex shrink-0 items-center gap-2" role="group" aria-label="Confirmar remoção">
+
+                {confirmando === a.id && (
+                  <div
+                    className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-borda pt-2"
+                    role="group"
+                    aria-label="Confirmar remoção"
+                  >
                     <span className="text-xs text-texto-fraco">Remover?</span>
                     <Button variante="perigo" tamanho="compacto" disabled={removendo} onClick={() => void remover(a)}>
                       Remover
@@ -280,38 +313,15 @@ export function AnexosCard({ cliente, cardId, podeEditar, restrito, aoMudar }: A
                       Cancelar
                     </Button>
                   </div>
-                ) : (
-                  <div className="flex shrink-0 items-center gap-1">
-                    <a
-                      href={urlDoAnexo(cardId, a.id, "arquivo", true)}
-                      download
-                      aria-label={`Baixar: ${a.nome}`}
-                      title="Baixar"
-                      className="inline-flex size-8 items-center justify-center rounded-campo border border-transparent text-texto-fraco transicao hover:border-borda-campo hover:text-texto"
-                    >
-                      <Download aria-hidden="true" focusable="false" size={16} />
-                    </a>
-                    {podeEditar && (
-                      <button
-                        type="button"
-                        aria-label={`Remover anexo: ${a.nome}`}
-                        title="Remover anexo"
-                        onClick={() => setConfirmando(a.id)}
-                        className="inline-flex size-8 cursor-pointer items-center justify-center rounded-campo border border-transparent text-texto-fraco transicao hover:border-borda-campo hover:text-perigo"
-                      >
-                        <X aria-hidden="true" focusable="false" size={16} />
-                      </button>
-                    )}
-                  </div>
                 )}
               </li>
             );
           })}
           {enviando > 0 && (
-            <li className="border-b border-borda py-2 last:border-b-0">
-              <div role="status" aria-busy="true" className="flex items-center gap-3">
-                <Esqueleto className="size-12 shrink-0 rounded-campo" />
-                <span className="text-sm text-texto-fraco">
+            <li className="flex flex-col justify-center rounded-painel border border-dashed border-borda-campo bg-trilho/50 p-2">
+              <div role="status" aria-busy="true" className="flex flex-col items-center gap-2 py-3 text-center">
+                <Esqueleto className="h-12 w-full rounded-campo" />
+                <span className="text-xs text-texto-fraco">
                   {enviando === 1 ? "Enviando o arquivo…" : `Enviando ${enviando} arquivos…`}
                 </span>
               </div>

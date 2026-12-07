@@ -34,13 +34,21 @@ def test_raiz_serve_o_shell_com_csp_estrita(dist: Path) -> None:
     assert r.headers["content-type"].startswith("text/html")
     csp = r.headers["content-security-policy"]
     assert csp == CSP_TELA
-    assert "'unsafe-inline'" not in csp and "'unsafe-eval'" not in csp
+    assert "'unsafe-eval'" not in csp
+    # ADR 0014: 'unsafe-inline' só existe em style-src-attr (nunca em script-src, style-src ou style-src-elem).
+    diretivas = {parte.strip().split()[0]: parte.strip() for parte in csp.split(";") if parte.strip()}
+    for bloqueada in ("default-src", "script-src", "style-src", "style-src-elem", "img-src", "font-src", "connect-src"):
+        assert "'unsafe-inline'" not in diretivas[bloqueada]
+    assert diretivas["style-src-attr"] == "style-src-attr 'unsafe-inline'"
     # Nenhuma diretiva aceita fonte de fora, data: ou curinga: tudo da mesma origem.
     assert "http" not in csp and "data:" not in csp and "*" not in csp
     for diretiva in (
         "default-src 'none'",
         "script-src 'self'",
         "style-src 'self'",
+        "style-src-elem 'self'",
+        "style-src-attr 'unsafe-inline'",
+        "img-src 'self'",
         "font-src 'self'",
         "connect-src 'self'",
         "frame-ancestors 'none'",

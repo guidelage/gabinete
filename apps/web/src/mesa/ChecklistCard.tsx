@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
+import { BarraSegmentada } from "../components/ui/barra-segmentada";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { cn } from "../lib/cn";
@@ -342,13 +343,19 @@ export function ChecklistCard({ cliente, cardId, iniciais, podeEditar, aoMudar }
             )}
 
             {c.itens.length > 0 && (
-              // <progress> nativo: o leitor de tela já anuncia o valor; a barra é estilizada só pelo CSS (utilitário progresso).
-              <div className="mb-2 flex items-center gap-3">
+              // <progress> nativo em sr-only (leitor de tela + testes) acompanhado pela barra segmentada em blocos.
+              <div className="mb-2.5 flex items-center gap-3">
                 <progress
-                  className={cn("progresso flex-1", completo && "completo")}
+                  className={cn("sr-only progresso", completo && "completo")}
                   value={feitos}
                   max={c.itens.length}
                   aria-label={`${c.titulo}: ${feitos} de ${c.itens.length} itens feitos`}
+                />
+                <BarraSegmentada
+                  valor={feitos}
+                  max={c.itens.length}
+                  tom={completo ? "sucesso" : "estagio"}
+                  className="flex-1"
                 />
                 <span
                   className={cn("w-10 text-right text-xs font-semibold tabular-nums", completo ? "text-sucesso" : "text-texto-fraco")}

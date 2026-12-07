@@ -1,5 +1,5 @@
 import { AlarmClock, CalendarClock, Link2, ListChecks, Lock, MessageSquare, Paperclip, Pause } from "lucide-react";
-import type { DragEvent, KeyboardEvent } from "react";
+import type { HTMLAttributes, KeyboardEvent, Ref } from "react";
 
 import { Avatar } from "../components/ui/avatar";
 import { cn } from "../lib/cn";
@@ -12,13 +12,16 @@ interface ItemCardProps {
   card: CardLista;
   mostrarStatus?: boolean;
   aoAbrir: (card: CardLista) => void;
-  /** Arrastar e soltar: só quando a pessoa pode mover o card. O teclado usa a tecla M ou os botões do detalhe. */
+  /** Arrastar e soltar via @dnd-kit/core (PointerSensor): só quando a pessoa pode mover o card. Teclado usa M ou detalhe. */
   arrastavel?: boolean;
   arrastando?: boolean;
+  /** Renderização flutuante dentro do DragOverlay: sem interação nem duplicação de data-card-id. */
+  emOverlay?: boolean;
   /** Pouso suave após drop otimista ou movimentação pelo menu. */
   recemMovido?: boolean;
-  aoComecarArrastar?: (card: CardLista, e: DragEvent<HTMLButtonElement>) => void;
-  aoTerminarArrastar?: () => void;
+  /** Ref e props de ponteiro/ARIA vindos do useDraggable (@dnd-kit/core). */
+  dragRef?: Ref<HTMLButtonElement> | undefined;
+  dragProps?: HTMLAttributes<HTMLButtonElement> | undefined;
   /** Tecla M no cartão focado: a tela abre o menu "Mover para…". Só passa quando há para onde mover. */
   aoPedirMover?: ((card: CardLista) => void) | undefined;
   /** Id do texto (fora do botão) que diz "Pressione M para mover". */
@@ -37,11 +40,10 @@ function digitando(alvo: EventTarget | null): boolean {
 }
 
 /**
- * Cartão do quadro em 3 níveis (#40). N1: o título (até 2 linhas, 14px semibold), com o filete lateral de 3px (perigo se
- * atrasado ou SLA estourado; atenção em amarelo) e o cadeado "Restrito" inline. N2, numa linha só: prioridade em pílula
- * só para Urgente e Alta (Média e Baixa ficam em `sr-only`), prazo e SLA fundidos num sinal só, checklist com mini-barra,
- * contadores e o avatar. N3: até 2 etiquetas numa linha e "+N". Orçamento: no máximo 3 sinais coloridos (`data-sinal`).
- * É um botão: Enter ou clique abrem o detalhe; arrastar ou a tecla M movem entre colunas.
+ * Cartão do quadro em 3 níveis (#40 + #46 @dnd-kit/core + DragOverlay). N1: título com filete lateral de 3px e cadeado
+ * "Restrito" inline. N2: prioridade forte, prazo/SLA fundidos, checklist com mini-barra, contadores e avatar.
+ * N3: até 2 etiquetas e "+N". Orçamento: no máximo 3 sinais coloridos (`data-sinal`).
+ * É um botão: Enter ou clique abrem o detalhe; arrastar por ponteiro ou a tecla M movem entre colunas.
  */
 export function ItemCard({
   card,
@@ -49,9 +51,10 @@ export function ItemCard({
   aoAbrir,
   arrastavel = false,
   arrastando = false,
+  emOverlay = false,
   recemMovido = false,
-  aoComecarArrastar,
-  aoTerminarArrastar,
+  dragRef,
+  dragProps,
   aoPedirMover,
   descritoPor,
 }: ItemCardProps) {
@@ -69,6 +72,8 @@ export function ItemCard({
   const sobra = card.etiquetas.length - ETIQUETAS_NO_CARTAO;
 
   function aoTeclar(e: KeyboardEvent<HTMLButtonElement>) {
+    dragProps?.onKeyDown?.(e);
+    if (e.defaultPrevented) return;
     if (!aoPedirMover || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.key.toLowerCase() !== "m") return;
     if (digitando(e.target)) return;
     e.preventDefault();
@@ -77,23 +82,25 @@ export function ItemCard({
 
   return (
     <button
+      ref={dragRef}
       type="button"
-      draggable={arrastavel}
-      data-card-id={card.id}
-      onDragStart={arrastavel ? (e) => aoComecarArrastar?.(card, e) : undefined}
-      onDragEnd={arrastavel ? aoTerminarArrastar : undefined}
-      onClick={() => aoAbrir(card)}
-      onKeyDown={aoTeclar}
+      {...dragProps}
+      data-card-id={emOverlay ? undefined : card.id}
+      data-arrastavel={arrastavel ? "true" : undefined}
+      onClick={emOverlay ? undefined : () => aoAbrir(card)}
+      onKeyDown={emOverlay ? undefined : aoTeclar}
+      tabIndex={emOverlay ? -1 : dragProps?.tabIndex}
       aria-roledescription={arrastavel ? "card arrastável" : undefined}
       aria-keyshortcuts={aoPedirMover ? "M" : undefined}
       aria-describedby={aoPedirMover ? descritoPor : undefined}
       className={cn(
         "group relative block w-full cursor-pointer overflow-hidden rounded-painel border border-borda-cartao bg-cartao py-2.5 pr-3 pl-4 text-left text-texto",
-        "shadow-cartao transition-[translate,scale,box-shadow,border-color,opacity,background-color] duration-150 ease-snappy [@media(hover:hover)]:hover:-translate-y-px hover:border-texto-fraco hover:shadow-cartao-alta",
-        "active:translate-y-0 active:scale-[0.985] motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100",
-        arrastavel && "cursor-grab active:cursor-grabbing",
-        arrastando && "scale-[0.98] border-dashed border-borda-campo bg-canvas/70 opacity-50 shadow-none",
-        recemMovido && "card-pousou",
+        "shadow-cartao transition-[translate,scale,rotate,box-shadow,border-color,opacity,background-color] duration-150 ease-snappy [@media(any-hover:hover)]:hover:-translate-y-px [@media(any-hover:hover)]:hover:border-texto-fraco [@media(any-hover:hover)]:hover:shadow-cartao-alta",
+        "active:translate-y-0 active:scale-[0.97] motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100",
+        arrastavel && !emOverlay && "touch-none cursor-grab active:cursor-grabbing",
+        arrastando && !emOverlay && "scale-[0.98] border-dashed border-foco/60 bg-selecao/35 opacity-50 shadow-none",
+        emOverlay && "cursor-grabbing border-solid border-foco/80 bg-cartao opacity-100 shadow-cartao-alta ring-2 ring-foco/20",
+        recemMovido && !emOverlay && "card-pousou border-sucesso/60 ring-2 ring-sucesso/25",
       )}
     >
       {/* Filete lateral de 3px: o mesmo sinal do prazo atrasado ou em atenção (não é um sinal a mais). */}

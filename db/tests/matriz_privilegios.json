@@ -47,6 +47,7 @@
   "funcao mesa.mover(p_tarefa uuid, p_para text, p_versao integer, p_motivo text, p_cancelado_motivo text, p_excecao_wip boolean): EXECUTE",
   "funcao mesa.pode_gerir_etiqueta(p_area uuid): EXECUTE",
   "funcao mesa.pode_ser_responsavel(p_usuario uuid, p_area uuid): EXECUTE",
+  "funcao mesa.posicionar(p_tarefa uuid, p_posicao integer): EXECUTE",
   "funcao mesa.situacao_prazo(t mesa.tarefa): EXECUTE",
   "funcao mesa.sla_recalcular(p_tarefa uuid): EXECUTE",
   "funcao mesa.sla_relogio(t mesa.tarefa): EXECUTE",

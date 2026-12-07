@@ -278,7 +278,7 @@ describe("Colaboração cruzada por convite (PR #44)", () => {
     expect(selos).toEqual(["Convidado · Atendimento"]);
     // Só 1 card é de responsabilidade própria em andamento (o convidado pertence a EU, não a ASSESSOR_FISC).
     expect(tela.caixa.querySelector("aside[aria-label='Pulso da fila']")?.textContent).toContain("1/3");
-    expect(document.querySelectorAll("[style]")).toHaveLength(0);
+    expect(document.querySelectorAll("style")).toHaveLength(0);
   });
 
   it("Quadro sem áreas visíveis ainda abre DetalheCard quando recebe cardDoLink de um convite", async () => {

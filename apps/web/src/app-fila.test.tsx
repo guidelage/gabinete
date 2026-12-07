@@ -107,7 +107,7 @@ describe("Minha fila é transversal às áreas (Ajuste 1 do #40)", () => {
     expect(document.querySelector("nav[aria-label='Visões'] [aria-current='page']")?.textContent).toBe("Tabela");
     const hrefs = [...document.querySelectorAll("nav[aria-label='Visões'] a")].map((a) => a.getAttribute("href"));
     expect(hrefs).toEqual(["#/mesa", "#/tabela", "#/cronograma", "#/fila"]);
-    expect(document.querySelectorAll("[style]")).toHaveLength(0);
+    expect(document.querySelectorAll("style")).toHaveLength(0);
   });
 });
 

@@ -272,9 +272,9 @@ describe("Cartão: orçamento de sinais coloridos", () => {
     expect(tela.caixa.querySelector(".sr-only")?.textContent).toContain("Prioridade média");
   });
 
-  it("sem style= no cartão nem no menu", async () => {
+  it("zero <style> injetado no cartão nem no menu (ADR 0014: style-src-elem 'self')", async () => {
     await abrirComCard("a_fazer");
-    expect(document.querySelectorAll("[style]")).toHaveLength(0);
+    expect(document.querySelectorAll("style")).toHaveLength(0);
     expect(botao(tela.caixa, "Filtrar")).toBeDefined();
   });
 });

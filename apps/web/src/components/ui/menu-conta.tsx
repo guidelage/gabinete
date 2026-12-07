@@ -1,6 +1,9 @@
-import { LogOut, Palette, UserPen } from "lucide-react";
+import { LogOut, Monitor, Moon, Palette, Sun, UserPen } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { cn } from "../../lib/cn";
+import type { Escolha } from "../../tema";
 import { Avatar } from "./avatar";
 import { Badge } from "./badge";
 import { Button } from "./button";
@@ -21,13 +24,23 @@ interface MenuContaProps {
   aoAbrirTemas?: () => void;
   /** Abre a gaveta de Perfil (a conta: foto, nome, @handle, áreas e papéis; senha e passkey). Sem isso, o item não aparece. */
   aoAbrirPerfil?: () => void;
+  /** Seletor segmentado de modo (Sistema | Claro | Escuro) direto no menu da conta. */
+  escolhaTema?: Escolha;
+  aoMudarEscolhaTema?: (escolha: Escolha) => void;
 }
+
+const OPCOES_TEMA: readonly { valor: Escolha; rotulo: string; Icone: typeof Monitor }[] = [
+  { valor: "sistema", rotulo: "Sistema", Icone: Monitor },
+  { valor: "claro", rotulo: "Claro", Icone: Sun },
+  { valor: "escuro", rotulo: "Escuro", Icone: Moon },
+];
+
+const MOLA_SEGMENTO = { type: "spring" as const, stiffness: 480, damping: 34, mass: 0.65 };
 
 /**
  * Botão de avatar no cabeçalho que abre um painel com a conta (padrão "disclosure": botão com aria-expanded e
- * aria-controls). O painel é posicionado por classes, relativo ao botão, sem style= inline. Esc ou clique fora fecham
- * e devolvem o foco ao botão. Dentro: nome, @handle, áreas, papéis, os atalhos Perfil e Temas e o único "Sair" da tela.
- * (A antiga tela "Quem sou eu" foi fundida no Perfil; o link salvo #/eu abre o Perfil.)
+ * aria-controls). Esc ou clique fora fecham e devolvem o foco ao botão. Dentro: nome, @handle, seletor segmentado
+ * Sistema | Claro | Escuro, áreas, papéis, os atalhos Perfil e Temas e o único "Sair" da tela.
  */
 export function MenuConta({
   nome,
@@ -40,9 +53,12 @@ export function MenuConta({
   saindo,
   aoAbrirTemas,
   aoAbrirPerfil,
+  escolhaTema,
+  aoMudarEscolhaTema,
 }: MenuContaProps) {
   const [aberto, setAberto] = useState(false);
   const id = useId();
+  const reduzido = Boolean(useReducedMotion());
   const caixa = useRef<HTMLDivElement>(null);
   const botao = useRef<HTMLButtonElement>(null);
 
@@ -76,7 +92,7 @@ export function MenuConta({
         aria-label={`Conta de ${nome}`}
         title={nome}
         onClick={() => setAberto((v) => !v)}
-        className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full border border-transparent transicao hover:border-borda-campo"
+        className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full border border-transparent transicao active:scale-[0.97] [@media(any-hover:hover)]:hover:border-borda-campo"
       >
         <Avatar nome={nome} tamanho="medio" usuarioId={usuarioId} versao={avatarVersao} decorativo />
       </button>
@@ -92,6 +108,49 @@ export function MenuConta({
               {handle !== undefined && <p className="m-0 font-mono text-xs text-texto-fraco">@{handle}</p>}
             </div>
           </div>
+
+          {escolhaTema !== undefined && aoMudarEscolhaTema && (
+            <div className="mb-3 flex items-center justify-between gap-2 border-y border-borda py-2.5">
+              <span id={`${id}-tema-rotulo`} className="text-sm font-medium text-texto">
+                Tema
+              </span>
+              <div
+                role="radiogroup"
+                aria-labelledby={`${id}-tema-rotulo`}
+                className="inline-flex items-center gap-0.5 rounded-input border border-borda bg-trilho p-0.5"
+              >
+                {OPCOES_TEMA.map(({ valor, rotulo, Icone }) => {
+                  const selecionado = escolhaTema === valor;
+                  return (
+                    <button
+                      key={valor}
+                      type="button"
+                      role="radio"
+                      aria-checked={selecionado}
+                      aria-label={rotulo}
+                      title={rotulo}
+                      onClick={() => aoMudarEscolhaTema(valor)}
+                      className={cn(
+                        "relative inline-flex h-7 w-8 cursor-pointer items-center justify-center rounded-campo border-0 bg-transparent text-texto-fraco transicao active:scale-[0.97]",
+                        selecionado ? "text-texto" : "[@media(any-hover:hover)]:hover:text-texto",
+                      )}
+                    >
+                      {selecionado && (
+                        <motion.span
+                          layoutId={`${id}-tema-ativo`}
+                          transition={reduzido ? { duration: 0.01 } : MOLA_SEGMENTO}
+                          aria-hidden="true"
+                          className="absolute inset-0 rounded-campo border border-borda-cartao bg-superficie shadow-cartao"
+                        />
+                      )}
+                      <Icone aria-hidden="true" focusable="false" size={14} className="relative z-10" />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <p className="etiqueta m-0 mb-1 text-texto-fraco">Áreas</p>
           <p className="m-0 mb-3 flex flex-wrap gap-1.5">
             {areas.length ? areas.map((a) => <Badge key={a}>{a}</Badge>) : <span className="text-sm text-texto-fraco">Nenhuma</span>}

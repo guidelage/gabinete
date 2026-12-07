@@ -39,6 +39,7 @@ from gabinete_api.mesa.esquemas import (
     CardEdicao,
     CardNovo,
     Movimento,
+    OrdenacaoCards,
     Prioridade,
     SituacaoPrazo,
     Status,
@@ -62,7 +63,8 @@ _COLUNAS_LISTA = sql.SQL(
     """t.id, t.titulo, t.area_id, a.codigo AS area_codigo, t.responsavel_id, t.tipo_demanda_id, t.origem,
        t.iniciativa_id, t.demanda_id, t.rotina_descricao, t.rotina_administrativa, t.status, t.prioridade,
        t.prazo_interno, t.prazo_externo, t.prazo_externo_base_legal, t.prazo_externo_url,
-       t.confidencialidade, t.versao, t.criado_por, t.criado_em, t.atualizado_em, t.concluido_em, t.cancelado_motivo,
+       t.confidencialidade, t.versao, t.ordem, t.criado_por, t.criado_em, t.atualizado_em, t.concluido_em,
+       t.cancelado_motivo,
        r.nome AS responsavel_nome, r.avatar_versao AS responsavel_avatar_versao,
        (SELECT count(*)::integer FROM mesa.checklist_item i WHERE i.tarefa_id = t.id) AS checklist_total,
        (SELECT count(*)::integer FROM mesa.checklist_item i WHERE i.tarefa_id = t.id AND i.feito) AS checklist_feitos,
@@ -114,6 +116,8 @@ _POR_RESTRICAO = {
     "checklist_item_teto_por_checklist": "limite_de_itens",
     "checklist_item_teto_por_card": "limite_de_itens_no_card",
     "checklist_ordem_invalida": "ordem_invalida",
+    "tarefa_ordem_invalida": "ordem_invalida",
+    "tarefa_ordem_nao_negativa": "ordem_invalida",
     "tarefa_tipo_da_area": "tipo_de_outra_area",
     "comentario_texto_check": "comentario_invalido",
     "comentario_texto_tamanho": "comentario_invalido",
@@ -267,8 +271,11 @@ def _card_completo(ctx: Contexto, card_id: UUID) -> dict[str, Any] | None:
 
 
 # --- cursor -----------------------------------------------------------------------------------------------------------
-def _cursor_para(criado_em: datetime, card_id: UUID) -> str:
-    bruto = json.dumps({"c": criado_em.isoformat(), "i": str(card_id)}, separators=(",", ":")).encode()
+def _cursor_para(criado_em: datetime, card_id: UUID, ordem: int | None = None) -> str:
+    payload: dict[str, Any] = {"c": criado_em.isoformat(), "i": str(card_id)}
+    if ordem is not None:
+        payload["o"] = ordem
+    bruto = json.dumps(payload, separators=(",", ":")).encode()
     return base64.urlsafe_b64encode(bruto).decode().rstrip("=")
 
 
@@ -279,26 +286,63 @@ def _cursor_de(cursor: str) -> tuple[datetime, UUID]:
         criado_em = datetime.fromisoformat(dados["c"])
         if criado_em.tzinfo is None:
             raise ValueError("sem fuso")
+        if "o" in dados:
+            raise ValueError("ordem inesperada")
         return criado_em, UUID(dados["i"])
     except binascii.Error, ValueError, TypeError, KeyError, AttributeError, UnicodeDecodeError:
         raise HTTPException(status_code=422, detail="cursor_invalido") from None
 
 
+def _cursor_de_posicao(cursor: str) -> tuple[int, datetime, UUID]:
+    try:
+        bruto = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
+        dados = json.loads(bruto)
+        criado_em = datetime.fromisoformat(dados["c"])
+        if criado_em.tzinfo is None:
+            raise ValueError("sem fuso")
+        ordem = dados.get("o")
+        if not isinstance(ordem, int) or isinstance(ordem, bool) or ordem < 0:
+            raise ValueError("sem ordem")
+        return ordem, criado_em, UUID(dados["i"])
+    except binascii.Error, ValueError, TypeError, KeyError, AttributeError, UnicodeDecodeError:
+        raise HTTPException(status_code=422, detail="cursor_invalido") from None
+
+
 def _listar(
-    ctx: Contexto, filtros: list[sql.Composable], params: list[Any], limite: int, cursor: str | None
+    ctx: Contexto,
+    filtros: list[sql.Composable],
+    params: list[Any],
+    limite: int,
+    cursor: str | None,
+    ordenar: OrdenacaoCards = "recentes",
 ) -> dict[str, Any]:
+    por_posicao = ordenar == "posicao"
     if cursor is not None:
-        criado_em, card_id = _cursor_de(cursor)
-        filtros.append(sql.SQL("(t.criado_em, t.id) < (%s, %s)"))
-        params.extend([criado_em, card_id])
+        if por_posicao:
+            ordem, criado_em, card_id = _cursor_de_posicao(cursor)
+            filtros.append(sql.SQL("(t.ordem > %s OR (t.ordem = %s AND (t.criado_em, t.id) < (%s, %s)))"))
+            params.extend([ordem, ordem, criado_em, card_id])
+        else:
+            criado_em, card_id = _cursor_de(cursor)
+            filtros.append(sql.SQL("(t.criado_em, t.id) < (%s, %s)"))
+            params.extend([criado_em, card_id])
     onde = sql.SQL(" AND ").join(filtros) if filtros else sql.SQL("true")
-    consulta = sql.SQL("SELECT {} {} WHERE {} ORDER BY t.criado_em DESC, t.id DESC LIMIT %s").format(
-        _COLUNAS_LISTA, _DE, onde
+    ordem_sql = (
+        sql.SQL("t.ordem ASC, t.criado_em DESC, t.id DESC") if por_posicao else sql.SQL("t.criado_em DESC, t.id DESC")
     )
+    consulta = sql.SQL("SELECT {} {} WHERE {} ORDER BY {} LIMIT %s").format(_COLUNAS_LISTA, _DE, onde, ordem_sql)
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         cur.execute(consulta, [*params, limite + 1])
         linhas = cur.fetchall()
-    proximo = _cursor_para(linhas[limite - 1]["criado_em"], linhas[limite - 1]["id"]) if len(linhas) > limite else None
+    proximo = (
+        _cursor_para(
+            linhas[limite - 1]["criado_em"],
+            linhas[limite - 1]["id"],
+            int(linhas[limite - 1]["ordem"]) if por_posicao else None,
+        )
+        if len(linhas) > limite
+        else None
+    )
     return {"itens": [_card(linha) for linha in linhas[:limite]], "proximo_cursor": proximo}
 
 
@@ -469,6 +513,7 @@ def listar_cards(
     etiqueta: Etiquetas = None,
     prazo: Prazos = None,
     atividade: FaixaDeAtividade = None,
+    ordenar: OrdenacaoCards = "recentes",
     limite: Limite = LIMITE_PADRAO,
     cursor: Cursor = None,
 ) -> dict[str, Any]:
@@ -481,7 +526,7 @@ def listar_cards(
     if status:
         filtros.append(sql.SQL("t.status = ANY (%s)"))
         params.append(list(dict.fromkeys(status)))
-    return _listar(ctx, filtros, params, limite, cursor)
+    return _listar(ctx, filtros, params, limite, cursor, ordenar=ordenar)
 
 
 def _resumo(
@@ -627,19 +672,48 @@ def editar_card(card_id: UUID, edicao: CardEdicao, ctx: Ctx, request: Request) -
 
 
 @router.post("/cards/{card_id}/mover")
-def mover_card(card_id: UUID, movimento: Movimento, ctx: Ctx) -> dict[str, Any]:
+def mover_card(card_id: UUID, movimento: Movimento, ctx: Ctx, request: Request) -> dict[str, Any]:
     with _erros_do_banco():
-        ctx.conn.execute(
-            "SELECT mesa.mover(%s, %s, %s, %s, %s, %s)",
-            (
-                card_id,
-                movimento.para,
-                movimento.versao,
-                movimento.motivo,
-                movimento.cancelado_motivo,
-                movimento.excecao_wip,
-            ),
-        )
+        if movimento.posicao is not None:
+            linha = ctx.conn.execute(
+                "SELECT status, versao FROM mesa.tarefa WHERE id = %s FOR UPDATE",
+                (card_id,),
+            ).fetchone()
+            if linha is None:
+                if ctx.conn.execute("SELECT 1 FROM mesa.tarefa WHERE id = %s", (card_id,)).fetchone() is None:
+                    _nao_encontrado()
+                registrar_evento_seguranca(
+                    request.app.state.settings, request, "auth.acesso_negado", "sem_escrita", ctx.usuario_id
+                )
+                raise HTTPException(status_code=403, detail="acesso negado")
+            status_atual, versao_atual = str(linha[0]), int(linha[1])
+            if versao_atual != movimento.versao:
+                raise HTTPException(status_code=409, detail="versao_desatualizada")
+            if status_atual != movimento.para:
+                ctx.conn.execute(
+                    "SELECT mesa.mover(%s, %s, %s, %s, %s, %s)",
+                    (
+                        card_id,
+                        movimento.para,
+                        movimento.versao,
+                        movimento.motivo,
+                        movimento.cancelado_motivo,
+                        movimento.excecao_wip,
+                    ),
+                )
+            ctx.conn.execute("SELECT mesa.posicionar(%s, %s)", (card_id, movimento.posicao))
+        else:
+            ctx.conn.execute(
+                "SELECT mesa.mover(%s, %s, %s, %s, %s, %s)",
+                (
+                    card_id,
+                    movimento.para,
+                    movimento.versao,
+                    movimento.motivo,
+                    movimento.cancelado_motivo,
+                    movimento.excecao_wip,
+                ),
+            )
     card = _card_completo(ctx, card_id)
     if card is None:
         _nao_encontrado()

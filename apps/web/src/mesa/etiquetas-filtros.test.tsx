@@ -342,7 +342,7 @@ describe("gerenciar etiquetas", () => {
     expect(nomeDeEtiquetaValido("a\tb")).toBeNull();
   });
 
-  it("a coordenação cria na área e desativa; a chefia escolhe o escopo", async () => {
+  it("a coordenação cria na área pela barra inline e desativa; a chefia escolhe o escopo segmentado", async () => {
     const criada = etiqueta({ nome: "Novo", cor: "verde", pode_gerir: true });
     const { cliente } = await abrirQuadro({
       etiquetas: async () => ok([{ ...OFICIO, pode_gerir: true, em_uso: 2 }, IMPRENSA]),
@@ -354,22 +354,20 @@ describe("gerenciar etiquetas", () => {
     const dialogo = document.querySelector("dialog");
     expect(dialogo?.textContent).toContain("Flow30 · Atendimento");
     expect(dialogo?.textContent).not.toContain("Mesa ·");
-    expect(dialogo?.textContent).toContain("em 2 cards");
-    // Lista primeiro: o formulário só aparece depois de "Nova etiqueta".
-    expect(dialogo?.querySelector("form")?.hasAttribute("hidden")).toBe(true);
-    await clicar(botao(document.body, "Nova etiqueta"));
-    expect(dialogo?.querySelector("form")?.hasAttribute("hidden")).toBe(false);
-    expect(dialogo?.textContent).toContain("Vale só para a área Atendimento.");
-    // Cor em grade 4×2 de amostras (8 cores), uma delas marcada.
-    expect(dialogo?.querySelector("fieldset .grid-cols-4")?.querySelectorAll("input[type=radio]")).toHaveLength(8);
+    expect(dialogo?.textContent).toContain("2 cards");
+    // Barra inline de 1 linha já aberta no topo (sem banner pesado nem botão "+ Nova etiqueta").
+    expect(dialogo?.querySelector("input[id$='-nome']")?.getAttribute("placeholder")).toBe("Nova etiqueta…");
+    expect(dialogo?.textContent).toContain("Escopo: área Atendimento.");
+    // Popover de 8 swatches circulares da paleta fechada.
+    await clicar(dialogo?.querySelector<HTMLButtonElement>("button[aria-label^='Cor da nova etiqueta']") ?? null);
+    expect(dialogo?.querySelectorAll("[role='radiogroup'][aria-label='Cor da nova etiqueta'] [role='radio']")).toHaveLength(8);
+    await clicar(dialogo?.querySelector<HTMLButtonElement>("[role='radio'][aria-label='Verde']") ?? null);
     // Etiqueta do gabinete, sem pode_gerir: sem botão para a coordenação.
     expect(botao(document.body, "Desativar etiqueta: Imprensa")).toBeUndefined();
     await digitar(dialogo?.querySelector("input[id$='-nome']") ?? null, "  Novo ");
-    await clicar(caixaDe("Verde"));
-    await clicar(botao(document.body, "Criar etiqueta"));
+    await clicar(botao(document.body, "Criar"));
     expect(cliente.criarEtiqueta).toHaveBeenCalledWith({ area_id: AREA_ATEND, nome: "Novo", cor: "verde" });
-    expect(dialogo?.querySelector("form")?.hasAttribute("hidden")).toBe(true); // fecha ao criar
-    expect(botao(document.body, "Desativar etiqueta: Ofício")?.querySelector("svg")).not.toBeNull(); // ghost com ícone
+    expect(botao(document.body, "Desativar etiqueta: Ofício")?.querySelector("svg")).not.toBeNull();
     await clicar(botao(document.body, "Desativar etiqueta: Ofício"));
     expect(cliente.mudarEtiqueta).toHaveBeenCalledWith(OFICIO.id, false);
   });
@@ -382,11 +380,11 @@ describe("gerenciar etiquetas", () => {
     await clicar(botao(tela.caixa, "Filtrar"));
     await clicar(botao(tela.caixa, "Gerenciar etiquetas"));
     const dialogo = document.querySelector("dialog");
-    await clicar(botao(document.body, "Nova etiqueta"));
-    expect(dialogo?.querySelector("select")?.textContent).toContain("O gabinete inteiro");
+    // Chefia vê o seletor segmentado Gabinete | Área na barra inline.
+    expect(dialogo?.querySelector("[role='radiogroup'][aria-label='Escopo da etiqueta']")?.textContent).toContain("Gabinete");
     const nome = dialogo?.querySelector<HTMLInputElement>("input[id$='-nome']");
     await digitar(nome ?? null, "Ofício");
-    await clicar(botao(document.body, "Criar etiqueta"));
+    await clicar(botao(document.body, "Criar"));
     expect(nome?.getAttribute("aria-invalid")).toBe("true");
     expect(dialogo?.textContent).toContain("Já existe uma etiqueta com esse nome");
   });

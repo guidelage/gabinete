@@ -51,12 +51,14 @@ _CABECALHOS = {
     "Cross-Origin-Resource-Policy": "same-origin",
 }
 
-# A página da tela: só script, estilo e chamadas da mesma origem. Sem 'unsafe-inline' e sem 'unsafe-eval' (o build do
-# Vite não gera script nem estilo inline, e o React não usa style= aqui).
+# A página da tela: só script, folha de estilo (<style>/<link>) e chamadas da mesma origem (ADR 0014).
+# `style-src-elem 'self'` bloqueia qualquer <style> inline/injetado; apenas `style-src-attr 'unsafe-inline'` é
+# liberado cirurgicamente para animações de física e layout do `motion/react`. Zero 'unsafe-eval' e zero script inline.
 # font-src 'self': as fontes (Plus Jakarta Sans, Inter e JetBrains Mono) são auto-hospedadas em /assets; nada de
 # fonte de fora nem data: URI.
 CSP_TELA = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; "
+    "default-src 'none'; script-src 'self'; style-src 'self'; style-src-elem 'self'; "
+    "style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; "
     "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
 _CABECALHOS_TELA = {"Content-Security-Policy": CSP_TELA, "Cross-Origin-Opener-Policy": "same-origin"}

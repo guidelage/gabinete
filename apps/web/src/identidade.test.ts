@@ -226,10 +226,14 @@ describe("código do apps/web", () => {
     expect(fontes.map((f) => f.nome)).toEqual(expect.arrayContaining(["Tela.tsx", "tema.ts"]));
   });
 
-  it("nenhum style inline, innerHTML ou eval (a CSP bloquearia, e é proibido)", () => {
+  it("zero <style>, zero <script> inline, sem innerHTML, dangerouslySetInnerHTML, eval ou popLayout (ADR 0014)", () => {
     for (const { nome, texto } of fontes) {
-      expect(texto, nome).not.toMatch(/\bstyle=\{|dangerouslySetInnerHTML|\.innerHTML\s*=|\beval\(|new Function\(/);
+      expect(texto, nome).not.toMatch(/<style[\s>]|<script[\s>]|dangerouslySetInnerHTML|\.innerHTML\s*=|\beval\(|new Function\(|mode\s*=\s*["']popLayout["']/);
     }
+    const indexHtml = readFileSync(new URL("../index.html", import.meta.url), "utf-8");
+    expect(indexHtml).not.toMatch(/<style[\s>]/i);
+    // Só <script src="/assets/..."> ou <script type="module" src="...">: nunca conteúdo inline entre tags.
+    expect(indexHtml).not.toMatch(/<script\b[^>]*>[^<]*\S[^<]*<\/script>/i);
   });
 
   it("nenhuma cor direta em componente nem texto amarelo", () => {

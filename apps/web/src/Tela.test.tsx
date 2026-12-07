@@ -57,7 +57,7 @@ describe("Tela", () => {
     expect(renderToString(<Tela estado={CHEFIA} />)).not.toContain("Sair");
   });
 
-  it("nada é renderizado com style inline (a CSP bloquearia)", () => {
+  it("nenhum <style> nem <script> inline no HTML renderizado (ADR 0014: style-src-elem 'self', script-src 'self')", () => {
     const estados: Estado[] = [
       { tipo: "carregando" },
       { tipo: "sem_sessao" },
@@ -65,7 +65,9 @@ describe("Tela", () => {
       { tipo: "autenticado", usuario: { ...BASE_PERFIL, id: "x", nome: "X", nome_institucional: "X", areas: ["chefia"], papeis: ["auditor"] } },
     ];
     for (const estado of estados) {
-      expect(renderToString(<Tela estado={estado} aviso="falhou" />)).not.toContain("style=");
+      const html = renderToString(<Tela estado={estado} aviso="falhou" />);
+      expect(html).not.toMatch(/<style[\s>]/i);
+      expect(html).not.toMatch(/<script[\s>]/i);
     }
   });
 });

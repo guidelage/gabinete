@@ -1,4 +1,5 @@
-import { ListFilter, Tags } from "lucide-react";
+import { Clock, ListFilter, Plus, Tags, UserCheck, X } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
@@ -18,6 +19,7 @@ import { ROTULO_ATIVIDADE, ROTULO_PRIORIDADE, ROTULO_SITUACAO_PRAZO } from "./re
 
 const PRIORIDADES: Prioridade[] = ["urgente", "alta", "media", "baixa"];
 const PRAZOS: FiltroPrazo[] = ["atrasado", "atencao", "sem_prazo"];
+const MOLA_CHIP = { type: "spring" as const, stiffness: 500, damping: 34, mass: 0.55 };
 
 interface FiltrosMesaProps {
   filtros: FiltrosQuadro;
@@ -62,15 +64,22 @@ function Caixa({ marcada, aoMudar, children }: { marcada: boolean; aoMudar: () =
   );
 }
 
+interface ChipAtivo {
+  chave: string;
+  rotulo: string;
+  remover: () => void;
+}
+
 /**
- * Botão "Filtrar" com o número de filtros ligados e o painel dos filtros avançados. Padrão *disclosure*, igual ao
- * MenuConta: `aria-expanded` e `aria-controls`; Esc fecha e devolve o foco ao botão; clique fora fecha. O painel é
- * posicionado por classes (nada de style=). Cada mudança vale na hora, no quadro e na tabela. Dentro de prioridade,
- * etiqueta e prazo vale OU; a atividade é uma faixa só; entre os grupos, E (o servidor aplica, e o resumo da área usa a mesma regra).
+ * Barra compacta de filtros estilo Linear/Attio (PR #46):
+ * - Botão compacto "+ Filtrar" (disclosure acessível com Esc e clique fora) + até 2 atalhos rápidos ("Comigo", "Atrasadas").
+ * - Filtros aplicados aparecem inline como chips compactos removíveis (× discreto) com transição em mola (sem popLayout).
+ * - Zero overflow horizontal em Desktop e 375px; 100% tokens Base30 com contraste WCAG AA+.
  */
 export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiquetas }: FiltrosMesaProps) {
   const [aberto, setAberto] = useState(false);
   const id = useId();
+  const reduzido = Boolean(useReducedMotion());
   const caixa = useRef<HTMLDivElement>(null);
   const botao = useRef<HTMLButtonElement>(null);
   const total = contarFiltros(filtros);
@@ -98,8 +107,55 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
   const ativas = etiquetas.filter((e) => e.ativa);
   const desativadas = etiquetas.filter((e) => !e.ativa);
 
+  const comigoAtivo = filtros.responsavel === "meus";
+  const atrasadasAtivo = filtros.prazos?.includes("atrasado") ?? false;
+
+  // Chips compactos removíveis para os filtros ativos que não são apenas os 2 atalhos rápidos já marcados.
+  const chips: ChipAtivo[] = [];
+  if (filtros.responsavel && filtros.responsavel !== "meus") {
+    const nomeResp =
+      filtros.responsavel === "sem_responsavel"
+        ? "Sem responsável"
+        : (membros.find((m) => m.id === filtros.responsavel)?.nome ?? "Responsável");
+    chips.push({
+      chave: `resp-${filtros.responsavel}`,
+      rotulo: nomeResp,
+      remover: () => aoMudar({ ...filtros, responsavel: null }),
+    });
+  }
+  for (const p of filtros.prioridades ?? []) {
+    chips.push({
+      chave: `prio-${p}`,
+      rotulo: ROTULO_PRIORIDADE[p],
+      remover: () => aoMudar({ ...filtros, prioridades: (filtros.prioridades ?? []).filter((x) => x !== p) }),
+    });
+  }
+  for (const eId of filtros.etiquetas ?? []) {
+    const etq = etiquetas.find((e) => e.id === eId);
+    chips.push({
+      chave: `etq-${eId}`,
+      rotulo: etq?.nome ?? "Etiqueta",
+      remover: () => aoMudar({ ...filtros, etiquetas: (filtros.etiquetas ?? []).filter((x) => x !== eId) }),
+    });
+  }
+  for (const p of filtros.prazos ?? []) {
+    if (p === "atrasado") continue; // já refletido no atalho rápido "Atrasadas"
+    chips.push({
+      chave: `prazo-${p}`,
+      rotulo: ROTULO_SITUACAO_PRAZO[p],
+      remover: () => aoMudar({ ...filtros, prazos: (filtros.prazos ?? []).filter((x) => x !== p) }),
+    });
+  }
+  if (filtros.atividade) {
+    chips.push({
+      chave: `ativ-${filtros.atividade}`,
+      rotulo: ROTULO_ATIVIDADE[filtros.atividade],
+      remover: () => aoMudar({ ...filtros, atividade: null }),
+    });
+  }
+
   return (
-    <div ref={caixa} className="relative">
+    <div ref={caixa} className="relative flex min-w-0 flex-wrap items-center gap-1.5">
       <button
         ref={botao}
         type="button"
@@ -107,19 +163,81 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
         aria-controls={`${id}-painel`}
         onClick={() => setAberto((v) => !v)}
         className={cn(
-          "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-campo border bg-superficie px-3 text-sm font-medium transicao active:scale-[0.98] motion-reduce:active:scale-100",
-          total > 0 ? "border-primaria text-texto" : "border-borda-campo text-texto hover:border-texto-fraco",
+          "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-campo border bg-superficie px-2.5 text-xs font-semibold transicao active:scale-[0.97] motion-reduce:active:scale-100 max-lg:h-9",
+          total > 0
+            ? "border-primaria bg-selecao/40 text-texto"
+            : "border-borda-campo/80 text-texto [@media(any-hover:hover)]:hover:border-texto-fraco [@media(any-hover:hover)]:hover:bg-trilho/60",
         )}
       >
-        <ListFilter aria-hidden="true" focusable="false" size={16} />
+        {total > 0 ? (
+          <ListFilter aria-hidden="true" focusable="false" size={14} />
+        ) : (
+          <Plus aria-hidden="true" focusable="false" size={14} />
+        )}
         Filtrar
         {total > 0 && (
-          <span className="rounded-campo bg-primaria px-1.5 text-xs leading-5 font-semibold text-sobre-primaria tabular-nums">
+          <span className="rounded-campo bg-primaria px-1.5 text-[0.6875rem] leading-4 font-semibold text-sobre-primaria tabular-nums">
             {total}
             <span className="sr-only"> {total === 1 ? "filtro ativo" : "filtros ativos"}</span>
           </span>
         )}
       </button>
+
+      {/* No máximo 2 atalhos rápidos compactos em pílula */}
+      <button
+        type="button"
+        aria-pressed={comigoAtivo}
+        onClick={() => aoMudar({ ...filtros, responsavel: comigoAtivo ? null : "meus" })}
+        className={cn(
+          "inline-flex h-8 cursor-pointer items-center gap-1 rounded-campo border px-2 text-xs font-medium transicao active:scale-[0.97] max-lg:h-9",
+          comigoAtivo
+            ? "border-primaria bg-selecao text-texto"
+            : "border-borda bg-superficie text-texto-fraco [@media(any-hover:hover)]:hover:border-borda-campo [@media(any-hover:hover)]:hover:text-texto",
+        )}
+      >
+        <UserCheck aria-hidden="true" focusable="false" size={13} />
+        Comigo
+      </button>
+
+      <button
+        type="button"
+        aria-pressed={atrasadasAtivo}
+        onClick={() => aoMudar({ ...filtros, prazos: alternar(filtros.prazos, "atrasado") })}
+        className={cn(
+          "inline-flex h-8 cursor-pointer items-center gap-1 rounded-campo border px-2 text-xs font-medium transicao active:scale-[0.97] max-lg:h-9",
+          atrasadasAtivo
+            ? "border-perigo bg-perigo-suave text-perigo"
+            : "border-borda bg-superficie text-texto-fraco [@media(any-hover:hover)]:hover:border-borda-campo [@media(any-hover:hover)]:hover:text-texto",
+        )}
+      >
+        <Clock aria-hidden="true" focusable="false" size={13} />
+        Atrasadas
+      </button>
+
+      {/* Chips compactos removíveis para os demais filtros ativos */}
+      <AnimatePresence initial={false}>
+        {chips.map((chip) => (
+          <motion.span
+            key={chip.chave}
+            initial={reduzido ? false : { opacity: 0, scale: 0.92 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={reduzido ? { opacity: 0 } : { opacity: 0, scale: 0.92 }}
+            transition={reduzido ? { duration: 0.01 } : MOLA_CHIP}
+            className="inline-flex h-7 max-w-[11rem] items-center gap-1 rounded-campo border border-borda-cartao bg-trilho px-2 text-xs font-medium text-texto"
+          >
+            <span className="truncate">{chip.rotulo}</span>
+            <button
+              type="button"
+              aria-label={`Remover filtro: ${chip.rotulo}`}
+              onClick={chip.remover}
+              className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-campo border-0 bg-transparent text-texto-fraco transicao [@media(any-hover:hover)]:hover:text-texto"
+            >
+              <X aria-hidden="true" focusable="false" size={11} />
+            </button>
+          </motion.span>
+        ))}
+      </AnimatePresence>
+
       {aberto && (
         <div
           id={`${id}-painel`}

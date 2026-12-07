@@ -1,21 +1,31 @@
-import { Carregando, EsqueletoTexto } from "../components/ui/esqueleto";
-import { Check, EyeOff, Pencil, Plus, RotateCcw, Tags, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
+import { Check, ChevronDown, EyeOff, Pencil, RotateCcw, Trash2, X } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { Alert } from "../components/ui/alert";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Campo, Select, descritoPor } from "../components/ui/campos";
 import { Dialog } from "../components/ui/dialog";
-import { Input } from "../components/ui/input";
+import { Carregando, EsqueletoTexto } from "../components/ui/esqueleto";
 import { useAvisos } from "../components/ui/toast";
 import { cn } from "../lib/cn";
 import { CORES_ETIQUETA, type Area, type ClienteMesa, type CorEtiqueta, type Etiqueta } from "./api";
-import { EtiquetaPilula } from "./EtiquetaPilula";
 import { CLASSE_ETIQUETA, ROTULO_COR, mensagemDeErro } from "./regras";
 
 export const MAX_NOME_ETIQUETA = 40;
-const DICA_NOME = "Curto e de trabalho (ex.: Ofício, Imprensa). Nunca dado de cidadão.";
+
+const MOLA_LISTA = { type: "spring" as const, stiffness: 460, damping: 34, mass: 0.65 };
+
+/** Fundo tonal ultrafino + bolinha nítida usando os mesmos tokens semânticos das 8 cores. */
+const SWATCH_COR: Record<CorEtiqueta, string> = {
+  cinza: "bg-sobre-etiqueta-cinza",
+  azul: "bg-sobre-etiqueta-azul",
+  ciano: "bg-sobre-etiqueta-ciano",
+  verde: "bg-sobre-etiqueta-verde",
+  amarelo: "bg-sobre-etiqueta-amarelo",
+  laranja: "bg-sobre-etiqueta-laranja",
+  vermelho: "bg-sobre-etiqueta-vermelho",
+  roxo: "bg-sobre-etiqueta-roxo",
+};
 
 interface GerirEtiquetasProps {
   cliente: ClienteMesa;
@@ -32,13 +42,111 @@ export function nomeDeEtiquetaValido(bruto: string): string | null {
   return nome;
 }
 
+interface SeletorCorProps {
+  cor: CorEtiqueta;
+  aoEscolher: (cor: CorEtiqueta) => void;
+  rotulo: string;
+  alinhamento?: "esquerda" | "direita";
+}
+
+/** Bolinha clicável de cor que abre um popover compacto com os 8 swatches circulares da paleta fechada. */
+function SeletorCor({ cor, aoEscolher, rotulo, alinhamento = "esquerda" }: SeletorCorProps) {
+  const [aberto, setAberto] = useState(false);
+  const caixaRef = useRef<HTMLDivElement>(null);
+  const id = useId();
+
+  useEffect(() => {
+    if (!aberto) return;
+    const aoClicarFora = (e: MouseEvent) => {
+      if (caixaRef.current && e.target instanceof Node && !caixaRef.current.contains(e.target)) {
+        setAberto(false);
+      }
+    };
+    const aoTeclar = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setAberto(false);
+      }
+    };
+    document.addEventListener("mousedown", aoClicarFora);
+    document.addEventListener("keydown", aoTeclar, true);
+    return () => {
+      document.removeEventListener("mousedown", aoClicarFora);
+      document.removeEventListener("keydown", aoTeclar, true);
+    };
+  }, [aberto]);
+
+  return (
+    <div ref={caixaRef} className="relative shrink-0">
+      <button
+        type="button"
+        aria-label={`${rotulo}: ${ROTULO_COR[cor]}`}
+        aria-expanded={aberto}
+        aria-controls={`${id}-cores`}
+        title={`Cor: ${ROTULO_COR[cor]}`}
+        onClick={() => setAberto((v) => !v)}
+        className={cn(
+          "inline-flex size-7 cursor-pointer items-center justify-center rounded-campo border border-borda bg-trilho/60 transicao active:scale-[0.95]",
+          "[@media(any-hover:hover)]:hover:border-borda-campo [@media(any-hover:hover)]:hover:bg-trilho",
+        )}
+      >
+        <span aria-hidden="true" className={cn("size-3 rounded-full ring-1 ring-borda-campo/30", SWATCH_COR[cor])} />
+      </button>
+      {aberto && (
+        <div
+          id={`${id}-cores`}
+          role="radiogroup"
+          aria-label={rotulo}
+          className={cn(
+            "surge-popover absolute top-[calc(100%+6px)] z-30 grid grid-cols-4 gap-1.5 rounded-painel border border-borda-cartao bg-superficie p-2 shadow-cartao-alta",
+            alinhamento === "esquerda" ? "left-0 origin-top-left" : "right-0 origin-top-right",
+          )}
+        >
+          {CORES_ETIQUETA.map((c) => {
+            const marcada = cor === c;
+            return (
+              <button
+                key={c}
+                type="button"
+                role="radio"
+                aria-checked={marcada}
+                aria-label={ROTULO_COR[c]}
+                title={ROTULO_COR[c]}
+                onClick={() => {
+                  aoEscolher(c);
+                  setAberto(false);
+                }}
+                className={cn(
+                  "inline-flex size-7 cursor-pointer items-center justify-center rounded-full border-0 transicao active:scale-[0.92]",
+                  SWATCH_COR[c],
+                  marcada ? "ring-2 ring-foco ring-offset-2 ring-offset-superficie" : "opacity-85 [@media(any-hover:hover)]:hover:scale-110 [@media(any-hover:hover)]:hover:opacity-100",
+                )}
+              >
+                {marcada && <Check aria-hidden="true" focusable="false" size={12} className="text-superficie" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const ACAO_ICONE =
+  "inline-flex size-7 cursor-pointer items-center justify-center rounded-campo border border-transparent bg-transparent text-texto-fraco transicao active:scale-[0.95] [@media(any-hover:hover)]:hover:border-borda [@media(any-hover:hover)]:hover:bg-superficie [@media(any-hover:hover)]:hover:text-texto disabled:cursor-not-allowed disabled:opacity-40";
+
 /**
- * Gerir etiquetas (migrations 0015 e 0026): criar, editar (renomear e trocar cor), desativar/reativar e excluir
- * (inclusive quando vinculada a cards, com confirmação explícita informando quantos cards perderão a etiqueta).
+ * Gerir etiquetas (migrations 0015 e 0026 — redesign Apple/Linear no PR #46):
+ * - Barra de criação inline de 1 linha no topo (bolinha de cor + input direto + escopo segmentado + "Criar").
+ * - Lista minimalista de etiquetas ativas com hover-reveal de ícones compactos, edição inline na própria linha
+ *   (lápis ou duplo clique, Enter salva, Esc cancela) e confirmação de exclusão na própria linha.
+ * - Etiquetas desativadas recolhidas numa gaveta discreta no rodapé ("Desativadas (N) ▾").
  */
 export function GerirEtiquetas({ cliente, area, aoFechar, aoMudar }: GerirEtiquetasProps) {
   const base = useId();
   const { avisar } = useAvisos();
+  const reduzido = Boolean(useReducedMotion());
+
   const [lista, setLista] = useState<Etiqueta[] | null>(null);
   const [falha, setFalha] = useState<string | null>(null);
   const [nome, setNome] = useState("");
@@ -48,10 +156,10 @@ export function GerirEtiquetas({ cliente, area, aoFechar, aoMudar }: GerirEtique
   const [vibrarErro, setVibrarErro] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [anuncio, setAnuncio] = useState("");
-  const [criando, setCriando] = useState(false);
   const [editando, setEditando] = useState<{ id: string; nome: string; cor: CorEtiqueta } | null>(null);
   const [erroEdicao, setErroEdicao] = useState<string | undefined>(undefined);
   const [excluindoId, setExcluindoId] = useState<string | null>(null);
+  const [desativadasAbertas, setDesativadasAbertas] = useState(false);
 
   const carregar = useCallback(async () => {
     const r = await cliente.etiquetas(area.id, true);
@@ -90,7 +198,6 @@ export function GerirEtiquetas({ cliente, area, aoFechar, aoMudar }: GerirEtique
       return;
     }
     setNome("");
-    setCriando(false);
     setAnuncio(`Etiqueta "${r.dados.nome}" criada.`);
     avisar("Etiqueta criada");
     await carregar();
@@ -158,231 +265,232 @@ export function GerirEtiquetas({ cliente, area, aoFechar, aoMudar }: GerirEtique
     aoMudar();
   }
 
-  const doGabinete = (lista ?? []).filter((e) => e.area_id === null);
-  const daArea = (lista ?? []).filter((e) => e.area_id !== null);
-  const totalAtivas = (lista ?? []).filter((e) => e.ativa).length;
-  const totalDesativadas = (lista ?? []).length - totalAtivas;
-  const escolheEscopo = area.gere_etiquetas && area.gere_etiquetas_gabinete;
-  const previa: Etiqueta = {
-    id: "previa",
-    area_id: escopo === "area" ? area.id : null,
-    nome: nome.trim() || "Prévia da etiqueta",
-    cor,
-    ativa: true,
-    em_uso: 0,
-    pode_gerir: true,
-  };
+  function aoTeclarNaEdicao(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      setEditando(null);
+      setErroEdicao(undefined);
+    }
+  }
 
-  function secao(titulo: string, itens: Etiqueta[]) {
-    const ativas = itens.filter((i) => i.ativa).length;
+  const ativas = (lista ?? []).filter((e) => e.ativa);
+  const desativadas = (lista ?? []).filter((e) => !e.ativa);
+  const doGabineteAtivas = ativas.filter((e) => e.area_id === null);
+  const daAreaAtivas = ativas.filter((e) => e.area_id !== null);
+  const escolheEscopo = area.gere_etiquetas && area.gere_etiquetas_gabinete;
+  const temTexto = nome.trim().length > 0;
+
+  function renderLinha(e: Etiqueta, inativa = false) {
+    const emEdicao = editando?.id === e.id;
+    const confirmandoExclusao = excluindoId === e.id;
+
     return (
-      <section aria-label={titulo} className="mb-5 last:mb-0">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <h3 className="etiqueta m-0 text-texto-fraco">{titulo}</h3>
-          <span className="rounded-campo border border-borda bg-trilho px-1.5 py-0.5 text-[0.6875rem] font-semibold text-texto-fraco tabular-nums">
-            {ativas} {ativas === 1 ? "ativa" : "ativas"}
-            {itens.length > ativas ? ` · ${itens.length - ativas} inativa${itens.length - ativas === 1 ? "" : "s"}` : ""}
-          </span>
+      <motion.li
+        key={e.id}
+        layout={reduzido ? false : "position"}
+        initial={reduzido ? false : { opacity: 0, y: -4 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={reduzido ? { opacity: 0 } : { opacity: 0, height: 0 }}
+        transition={reduzido ? { duration: 0.01 } : MOLA_LISTA}
+        className={cn(
+          "group rounded-campo px-2.5 py-1.5 transicao",
+          !emEdicao && !confirmandoExclusao && "[@media(any-hover:hover)]:hover:bg-trilho/70",
+          inativa && "opacity-75",
+        )}
+      >
+        {emEdicao ? (
+          <form onSubmit={(ev) => void salvarEdicao(e, ev)} noValidate className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2 rounded-campo border border-foco bg-superficie px-2 py-1 ring-2 ring-foco/15">
+              <SeletorCor
+                cor={editando.cor}
+                aoEscolher={(novaCor) => setEditando({ ...editando, cor: novaCor })}
+                rotulo="Cor da etiqueta"
+              />
+              <label htmlFor={`${base}-ed-${e.id}`} className="sr-only">
+                Novo nome da etiqueta
+              </label>
+              <input
+                id={`${base}-ed-${e.id}`}
+                type="text"
+                autoFocus
+                value={editando.nome}
+                maxLength={MAX_NOME_ETIQUETA}
+                aria-invalid={erroEdicao !== undefined}
+                onKeyDown={aoTeclarNaEdicao}
+                onChange={(ev) => {
+                  setEditando({ ...editando, nome: ev.target.value });
+                  if (erroEdicao) setErroEdicao(undefined);
+                }}
+                className="min-w-0 flex-1 border-0 bg-transparent text-sm text-texto outline-none"
+              />
+              <button
+                type="submit"
+                disabled={ocupado}
+                aria-label="Salvar"
+                title="Salvar (Enter)"
+                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-campo border border-primaria bg-primaria px-2 text-xs font-semibold text-sobre-primaria transicao active:scale-[0.97] disabled:opacity-50"
+              >
+                <Check aria-hidden="true" focusable="false" size={13} />
+                Salvar
+              </button>
+              <button
+                type="button"
+                disabled={ocupado}
+                aria-label="Cancelar edição"
+                title="Cancelar (Esc)"
+                onClick={() => {
+                  setEditando(null);
+                  setErroEdicao(undefined);
+                }}
+                className={ACAO_ICONE}
+              >
+                <X aria-hidden="true" focusable="false" size={14} />
+              </button>
+            </div>
+            {erroEdicao && (
+              <p role="alert" className="erro-vibra m-0 pl-1 text-xs font-medium text-perigo">
+                {erroEdicao}
+              </p>
+            )}
+          </form>
+        ) : (
+          <>
+            <div
+              className="flex min-h-8 items-center gap-2.5"
+              onDoubleClick={() => {
+                if (!e.pode_gerir || ocupado) return;
+                setExcluindoId(null);
+                setErroEdicao(undefined);
+                setEditando({ id: e.id, nome: e.nome, cor: e.cor });
+              }}
+            >
+              <span
+                className={cn(
+                  "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-campo border-transparent px-2 py-0.5 text-sm font-medium",
+                  CLASSE_ETIQUETA[e.cor],
+                  "!border-0",
+                )}
+              >
+                <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-current" />
+                <span className="truncate">{e.nome}</span>
+              </span>
+              {inativa && (
+                <span className="text-[0.6875rem] text-texto-fraco">
+                  {e.area_id === null ? "Gabinete" : area.nome}
+                </span>
+              )}
+
+              <span className="ml-auto flex shrink-0 items-center gap-2">
+                {e.em_uso > 0 ? (
+                  <span className="text-xs text-texto-fraco tabular-nums">
+                    {e.em_uso} {e.em_uso === 1 ? "card" : "cards"}
+                  </span>
+                ) : (
+                  <span aria-hidden="true" className="text-xs text-texto-fraco/45 tabular-nums">
+                    —
+                  </span>
+                )}
+
+                {e.pode_gerir && (
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-0.5 transicao",
+                      "opacity-0 group-focus-within:opacity-100 [@media(any-hover:hover)]:group-hover:opacity-100 [@media(hover:none)]:opacity-100",
+                      confirmandoExclusao && "opacity-100",
+                    )}
+                  >
+                    {!inativa && (
+                      <button
+                        type="button"
+                        disabled={ocupado}
+                        aria-label={`Editar etiqueta: ${e.nome}`}
+                        title="Renomear ou trocar cor"
+                        className={ACAO_ICONE}
+                        onClick={() => {
+                          setExcluindoId(null);
+                          setErroEdicao(undefined);
+                          setEditando({ id: e.id, nome: e.nome, cor: e.cor });
+                        }}
+                      >
+                        <Pencil aria-hidden="true" focusable="false" size={14} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={ocupado}
+                      aria-label={`${e.ativa ? "Desativar" : "Reativar"} etiqueta: ${e.nome}`}
+                      title={e.ativa ? "Desativar" : "Reativar"}
+                      className={ACAO_ICONE}
+                      onClick={() => void alternar(e)}
+                    >
+                      {e.ativa ? (
+                        <EyeOff aria-hidden="true" focusable="false" size={14} />
+                      ) : (
+                        <RotateCcw aria-hidden="true" focusable="false" size={14} />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={ocupado}
+                      aria-expanded={confirmandoExclusao}
+                      aria-label={`Excluir etiqueta: ${e.nome}`}
+                      title="Excluir etiqueta"
+                      className={cn(
+                        ACAO_ICONE,
+                        "[@media(any-hover:hover)]:hover:border-perigo/35 [@media(any-hover:hover)]:hover:bg-perigo-suave [@media(any-hover:hover)]:hover:text-perigo",
+                      )}
+                      onClick={() => {
+                        setEditando(null);
+                        setExcluindoId((atual) => (atual === e.id ? null : e.id));
+                      }}
+                    >
+                      <Trash2 aria-hidden="true" focusable="false" size={14} />
+                    </button>
+                  </span>
+                )}
+              </span>
+            </div>
+
+            {confirmandoExclusao && (
+              <div
+                role="group"
+                aria-label={`Confirmar exclusão da etiqueta ${e.nome}`}
+                className="surge-popover origin-top mt-2 flex flex-wrap items-center justify-between gap-2 rounded-campo border border-perigo/50 bg-perigo-suave px-2.5 py-2 text-xs text-perigo"
+              >
+                <p className="m-0 min-w-0 flex-1">
+                  {e.em_uso === 0
+                    ? `Excluir "${e.nome}"? Nenhum card será afetado.`
+                    : `Excluir "${e.nome}"? Ela será removida de ${e.em_uso} ${e.em_uso === 1 ? "card" : "cards"}.`}
+                </p>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button variante="perigo" tamanho="compacto" disabled={ocupado} onClick={() => void excluir(e)}>
+                    Confirmar exclusão
+                  </Button>
+                  <Button variante="fantasma" tamanho="compacto" disabled={ocupado} onClick={() => setExcluindoId(null)}>
+                    Cancelar
+                  </Button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </motion.li>
+    );
+  }
+
+  function renderSecao(titulo: string, itens: Etiqueta[]) {
+    return (
+      <section aria-label={titulo} className="mb-4 last:mb-0">
+        <div className="mb-1.5 flex items-center justify-between px-2.5">
+          <h3 className="m-0 text-xs font-medium text-texto-fraco">{titulo}</h3>
+          <span className="text-xs text-texto-fraco/70 tabular-nums">{itens.length}</span>
         </div>
         {itens.length === 0 ? (
-          <div className="rounded-painel border border-dashed border-borda bg-canvas px-4 py-3 text-sm text-texto-fraco">
-            Nenhuma etiqueta cadastrada neste escopo.
-          </div>
+          <p className="m-0 px-2.5 py-2 text-xs text-texto-fraco">Nenhuma etiqueta ativa.</p>
         ) : (
-          <ul className="m-0 list-none divide-y divide-borda overflow-hidden rounded-painel border border-borda bg-superficie p-0">
-            {itens.map((e) => {
-              const emEdicao = editando?.id === e.id;
-              const confirmandoExclusao = excluindoId === e.id;
-              return (
-                <li
-                  key={e.id}
-                  className={cn(
-                    "px-3 py-2 transicao",
-                    !emEdicao && !confirmandoExclusao && "hover:bg-trilho/60",
-                    !e.ativa && !emEdicao && "bg-canvas/60 opacity-80",
-                  )}
-                >
-                  {emEdicao ? (
-                    <form
-                      onSubmit={(ev) => void salvarEdicao(e, ev)}
-                      noValidate
-                      className="surge-popover origin-top flex flex-col gap-3 py-1"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="etiqueta text-texto-fraco">Editar etiqueta</span>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs text-texto-fraco">Prévia:</span>
-                          <EtiquetaPilula
-                            etiqueta={{
-                              nome: editando.nome.trim() || e.nome,
-                              cor: editando.cor,
-                              ativa: e.ativa,
-                            }}
-                          />
-                        </div>
-                      </div>
-                      <div>
-                        <label htmlFor={`${base}-ed-${e.id}`} className="sr-only">
-                          Novo nome da etiqueta
-                        </label>
-                        <Input
-                          id={`${base}-ed-${e.id}`}
-                          autoFocus
-                          value={editando.nome}
-                          maxLength={MAX_NOME_ETIQUETA}
-                          aria-invalid={erroEdicao !== undefined}
-                          onChange={(ev) => {
-                            setEditando({ ...editando, nome: ev.target.value });
-                            if (erroEdicao) setErroEdicao(undefined);
-                          }}
-                        />
-                        {erroEdicao && (
-                          <p role="alert" className="erro-vibra m-0 mt-1 text-xs font-medium text-perigo">
-                            {erroEdicao}
-                          </p>
-                        )}
-                      </div>
-                      <fieldset className="m-0 border-0 p-0">
-                        <legend className="sr-only">Cor da etiqueta</legend>
-                        <div className="grid grid-cols-4 gap-1.5">
-                          {CORES_ETIQUETA.map((c) => (
-                            <label
-                              key={c}
-                              className={cn(
-                                "relative flex h-8 cursor-pointer items-center justify-center gap-1 rounded-campo border text-xs font-semibold transicao active:scale-[0.97] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-foco",
-                                CLASSE_ETIQUETA[c],
-                                editando.cor === c ? "ring-2 ring-texto" : "opacity-85 hover:opacity-100",
-                              )}
-                            >
-                              <input
-                                type="radio"
-                                name={`${base}-ed-cor-${e.id}`}
-                                value={c}
-                                checked={editando.cor === c}
-                                onChange={() => setEditando({ ...editando, cor: c })}
-                                className="sr-only"
-                              />
-                              {editando.cor === c && <Check aria-hidden="true" focusable="false" size={12} />}
-                              {ROTULO_COR[c]}
-                            </label>
-                          ))}
-                        </div>
-                      </fieldset>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button type="submit" variante="primaria" tamanho="compacto" disabled={ocupado}>
-                          Salvar
-                        </Button>
-                        <Button
-                          type="button"
-                          variante="fantasma"
-                          tamanho="compacto"
-                          disabled={ocupado}
-                          onClick={() => {
-                            setEditando(null);
-                            setErroEdicao(undefined);
-                          }}
-                        >
-                          Cancelar
-                        </Button>
-                      </div>
-                    </form>
-                  ) : (
-                    <>
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                          <EtiquetaPilula etiqueta={e} />
-                          {!e.ativa && <Badge>Desativada</Badge>}
-                        </div>
-                        <span className="text-xs text-texto-fraco tabular-nums">
-                          {e.em_uso === 0 ? "sem uso" : `em ${e.em_uso} ${e.em_uso === 1 ? "card" : "cards"}`}
-                        </span>
-                        {e.pode_gerir && (
-                          <div className="flex items-center gap-1">
-                            <Button
-                              tamanho="compacto"
-                              variante="fantasma"
-                              disabled={ocupado}
-                              aria-label={`Editar etiqueta: ${e.nome}`}
-                              title="Renomear ou trocar cor"
-                              className="h-7 px-2 text-xs text-texto-fraco hover:text-texto"
-                              onClick={() => {
-                                setExcluindoId(null);
-                                setErroEdicao(undefined);
-                                setEditando({ id: e.id, nome: e.nome, cor: e.cor });
-                              }}
-                            >
-                              <Pencil aria-hidden="true" focusable="false" size={13} />
-                              Editar
-                            </Button>
-                            <Button
-                              tamanho="compacto"
-                              variante="fantasma"
-                              disabled={ocupado}
-                              aria-label={`${e.ativa ? "Desativar" : "Reativar"} etiqueta: ${e.nome}`}
-                              className="h-7 px-2 text-xs text-texto-fraco hover:text-texto"
-                              onClick={() => void alternar(e)}
-                            >
-                              {e.ativa ? (
-                                <EyeOff aria-hidden="true" focusable="false" size={13} />
-                              ) : (
-                                <RotateCcw aria-hidden="true" focusable="false" size={13} />
-                              )}
-                              {e.ativa ? "Desativar" : "Reativar"}
-                            </Button>
-                            <Button
-                              tamanho="compacto"
-                              variante="fantasma"
-                              disabled={ocupado}
-                              aria-expanded={confirmandoExclusao}
-                              aria-label={`Excluir etiqueta: ${e.nome}`}
-                              title="Excluir etiqueta"
-                              className="h-7 w-7 px-0 text-texto-fraco hover:border-perigo/40 hover:bg-perigo-suave hover:text-perigo"
-                              onClick={() => {
-                                setEditando(null);
-                                setExcluindoId((atual) => (atual === e.id ? null : e.id));
-                              }}
-                            >
-                              <Trash2 aria-hidden="true" focusable="false" size={13} />
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                      {confirmandoExclusao && (
-                        <div
-                          role="group"
-                          aria-label={`Confirmar exclusão da etiqueta ${e.nome}`}
-                          className="surge-popover origin-top mt-2 rounded-campo border border-perigo bg-perigo-suave p-2.5 text-sm text-perigo"
-                        >
-                          <p className="m-0 mb-2">
-                            {e.em_uso === 0
-                              ? `Excluir a etiqueta "${e.nome}"? Ela não está aplicada em nenhum card. Não dá para desfazer.`
-                              : `Excluir a etiqueta "${e.nome}"? Ela será removida de ${e.em_uso} ${e.em_uso === 1 ? "card" : "cards"}. Não dá para desfazer.`}
-                          </p>
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              variante="perigo"
-                              tamanho="compacto"
-                              disabled={ocupado}
-                              onClick={() => void excluir(e)}
-                            >
-                              Confirmar exclusão
-                            </Button>
-                            <Button
-                              variante="fantasma"
-                              tamanho="compacto"
-                              disabled={ocupado}
-                              onClick={() => setExcluindoId(null)}
-                            >
-                              Cancelar
-                            </Button>
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </li>
-              );
-            })}
+          <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+            <AnimatePresence initial={false}>{itens.map((e) => renderLinha(e))}</AnimatePresence>
           </ul>
         )}
       </section>
@@ -396,147 +504,98 @@ export function GerirEtiquetas({ cliente, area, aoFechar, aoMudar }: GerirEtique
       </p>
       {falha && <Alert variante="perigo">{falha}</Alert>}
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-painel border border-borda bg-trilho/60 px-3.5 py-2.5">
-        <div className="min-w-0 flex-1">
-          {lista !== null && (
-            <p className="m-0 flex items-center gap-1.5 text-xs font-semibold text-texto tabular-nums">
-              <Tags aria-hidden="true" focusable="false" size={14} className="shrink-0 text-texto-fraco" />
-              {totalAtivas} {totalAtivas === 1 ? "etiqueta ativa" : "etiquetas ativas"}
-              {totalDesativadas > 0 && (
-                <span className="font-normal text-texto-fraco">
-                  · {totalDesativadas} {totalDesativadas === 1 ? "desativada" : "desativadas"}
-                </span>
-              )}
-            </p>
+      {/* Barra de criação inline de 1 linha no topo */}
+      <form id={`${base}-form`} onSubmit={(e) => void criar(e)} noValidate className="mb-5">
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-1.5 rounded-painel border bg-superficie p-1.5 shadow-cartao transicao",
+            erroNome
+              ? "border-perigo ring-2 ring-perigo/15"
+              : "border-borda-campo/70 focus-within:border-foco focus-within:ring-2 focus-within:ring-foco/15",
+            vibrarErro && "erro-vibra",
           )}
-          <p className="m-0 mt-0.5 text-xs text-texto-fraco">
-            Desativar pausa novas marcações mantendo o histórico; excluir remove a etiqueta de todos os cards.
-          </p>
-        </div>
-        <Button
-          type="button"
-          variante="primaria"
-          tamanho="compacto"
-          aria-expanded={criando}
-          aria-controls={`${base}-form`}
-          className="shrink-0"
-          onClick={() => {
-            setEditando(null);
-            setExcluindoId(null);
-            setCriando(true);
-            requestAnimationFrame(() => document.getElementById(`${base}-nome`)?.focus());
-          }}
-          hidden={criando}
         >
-          <Plus aria-hidden="true" focusable="false" size={16} />
-          Nova etiqueta
-        </Button>
-      </div>
+          <SeletorCor cor={cor} aoEscolher={setCor} rotulo="Cor da nova etiqueta" />
 
-      <form
-        id={`${base}-form`}
-        onSubmit={(e) => void criar(e)}
-        noValidate
-        hidden={!criando}
-        className="surge-popover origin-top mb-5 rounded-painel border border-borda-campo bg-superficie p-4 shadow-cartao"
-      >
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-borda pb-2.5">
-          <h3 className="etiqueta m-0 text-texto-fraco">Nova etiqueta</h3>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-texto-fraco">Prévia:</span>
-            <EtiquetaPilula etiqueta={previa} />
-            <span className="text-[0.6875rem] text-texto-fraco">
-              {escopo === "area" ? area.nome : "Gabinete"}
-            </span>
-          </div>
-        </div>
-
-        <div className={cn(vibrarErro && "erro-vibra")}>
-          <Campo
+          <label htmlFor={`${base}-nome`} className="sr-only">
+            Nova etiqueta
+          </label>
+          <input
             id={`${base}-nome`}
-            rotulo="Nome"
-            dica={`${DICA_NOME} (${nome.trim().length}/${MAX_NOME_ETIQUETA})`}
-            {...(erroNome !== undefined ? { erro: erroNome } : {})}
-          >
-            <Input
-              id={`${base}-nome`}
-              value={nome}
-              maxLength={MAX_NOME_ETIQUETA}
-              placeholder="Ex.: Ofício, Urgente ALERJ, Imprensa"
-              aria-invalid={erroNome !== undefined}
-              aria-describedby={descritoPor(`${base}-nome`, erroNome, DICA_NOME)}
-              onChange={(e) => {
-                setNome(e.target.value);
-                if (erroNome) setErroNome(undefined);
-              }}
-            />
-          </Campo>
-        </div>
+            type="text"
+            value={nome}
+            maxLength={MAX_NOME_ETIQUETA}
+            placeholder="Nova etiqueta…"
+            aria-invalid={erroNome !== undefined}
+            aria-describedby={erroNome ? `${base}-erro` : `${base}-dica`}
+            onChange={(e) => {
+              setNome(e.target.value);
+              if (erroNome) setErroNome(undefined);
+            }}
+            className="h-7 min-w-[9rem] flex-1 border-0 bg-transparent px-1 text-sm text-texto outline-none placeholder:text-texto-fraco"
+          />
 
-        <fieldset className="m-0 mb-4 border-0 p-0">
-          <legend className="mb-1.5 p-0 text-sm font-semibold">Cor</legend>
-          <div className="grid grid-cols-4 gap-2">
-            {CORES_ETIQUETA.map((c) => (
-              <label
-                key={c}
-                className={cn(
-                  "relative flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-campo border text-xs font-semibold transicao active:scale-[0.97] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-foco",
-                  CLASSE_ETIQUETA[c],
-                  cor === c ? "ring-2 ring-texto" : "opacity-85 hover:opacity-100",
-                )}
-              >
-                <input
-                  type="radio"
-                  name={`${base}-cor`}
-                  value={c}
-                  checked={cor === c}
-                  onChange={() => setCor(c)}
-                  className="sr-only"
-                />
-                {cor === c && <Check aria-hidden="true" focusable="false" size={12} />}
-                {ROTULO_COR[c]}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        {escolheEscopo && (
-          <Campo id={`${base}-escopo`} rotulo="Vale para">
-            <Select
-              id={`${base}-escopo`}
-              value={escopo}
-              className="sm:w-72"
-              onChange={(e) => setEscopo(e.target.value === "gabinete" ? "gabinete" : "area")}
+          {escolheEscopo && (
+            <div
+              role="radiogroup"
+              aria-label="Escopo da etiqueta"
+              className="inline-flex items-center gap-0.5 rounded-campo border border-borda bg-trilho p-0.5"
             >
-              <option value="area">Só a área {area.nome}</option>
-              <option value="gabinete">O gabinete inteiro</option>
-            </Select>
-          </Campo>
-        )}
-        {!escolheEscopo && (
-          <p className="mt-0 mb-3 text-sm text-texto-fraco">
-            {escopo === "area" ? `Vale só para a área ${area.nome}.` : "Vale para o gabinete inteiro."}
-          </p>
-        )}
-        <div className="flex flex-wrap items-center gap-2 border-t border-borda pt-3">
-          <Button type="submit" variante="primaria" tamanho="compacto" disabled={ocupado}>
-            <Plus aria-hidden="true" focusable="false" size={16} />
-            Criar etiqueta
-          </Button>
+              {(
+                [
+                  { valor: "gabinete", rotulo: "Gabinete" },
+                  { valor: "area", rotulo: "Área" },
+                ] as const
+              ).map((op) => {
+                const selecionado = escopo === op.valor;
+                return (
+                  <button
+                    key={op.valor}
+                    type="button"
+                    role="radio"
+                    aria-checked={selecionado}
+                    onClick={() => setEscopo(op.valor)}
+                    className={cn(
+                      "relative inline-flex h-6 cursor-pointer items-center rounded-campo border-0 px-2 text-xs font-medium transicao",
+                      selecionado
+                        ? "bg-superficie text-texto shadow-cartao"
+                        : "bg-transparent text-texto-fraco [@media(any-hover:hover)]:hover:text-texto",
+                    )}
+                  >
+                    {op.rotulo}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <Button
-            type="button"
-            variante="fantasma"
+            type="submit"
+            variante={temTexto ? "primaria" : "secundaria"}
             tamanho="compacto"
             disabled={ocupado}
-            onClick={() => {
-              setCriando(false);
-              setErroNome(undefined);
-              setVibrarErro(false);
-            }}
+            className="h-7 px-3 text-xs"
           >
-            Cancelar
+            Criar
           </Button>
         </div>
+
+        {erroNome ? (
+          <p id={`${base}-erro`} role="alert" className="m-0 mt-1.5 pl-1 text-xs font-medium text-perigo">
+            {erroNome}
+          </p>
+        ) : (
+          <p id={`${base}-dica`} className="m-0 mt-1.5 flex items-center justify-between pl-1 text-[0.6875rem] text-texto-fraco">
+            <span>
+              {escopo === "area" ? `Escopo: área ${area.nome}.` : "Escopo: gabinete inteiro."} Nunca use dado de cidadão.
+            </span>
+            {temTexto && (
+              <span className="tabular-nums">
+                {nome.trim().length}/{MAX_NOME_ETIQUETA}
+              </span>
+            )}
+          </p>
+        )}
       </form>
 
       {lista === null && !falha ? (
@@ -545,8 +604,33 @@ export function GerirEtiquetas({ cliente, area, aoFechar, aoMudar }: GerirEtique
         </Carregando>
       ) : (
         <>
-          {secao("Do gabinete", doGabinete)}
-          {secao(`Da área ${area.nome}`, daArea)}
+          {renderSecao("Do gabinete", doGabineteAtivas)}
+          {renderSecao(`Da área ${area.nome}`, daAreaAtivas)}
+
+          {desativadas.length > 0 && (
+            <div className="mt-4 border-t border-borda pt-3">
+              <button
+                type="button"
+                aria-expanded={desativadasAbertas}
+                aria-controls={`${base}-desativadas`}
+                onClick={() => setDesativadasAbertas((v) => !v)}
+                className="flex w-full cursor-pointer items-center justify-between rounded-campo border-0 bg-transparent px-2.5 py-1.5 text-xs font-medium text-texto-fraco transicao [@media(any-hover:hover)]:hover:bg-trilho/60 [@media(any-hover:hover)]:hover:text-texto"
+              >
+                <span className="tabular-nums">Desativadas ({desativadas.length})</span>
+                <ChevronDown
+                  aria-hidden="true"
+                  focusable="false"
+                  size={14}
+                  className={cn("transition-transform duration-150", desativadasAbertas && "rotate-180")}
+                />
+              </button>
+              {desativadasAbertas && (
+                <ul id={`${base}-desativadas`} className="m-0 mt-1 flex list-none flex-col gap-0.5 p-0">
+                  <AnimatePresence initial={false}>{desativadas.map((e) => renderLinha(e, true))}</AnimatePresence>
+                </ul>
+              )}
+            </div>
+          )}
         </>
       )}
     </Dialog>

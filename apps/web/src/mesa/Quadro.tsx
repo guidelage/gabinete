@@ -1,5 +1,23 @@
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  defaultDropAnimationSideEffects,
+  pointerWithin,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type CollisionDetection,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+  type DropAnimation,
+} from "@dnd-kit/core";
+import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { CalendarRange, ChevronsLeft, ChevronsRight, Columns3, Plus, Search, Table2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { motion, useReducedMotion } from "motion/react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -30,6 +48,116 @@ import { RotulosDeArea } from "./rotulo-area";
 const POR_PAGINA = 20;
 /** Espera depois da última tecla na busca antes de perguntar ao servidor. */
 export const ESPERA_BUSCA_MS = 300;
+/** Molas amortecidas (ADR 0014 + Regra da Dopamina): overlay sólido no cursor e pouso suave. */
+const MOLA_OVERLAY = { type: "spring" as const, stiffness: 460, damping: 30, mass: 0.65 };
+const ANIMACAO_POUSO_OVERLAY: DropAnimation = {
+  duration: 200,
+  easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+  sideEffects: defaultDropAnimationSideEffects({
+    styles: { active: { opacity: "0.45" } },
+  }),
+};
+
+const IDS_COLUNAS = new Set<string>(COLUNAS.map((c) => c.id));
+
+/**
+ * Detecção de colisão precisa para Kanban com colunas vazias e preenchidas:
+ * usa `pointerWithin` para nunca dar falso drop fora da coluna; quando o ponteiro está sobre um card DENTRO de uma
+ * coluna, prioriza o card (para acertar exatamente o índice de inserção); na área vazia da coluna, devolve a coluna.
+ */
+const detectarColisaoKanban: CollisionDetection = (args) => {
+  const dentro = pointerWithin(args);
+  if (dentro.length <= 1) return dentro;
+  const cards = dentro.filter((c) => !IDS_COLUNAS.has(String(c.id)));
+  return cards.length > 0 ? cards : dentro;
+};
+
+/** Wrapper droppable de coluna do Kanban (@dnd-kit/core): conecta a área de pouso ao DndContext. */
+function ColunaDroppable({
+  id,
+  ariaLabelledby,
+  ariaBusy,
+  className,
+  children,
+}: {
+  id: string;
+  ariaLabelledby: string;
+  ariaBusy: boolean;
+  className: string;
+  children: ReactNode;
+}) {
+  const { setNodeRef } = useDroppable({ id, data: { tipo: "coluna", colunaId: id } });
+  return (
+    <section ref={setNodeRef} id={`coluna-${id}`} aria-labelledby={ariaLabelledby} aria-busy={ariaBusy} className={className}>
+      {children}
+    </section>
+  );
+}
+
+/** Item ordenável da coluna (@dnd-kit/sortable): os vizinhos abrem espaço em tempo real acompanhando o ponteiro. */
+function CardSortable({
+  card,
+  colunaId,
+  mostrarStatus,
+  aoAbrir,
+  arrastavel,
+  recemMovido,
+  movimentoReduzido,
+  aoPedirMover,
+  descritoPor,
+  ancoraRef,
+  children,
+}: {
+  card: CardLista;
+  colunaId: string;
+  mostrarStatus: boolean;
+  aoAbrir: (card: CardLista) => void;
+  arrastavel: boolean;
+  recemMovido: boolean;
+  movimentoReduzido: boolean;
+  aoPedirMover?: ((card: CardLista) => void) | undefined;
+  descritoPor?: string | undefined;
+  ancoraRef?: RefObject<HTMLLIElement | null> | undefined;
+  children?: ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: card.id,
+    data: { tipo: "card", card, colunaId },
+    disabled: !arrastavel,
+  });
+
+  const unirRef = useCallback(
+    (no: HTMLLIElement | null) => {
+      setNodeRef(no);
+      if (ancoraRef) ancoraRef.current = no;
+    },
+    [setNodeRef, ancoraRef],
+  );
+
+  const estilo = movimentoReduzido
+    ? undefined
+    : {
+        transform: CSS.Transform.toString(transform),
+        transition: transition ?? "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)",
+      };
+
+  return (
+    <li ref={unirRef} {...(estilo ? { style: estilo } : {})} className="relative">
+      <ItemCard
+        card={card}
+        mostrarStatus={mostrarStatus}
+        aoAbrir={aoAbrir}
+        arrastavel={arrastavel}
+        arrastando={isDragging}
+        recemMovido={recemMovido}
+        dragProps={arrastavel ? { ...attributes, ...listeners } : undefined}
+        aoPedirMover={aoPedirMover}
+        descritoPor={descritoPor}
+      />
+      {children}
+    </li>
+  );
+}
 
 interface EstadoStatus {
   itens: CardLista[];
@@ -160,6 +288,8 @@ export function Quadro({
   const [arrastando, setArrastando] = useState<CardLista | null>(null);
   const [alvo, setAlvo] = useState<string | null>(null);
   const [recemMovido, setRecemMovido] = useState<string | null>(null);
+  const [colunaPousou, setColunaPousou] = useState<string | null>(null);
+  const movimentoReduzido = Boolean(useReducedMotion());
   const [encerrar, setEncerrar] = useState<CardLista | null>(null);
   const [anuncio, setAnuncio] = useState("");
   // Colunas recolhidas em trilho de 3rem: Encerrados por padrão. Só em memória.
@@ -172,8 +302,18 @@ export function Quadro({
   const movendo = useRef<Set<string>>(new Set());
   const rolagemRef = useRef<HTMLDivElement>(null);
   const ancoraMenu = useRef<HTMLLIElement | null>(null);
-  const autoRolagem = useRef({ raf: 0, direcao: 0 });
   const timerPouso = useRef<number | null>(null);
+  /** Snapshot do estado antes de iniciar um arrasto: permite preview posicional ao vivo e rollback limpo. */
+  const snapshotArrasto = useRef<{
+    card: CardLista;
+    porStatus: Record<Status, EstadoStatus>;
+    resumo: Resumo | null;
+    indiceOriginal: number;
+  } | null>(null);
+  const porStatusRef = useRef(porStatus);
+  porStatusRef.current = porStatus;
+  // PointerSensor com 6px de distância: cliques simples abrem o card normalmente; arrasto físico começa suave a 60fps.
+  const sensoresDnd = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const aoMudarFiltrosRef = useRef(aoMudarFiltros);
   aoMudarFiltrosRef.current = aoMudarFiltros;
   const doLink = useRef({ areaId, areas, fecharLink: aoFecharCardDoLink });
@@ -279,7 +419,7 @@ export function Quadro({
     async (status: Status, cursor: string | null) => {
       if (!areaId) return;
       setPorStatus((atual) => ({ ...atual, [status]: { ...atual[status], carregando: true, falha: null } }));
-      const r = await cliente.cards({ areaId, status, limite: POR_PAGINA, cursor, filtros });
+      const r = await cliente.cards({ areaId, status, limite: POR_PAGINA, cursor, filtros, ordenar: "posicao" });
       setPorStatus((atual) => {
         const antes = atual[status];
         if (!r.ok) return { ...atual, [status]: { ...antes, carregando: false, falha: r } };
@@ -356,7 +496,7 @@ export function Quadro({
     };
   }, [areaId, todas, cliente]);
 
-  // --- arrastar e soltar e a tecla M -------------------------------------------------------------------------------
+  // --- arrastar e soltar (@dnd-kit/core + DragOverlay) e a tecla M -----------------------------------------------
   const podeMover = (card: CardLista) => Boolean(areaDoCard(card)?.pode_escrever) && TRANSICOES[card.status].length > 0;
 
   /** Para onde o card pode ir, nesta coluna (a mesma regra dos botões do detalhe; o banco confere de novo). */
@@ -368,52 +508,169 @@ export function Quadro({
   /** As colunas para onde o card pode ir: as opções do arrastar e do menu "Mover para…" (a mesma lista). */
   const colunasDeDestino = (card: CardLista): Coluna[] => (podeMover(card) ? COLUNAS.filter((c) => destinos(card, c).length > 0) : []);
 
-  function aoComecarArrastar(card: CardLista, e: DragEvent<HTMLButtonElement>) {
-    // Alguns navegadores só começam a arrastar com algum dado; vai só o id (nada de conteúdo do card).
-    e.dataTransfer?.setData("text/plain", card.id);
-    if (e.dataTransfer) {
-      e.dataTransfer.effectAllowed = "move";
-      // O fantasma é o próprio cartão, preso ao ponto em que a pessoa o pegou.
-      const caixa = e.currentTarget.getBoundingClientRect();
-      e.dataTransfer.setDragImage?.(e.currentTarget, e.clientX - caixa.left, e.clientY - caixa.top);
+  /** Encontra o status atual de um card no estado `porStatus`. */
+  function statusAtualDoCard(estado: Record<Status, EstadoStatus>, cardId: string): Status | null {
+    for (const s of STATUS) {
+      if (estado[s].itens.some((i) => i.id === cardId)) return s;
     }
+    return null;
+  }
+
+  function colunaDeStatus(s: Status): Coluna | undefined {
+    return COLUNAS.find((c) => c.status.includes(s));
+  }
+
+  function aoIniciarDnd(e: DragStartEvent) {
+    const card = (e.active.data.current as { card?: CardLista } | undefined)?.card ?? null;
+    if (!card || !podeMover(card)) return;
+    const estadoAtual = porStatusRef.current;
+    const indiceOriginal = estadoAtual[card.status].itens.findIndex((i) => i.id === card.id);
+    snapshotArrasto.current = { card, porStatus: estadoAtual, resumo, indiceOriginal };
     setArrastando(card);
   }
 
-  function aoTerminarArrastar() {
-    setArrastando(null);
-    setAlvo(null);
-    pararAutoRolagem();
-  }
-
-  // Auto-rolagem nas bordas durante o arrasto: com colunas fora da tela o drop não alcançaria as outras. Só `scrollLeft`
-  // em requestAnimationFrame, enquanto há `dragover` perto da borda (nada de style=).
-  function passoDaAutoRolagem() {
-    const r = autoRolagem.current;
-    const el = rolagemRef.current;
-    if (!el || r.direcao === 0) {
-      r.raf = 0;
+  function aoPassarDnd(e: DragOverEvent) {
+    const snap = snapshotArrasto.current;
+    if (!snap || !e.over) {
+      if (alvo !== null) setAlvo(null);
       return;
     }
-    el.scrollLeft += r.direcao * 16;
-    r.raf = requestAnimationFrame(passoDaAutoRolagem);
+    const overId = String(e.over.id);
+    const overData = e.over.data.current as { tipo?: string; colunaId?: string } | undefined;
+    const colDestinoId = overData?.colunaId ?? (IDS_COLUNAS.has(overId) ? overId : null);
+    if (!colDestinoId) {
+      if (alvo !== null) setAlvo(null);
+      return;
+    }
+    const colDestino = COLUNAS.find((c) => c.id === colDestinoId);
+    if (!colDestino) return;
+
+    const ehMesmaColunaOrigem = colDestino.status.includes(snap.card.status);
+    const opcoesDestino = destinos(snap.card, colDestino);
+    const podeEntrar = ehMesmaColunaOrigem || opcoesDestino.length > 0;
+    if (!podeEntrar) {
+      if (alvo !== null) setAlvo(null);
+      return;
+    }
+    if (alvo !== colDestinoId) setAlvo(colDestinoId);
+
+    // Encerrados abre diálogo de confirmação no drop: não move na lista durante o hover.
+    if (colDestino.id === "encerrado") return;
+
+    const statusAlvo = ehMesmaColunaOrigem ? snap.card.status : opcoesDestino[0];
+    if (!statusAlvo) return;
+
+    // Preview posicional em tempo real: move a silhueta exatamente para o índice do ponteiro (mesma ou outra coluna).
+    setPorStatus((atual) => {
+      const statusAtual = statusAtualDoCard(atual, snap.card.id);
+      if (!statusAtual) return atual;
+      const listaAtual = atual[statusAtual].itens;
+      const idxAtual = listaAtual.findIndex((i) => i.id === snap.card.id);
+      if (idxAtual < 0) return atual;
+
+      if (statusAtual === statusAlvo) {
+        if (overId === snap.card.id || IDS_COLUNAS.has(overId)) return atual;
+        const idxOver = listaAtual.findIndex((i) => i.id === overId);
+        if (idxOver < 0 || idxOver === idxAtual) return atual;
+        return {
+          ...atual,
+          [statusAtual]: { ...atual[statusAtual], itens: arrayMove(listaAtual, idxAtual, idxOver) },
+        };
+      }
+
+      const itemMovido: CardLista = { ...listaAtual[idxAtual]!, status: statusAlvo };
+      const semOrigem = listaAtual.filter((i) => i.id !== snap.card.id);
+      const listaDestino = atual[statusAlvo].itens.filter((i) => i.id !== snap.card.id);
+      const idxOver = IDS_COLUNAS.has(overId) ? listaDestino.length : listaDestino.findIndex((i) => i.id === overId);
+      const inserirEm = idxOver < 0 ? listaDestino.length : idxOver;
+      const novaDestino = [...listaDestino.slice(0, inserirEm), itemMovido, ...listaDestino.slice(inserirEm)];
+      return {
+        ...atual,
+        [statusAtual]: { ...atual[statusAtual], itens: semOrigem },
+        [statusAlvo]: { ...atual[statusAlvo], itens: novaDestino },
+      };
+    });
   }
-  function mirarBorda(e: DragEvent<HTMLElement>) {
-    const el = rolagemRef.current;
-    if (!el || arrastando === null) return;
-    const { left, right } = el.getBoundingClientRect();
-    const direcao = e.clientX < left + 72 ? -1 : e.clientX > right - 72 ? 1 : 0;
-    autoRolagem.current.direcao = direcao;
-    if (direcao !== 0 && autoRolagem.current.raf === 0) autoRolagem.current.raf = requestAnimationFrame(passoDaAutoRolagem);
+
+  function aoCancelarDnd() {
+    const snap = snapshotArrasto.current;
+    snapshotArrasto.current = null;
+    if (snap) {
+      setPorStatus(snap.porStatus);
+      setResumo(snap.resumo);
+    }
+    setArrastando(null);
+    setAlvo(null);
   }
-  function pararAutoRolagem() {
-    autoRolagem.current.direcao = 0;
-    if (autoRolagem.current.raf !== 0) cancelAnimationFrame(autoRolagem.current.raf);
-    autoRolagem.current.raf = 0;
+
+  function aoFinalizarDnd(e: DragEndEvent) {
+    const snap = snapshotArrasto.current;
+    snapshotArrasto.current = null;
+    const overId = e.over ? String(e.over.id) : null;
+    const overData = e.over?.data.current as { tipo?: string; colunaId?: string } | undefined;
+    setArrastando(null);
+    setAlvo(null);
+
+    if (!snap) return;
+
+    const colDestinoId = overId ? (overData?.colunaId ?? (IDS_COLUNAS.has(overId) ? overId : null)) : null;
+    const colDestino = colDestinoId ? COLUNAS.find((c) => c.id === colDestinoId) : undefined;
+
+    if (!colDestino) {
+      setPorStatus(snap.porStatus);
+      setResumo(snap.resumo);
+      return;
+    }
+
+    // Encerrados: restaura lista e abre diálogo (Concluir / Cancelar com motivo).
+    if (colDestino.id === "encerrado") {
+      setPorStatus(snap.porStatus);
+      setResumo(snap.resumo);
+      if (destinos(snap.card, colDestino).length > 0) setEncerrar(snap.card);
+      return;
+    }
+
+    const ehMesmaColuna = colDestino.status.includes(snap.card.status);
+    const opcoes = destinos(snap.card, colDestino);
+    if (!ehMesmaColuna && opcoes.length === 0) {
+      setPorStatus(snap.porStatus);
+      setResumo(snap.resumo);
+      return;
+    }
+
+    const statusDestino = ehMesmaColuna ? snap.card.status : opcoes[0];
+    if (!statusDestino) {
+      setPorStatus(snap.porStatus);
+      setResumo(snap.resumo);
+      return;
+    }
+
+    // Calcula índice final exato na lista (tratando inclusive drop direto sem DragOver intermediário).
+    const estadoAtual = porStatusRef.current;
+    let listaFinal = estadoAtual[statusDestino].itens;
+    let posicaoFinal = listaFinal.findIndex((i) => i.id === snap.card.id);
+    if (posicaoFinal < 0) {
+      const idxOver = overId && !IDS_COLUNAS.has(overId) ? listaFinal.findIndex((i) => i.id === overId) : listaFinal.length;
+      posicaoFinal = idxOver < 0 ? listaFinal.length : idxOver;
+    } else if (ehMesmaColuna && overId && !IDS_COLUNAS.has(overId) && overId !== snap.card.id) {
+      const idxOver = listaFinal.findIndex((i) => i.id === overId);
+      if (idxOver >= 0 && idxOver !== posicaoFinal) {
+        listaFinal = arrayMove(listaFinal, posicaoFinal, idxOver);
+        posicaoFinal = idxOver;
+      }
+    }
+
+    // Mesma coluna e mesma posição: nada mudou.
+    if (ehMesmaColuna && posicaoFinal === snap.indiceOriginal) {
+      setPorStatus(snap.porStatus);
+      return;
+    }
+
+    void executarMovimentoPosicional(snap.card, statusDestino, posicaoFinal, snap.porStatus, snap.resumo);
   }
+
   useEffect(
     () => () => {
-      pararAutoRolagem();
       if (timerPouso.current !== null) window.clearTimeout(timerPouso.current);
     },
     [],
@@ -422,12 +679,15 @@ export function Quadro({
   // --- movimento otimista ----------------------------------------------------------------------------------------
   /** O card já na coluna nova, antes da resposta: o total das colunas e o resumo acompanham. */
   function aplicarMovimento(card: CardLista, para: Status) {
+    const colDestino = COLUNAS.find((c) => c.status.includes(para))?.id ?? null;
     setRecemMovido(card.id);
+    setColunaPousou(colDestino);
     if (timerPouso.current !== null) window.clearTimeout(timerPouso.current);
     timerPouso.current = window.setTimeout(() => {
       setRecemMovido((atual) => (atual === card.id ? null : atual));
+      setColunaPousou((atual) => (atual === colDestino ? null : atual));
       timerPouso.current = null;
-    }, 340);
+    }, 480);
     setPorStatus((atual) => ({
       ...atual,
       [card.status]: { ...atual[card.status], itens: atual[card.status].itens.filter((i) => i.id !== card.id) },
@@ -479,11 +739,92 @@ export function Quadro({
     );
   }
 
+  /** Movimento ou reordenação posicional otimista (mesma coluna ou coluna diferente), com rollback limpo. */
+  async function executarMovimentoPosicional(
+    cardOriginal: CardLista,
+    para: Status,
+    posicao: number,
+    estadoAnterior: Record<Status, EstadoStatus>,
+    resumoAnterior: Resumo | null,
+  ) {
+    if (movendo.current.has(cardOriginal.id)) {
+      setPorStatus(estadoAnterior);
+      setResumo(resumoAnterior);
+      return;
+    }
+    movendo.current.add(cardOriginal.id);
+    const mudouColuna = cardOriginal.status !== para;
+    const colDestino = colunaDeStatus(para)?.id ?? null;
+
+    setRecemMovido(cardOriginal.id);
+    setColunaPousou(colDestino);
+    if (timerPouso.current !== null) window.clearTimeout(timerPouso.current);
+    timerPouso.current = window.setTimeout(() => {
+      setRecemMovido((atual) => (atual === cardOriginal.id ? null : atual));
+      setColunaPousou((atual) => (atual === colDestino ? null : atual));
+      timerPouso.current = null;
+    }, 480);
+
+    // Garante o estado otimista na posição exata (inclusive quando o drop veio direto sem DragOver).
+    setPorStatus((atual) => {
+      const semOrigem = atual[cardOriginal.status].itens.filter((i) => i.id !== cardOriginal.id);
+      const baseDestino = (mudouColuna ? atual[para].itens : semOrigem).filter((i) => i.id !== cardOriginal.id);
+      const idx = Math.max(0, Math.min(posicao, baseDestino.length));
+      const itemOtimista: CardLista = { ...cardOriginal, status: para, ordem: idx };
+      const novaDestino = [...baseDestino.slice(0, idx), itemOtimista, ...baseDestino.slice(idx)];
+      if (!mudouColuna) {
+        return { ...atual, [para]: { ...atual[para], itens: novaDestino } };
+      }
+      return {
+        ...atual,
+        [cardOriginal.status]: { ...atual[cardOriginal.status], itens: semOrigem },
+        [para]: { ...atual[para], itens: novaDestino },
+      };
+    });
+
+    if (mudouColuna) {
+      setResumo((r) =>
+        r
+          ? {
+              ...r,
+              por_status: {
+                ...r.por_status,
+                [cardOriginal.status]: Math.max(0, r.por_status[cardOriginal.status] - 1),
+                [para]: r.por_status[para] + 1,
+              },
+            }
+          : r,
+      );
+      setAnuncio(`"${cardOriginal.titulo}" movido para ${ROTULO_STATUS[para]}.`);
+    } else {
+      setAnuncio(`"${cardOriginal.titulo}" reordenado em ${ROTULO_STATUS[para]}.`);
+    }
+
+    const r = await cliente.mover(cardOriginal.id, { para, versao: cardOriginal.versao, posicao });
+    movendo.current.delete(cardOriginal.id);
+    if (r.ok) {
+      confirmarMovimento(cardOriginal, para, r.dados);
+      if (mudouColuna) {
+        avisar(para === "concluido" ? "Card concluído" : `Card movido para ${ROTULO_STATUS[para]}`);
+        setRecarga((n) => n + 1);
+      }
+      return;
+    }
+
+    setPorStatus(estadoAnterior);
+    setResumo(resumoAnterior);
+    if (r.codigo === "limite_wip" && areaDoCard(cardOriginal)?.coordena) {
+      setAnuncio(`"${cardOriginal.titulo}" voltou para ${ROTULO_STATUS[cardOriginal.status]}: limite de cards em andamento.`);
+      setAberto({ id: cardOriginal.id, intencao: para });
+      return;
+    }
+    setAnuncio(`"${cardOriginal.titulo}" voltou para ${ROTULO_STATUS[cardOriginal.status]}.`);
+    avisar(mensagemDeErro(r), "erro");
+    if (r.codigo === "versao_desatualizada" || r.status === 404) recarregar();
+  }
+
   /**
-   * Move o card: a mesma execução do arrastar, do menu "Mover para…" e do "Concluir". A coluna muda na hora; o servidor
-   * confirma (versão nova, KPIs relidos) ou recusa (volta à coluna de antes e um aviso diz o motivo, sem abrir o detalhe).
-   * O detalhe só abre num caso: o limite de WIP para quem coordena a área, que segue ali com a exceção e o motivo.
-   * Versão desatualizada ou card que sumiu: o aviso vem junto com a releitura do quadro.
+   * Move o card: execução do menu "Mover para…" e do "Concluir". A coluna muda na hora; o servidor confirma ou recusa.
    */
   async function executarMovimento(card: CardLista, para: Status) {
     if (movendo.current.has(card.id)) return;
@@ -519,14 +860,6 @@ export function Quadro({
       return;
     }
     await executarMovimento(card, para);
-  }
-
-  async function aoSoltar(col: Coluna, e: DragEvent<HTMLElement>) {
-    e.preventDefault();
-    const card = arrastando;
-    aoTerminarArrastar();
-    if (!card) return;
-    await moverPara(card, col);
   }
 
   function fecharMenuMover(devolverFoco: boolean) {
@@ -688,7 +1021,7 @@ export function Quadro({
   ) : null;
 
   const campoDeBusca = (
-    <div className="w-full sm:w-64">
+    <div className="w-full sm:w-48">
       <Label htmlFor="busca" className="sr-only">
         Buscar no título
       </Label>
@@ -696,8 +1029,8 @@ export function Quadro({
         <Search
           aria-hidden="true"
           focusable="false"
-          size={16}
-          className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-texto-fraco"
+          size={15}
+          className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-texto-fraco"
         />
         <Input
           id="busca"
@@ -705,7 +1038,7 @@ export function Quadro({
           value={busca}
           maxLength={80}
           placeholder="Buscar no título"
-          className="h-9 pl-9 text-sm max-lg:h-10"
+          className="h-8 pl-8 text-xs max-lg:h-9 max-lg:text-sm"
           onChange={(e) => setBusca(e.target.value)}
         />
       </div>
@@ -887,11 +1220,22 @@ export function Quadro({
               })}
             </ul>
           </nav>
+          <DndContext
+            sensors={sensoresDnd}
+            collisionDetection={detectarColisaoKanban}
+            accessibility={{
+              screenReaderInstructions: {
+                draggable: "Para mover este card pelo teclado, pressione M.",
+              },
+            }}
+            onDragStart={aoIniciarDnd}
+            onDragOver={aoPassarDnd}
+            onDragEnd={aoFinalizarDnd}
+            onDragCancel={aoCancelarDnd}
+          >
           <div
             ref={rolagemRef}
             onScroll={aoRolarQuadro}
-            onDragOver={mirarBorda}
-            onDrop={pararAutoRolagem}
             className={cn(
               "relative flex min-h-96 min-w-0 flex-1 snap-x snap-proximity gap-2 overflow-x-auto overflow-y-hidden rounded-painel bg-canvas p-2",
               arrastando && "snap-none",
@@ -899,11 +1243,15 @@ export function Quadro({
           >
             {COLUNAS.map((col) => {
               const estados = col.status.map((s) => porStatus[s]);
-              const itens = estados
-                .flatMap((e) => e.itens)
-                .sort((a, b) =>
-                  a.criado_em === b.criado_em ? (a.id < b.id ? 1 : -1) : a.criado_em < b.criado_em ? 1 : -1,
-                );
+              // Colunas abertas preservam a ordem posicional (migration 0027); Encerrados combina concluído + cancelado.
+              const itens =
+                col.status.length === 1
+                  ? estados[0]!.itens
+                  : estados
+                      .flatMap((e) => e.itens)
+                      .sort((a, b) =>
+                        a.criado_em === b.criado_em ? (a.id < b.id ? 1 : -1) : a.criado_em < b.criado_em ? 1 : -1,
+                      );
               const haMais = estados.some((e) => e.cursor !== null);
               const carregando = estados.some((e) => e.carregando);
               const falha = estados.find((e) => e.falha)?.falha;
@@ -924,27 +1272,18 @@ export function Quadro({
                 </span>
               );
               return (
-                <section
+                <ColunaDroppable
                   key={col.id}
-                  id={`coluna-${col.id}`}
-                  aria-labelledby={idTitulo}
-                  aria-busy={carregando}
-                  onDragOver={(e) => {
-                    if (!aceita) return;
-                    e.preventDefault(); // aceitar o drop
-                    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-                    if (alvo !== col.id) setAlvo(col.id);
-                  }}
-                  onDragLeave={(e) => {
-                    if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setAlvo(null);
-                  }}
-                  onDrop={(e) => void aoSoltar(col, e)}
+                  id={col.id}
+                  ariaLabelledby={idTitulo}
+                  ariaBusy={carregando}
                   className={cn(
                     "relative flex min-h-0 shrink-0 snap-start flex-col rounded-painel border border-t-2 border-borda bg-trilho transicao",
                     recolhida ? "w-12" : "w-[17rem] max-sm:w-[calc(100vw-3rem)]",
                     col.estagio,
                     aceita && "border-dashed border-borda-campo/80",
                     alvo === col.id && "border-solid border-foco bg-selecao/45 ring-2 ring-foco/20",
+                    colunaPousou === col.id && "border-sucesso/60 ring-2 ring-sucesso/25",
                   )}
                 >
                   {recolhida ? (
@@ -985,52 +1324,47 @@ export function Quadro({
                   <div hidden={recolhida} className={cn("min-h-0 flex-1 flex-col", !recolhida && "flex")}>
                     <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-2">
                       {falha && <Alert variante="perigo">{mensagemDeErro(falha)}</Alert>}
-                      {alvo === col.id && itens.length > 0 && (
-                        <p
-                          aria-hidden="true"
-                          className="coluna-drop-indica m-0 mb-2 rounded-campo border border-dashed border-foco bg-superficie/95 px-2.5 py-1.5 text-center text-xs font-semibold text-texto shadow-cartao"
-                        >
-                          Solte para mover para {col.titulo}
-                        </p>
-                      )}
-                      <ul className="m-0 flex list-none flex-col gap-2 p-0">
-                        {itens.map((c) => {
-                          const podeMenu = colunasDeDestino(c).length > 0;
-                          return (
-                            <li key={c.id} ref={moverDe === c.id ? ancoraMenu : undefined} className="relative">
-                              <ItemCard
+                      <SortableContext items={itens.map((c) => c.id)} strategy={verticalListSortingStrategy}>
+                        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                          {itens.map((c) => {
+                            const podeMenu = colunasDeDestino(c).length > 0;
+                            const pousou = recemMovido === c.id;
+                            return (
+                              <CardSortable
+                                key={c.id}
                                 card={c}
+                                colunaId={col.id}
                                 mostrarStatus={col.status.length > 1}
                                 aoAbrir={(card) => setAberto({ id: card.id })}
                                 arrastavel={podeMover(c)}
-                                arrastando={arrastando?.id === c.id}
-                                recemMovido={recemMovido === c.id}
-                                aoComecarArrastar={aoComecarArrastar}
-                                aoTerminarArrastar={aoTerminarArrastar}
+                                recemMovido={pousou}
+                                movimentoReduzido={movimentoReduzido}
                                 aoPedirMover={podeMenu ? (card) => setMoverDe(card.id) : undefined}
                                 descritoPor={`mover-${c.id}`}
-                              />
-                              {podeMenu && (
-                                <span id={`mover-${c.id}`} className="sr-only">
-                                  Pressione M para mover este card.
-                                </span>
-                              )}
-                              {moverDe === c.id && (
-                                <MenuMover
-                                  ancora={ancoraMenu}
-                                  opcoes={colunasDeDestino(c).map((d) => ({ id: d.id, rotulo: d.titulo }))}
-                                  aoFechar={fecharMenuMover}
-                                  aoEscolher={(id) => {
-                                    const destino = COLUNAS.find((x) => x.id === id);
-                                    setMoverDe(null);
-                                    if (destino) void moverPara(c, destino);
-                                  }}
-                                />
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ul>
+                                ancoraRef={moverDe === c.id ? ancoraMenu : undefined}
+                              >
+                                {podeMenu && (
+                                  <span id={`mover-${c.id}`} className="sr-only">
+                                    Pressione M para mover este card.
+                                  </span>
+                                )}
+                                {moverDe === c.id && (
+                                  <MenuMover
+                                    ancora={ancoraMenu}
+                                    opcoes={colunasDeDestino(c).map((d) => ({ id: d.id, rotulo: d.titulo }))}
+                                    aoFechar={fecharMenuMover}
+                                    aoEscolher={(id) => {
+                                      const destino = COLUNAS.find((x) => x.id === id);
+                                      setMoverDe(null);
+                                      if (destino) void moverPara(c, destino);
+                                    }}
+                                  />
+                                )}
+                              </CardSortable>
+                            );
+                          })}
+                        </ul>
+                      </SortableContext>
                       {carregando && itens.length === 0 && (
                         <div aria-hidden="true" className="flex flex-col gap-2">
                           <Esqueleto className="h-20 w-full" />
@@ -1073,10 +1407,23 @@ export function Quadro({
                       </div>
                     )}
                   </div>
-                </section>
+                </ColunaDroppable>
               );
             })}
           </div>
+          <DragOverlay dropAnimation={movimentoReduzido ? null : ANIMACAO_POUSO_OVERLAY}>
+            {arrastando ? (
+              <motion.div
+                initial={movimentoReduzido ? false : { scale: 1, rotate: 0 }}
+                animate={movimentoReduzido ? { opacity: 1 } : { scale: 1.03, rotate: 1.5 }}
+                transition={movimentoReduzido ? { duration: 0.01 } : MOLA_OVERLAY}
+                className="pointer-events-none w-[16rem]"
+              >
+                <ItemCard card={arrastando} arrastando={false} emOverlay aoAbrir={() => undefined} />
+              </motion.div>
+            ) : null}
+          </DragOverlay>
+          </DndContext>
         </>
       )}
 

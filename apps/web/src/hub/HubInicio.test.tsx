@@ -180,8 +180,9 @@ describe("HubInicio — dados reais, módulos e interações", () => {
     expect(modulos[0]?.textContent).toContain("2 áreas · 6 na sua fila");
     expect(modulos[1]?.textContent).toContain("02");
     expect(modulos[1]?.textContent).toContain("Atende30");
-    expect(modulos[1]?.textContent).toContain("Próximo módulo");
-    expect(modulos[1]?.getAttribute("aria-disabled")).toBe("true");
+    expect(modulos[1]?.textContent).toContain("Ativo");
+    expect(modulos[1]?.getAttribute("aria-disabled")).toBeNull();
+    expect(document.querySelector("nav[aria-label='Atalhos do Atende30'] a[href='#/atende']")).not.toBeNull();
     for (const futuro of modulos.slice(2)) {
       expect(futuro.textContent).toContain("Em breve");
       expect(futuro.getAttribute("aria-disabled")).toBe("true");
@@ -324,6 +325,34 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
     await clicar(btnBusca);
     await assentar();
     expect(document.body.textContent).toContain("Ir para Início (Base30)");
+    expect(document.body.textContent).toContain("Ir para Atende30");
+  });
+
+  it("não dispara chamada /atendimento/* no Hub para usuário sem acesso ao Atende30", async () => {
+    const listarAtende = vi.fn();
+    const cliente = clienteFalso({ minhaFila: vi.fn(async () => pagina([])) });
+    const semAtende: Usuario = { ...USUARIO, areas: ["fiscalizacao"], papeis: ["assessor"] };
+
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <HubInicio
+          usuario={semAtende}
+          cliente={cliente}
+          clienteNotificacoes={clienteNotifFalso(0)}
+          clienteAtende={{ listar: listarAtende } as never}
+          areas={[FISC]}
+          aoAbrirAvisos={vi.fn()}
+          agora={AGORA}
+        />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+
+    expect(listarAtende).not.toHaveBeenCalled();
+    const cardAtende = document.querySelector("article[data-modulo='atende']");
+    expect(cardAtende?.textContent).toContain("Restrito");
+    expect(cardAtende?.getAttribute("aria-disabled")).toBe("true");
   });
 
   it("preserva deep-links diretos (#/mesa, #/tabela, #/cronograma, #/minha-fila, #/perfil, #/mesa/card/<uuid>)", async () => {

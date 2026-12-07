@@ -353,6 +353,7 @@ sistema. Em staging e produção o cookie nunca é gravado.
 | #45 | Sistema de motion e física CSS (`linear()`, `@starting-style`, `allow-discrete`, View Transitions nomeadas), checklist vivo com tachado L→R, fix do topo do Kanban e drag tátil, seletor rápido Mês/Ano no Cronograma, Gerenciar etiquetas com prévia ao vivo, sidebar com Áreas recolhível e atalhos, e tela inicial viva com `<canvas>` interativo |
 | #46 | ADR 0014 (`style-src-attr 'unsafe-inline'` + `motion/react`), Regra Máxima da Dopamina & Suíço Moderno (Linear/Apple), Kanban com física real (abertura de espaço em mola + pouso elástico amortecido), `CommandButton` (`Ctrl+K`) integrado ao Flow30, e redesign Apple/Linear (árvore lateral limpa, seletor segmentado de tema no menu da conta, barras segmentadas de progresso/pulso e mini-cards de anexos com `×` discreto) |
 | #47 | Hub Inicial Base30 (`#/inicio`) como entrada autenticada com pulso real, grade de módulos `01`–`05` e "Sua fila agora", além do Catálogo Oficial de Motion (`CATALOGO-MOTION.md`) |
+| #48 | Módulo `02 Atende30` — Fase 1 (Núcleo, Triagem e LGPD): migration `0028` (`registrar_contato`, `buscar_demandas_por_indice`, auditoria sem PII), 6 rotas `/atendimento/*` com mascaramento para estagiário e `404` uniforme, tela `#/atende` com 92 municípios do RJ locais, `StepProgress`, `LoadingButton` e `SegmentedControl` |
 | Sem número | WhatsApp e Google Calendar (gates externos), exportação e impressão |
 
 O detalhe de cada um (e as exigências de segurança) está em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md).

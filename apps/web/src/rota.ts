@@ -2,15 +2,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { comTransicao } from "./lib/transicao";
 
-// Rotas da tela por hash (#/inicio é o Hub Base30; #/mesa é o Quadro, #/tabela, #/cronograma, #/fila): o BFF só serve "/", e o hash nunca vai ao servidor. Sem biblioteca.
+// Rotas da tela por hash (#/inicio é o Hub Base30; #/atende é o Atende30; #/mesa é o Quadro, #/tabela, #/cronograma, #/fila): o BFF só serve "/", e o hash nunca vai ao servidor. Sem biblioteca.
 // "#/eu" e "#/perfil" abrem o Perfil sobre a rota atual (useLinkDoPerfil).
-export const ROTAS = ["inicio", "mesa", "tabela", "cronograma", "fila"] as const;
+export const ROTAS = ["inicio", "atende", "mesa", "tabela", "cronograma", "fila"] as const;
 export type Rota = (typeof ROTAS)[number];
 export const ROTA_PADRAO: Rota = "inicio";
 
 /** "#/fila" -> "fila"; "#/minha-fila" -> "fila". Outro hash (ex.: "#conteudo", do link de pular) não é rota: devolve null. */
 export function rotaDoHash(hash: string): Rota | null {
   if (cardDoHash(hash) !== null) return "mesa"; // o link de um card é a Mesa, com o card aberto
+  if (protocoloDoHash(hash) !== null) return "atende"; // o link de um protocolo é o Atende30, com o detalhe aberto
   if (hash === "#/minha-fila") return "fila";
   const nome = hash.startsWith("#/") ? hash.slice(2) : null;
   return nome !== null && (ROTAS as readonly string[]).includes(nome) ? (nome as Rota) : null;
@@ -89,4 +90,32 @@ export function useCardNoHash(): { cardId: string | null; fechar: () => void } {
     setCardId(null);
   }, []);
   return { cardId, fechar };
+}
+
+/** O id da demanda de "#/atende/protocolo/<uuid>". Qualquer outra coisa devolve null. */
+export function protocoloDoHash(hash: string): string | null {
+  const m = /^#\/atende\/protocolo\/([^/?#]+)$/.exec(hash);
+  return m?.[1] !== undefined && UUID.test(m[1]) ? m[1].toLowerCase() : null;
+}
+
+/** O endereço que abre um protocolo no Atende30. */
+export const hashDoProtocolo = (id: string): string => `#/atende/protocolo/${id}`;
+
+export function useProtocoloNoHash(): { protocoloId: string | null; fechar: () => void } {
+  const [protocoloId, setProtocoloId] = useState<string | null>(() => protocoloDoHash(window.location.hash));
+  useEffect(() => {
+    const mudou = () => {
+      const hash = window.location.hash;
+      const id = protocoloDoHash(hash);
+      if (id !== null) setProtocoloId(id);
+      else if (rotaDoHash(hash) !== null) setProtocoloId(null);
+    };
+    window.addEventListener("hashchange", mudou);
+    return () => window.removeEventListener("hashchange", mudou);
+  }, []);
+  const fechar = useCallback(() => {
+    if (protocoloDoHash(window.location.hash) !== null) window.history.replaceState(null, "", "#/atende");
+    setProtocoloId(null);
+  }, []);
+  return { protocoloId, fechar };
 }

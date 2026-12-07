@@ -48,6 +48,8 @@ interface ShellProps {
   comMenu?: boolean;
   /** Item principal de entrada do Base30 no topo da sidebar (Início -> #/inicio). */
   inicio?: ItemAcao;
+  /** Módulo Atende30 na sidebar (visível apenas para quem tem acesso: atendimento, chefia ou deputado). */
+  atende?: ItemAcao;
   /** Áreas (quadros) que a pessoa vê: trocar de área é um clique. */
   areas?: ItemAcao[];
   /** Configurações do quadro: Etiquetas (quem pode) e Temas. */
@@ -112,6 +114,7 @@ function ItemBotao({ item, recolhido, aoNavegar }: { item: ItemAcao; recolhido: 
 
 function ConteudoMenu({
   inicio,
+  atende,
   areas,
   configuracoes,
   recolhido,
@@ -120,6 +123,7 @@ function ConteudoMenu({
   aoNavegar,
 }: {
   inicio?: ItemAcao | undefined;
+  atende?: ItemAcao | undefined;
   areas: ItemAcao[];
   configuracoes: ItemAcao[];
   recolhido: boolean;
@@ -134,10 +138,11 @@ function ConteudoMenu({
 
   return (
     <>
-      {inicio && (
+      {(inicio || atende) && (
         <div className="pt-2">
           <ul aria-label="Base30" className="m-0 flex list-none flex-col gap-0.5 p-0">
-            <ItemBotao item={inicio} recolhido={recolhido} {...nav} />
+            {inicio && <ItemBotao item={inicio} recolhido={recolhido} {...nav} />}
+            {atende && <ItemBotao item={atende} recolhido={recolhido} {...nav} />}
           </ul>
         </div>
       )}
@@ -224,6 +229,7 @@ export function Shell({
   aoAlternarTema,
   comMenu = false,
   inicio,
+  atende,
   areas = [],
   configuracoes = [],
   trilha = [],
@@ -317,6 +323,7 @@ export function Shell({
           <nav id={idMenu} aria-label="Principal" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <ConteudoMenu
               inicio={inicio}
+              atende={atende}
               areas={areas}
               configuracoes={configuracoes}
               recolhido={recolhido}
@@ -370,6 +377,7 @@ export function Shell({
             {gaveta && (
               <ConteudoMenu
                 inicio={inicio}
+                atende={atende}
                 areas={areas}
                 configuracoes={configuracoes}
                 recolhido={false}

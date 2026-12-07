@@ -20,6 +20,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Usuario } from "../api";
+import { usuarioTemAcessoAtende, type ClienteAtende } from "../atende/api";
 import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { BarraSegmentada } from "../components/ui/barra-segmentada";
@@ -76,10 +77,10 @@ const MODULOS_ECOSSISTEMA: readonly ModuloEcossistema[] = [
   {
     numero: "02",
     base: "Atende",
-    descricao: "Atendimento ao cidadão, protocolos e respostas.",
+    descricao: "Atendimento ao cidadão, protocolos, triagem e proteção LGPD.",
     icone: Headset,
-    estado: "proximo",
-    selo: "Próximo módulo",
+    estado: "ativo",
+    selo: "Ativo",
   },
   {
     numero: "03",
@@ -161,8 +162,10 @@ export interface HubInicioProps {
   usuario: Usuario;
   cliente: ClienteMesa;
   clienteNotificacoes: ClienteNotificacoes;
+  clienteAtende?: ClienteAtende | undefined;
   areas: Area[] | null;
   aoAbrirAvisos: () => void;
+  aoAbrirNovoProtocolo?: (() => void) | undefined;
   /** Injeção opcional de relógio para testes determinísticos. */
   agora?: Date;
 }
@@ -176,27 +179,33 @@ export function HubInicio({
   usuario,
   cliente,
   clienteNotificacoes,
+  clienteAtende,
   areas,
   aoAbrirAvisos,
+  aoAbrirNovoProtocolo,
   agora,
 }: HubInicioProps) {
   const reduzido = Boolean(useReducedMotion());
   const { avisar } = useAvisos();
   const dataRef = useMemo(() => agora ?? new Date(), [agora]);
+  const temAcessoAtende = useMemo(() => usuarioTemAcessoAtende(usuario), [usuario]);
 
   const [itensFila, setItensFila] = useState<CardLista[] | null>(null);
   const [cursorFila, setCursorFila] = useState<string | null>(null);
   const [falhaFila, setFalhaFila] = useState<Falha | null>(null);
   const [naoLidas, setNaoLidas] = useState<number | null>(null);
+  const [resumoAtende, setResumoAtende] = useState<string | null>(null);
+  const [podeCriarProtocolo, setPodeCriarProtocolo] = useState(false);
   const [criando, setCriando] = useState(false);
   const [membrosUnicaArea, setMembrosUnicaArea] = useState<Membro[]>([]);
   const pedido = useRef(0);
 
   const carregar = useCallback(async () => {
     const meu = ++pedido.current;
-    const [rFila, rNotif] = await Promise.all([
+    const [rFila, rNotif, rAtende] = await Promise.all([
       cliente.minhaFila(null, null),
       clienteNotificacoes.contagem(),
+      temAcessoAtende && clienteAtende ? clienteAtende.listar({ limite: 1 }) : Promise.resolve(null),
     ]);
     if (meu !== pedido.current) return;
     if (rFila.ok) {
@@ -209,7 +218,13 @@ export function HubInicio({
     if (rNotif.ok) {
       setNaoLidas(rNotif.dados.nao_lidas);
     }
-  }, [cliente, clienteNotificacoes]);
+    if (rAtende && rAtende.ok) {
+      const recebidas = rAtende.dados.por_status.recebida ?? 0;
+      const emAnalise = rAtende.dados.por_status.em_analise ?? 0;
+      setResumoAtende(`${recebidas} recebidas · ${emAnalise} em análise`);
+      setPodeCriarProtocolo(rAtende.dados.pode_escrever);
+    }
+  }, [cliente, clienteNotificacoes, clienteAtende, temAcessoAtende]);
 
   useEffect(() => {
     void carregar();
@@ -460,9 +475,12 @@ export function HubInicio({
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {MODULOS_ECOSSISTEMA.map((m, idx) => {
             const Icone = m.icone;
-            const ativo = m.estado === "ativo";
+            const ehFlow = m.base === "Flow";
+            const ehAtende = m.base === "Atende";
+            const ativo = ehFlow || (ehAtende && temAcessoAtende);
+            const selo = ehAtende && !temAcessoAtende ? "Restrito" : m.selo;
             const badgeVariante =
-              m.estado === "ativo" ? "sucesso" : m.estado === "proximo" ? "destaque" : "neutro";
+              ativo ? "sucesso" : m.estado === "proximo" ? "destaque" : "neutro";
 
             return (
               <motion.article
@@ -479,8 +497,9 @@ export function HubInicio({
                 className={cn(
                   "flex flex-col justify-between rounded-painel border p-4",
                   ativo
-                    ? "border-borda-cartao bg-cartao shadow-cartao md:col-span-2"
+                    ? "border-borda-cartao bg-cartao shadow-cartao"
                     : "border-borda bg-trilho/60 text-texto-fraco",
+                  ehFlow && "md:col-span-2",
                 )}
               >
                 <div>
@@ -505,21 +524,31 @@ export function HubInicio({
                         </h3>
                       </div>
                     </div>
-                    <Badge variante={badgeVariante}>{m.selo}</Badge>
+                    <Badge variante={badgeVariante}>{selo}</Badge>
                   </div>
 
                   <p className="m-0 mt-2.5 text-sm leading-relaxed text-texto-fraco">
                     {m.descricao}
                   </p>
 
-                  {ativo && resumoFlow && (
+                  {ehFlow && resumoFlow && (
                     <p className="m-0 mt-2 font-mono text-xs tabular-nums text-texto-fraco">
                       {resumoFlow}
                     </p>
                   )}
+                  {ehAtende && temAcessoAtende && resumoAtende && (
+                    <p className="m-0 mt-2 font-mono text-xs tabular-nums text-texto-fraco">
+                      {resumoAtende}
+                    </p>
+                  )}
+                  {ehAtende && !temAcessoAtende && (
+                    <p className="m-0 mt-2 text-xs text-texto-fraco">
+                      Acesso restrito à equipe de Atendimento, Chefia e Deputado (LGPD).
+                    </p>
+                  )}
                 </div>
 
-                {ativo && (
+                {ehFlow && (
                   <nav
                     aria-label="Atalhos do Flow30"
                     className="mt-4 flex flex-wrap items-center gap-2 border-t border-borda pt-3"
@@ -537,6 +566,34 @@ export function HubInicio({
                         </a>
                       );
                     })}
+                  </nav>
+                )}
+
+                {ehAtende && temAcessoAtende && (
+                  <nav
+                    aria-label="Atalhos do Atende30"
+                    className="mt-4 flex flex-wrap items-center gap-2 border-t border-borda pt-3"
+                  >
+                    <a
+                      href="#/atende"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-campo border border-borda-cartao bg-superficie px-2.5 text-xs font-semibold text-texto no-underline transicao active:scale-[0.98] [@media(any-hover:hover)]:hover:-translate-y-px [@media(any-hover:hover)]:hover:border-texto-fraco [@media(any-hover:hover)]:hover:bg-selecao motion-reduce:active:scale-100"
+                    >
+                      <ListTodo aria-hidden="true" focusable="false" size={14} className="text-texto-fraco" />
+                      Fila de triagem
+                    </a>
+                    {(podeCriarProtocolo || !clienteAtende) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (aoAbrirNovoProtocolo) aoAbrirNovoProtocolo();
+                          else window.location.hash = "#/atende";
+                        }}
+                        className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-campo border border-borda-cartao bg-superficie px-2.5 text-xs font-semibold text-texto transicao active:scale-[0.98] [@media(any-hover:hover)]:hover:-translate-y-px [@media(any-hover:hover)]:hover:border-texto-fraco [@media(any-hover:hover)]:hover:bg-selecao motion-reduce:active:scale-100"
+                      >
+                        <Plus aria-hidden="true" focusable="false" size={14} className="text-texto-fraco" />
+                        Novo protocolo
+                      </button>
+                    )}
                   </nav>
                 )}
               </motion.article>

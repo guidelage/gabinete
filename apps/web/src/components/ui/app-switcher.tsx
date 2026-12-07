@@ -7,14 +7,15 @@ interface ModuloBase30 {
   base: string;
   descricao: string;
   icone: LucideIcon;
-  /** Só o Flow30 existe. Os outros ficam listados aqui, fora do menu de trabalho, sem link e sem rota. */
+  href?: string;
+  /** Flow30 e Atende30 estão ativos; os demais ficam desativados com "Em breve". */
   ativo: boolean;
 }
 
 /** O ecossistema Base30. Quem ainda não existe não vira rota: fica desativado, com "Em breve". */
 export const MODULOS_BASE30: ModuloBase30[] = [
-  { base: "Flow", descricao: "Gestão de demandas", icone: Workflow, ativo: true },
-  { base: "Atende", descricao: "Atendimento", icone: Headset, ativo: false },
+  { base: "Flow", descricao: "Gestão de demandas", icone: Workflow, href: "#/mesa", ativo: true },
+  { base: "Atende", descricao: "Atendimento ao cidadão", icone: Headset, href: "#/atende", ativo: true },
   { base: "Fiscal", descricao: "Fiscalização", icone: ShieldCheck, ativo: false },
   { base: "Radar", descricao: "Legislativo", icone: Radar, ativo: false },
   { base: "Eixo", descricao: "Iniciativas", icone: Compass, ativo: false },
@@ -106,15 +107,14 @@ export function AppSwitcher({ className, painelClassName = "left-0 w-64", aoEsco
               );
               return (
                 <li key={m.base}>
-                  {m.ativo ? (
+                  {m.ativo && m.href ? (
                     <a
-                      href="#/mesa"
-                      aria-current="true"
+                      href={m.href}
                       onClick={() => {
                         setAberto(false);
                         aoEscolher?.();
                       }}
-                      className="flex items-center gap-3 rounded-campo border-l-4 border-acento bg-trilho px-3 py-2 text-texto no-underline transicao"
+                      className="flex items-center gap-3 rounded-campo border-l-4 border-acento bg-trilho px-3 py-2 text-texto no-underline transicao [@media(any-hover:hover)]:hover:bg-selecao"
                     >
                       {conteudo}
                     </a>

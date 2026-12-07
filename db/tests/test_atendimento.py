@@ -7,7 +7,7 @@ import uuid
 
 import psycopg
 
-from conftest import ASSESSOR_FISC, CHEFIA, COORD_ATEND, DEPUTADO, ESTAGIARIA_ATEND
+from conftest import ADMIN_ID, ASSESSOR_FISC, AUDITOR, CHEFIA, COORD_ATEND, DEPUTADO, ESTAGIARIA_ATEND
 from helpers import como, consulta, recusa, um
 
 IP = psycopg.errors.InsufficientPrivilege
@@ -164,3 +164,153 @@ def test_demanda_nao_nasce_de_entrada_duplicada(db: psycopg.Connection) -> None:
         (eid, HASH),
         erro=psycopg.errors.UniqueViolation,
     )
+
+
+# --- Migration 0028: núcleo Atende30 (registrar_contato, busca por índice, auditoria sem PII e RLS) -----------------
+
+BLOB_OK = bytes([1]) + b"\xab" * 40
+DEK_OK = b"\x00" * 384
+TEL_IDX = hashlib.sha256(b"telefone|+5521999998888").digest()
+EMAIL_IDX = hashlib.sha256(b"email|cidadao@exemplo.invalid").digest()
+
+
+def _criar_demanda_api(db: psycopg.Connection, usuario: str) -> str:
+    como(db, "app_api", usuario)
+    protocolo = um(db, "SELECT atendimento.novo_protocolo()")
+    return str(
+        um(
+            db,
+            """INSERT INTO atendimento.demanda
+                 (protocolo, codigo_consulta_hash, canal, municipio_ibge, bairro, tema, relato)
+               VALUES (%s, %s, 'presencial', '3304557', 'Centro', 'Saúde', 'Relato fictício de teste')
+               RETURNING id""",
+            (protocolo, HASH),
+        )
+    )
+
+
+def test_escrita_demanda_respeita_matriz_dos_7_perfis(db: psycopg.Connection) -> None:
+    # Quem escreve: chefia e membros ativos da área atendimento (coordenador, estagiária).
+    for uid in (CHEFIA, COORD_ATEND, ESTAGIARIA_ATEND):
+        did = _criar_demanda_api(db, uid)
+        db.execute("UPDATE atendimento.demanda SET status_publico = 'em_analise' WHERE id = %s", (did,))
+        assert um(db, "SELECT status_publico FROM atendimento.demanda WHERE id = %s", (did,)) == "em_analise"
+
+    # Leitura pura (deputado) e outras áreas (assessor fiscalização, auditor, admin_id) não escrevem.
+    did_ref = _criar_demanda_api(db, COORD_ATEND)
+    for uid in (DEPUTADO, ASSESSOR_FISC, AUDITOR, ADMIN_ID):
+        como(db, "app_api", uid)
+        protocolo = um(db, "SELECT atendimento.novo_protocolo()")
+        recusa(
+            db,
+            """INSERT INTO atendimento.demanda (protocolo, codigo_consulta_hash, canal, relato)
+               VALUES (%s, %s, 'presencial', 'tentativa')""",
+            (protocolo, HASH),
+            erro=IP,
+        )
+        db.execute("UPDATE atendimento.demanda SET status_publico = 'arquivada' WHERE id = %s", (did_ref,))
+    como(db, "app_api", COORD_ATEND)
+    assert um(db, "SELECT status_publico FROM atendimento.demanda WHERE id = %s", (did_ref,)) == "recebida"
+
+
+def test_auditoria_demanda_sem_pii_e_atualizada_em(db: psycopg.Connection) -> None:
+    did = _criar_demanda_api(db, COORD_ATEND)
+    db.execute(
+        "UPDATE atendimento.demanda SET status_publico = 'em_analise', tema = 'Educação' WHERE id = %s",
+        (did,),
+    )
+    como(db, "app_auditor")
+    eventos = consulta(
+        db,
+        "SELECT acao, ator_id::text, detalhe FROM auditoria.evento"
+        " WHERE recurso = 'atendimento.demanda' AND recurso_id = %s ORDER BY seq",
+        (did,),
+    )
+    assert [e[0] for e in eventos] == ["atendimento.demanda_criar", "atendimento.demanda_atualizar"]
+    assert eventos[0][1] == COORD_ATEND
+    assert eventos[0][2]["canal"] == "presencial"
+    assert "Relato" not in str(eventos)
+    assert "Centro" not in str(eventos)
+    assert eventos[1][2]["status_de"] == "recebida"
+    assert eventos[1][2]["status_para"] == "em_analise"
+    assert sorted(eventos[1][2]["campos"]) == ["status_publico", "tema"]
+
+
+def test_registrar_contato_via_funcao_mantendo_tabela_fechada_para_app_api(db: psycopg.Connection) -> None:
+    did = _criar_demanda_api(db, COORD_ATEND)
+    cid = str(uuid.uuid4())
+    # app_api continua sem INSERT nem SELECT direto em atendimento.contato.
+    recusa(
+        db,
+        """INSERT INTO atendimento.contato (id, demanda_id, nome_cifrado, chave_versao, dek_cifrada, indice_versao)
+           VALUES (%s, %s, %s, 1, %s, 1)""",
+        (cid, did, BLOB_OK, DEK_OK),
+        erro=IP,
+    )
+    # Pela função SECURITY DEFINER, grava e audita sem PII.
+    ret = um(
+        db,
+        "SELECT atendimento.registrar_contato(%s, %s, %s, %s, %s, %s, %s, 1::smallint, 1::smallint, %s)",
+        (cid, did, BLOB_OK, BLOB_OK, BLOB_OK, TEL_IDX, EMAIL_IDX, DEK_OK),
+    )
+    assert str(ret) == cid
+
+    # Perfis sem escrita na área atendimento são recusados (inclusive deputado).
+    did2 = _criar_demanda_api(db, CHEFIA)
+    for uid in (DEPUTADO, ASSESSOR_FISC, AUDITOR, ADMIN_ID):
+        como(db, "app_api", uid)
+        recusa(
+            db,
+            "SELECT atendimento.registrar_contato(%s, %s, %s, NULL, NULL, NULL, NULL, 1::smallint, 1::smallint, %s)",
+            (str(uuid.uuid4()), did2, BLOB_OK, DEK_OK),
+            erro=IP,
+        )
+
+    como(db, "app_auditor")
+    rastro = consulta(
+        db,
+        "SELECT acao, ator_id::text, detalhe FROM auditoria.evento"
+        " WHERE acao = 'contato.registrar' AND recurso_id = %s",
+        (did,),
+    )
+    assert rastro == [("contato.registrar", COORD_ATEND, {"tem_nome": True, "tem_telefone": True, "tem_email": True})]
+
+
+def test_buscar_demandas_por_indice_audita_e_bloqueia_nao_autorizados(db: psycopg.Connection) -> None:
+    did = _criar_demanda_api(db, COORD_ATEND)
+    um(
+        db,
+        "SELECT atendimento.registrar_contato(%s, %s, %s, %s, %s, %s, %s, 1::smallint, 1::smallint, %s)",
+        (str(uuid.uuid4()), did, BLOB_OK, BLOB_OK, BLOB_OK, TEL_IDX, EMAIL_IDX, DEK_OK),
+    )
+
+    # Quem pode ver atendimento encontra por telefone e por email.
+    for uid in (COORD_ATEND, ESTAGIARIA_ATEND, CHEFIA, DEPUTADO):
+        como(db, "app_api", uid)
+        linhas_tel = consulta(db, "SELECT * FROM atendimento.buscar_demandas_por_indice('telefone', %s)", (TEL_IDX,))
+        assert [str(r[0]) for r in linhas_tel] == [did]
+        linhas_email = consulta(db, "SELECT * FROM atendimento.buscar_demandas_por_indice('email', %s)", (EMAIL_IDX,))
+        assert [str(r[0]) for r in linhas_email] == [did]
+
+    # Validação de campo e tamanho do índice.
+    como(db, "app_api", COORD_ATEND)
+    recusa(db, "SELECT * FROM atendimento.buscar_demandas_por_indice('nome', %s)", (TEL_IDX,), erro=CV)
+    recusa(db, "SELECT * FROM atendimento.buscar_demandas_por_indice('telefone', %s)", (b"curto",), erro=CV)
+
+    # Perfis sem acesso são recusados (inclusive sem usuário).
+    for uid in (ASSESSOR_FISC, AUDITOR, ADMIN_ID):
+        como(db, "app_api", uid)
+        recusa(db, "SELECT * FROM atendimento.buscar_demandas_por_indice('telefone', %s)", (TEL_IDX,), erro=IP)
+    como(db, "app_api")
+    recusa(db, "SELECT * FROM atendimento.buscar_demandas_por_indice('telefone', %s)", (TEL_IDX,), erro=IP)
+
+    # Auditoria anti-enumeração: registra campo e total, nunca PII nem hash.
+    como(db, "app_auditor")
+    buscas = consulta(
+        db,
+        "SELECT acao, detalhe FROM auditoria.evento WHERE acao = 'atendimento.busca_contato' ORDER BY seq",
+    )
+    assert len(buscas) == 8
+    assert buscas[0] == ("atendimento.busca_contato", {"campo": "telefone", "total": 1})
+    assert TEL_IDX.hex() not in str(buscas)
+    assert EMAIL_IDX.hex() not in str(buscas)

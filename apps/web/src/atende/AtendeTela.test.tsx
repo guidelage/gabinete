@@ -1,0 +1,276 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { ProvedorAvisos } from "../components/ui/toast";
+import { clicar, esperar, montar, ok } from "../mesa/teste-apoio";
+import { protocoloDoHash, rotaDoHash } from "../rota";
+import { PALETAS } from "../tema";
+import { AtendeTela } from "./AtendeTela";
+import {
+  type ClienteAtende,
+  type DemandaCriada,
+  type DemandaDetalhe,
+  type DemandaResumo,
+  type PaginaDemandas,
+} from "./api";
+import { MUNICIPIOS_RJ, nomeMunicipioRj } from "./municipios-rj";
+
+let tela: ReturnType<typeof montar> | undefined;
+
+const DEMANDA_ID = "00000000-0000-4000-8000-00000000a001";
+
+const RESUMO_EX: DemandaResumo = {
+  id: DEMANDA_ID,
+  protocolo: "2026-000001",
+  canal: "presencial",
+  municipio_ibge: "3304557",
+  bairro: "Tijuca",
+  tema: "Saúde",
+  status_publico: "recebida",
+  relato_resumo: "Falta de medicamentos no posto do bairro.",
+  criada_em: "2026-12-06T12:00:00Z",
+  atualizada_em: "2026-12-06T12:00:00Z",
+};
+
+const DETALHE_EX: DemandaDetalhe = {
+  ...RESUMO_EX,
+  relato: "Falta de medicamentos no posto do bairro.",
+  pauta_id: null,
+};
+
+const CRIADA_EX: DemandaCriada = {
+  ...DETALHE_EX,
+  id: "00000000-0000-4000-8000-00000000a002",
+  protocolo: "2026-000002",
+  codigo_consulta: "ABCD-2345",
+};
+
+function clienteAtendeFalso(
+  sobrescrever: Partial<ClienteAtende> = {},
+  opcoes: { pode_escrever?: boolean; exige_motivo_contato?: boolean } = {},
+): ClienteAtende {
+  const pagina: PaginaDemandas = {
+    itens: [RESUMO_EX],
+    proximo_cursor: null,
+    por_status: { recebida: 1, em_analise: 0, encaminhada: 0, respondida: 0, arquivada: 0 },
+    pode_escrever: opcoes.pode_escrever ?? true,
+    exige_motivo_contato: opcoes.exige_motivo_contato ?? false,
+  };
+  return {
+    listar: vi.fn(async () => ok(pagina)),
+    criar: vi.fn(async () => ok(CRIADA_EX)),
+    detalhar: vi.fn(async () => ok(DETALHE_EX)),
+    triar: vi.fn(async () => ok({ ...DETALHE_EX, status_publico: "em_analise" as const })),
+    verContato: vi.fn(async () =>
+      ok({
+        encontrado: true,
+        nome: "Maria da Silva",
+        telefone: "+5521987654321",
+        email: "maria.silva@exemplo.invalid",
+        mascarado: false,
+      }),
+    ),
+    buscarPorContato: vi.fn(async () => ok([RESUMO_EX])),
+    ...sobrescrever,
+  };
+}
+
+async function digitar(el: HTMLInputElement | HTMLTextAreaElement, valor: string): Promise<void> {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+  await act(async () => {
+    setter?.call(el, valor);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await esperar();
+}
+
+async function assentar(): Promise<void> {
+  for (let i = 0; i < 6; i += 1) await esperar();
+}
+
+afterEach(() => {
+  tela?.desmontar();
+  tela = undefined;
+  document.body.innerHTML = "";
+  window.location.hash = "";
+  document.documentElement.removeAttribute("data-paleta");
+  document.documentElement.removeAttribute("data-tema");
+});
+
+describe("Catálogo dos 92 municípios do RJ e roteamento #/atende", () => {
+  it("contém exatamente os 92 municípios do Estado do Rio de Janeiro com código IBGE 33xxxxx", () => {
+    expect(MUNICIPIOS_RJ).toHaveLength(92);
+    const codigos = new Set(MUNICIPIOS_RJ.map((m) => m.codigo));
+    expect(codigos.size).toBe(92);
+    for (const m of MUNICIPIOS_RJ) {
+      expect(m.codigo).toMatch(/^33\d{5}$/);
+    }
+    expect(nomeMunicipioRj("3304557")).toBe("Rio de Janeiro");
+    expect(nomeMunicipioRj("3303302")).toBe("Niterói");
+  });
+
+  it("reconhece #/atende e deep-link #/atende/protocolo/<uuid>", () => {
+    expect(rotaDoHash("#/atende")).toBe("atende");
+    expect(rotaDoHash(`#/atende/protocolo/${DEMANDA_ID}`)).toBe("atende");
+    expect(protocoloDoHash(`#/atende/protocolo/${DEMANDA_ID}`)).toBe(DEMANDA_ID);
+    expect(protocoloDoHash("#/atende/protocolo/invalido")).toBeNull();
+  });
+});
+
+describe("AtendeTela — fila, triagem, LGPD e motion", () => {
+  it("renderiza fila, pulso, SegmentedControl, abre gaveta com bloco LGPD recolhido e revela contato com auditoria", async () => {
+    const cliente = clienteAtendeFalso();
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={cliente} protocoloDoLink={null} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+
+    expect(document.querySelector("h1")?.textContent).toContain("Atende30");
+    expect(document.body.textContent).toContain("2026-000001");
+    expect(document.body.textContent).toContain("Tijuca · Rio de Janeiro");
+    // PII nunca aparece na fila
+    expect(document.body.textContent).not.toContain("Maria da Silva");
+    expect(document.body.textContent).not.toContain("987654321");
+
+    // Abre detalhe do protocolo
+    const item = [...document.querySelectorAll("section[aria-label='Fila de protocolos'] button")].find((b) =>
+      b.textContent?.includes("2026-000001"),
+    );
+    await clicar(item);
+    await assentar();
+
+    const gaveta = document.querySelector("dialog[open]")!;
+    expect(gaveta.textContent).toContain("Protocolo 2026-000001");
+    // Bloco LGPD nasce recolhido
+    expect(gaveta.textContent).toContain("Contato protegido por LGPD");
+    expect(gaveta.textContent).not.toContain("Maria da Silva");
+    // Status "Respondida" não entra no select de triagem (portão em_revisao fica para PR #49)
+    const opcoesStatus = [...gaveta.querySelectorAll("#atende-triagem-status option")].map((o) =>
+      (o as HTMLOptionElement).value,
+    );
+    expect(opcoesStatus).toEqual(["recebida", "em_analise", "arquivada"]);
+
+    // Clique explícito em "Ver contato" chama POST /contato
+    const btnVer = [...gaveta.querySelectorAll("button")].find((b) => b.textContent?.includes("Ver contato"));
+    await clicar(btnVer);
+    await assentar();
+    expect(cliente.verContato).toHaveBeenCalledWith(DEMANDA_ID, undefined);
+    expect(gaveta.textContent).toContain("Maria da Silva");
+    expect(gaveta.textContent).toContain("+5521987654321");
+    expect(document.querySelectorAll("style")).toHaveLength(0);
+  });
+
+  it("exige motivo >= 5 caracteres para chefia/deputado e sinaliza mascaramento para estagiário", async () => {
+    const cliente = clienteAtendeFalso(
+      {
+        verContato: vi.fn(async () =>
+          ok({
+            encontrado: true,
+            nome: "Maria da Silva",
+            telefone: "+55 21 *****-4321",
+            email: "ma***@exemplo.invalid",
+            mascarado: true,
+          }),
+        ),
+      },
+      { exige_motivo_contato: true },
+    );
+
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={cliente} protocoloDoLink={DEMANDA_ID} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+
+    const gaveta = document.querySelector("dialog[open]")!;
+    const btnVer = [...gaveta.querySelectorAll("button")].find((b) => b.textContent?.includes("Ver contato"));
+    await clicar(btnVer);
+    expect(cliente.verContato).not.toHaveBeenCalled();
+    expect(gaveta.textContent).toContain("pelo menos 5 caracteres");
+
+    const campoMotivo = gaveta.querySelector("#atende-motivo-contato") as HTMLInputElement;
+    await digitar(campoMotivo, "Retorno institucional");
+    await clicar(btnVer);
+    await assentar();
+    expect(cliente.verContato).toHaveBeenCalledWith(DEMANDA_ID, "Retorno institucional");
+    expect(gaveta.textContent).toContain("Contato mascarado para o perfil estagiário");
+    expect(gaveta.textContent).toContain("+55 21 *****-4321");
+  });
+
+  it("fluxo Novo protocolo em 3 etapas sem whatsapp_business e exibindo código de consulta uma única vez", async () => {
+    const cliente = clienteAtendeFalso();
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={cliente} protocoloDoLink={null} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+
+    const btnNovo = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Novo protocolo"));
+    await clicar(btnNovo);
+    await assentar();
+
+    const modal = document.querySelector("dialog[open]")!;
+    const canais = [...modal.querySelectorAll("#atende-canal option")].map((o) => (o as HTMLOptionElement).value);
+    expect(canais).not.toContain("whatsapp_business");
+    expect(canais).toEqual(["presencial", "telefone", "email", "formulario"]);
+
+    // Etapa 1 -> 2
+    await digitar(modal.querySelector("#atende-relato") as HTMLTextAreaElement, "Solicitação de iluminação pública.");
+    const btnContinuar = [...modal.querySelectorAll("button")].find((b) => b.textContent?.includes("Continuar"));
+    await clicar(btnContinuar);
+    await assentar();
+
+    // Etapa 2 -> 3
+    await digitar(modal.querySelector("#atende-nome") as HTMLInputElement, "João Teste");
+    const btnGerar = [...modal.querySelectorAll("button")].find((b) => b.textContent?.includes("Gerar protocolo"));
+    await clicar(btnGerar);
+    await assentar();
+
+    expect(cliente.criar).toHaveBeenCalledTimes(1);
+    expect(modal.textContent).toContain("2026-000002");
+    expect(modal.textContent).toContain("ABCD-2345");
+    expect(modal.textContent).toContain("uma única vez");
+  });
+
+  it("busca por índice cego via POST sem colocar PII na URL e funciona nas 4 paletas × 2 modos", async () => {
+    const cliente = clienteAtendeFalso();
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={cliente} protocoloDoLink={null} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+
+    const btnBusca = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Buscar por contato"));
+    await clicar(btnBusca);
+    await assentar();
+    const campo = document.querySelector("#atende-busca-valor") as HTMLInputElement;
+    await digitar(campo, "(21) 98765-4321");
+    const btnEnviar = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Buscar");
+    await clicar(btnEnviar);
+    await assentar();
+
+    expect(cliente.buscarPorContato).toHaveBeenCalledWith({ telefone: "(21) 98765-4321" });
+    expect(window.location.hash).not.toContain("98765");
+    expect(document.body.textContent).toContain("1 protocolo encontrado");
+
+    for (const paleta of PALETAS) {
+      for (const modo of ["claro", "escuro"] as const) {
+        document.documentElement.dataset.paleta = paleta;
+        document.documentElement.dataset.tema = modo;
+        expect(document.querySelectorAll("style")).toHaveLength(0);
+      }
+    }
+  });
+});

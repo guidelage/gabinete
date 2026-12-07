@@ -2,25 +2,33 @@
 
 Constituição visual do `apps/web`. Vale para toda tela e todo componente, junto com
 [COMPONENTES.md](COMPONENTES.md), o playbook de movimento e acabamento em
-[REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md) e a CSP estrita do BFF. A fonte primária da marca é a skill
+[REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md) e a CSP cirúrgica do BFF ([ADR 0014](../adr/0014-csp-style-src-attr-e-motion.md)). A fonte primária da marca é a skill
 [`identidade-visual-costenaro`](../../.claude/skills/identidade-visual-costenaro/SKILL.md) (paleta, tipografia,
 geometria e tokens); este documento registra como ela foi aplicada ao `apps/web` e as regras de engenharia que
-vencem qualquer decisão de estilo: CSP sem `'unsafe-inline'`, zero `style=`, tema claro e escuro sem piscar, WCAG AA ou
-melhor. Os valores dos tokens ficam em `apps/web/src/estilo.css`; os componentes só usam os tokens.
+vencem qualquer decisão de estilo: `script-src 'self'`, `style-src-elem 'self'` (zero `<style>` injetado e zero `<script>`
+inline), `style-src-attr 'unsafe-inline'` exclusivo para física/layout do `motion/react`, tema claro e escuro sem piscar,
+e WCAG AA ou melhor. Os valores dos tokens ficam em `apps/web/src/estilo.css`; os componentes só usam os tokens.
 
-## 1. Princípio
+## 1. Princípio — Suíço Moderno (Linear/Apple) + Regra Máxima da Dopamina
 
 Ferramenta de trabalho pesado, não vitrine. A pessoa passa o dia no Flow30: a interface tem que ser densa, legível,
-previsível e calma, no estilo editorial suíço legislativo. Nada de "cara de IA":
+previsível, calma e **fisicamente prazerosa de operar**, evoluindo o editorial suíço legislativo com princípios do
+**Suíço Moderno (Linear/Apple)** aplicados às 4 paletas × 2 modos do Base30:
 
-- sem gradiente decorativo, sem brilho, sem vidro fosco;
-- sem sombra difusa: superfícies se separam por **borda nítida de 1px** e por degrau de cor. Só existem duas sombras,
-  ultra sutis: a do cartão (`--sombra-cartao`, no hover `--sombra-cartao-alta`) e a do que flutua (menu, popover);
-- cantos firmes: **4px** (botão e badge), **6px** (campo de texto) e **8px** (cartão, painel, diálogo). Nunca acima
-  de 12px;
-- sem emoji na interface. Ícone só de `lucide-react`, sempre com rótulo ou `aria-label`;
-- sem ilustração genérica, mascote ou "hero" de marketing. A única malha gráfica é a geométrica, em CSS puro, da
-  tela de entrada.
+- **Profundidade por escada tonal de 4 degraus + hairlines translúcidas (`0.5px–1px`):** canvas → trilho → superfície/cartão
+  → flutuante (popover/diálogo), separados por degrau de luminosidade e bordas finas, nunca bordas duras nem sombras pesadas;
+- **Escada tipográfica de 4 níveis e pesos intermediários:** principal (`--texto`), secundário (`--texto-fraco`), mudo e
+  sutil; uso de pesos intermediários (`510` / `590` na fonte variável Inter) e *sentence case* sem caixa alta excessiva;
+- **Cor racionada:** cor de marca e status como sinais cirúrgicos (ponto de etiqueta, anel de foco, interruptor, indicador
+  ativo, CTA principal) — nada de pintura espalhada;
+- **Regra Máxima da Dopamina & Física Tátil:** toda interação central (arrastar e despejar card entre colunas, marcar
+  checklist, disparar `Ctrl+K`, trocar aba/modo, criar/editar etiqueta) entrega prazer tátil imediato — física de mola
+  amortecida (`motion/react`), peso ao pegar/soltar, deslocamento real dos elementos vizinhos (`layout`), pressão
+  `scale(0.97)` em controles compactos e hover protegido por `@media (any-hover: hover)` — sempre desligável por
+  `prefers-reduced-motion: reduce`;
+- **Sem "cara de IA":** sem gradiente decorativo, sem brilho, sem vidro fosco, sem emoji na interface (ícone só de
+  `lucide-react`, sempre com rótulo ou `aria-label`), sem ilustração genérica ou mascote; cantos firmes (**4px** botão e
+  badge, **6px** campo, **8px** cartão/painel/diálogo, nunca acima de 12px).
 
 ## 2. Arquitetura da marca
 
@@ -245,13 +253,14 @@ que cobre o português). A CSP só aceita fonte da mesma origem (`font-src 'self
   (utilitário `etiqueta`).
 - **Números** (prazos, contagens, versões): `tabular-nums`, para alinhar em coluna.
 
-## 6. Movimento
+## 6. Movimento — Regra Máxima da Dopamina
 
-O sistema completo (curvas `--ease-suave`, `--ease-out-expo`, `--ease-snappy`, as molas amortecidas em CSS `linear()` `--ease-mola-suave` e `--ease-mola-tatil`, e as durações de 120ms a 260ms) e as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md). Em resumo:
+O sistema completo (curvas `--ease-suave`, `--ease-out-expo`, `--ease-snappy`, as molas amortecidas em CSS `linear()` `--ease-mola-suave` e `--ease-mola-tatil`, as molas físicas do `motion/react` autorizadas pelo [ADR 0014](../adr/0014-csp-style-src-attr-e-motion.md) e as durações de 120ms a 260ms) e as receitas de acabamento estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md). Em resumo:
 
-- Tudo é CSS moderno puro por classe (`0 style=`, zero `<style>` injetado, zero biblioteca de animação): micro-interações táteis (`--dur-micro` 120ms, `--dur-toque` 150ms, pressão `active:scale-[0.98]`), popovers com `@starting-style` (`--dur-popover` 180ms), diálogos e gavetas com `@starting-style` + `transition-behavior: allow-discrete` (`--dur-gaveta` 240ms na abertura, `--dur-saida` 160ms no fechamento), toasts empilhados (`--dur-aviso` 260ms) e View Transitions nomeadas (`visao-transicao` no conteúdo principal) na troca entre Quadro, Tabela, Cronograma, Minha fila, tema e paleta.
-- Utilitários de classe do #40 e #45: `dica-menu`, `aba-visao`, `interruptor`, `checklist-texto` (tachado animado L→R em CSS puro), `acordeao-grade` (`grid-template-rows` na sidebar), `card-pousou` (pouso suave pós-drop no Kanban) e `entrada-revela` (entrada coreografada na tela inicial).
-- `prefers-reduced-motion: reduce` desliga deslocamentos, molas, View Transitions e o loop de animação do `<canvas>`, mantendo feedback instantâneo.
+- **CSS moderno + `motion/react` (ADR 0014):** visual estático 100% em classes e tokens (`0 <style>` injetado, `0 <script>` inline); `motion/react` (via `style-src-attr 'unsafe-inline'`) alimenta física de mola interrompível, layout FLIP (`layout` / `AnimatePresence`) no Kanban, `CommandButton` (`Ctrl+K`) com teclas reativas (`useMotionValue` + `useSpring`) e indicadores segmentados deslizantes (`layoutId`).
+- Micro-interações táteis: `--dur-micro` (120ms), `--dur-toque` (150ms), pressão `active:scale-[0.97]` e hover protegido por `@media (any-hover: hover)`; popovers com `@starting-style` (`--dur-popover` 180ms), diálogos e gavetas com `@starting-style` + `transition-behavior: allow-discrete` (`--dur-gaveta` 240ms na abertura, `--dur-saida` 160ms no fechamento), toasts empilhados (`--dur-aviso` 260ms) e View Transitions nomeadas (`visao-transicao` no conteúdo principal) na troca entre Quadro, Tabela, Cronograma, Minha fila, tema e paleta.
+- Utilitários de classe do #40, #45 e #46: `dica-menu`, `aba-visao`, `interruptor`, `checklist-texto` (tachado animado L→R em CSS puro), `acordeao-grade` (`grid-template-rows` na sidebar), `card-pousou` (pouso suave pós-drop no Kanban) e `entrada-revela` (entrada coreografada na tela inicial).
+- `prefers-reduced-motion: reduce` (e `<MotionConfig reducedMotion="user">` + `useReducedMotion()`) desliga deslocamentos, molas, View Transitions e o loop de animação do `<canvas>`, mantendo feedback instantâneo.
 
 ## 7. Tema claro e escuro
 
@@ -341,6 +350,7 @@ sistema. Em staging e produção o cookie nunca é gravado.
 | #43 | "Quem sou eu" fundido no Perfil, `@handle` único para menções, barra de abas sem rolagem vertical e login do Dex de dev com a marca oficial, em PT-BR e sincronizado com a paleta |
 | #44 | Colaboração cruzada segura por convite explícito em cards `interno` (`ConvitesCard`, bloqueio em `restrito` e selo da área de origem em Minha fila; ADR 0013) |
 | #45 | Sistema de motion e física CSS (`linear()`, `@starting-style`, `allow-discrete`, View Transitions nomeadas), checklist vivo com tachado L→R, fix do topo do Kanban e drag tátil, seletor rápido Mês/Ano no Cronograma, Gerenciar etiquetas com prévia ao vivo, sidebar com Áreas recolhível e atalhos, e tela inicial viva com `<canvas>` interativo |
+| #46 | ADR 0014 (`style-src-attr 'unsafe-inline'` + `motion/react`), Regra Máxima da Dopamina & Suíço Moderno (Linear/Apple), Kanban com física real (abertura de espaço em mola + pouso elástico amortecido), `CommandButton` (`Ctrl+K`) integrado ao Flow30, e redesign Apple/Linear (árvore lateral limpa, seletor segmentado de tema no menu da conta, barras segmentadas de progresso/pulso e mini-cards de anexos com `×` discreto) |
 | Sem número | WhatsApp e Google Calendar (gates externos), exportação e impressão |
 
 O detalhe de cada um (e as exigências de segurança) está em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md).

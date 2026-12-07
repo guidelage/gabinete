@@ -351,3 +351,71 @@ export async function opcoesDoCombobox(idBotao: string): Promise<string[]> {
   await clicar(gatilho);
   return textos;
 }
+
+// --- Helpers de arrastar e soltar via @dnd-kit/core (PointerSensor + closestCorners) no happy-dom -------------------------
+const ORDEM_COLUNAS_DND = ["backlog", "a_fazer", "em_andamento", "aguardando_terceiro", "em_revisao", "encerrado"] as const;
+
+function caixaRect(left: number, top: number, width: number, height: number): DOMRect {
+  return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) } as DOMRect;
+}
+
+/** Atribui geometria determinística às 6 colunas dentro da viewport padrão do happy-dom (0..900px). */
+function posicionarColunasDnd(raiz: ParentNode) {
+  ORDEM_COLUNAS_DND.forEach((id, i) => {
+    const col = raiz.querySelector<HTMLElement>(`section[aria-labelledby='col-${id}']`);
+    if (col) col.getBoundingClientRect = () => caixaRect(i * 150, 0, 140, 600);
+  });
+}
+
+function centroColunaDnd(colunaId: string): { x: number; y: number } {
+  const idx = ORDEM_COLUNAS_DND.indexOf(colunaId as (typeof ORDEM_COLUNAS_DND)[number]);
+  const i = idx < 0 ? 0 : idx;
+  return { x: i * 150 + 70, y: 120 };
+}
+
+/** Inicia arrasto físico real no PointerSensor do @dnd-kit/core (ultrapassa activationConstraint distance: 6). */
+export async function iniciarArrastoDnd(raiz: ParentNode, cartao: HTMLElement | null | undefined): Promise<void> {
+  if (!cartao) throw new Error("cartão do arrasto não existe");
+  posicionarColunasDnd(raiz);
+  const colPai = cartao.closest("section[id^='coluna-']");
+  const colId = colPai?.id.replace(/^coluna-/, "") ?? "backlog";
+  const { x, y } = centroColunaDnd(colId);
+  cartao.getBoundingClientRect = () => caixaRect(x - 60, y - 30, 120, 60);
+  await act(async () => {
+    cartao.dispatchEvent(new PointerEvent("pointerdown", { isPrimary: true, button: 0, clientX: x, clientY: y, bubbles: true }));
+  });
+  await act(async () => {
+    document.dispatchEvent(new PointerEvent("pointermove", { isPrimary: true, clientX: x, clientY: y + 10, bubbles: true }));
+  });
+  await esperar();
+}
+
+/** Move o ponteiro sobre a coluna alvo durante um arrasto ativo no @dnd-kit/core. */
+export async function moverSobreColunaDnd(colunaId: string): Promise<void> {
+  const { x, y } = centroColunaDnd(colunaId);
+  await act(async () => {
+    document.dispatchEvent(new PointerEvent("pointermove", { isPrimary: true, clientX: x, clientY: y, bubbles: true }));
+  });
+  await esperar();
+}
+
+/** Solta o ponteiro no @dnd-kit/core, disparando onDragEnd e aguardando o PointerSensor liberar o click pós-drop (50ms). */
+export async function soltarArrastoDnd(colunaId?: string): Promise<void> {
+  const pos = colunaId ? centroColunaDnd(colunaId) : { x: 0, y: 0 };
+  await act(async () => {
+    document.dispatchEvent(new PointerEvent("pointerup", { isPrimary: true, clientX: pos.x, clientY: pos.y, bubbles: true }));
+    await new Promise((r) => setTimeout(r, 60));
+  });
+  await esperar();
+}
+
+/** Fluxo completo de arrastar um cartão até uma coluna alvo via @dnd-kit/core. */
+export async function arrastarCardParaColuna(
+  raiz: ParentNode,
+  cartao: HTMLElement | null | undefined,
+  colunaDestinoId: string,
+): Promise<void> {
+  await iniciarArrastoDnd(raiz, cartao);
+  await moverSobreColunaDnd(colunaDestinoId);
+  await soltarArrastoDnd(colunaDestinoId);
+}

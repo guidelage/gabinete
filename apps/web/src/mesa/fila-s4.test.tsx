@@ -112,6 +112,6 @@ describe("Minha fila (S4)", () => {
     tela = montar();
     await tela.render(<MinhaFila cliente={cliente} usuarioId={EU} />);
     expect(tela.caixa.querySelector("aside")?.textContent).toContain("há mais");
-    expect(document.querySelectorAll("[style]")).toHaveLength(0);
+    expect(document.querySelectorAll("style")).toHaveLength(0);
   });
 });

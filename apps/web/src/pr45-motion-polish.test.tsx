@@ -125,16 +125,17 @@ describe("PR #45: Gerenciar Etiquetas com pré-visualização ao vivo", () => {
       </ProvedorAvisos>,
     );
 
-    expect(tela.caixa.textContent).toContain("1 etiqueta ativa");
-    expect(tela.caixa.textContent).toContain("1 desativada");
+    expect(tela.caixa.textContent).toContain("Ofício");
+    expect(tela.caixa.textContent).toContain("Desativadas (1)");
+    // Etiqueta desativada fica fora da lista principal até expandir a gaveta no rodapé.
+    expect(tela.caixa.textContent).not.toContain("Antiga");
+    await clicar(botao(tela.caixa, "Desativadas (1)"));
+    expect(tela.caixa.textContent).toContain("Antiga");
 
-    await clicar(botao(tela.caixa, "Nova etiqueta"));
-    const campo = tela.caixa.querySelector<HTMLInputElement>("input[type='text'], input:not([type])");
-    expect(tela.caixa.textContent).toContain("Prévia da etiqueta");
+    const campo = tela.caixa.querySelector<HTMLInputElement>("input[id$='-nome']");
     await digitar(campo, "Urgente ALERJ");
-    expect(tela.caixa.textContent).toContain("Urgente ALERJ");
-    expect(tela.caixa.textContent).toContain("(13/40)");
-    expect(tela.caixa.querySelector("[style]")).toBeNull();
+    expect(tela.caixa.textContent).toContain("13/40");
+    expect(tela.caixa.querySelector("style")).toBeNull();
   });
 
   it("permite renomear/trocar cor em linha e excluir etiqueta com confirmação do total de cards", async () => {
@@ -153,7 +154,7 @@ describe("PR #45: Gerenciar Etiquetas com pré-visualização ao vivo", () => {
       </ProvedorAvisos>,
     );
 
-    // Editar nome e cor
+    // Editar nome e cor inline
     await clicar(botao(tela.caixa, "Editar etiqueta: Ofício"));
     const inputEdit = tela.caixa.querySelector<HTMLInputElement>("input[id*='-ed-']");
     await digitar(inputEdit, "Ofício Urgente");
@@ -165,7 +166,7 @@ describe("PR #45: Gerenciar Etiquetas com pré-visualização ao vivo", () => {
     expect(tela.caixa.textContent).toContain("Ela será removida de 2 cards");
     await clicar(botao(tela.caixa, "Confirmar exclusão"));
     expect(c.excluirEtiqueta).toHaveBeenCalledWith(e1.id);
-    expect(tela.caixa.querySelector("[style]")).toBeNull();
+    expect(tela.caixa.querySelector("style")).toBeNull();
   });
 });
 
@@ -202,7 +203,7 @@ describe("PR #45: Sidebar com Áreas recolhível e atalhos rápidos", () => {
     // Mesmo recolhido, o selo da área ativa fica visível no cabeçalho da seção
     expect(btnAreas?.textContent).toContain("Chefia");
     expect(aside?.textContent).toContain("Ir para…");
-    expect(tela.caixa.querySelector("[style]")).toBeNull();
+    expect(tela.caixa.querySelector("style")).toBeNull();
   });
 });
 
@@ -217,7 +218,7 @@ describe("PR #45: Kanban padding de topo e tela inicial com canvas", () => {
     await tela.render(<Quadro cliente={c} usuarioId={EU} />);
     const colBacklog = tela.caixa.querySelector("#coluna-backlog .overflow-y-auto");
     expect(colBacklog?.className).toContain("pt-1");
-    expect(tela.caixa.querySelector("[style]")).toBeNull();
+    expect(tela.caixa.querySelector("style")).toBeNull();
   });
 
   it("tela inicial renderiza apenas MalhaCanvas (sem grade CSS duplicada), rotador sem CLS e entrada horizontal sem style=", () => {

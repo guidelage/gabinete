@@ -71,7 +71,7 @@ describe("checklists nomeados: leitura e progresso", () => {
     expect(riscado?.className).toContain("checklist-texto");
     const responder = [...tela.caixa.querySelectorAll("label")].find((l) => l.textContent === "Responder");
     expect(responder?.querySelector("[data-feito='false']")?.className).toContain("checklist-texto");
-    expect(tela.caixa.querySelector("[style]")).toBeNull();
+    expect(tela.caixa.querySelector("style")).toBeNull();
   });
 
   it("Ocultar itens marcados esconde só os feitos, em todos os checklists", async () => {

@@ -3,7 +3,7 @@
 Regras de segurança inegociáveis:
 - Toda rota exige sessão válida + RLS (`contexto_do_usuario`) e devolve `404` uniforme para quem não tem acesso ao
   módulo (área `atendimento`, `chefia` ou `deputado`), evitando oráculo de existência.
-- Nenhum código aqui executa `FROM`/`JOIN atendimento.contato` (regra Semgrep `gabinete-contato-so-por-ver-contato`):
+- Nenhum código aqui consulta a tabela de contato diretamente (regra Semgrep `gabinete-contato-so-por-ver-contato`):
   - Leitura de contato passa exclusivamente por `ler_contato()` (`atendimento.ver_contato()`).
   - Gravação de contato passa por `atendimento.registrar_contato()`.
   - Busca por índice cego passa por `atendimento.buscar_demandas_por_indice()`.

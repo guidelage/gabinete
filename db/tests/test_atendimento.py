@@ -488,7 +488,10 @@ def test_ponte_segura_flow30_cria_card_restrito_sem_pii_e_respeita_rls(db: psyco
         um(
             db,
             """SELECT atendimento.encaminhar_para_mesa(
-                 %s, %s, 'Protocolo encaminhado — Saúde sentinela-titulo', 'Resumo operacional sentinela-desc', 'alta', NULL
+                 %s, %s,
+                 'Protocolo encaminhado — Saúde sentinela-titulo',
+                 'Resumo operacional sentinela-desc',
+                 'alta', NULL
                )""",
             (did, area_fisc),
         )

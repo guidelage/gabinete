@@ -22,6 +22,7 @@ from gabinete_api.arquivos.antivirus import Antivirus, AntivirusDesligado, Clamd
 from gabinete_api.arquivos.erros import AntivirusIndisponivel, ArquivoRecusado
 from gabinete_api.arquivos.storage import StorageIndisponivel
 from gabinete_api.arquivos.storage_azure import ProvedorAzureBlob
+from gabinete_api.atendimento import rotas as atendimento_rotas
 from gabinete_api.auth import contexto, rotas
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.auth.csrf import guarda_csrf
@@ -37,7 +38,7 @@ from gabinete_api.mesa import etiquetas as mesa_etiquetas
 from gabinete_api.mesa import notificacoes as mesa_notificacoes
 from gabinete_api.mesa import rotas as mesa_rotas
 from gabinete_api.mesa.anexos import ServicoDeAnexos
-from gabinete_api.seguranca.chaves import ProvedorLocal
+from gabinete_api.seguranca.chaves import ProvedorDeChaves, ProvedorLocal
 
 log = logging.getLogger("gabinete_api")
 
@@ -64,7 +65,14 @@ CSP_TELA = (
 _CABECALHOS_TELA = {"Content-Security-Policy": CSP_TELA, "Cross-Origin-Opener-Policy": "same-origin"}
 
 
-def _servico_de_anexos(cfg: Settings) -> ServicoDeAnexos | None:
+def _provedor_de_chaves() -> ProvedorDeChaves | None:
+    """Carrega chaves de cifra de contato/anexos do ambiente (ADR 0005). Sem variáveis, devolve None."""
+    if not any(k.startswith("GABINETE_CONTATO_") for k in os.environ):
+        return None
+    return ProvedorLocal.de_ambiente(os.environ, "api")
+
+
+def _servico_de_anexos(cfg: Settings, chaves: ProvedorDeChaves | None) -> ServicoDeAnexos | None:
     """Storage, antivírus e chaves a partir da configuração. Sem `storage_url`, sem anexos (as rotas respondem 503).
     Chave de cifra ausente ou inválida derruba a subida: falha fechado, nunca grava sem cifrar."""
     if not cfg.anexos_habilitados or cfg.storage_url is None or cfg.storage_chave is None:
@@ -85,7 +93,7 @@ def _servico_de_anexos(cfg: Settings) -> ServicoDeAnexos | None:
     return ServicoDeAnexos(
         storage=storage,
         antivirus=antivirus,
-        chaves=ProvedorLocal.de_ambiente(os.environ, "api"),
+        chaves=chaves if chaves is not None else ProvedorLocal.de_ambiente(os.environ, "api"),
         limitador=asyncio.Semaphore(cfg.arquivos_concorrencia),
     )
 
@@ -94,8 +102,9 @@ def criar_app(
     settings: Settings | None = None,
     transporte_oidc: httpx2.BaseTransport | None = None,
     anexos: ServicoDeAnexos | None = None,
+    chaves: ProvedorDeChaves | None = None,
 ) -> FastAPI:
-    """`transporte_oidc` e `anexos` só existem para os testes simularem o IdP e o storage; em execução vêm da config."""
+    """`transporte_oidc`, `anexos` e `chaves` só existem para os testes simularem o IdP, storage e chaves."""
     cfg = settings or get_settings()
     # Antes de tudo: logs em JSON com campos fechados (logs.py) e, se alguém religar o log de acesso do uvicorn,
     # sem query string (code e state do OIDC).
@@ -109,7 +118,9 @@ def criar_app(
         openapi_url="/openapi.json" if cfg.docs_habilitada else None,
     )
     app.state.settings = cfg
-    app.state.anexos = anexos if anexos is not None else _servico_de_anexos(cfg)
+    provedor_chaves = chaves if chaves is not None else _provedor_de_chaves()
+    app.state.chaves = provedor_chaves
+    app.state.anexos = anexos if anexos is not None else _servico_de_anexos(cfg, provedor_chaves)
     contexto.instalar(app)
     _instalar_tratadores_de_arquivo(app)
     # A guarda de CSRF entra antes dos cabeçalhos: o middleware registrado por último é o de fora, então a recusa da
@@ -177,6 +188,7 @@ def criar_app(
             "url_conta": cfg.idp_url_conta,
         }
 
+    app.include_router(atendimento_rotas.router)
     app.include_router(mesa_rotas.router)
     app.include_router(mesa_colaboracao.router)
     app.include_router(mesa_convites.router)

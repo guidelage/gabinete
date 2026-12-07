@@ -1,4 +1,5 @@
 import { CalendarRange, Columns3, ListTodo, Moon, Palette, Sun, Table2, Tags, UserRound } from "lucide-react";
+import { MotionConfig } from "motion/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { buscarUsuario, sair, type Aviso, type Estado } from "./api";
@@ -245,6 +246,8 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
             saindo={saindo}
             aoAbrirTemas={() => setTemasAberto(true)}
             aoAbrirPerfil={() => setPerfilAberto(true)}
+            escolhaTema={escolha}
+            aoMudarEscolhaTema={(e) => comTransicaoPaleta(() => definirEscolha(e))}
           />
         </>
       }
@@ -274,10 +277,12 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
 
 export function App({ aviso = null }: { aviso?: Aviso }) {
   return (
-    <ProvedorAvisos>
-      <ProvedorShell>
-        <Aplicacao aviso={aviso} />
-      </ProvedorShell>
-    </ProvedorAvisos>
+    <MotionConfig reducedMotion="user">
+      <ProvedorAvisos>
+        <ProvedorShell>
+          <Aplicacao aviso={aviso} />
+        </ProvedorShell>
+      </ProvedorAvisos>
+    </MotionConfig>
   );
 }

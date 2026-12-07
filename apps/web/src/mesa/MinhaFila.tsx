@@ -2,6 +2,7 @@ import { ChevronRight, ListChecks, Lock } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
+import { BarraSegmentada } from "../components/ui/barra-segmentada";
 import { Button } from "../components/ui/button";
 import { Select } from "../components/ui/campos";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
@@ -185,13 +186,21 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
               <span className="font-display text-lg leading-none font-bold tabular-nums">
                 {emAndamento}/{LIMITE_WIP}
               </span>
-              <span className="text-xs text-texto-fraco">
-                Em andamento (WIP)
+              <span className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-texto-fraco">
+                <span>Em andamento (WIP)</span>
                 <progress
                   aria-hidden="true"
                   max={LIMITE_WIP}
                   value={Math.min(emAndamento, LIMITE_WIP)}
-                  className={cn("progresso ml-2 w-10 align-middle", emAndamento >= LIMITE_WIP && "completo")}
+                  className="sr-only"
+                />
+                <BarraSegmentada
+                  valor={Math.min(emAndamento, LIMITE_WIP)}
+                  max={LIMITE_WIP}
+                  segmentos={LIMITE_WIP}
+                  tom={emAndamento >= LIMITE_WIP ? "atencao" : "estagio"}
+                  compacta
+                  className="w-16"
                 />
               </span>
             </p>

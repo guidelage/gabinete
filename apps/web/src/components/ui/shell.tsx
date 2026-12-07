@@ -5,6 +5,7 @@ import { cn } from "../../lib/cn";
 import type { TemaEfetivo } from "../../tema";
 import { useRegistrarComandos, useShell, type Comando } from "./comandos";
 import { AppSwitcher } from "./app-switcher";
+import { CommandButton } from "./command-button";
 import { MarcaBase30 } from "./marca-base30";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -15,6 +16,8 @@ export interface ItemAcao {
   aoClicar: () => void;
   /** A área em uso (aria-current). */
   atual?: boolean;
+  /** Contador discreto alinhado à direita em tabular-nums (inspiração árvore lateral limpa). */
+  contador?: number;
 }
 
 interface NomeModuloProps {
@@ -57,13 +60,13 @@ interface ShellProps {
 }
 
 const ITEM_BASE =
-  "flex h-10 w-full cursor-pointer items-center gap-3 border-0 border-l-4 bg-transparent px-4 text-left text-sm font-semibold no-underline transicao outline-offset-[-2px] focus-visible:outline-acento";
+  "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-campo border-0 border-l-4 bg-transparent px-3 text-left text-sm font-medium no-underline transicao outline-offset-[-2px] focus-visible:outline-acento active:scale-[0.98]";
 
 /** Dica do item com o menu recolhido (CSS puro: o texto vem de data-rotulo, sem title nem JavaScript). */
 const DICA = "dica-menu";
 
-const ATIVO = "border-acento bg-menu-ativo text-sobre-menu";
-const INATIVO = "border-transparent text-sobre-menu-fraco hover:bg-menu-ativo/60 hover:text-sobre-menu";
+const ATIVO = "border-acento bg-menu-ativo font-semibold text-sobre-menu";
+const INATIVO = "border-transparent text-sobre-menu-fraco [@media(any-hover:hover)]:hover:bg-menu-ativo/55 [@media(any-hover:hover)]:hover:text-sobre-menu";
 
 function iniciais(nome: string): string {
   const p = nome.trim().split(/\s+/).filter(Boolean);
@@ -73,7 +76,7 @@ function iniciais(nome: string): string {
 function ItemBotao({ item, recolhido, aoNavegar }: { item: ItemAcao; recolhido: boolean; aoNavegar?: () => void }) {
   const Icone = item.icone;
   return (
-    <li>
+    <li className={recolhido ? "px-1.5" : "px-2"}>
       <button
         type="button"
         aria-current={item.atual ? "true" : undefined}
@@ -82,19 +85,24 @@ function ItemBotao({ item, recolhido, aoNavegar }: { item: ItemAcao; recolhido: 
           item.aoClicar();
           aoNavegar?.();
         }}
-        className={cn(ITEM_BASE, DICA, item.atual ? ATIVO : INATIVO)}
+        className={cn(ITEM_BASE, DICA, recolhido && "justify-center px-0", item.atual ? ATIVO : INATIVO)}
       >
         {Icone ? (
-          <Icone aria-hidden="true" focusable="false" size={18} className="shrink-0" />
+          <Icone aria-hidden="true" focusable="false" size={17} className="shrink-0" />
         ) : (
           <span
             aria-hidden="true"
-            className="inline-flex size-[18px] shrink-0 items-center justify-center rounded-campo border border-current text-[0.5625rem] leading-none font-bold"
+            className="inline-flex size-[18px] shrink-0 items-center justify-center rounded-campo border border-current/55 text-[0.5625rem] leading-none font-bold"
           >
             {iniciais(item.rotulo)}
           </span>
         )}
-        <span className={recolhido ? "sr-only" : "truncate"}>{item.rotulo}</span>
+        <span className={recolhido ? "sr-only" : "min-w-0 flex-1 truncate"}>{item.rotulo}</span>
+        {!recolhido && item.contador !== undefined && (
+          <span aria-hidden="true" className="shrink-0 text-xs font-normal text-sobre-menu-fraco/85 tabular-nums">
+            {item.contador}
+          </span>
+        )}
       </button>
     </li>
   );
@@ -132,8 +140,9 @@ function ConteudoMenu({
               aoNavegar?.();
               aoAbrirPaleta();
             }}
+            aria-label="Busca rápida (Ctrl K)"
             title="Busca rápida (Ctrl K)"
-            className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-input border border-sobre-menu-fraco/25 bg-menu-ativo/45 px-2.5 text-sm text-sobre-menu-fraco transicao hover:border-sobre-menu-fraco/50 hover:bg-menu-ativo hover:text-sobre-menu active:scale-[0.985] focus-visible:outline-acento"
+            className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-input border border-sobre-menu-fraco/20 bg-menu-ativo/45 px-2.5 text-sm text-sobre-menu-fraco transicao [@media(any-hover:hover)]:hover:border-sobre-menu-fraco/45 [@media(any-hover:hover)]:hover:bg-menu-ativo [@media(any-hover:hover)]:hover:text-sobre-menu active:scale-[0.97] focus-visible:outline-acento"
           >
             <Search aria-hidden="true" focusable="false" size={15} className="shrink-0" />
             <span className="min-w-0 flex-1 truncate text-left">Ir para…</span>
@@ -183,7 +192,7 @@ function ConteudoMenu({
             className="acordeao-grade"
           >
             <div className="acordeao-miolo">
-              <ul aria-labelledby={`${base}-areas`} className="m-0 list-none p-0">
+              <ul aria-labelledby={`${base}-areas`} className="m-0 flex list-none flex-col gap-0.5 p-0">
                 {areas.map((a) => (
                   <ItemBotao key={a.rotulo} item={a} recolhido={recolhido} {...nav} />
                 ))}
@@ -199,7 +208,7 @@ function ConteudoMenu({
               Configurações
             </p>
           )}
-          <ul aria-label="Configurações do quadro" className="m-0 list-none p-0">
+          <ul aria-label="Configurações do quadro" className="m-0 flex list-none flex-col gap-0.5 p-0">
             {configuracoes.map((c) => (
               <ItemBotao key={c.rotulo} item={c} recolhido={recolhido} {...nav} />
             ))}
@@ -409,19 +418,7 @@ export function Shell({
             </nav>
           )}
           <div className="ml-auto flex items-center gap-2">
-            {comMenu && (
-              <button
-                type="button"
-                onClick={abrirPaleta}
-                aria-label="Busca rápida (Ctrl K)"
-                title="Busca rápida (Ctrl K)"
-                className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-input border border-borda-campo/80 bg-superficie px-2.5 text-sm text-texto-fraco transicao hover:border-texto-fraco hover:bg-trilho/60 hover:text-texto hover:shadow-cartao active:scale-[0.985] max-lg:h-10"
-              >
-                <Search aria-hidden="true" focusable="false" size={16} />
-                <span className="hidden sm:inline">Buscar</span>
-                <kbd className="hidden rounded-campo border border-borda px-1.5 py-px font-mono text-[0.6875rem] sm:inline">Ctrl K</kbd>
-              </button>
-            )}
+            {comMenu && <CommandButton />}
             <ThemeToggle efetivo={temaEfetivo} aoAlternar={aoAlternarTema} />
             {acoes}
           </div>

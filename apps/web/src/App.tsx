@@ -1,4 +1,4 @@
-import { CalendarRange, Columns3, Home, ListTodo, Moon, Palette, Sun, Table2, Tags, UserRound } from "lucide-react";
+import { CalendarRange, Columns3, Headset, Home, ListTodo, Moon, Palette, Sun, Table2, Tags, UserRound } from "lucide-react";
 import { MotionConfig } from "motion/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -14,6 +14,8 @@ import { ProvedorAvisos } from "./components/ui/toast";
 import { comTransicao, comTransicaoPaleta } from "./lib/transicao";
 import { TODAS_AS_AREAS, criarCliente, type Area, type Falha, type FiltrosQuadro } from "./mesa/api";
 import { Alert } from "./components/ui/alert";
+import { AtendeTela } from "./atende/AtendeTela";
+import { criarClienteAtende, usuarioTemAcessoAtende } from "./atende/api";
 import { HubInicio } from "./hub/HubInicio";
 import { mensagemDeErro } from "./mesa/regras";
 import { MinhaFila } from "./mesa/MinhaFila";
@@ -22,7 +24,7 @@ import { criarClienteNotificacoes } from "./notificacoes/api";
 import { Sininho } from "./notificacoes/Sininho";
 import { criarClientePerfil, type Perfil } from "./perfil/api";
 import { PainelPerfil } from "./perfil/PainelPerfil";
-import { useCardNoHash, useLinkDoPerfil, useRota, type Rota } from "./rota";
+import { useCardNoHash, useLinkDoPerfil, useProtocoloNoHash, useRota, type Rota } from "./rota";
 import { NOME_AREA, NOME_PAPEL } from "./rotulos";
 import { Tela } from "./Tela";
 import { useTema } from "./useTema";
@@ -30,6 +32,7 @@ import { useTema } from "./useTema";
 /** Trilha de cada tela: o módulo e, dentro dele, onde a pessoa está (a área entra por conta da tela). */
 const TRILHA: Record<Rota, string[]> = {
   inicio: ["Base30", "Início"],
+  atende: ["Atende30"],
   mesa: ["Flow30"],
   tabela: ["Flow30", "Tabela"],
   cronograma: ["Flow30", "Cronograma"],
@@ -49,6 +52,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const [temasAberto, setTemasAberto] = useState(false);
   const [perfilAberto, setPerfilAberto] = useState(false);
   const [sinalAbrirAvisos, setSinalAbrirAvisos] = useState(0);
+  const [abrirNovoProtocolo, setAbrirNovoProtocolo] = useState(false);
   const [areas, setAreas] = useState<Area[] | null>(null);
   const [falhaAreas, setFalhaAreas] = useState<Falha | null>(null);
   const [areaId, setAreaId] = useState("");
@@ -65,7 +69,9 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   // A busca e os filtros do Quadro, em memória: sobrevivem a uma visita à Minha fila (nunca vão à URL nem ao navegador).
   const [filtrosFlow, setFiltrosFlow] = useState<{ busca: string; painel: FiltrosQuadro } | undefined>(undefined);
   const { cardId: cardDoLink, fechar: fecharCardDoLink } = useCardNoHash();
+  const { protocoloId: protocoloDoLink, fechar: fecharProtocoloDoLink } = useProtocoloNoHash();
   const cliente = useMemo(() => criarCliente(), []);
+  const clienteAtende = useMemo(() => criarClienteAtende(), []);
   const clienteNotificacoes = useMemo(() => criarClienteNotificacoes(), []);
   const clientePerfil = useMemo(() => criarClientePerfil(), []);
 
@@ -99,6 +105,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const autenticado = estado.tipo === "autenticado";
   // Chefia e deputado enxergam a visão "Todas as áreas" (o servidor confere o papel de novo e recusa o resto).
   const podeVerTodas = estado.tipo === "autenticado" && estado.usuario.papeis.some((p) => p === "chefia" || p === "deputado");
+  const temAcessoAtende = estado.tipo === "autenticado" && usuarioTemAcessoAtende(estado.usuario);
 
   // As áreas que a pessoa vê alimentam o menu lateral (trocar de área em um clique) e o Quadro.
   useEffect(() => {
@@ -175,13 +182,30 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     }),
     [rota],
   );
+  const itemAtende = useMemo<ItemAcao | undefined>(
+    () =>
+      temAcessoAtende
+        ? {
+            rotulo: "Atende30",
+            icone: Headset,
+            atual: rota === "atende",
+            aoClicar: () => {
+              window.location.hash = "#/atende";
+            },
+          }
+        : undefined,
+    [temAcessoAtende, rota],
+  );
 
-  // Comandos de qualquer tela (Ctrl+K): ir para o Hub, cada visão e trocar o tema. As áreas e os cards vêm do Quadro.
+  // Comandos de qualquer tela (Ctrl+K): ir para o Hub, Atende30, cada visão e trocar o tema. As áreas e os cards vêm do Quadro.
   const comandos = useMemo<Comando[]>(
     () =>
       autenticado
         ? [
             { id: "ir-inicio", rotulo: "Ir para Início (Base30)", grupo: "Ir para", icone: Home, palavras: "hub home base30 inicio painel", executar: () => { window.location.hash = "#/inicio"; } },
+            ...(temAcessoAtende
+              ? [{ id: "ir-atende", rotulo: "Ir para Atende30", grupo: "Ir para", icone: Headset, palavras: "atendimento protocolo cidadao triagem lgpd atende30", executar: () => { window.location.hash = "#/atende"; } }]
+              : []),
             { id: "ir-quadro", rotulo: "Ir para o Quadro", grupo: "Ir para", icone: Columns3, palavras: "mesa flow kanban", executar: () => { window.location.hash = "#/mesa"; } },
             { id: "ir-tabela", rotulo: "Ir para a Tabela", grupo: "Ir para", icone: Table2, palavras: "mesa flow lista", executar: () => { window.location.hash = "#/tabela"; } },
             { id: "ir-cronograma", rotulo: "Ir para o Cronograma", grupo: "Ir para", icone: CalendarRange, palavras: "calendário prazos mês semana agenda flow", executar: () => { window.location.hash = "#/cronograma"; } },
@@ -191,7 +215,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
             { id: "tema", rotulo: efetivo === "escuro" ? "Alternar para o tema claro" : "Alternar para o tema escuro", grupo: "Tela", icone: efetivo === "escuro" ? Sun : Moon, palavras: "claro escuro tema aparência", executar: alternarTema },
           ]
         : [],
-    [autenticado, efetivo, alternarTema],
+    [autenticado, temAcessoAtende, efetivo, alternarTema],
   );
   useRegistrarComandos("app", comandos);
 
@@ -212,9 +236,29 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         usuario={usuario}
         cliente={cliente}
         clienteNotificacoes={clienteNotificacoes}
+        clienteAtende={clienteAtende}
         areas={areas}
         aoAbrirAvisos={() => setSinalAbrirAvisos((n) => n + 1)}
+        aoAbrirNovoProtocolo={() => {
+          setAbrirNovoProtocolo(true);
+          window.location.hash = "#/atende";
+        }}
       />
+    ) : rota === "atende" ? (
+      temAcessoAtende ? (
+        <AtendeTela
+          key={chavePerfil}
+          cliente={clienteAtende}
+          protocoloDoLink={protocoloDoLink}
+          aoFecharProtocoloDoLink={fecharProtocoloDoLink}
+          abrirNovoNaCarga={abrirNovoProtocolo}
+          aoConsumirAbrirNovo={() => setAbrirNovoProtocolo(false)}
+        />
+      ) : (
+        <Alert variante="neutro">
+          O módulo Atende30 é restrito à equipe de Atendimento, Chefia e Deputado (LGPD).
+        </Alert>
+      )
     ) : ehMesa ? (
       falhaAreas ? (
         <Alert variante="perigo">{mensagemDeErro(falhaAreas)}</Alert>
@@ -255,6 +299,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
       largura={ehMesa ? "larga" : "padrao"}
       comMenu
       inicio={itemInicio}
+      {...(itemAtende ? { atende: itemAtende } : {})}
       areas={itensAreas}
       configuracoes={configuracoes}
       trilha={TRILHA[rota]}

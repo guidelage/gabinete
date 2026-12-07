@@ -650,10 +650,12 @@ describe("Shell: menu lateral", () => {
     expect(botao.getAttribute("aria-expanded")).toBe("true");
     const painel = document.getElementById(botao.getAttribute("aria-controls") ?? "") as HTMLElement;
     expect(painel.className).toContain("surge-popover");
-    expect(painel.querySelector("a[aria-current='true']")?.textContent).toContain("Flow30");
+    const ativos = [...painel.querySelectorAll("a")];
+    expect(ativos).toHaveLength(2);
+    expect(ativos[0]?.textContent).toContain("Flow30");
+    expect(ativos[1]?.textContent).toContain("Atende30");
     const futuros = [...painel.querySelectorAll("[aria-disabled='true']")];
     expect(futuros.map((f) => f.textContent)).toEqual([
-      expect.stringContaining("Atende30"),
       expect.stringContaining("Fiscal30"),
       expect.stringContaining("Radar30"),
       expect.stringContaining("Eixo30"),
@@ -662,7 +664,6 @@ describe("Shell: menu lateral", () => {
       expect(f.tagName).toBe("SPAN"); // sem link e sem foco: nenhuma rota quebrada
       expect(f.textContent).toContain("Em breve");
     }
-    expect(painel.querySelectorAll("a")).toHaveLength(1);
     await tecla(painel, "Escape");
     expect(botao.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(botao);

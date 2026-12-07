@@ -33,6 +33,7 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
   migrations/sql/0023_fluxo_livre_kanban.sql  fluxo livre entre as colunas abertas do quadro (`mesa.transicao_permitida`: 27 pares; concluir só de em andamento e em revisão; encerrado segue terminal)
   migrations/sql/0024_perfil_handle.sql   `@handle` único em `core.perfil`, reservados e histórico de trocas/quarentena de 30 dias
   migrations/sql/0025_convite_card.sql    colaboração cruzada por convite explícito em cards `interno` (`mesa.convite_card`, teto de 20, RLS e auditoria; ADR 0013)
+  migrations/sql/0028_atendimento_nucleo.sql  núcleo Atende30 (PR #48): `atendimento.registrar_contato()`, `atendimento.buscar_demandas_por_indice()` com auditoria anti-enumeração, gatilhos sem PII e RLS alinhada a `pode_escrever_area`
   migrations/sql/vendor/          o SQL do Procrastinate 3.12.0, byte a byte (um teste compara com o pacote instalado)
   seeds/0000_referencia.sql        SLA e tipos de card (propostas internas, a calibrar)
   seeds/0003_calendario_2026.sql   calendário oficial de 2026 (cada data com a norma e o link)
@@ -43,6 +44,7 @@ db/               Alembic + SQL das migrations, seeds, testes de banco
   ruff.toml                        herda as regras do ruff da API
 apps/api/         FastAPI (BFF): /healthz, /readyz, /me (sessão sob RLS), login e logout OIDC (/auth/*), API de cards da Mesa (/mesa/*), cabeçalhos de segurança e guarda de CSRF
   src/gabinete_api/auth/          sessao.py (sessão e cookie __Host-), contexto.py (único ponto de app.usuario_id e eventos de segurança), csrf.py, oidc.py (cliente OIDC agnóstico ao IdP), rotas.py (/auth/login, /auth/callback, /auth/logout); log_acesso.py (log de acesso do uvicorn sem query string)
+  src/gabinete_api/atendimento/   módulo Atende30 (PR #48): `/atendimento/demandas`, `/atendimento/demandas/{id}`, `/atendimento/demandas/{id}/contato` (CSRF + `no-store` + mascaramento estagiário) e `/atendimento/busca-contato` (índice cego HMAC via POST)
   src/gabinete_api/mesa/          esquemas.py (entrada com extra="forbid"; PATCH sem status), rotas.py (/mesa/areas, /mesa/areas/{id}/membros, /mesa/areas/{id}/resumo, /mesa/cards com filtros, /mesa/minha-fila, /mesa/cards/{id}, PATCH e /mover), convites.py (/mesa/cards/{id}/convites: listar, elegíveis, convidar por @handle ou id e revogar; ADR 0013), anexos.py (/mesa/cards/{id}/anexos: enviar em corpo bruto, listar, baixar, miniatura e remover)
   src/gabinete_api/perfil.py      perfil da própria pessoa (ADR 0007): PATCH /perfil (nome de exibição), PUT e DELETE /perfil/avatar (foto) e GET /pessoas/{id}/avatar (só autenticado, private, nosniff, sandbox)
   src/gabinete_api/arquivos/      pipeline dos anexos (ADR 0006) e da foto de perfil (ADR 0007): corpo.py (leitura em fluxo com teto), tipo pelo conteúdo, imagem recodificada em processo filho (Pillow; modo avatar: quadrado do centro, 256 px, WebP), PDF por heurística, ClamAV (INSTREAM, falha fechada), storage (Azurite em dev, Azure Blob na S4) e conciliação manual de órfãos (anexos e avatares)
@@ -52,6 +54,7 @@ apps/api/         FastAPI (BFF): /healthz, /readyz, /me (sessão sob RLS), login
 apps/web/         tela (React 19 + Vite 8 + TypeScript 5.9.3 estrito + Tailwind 4 + motion/react), servida pelo BFF na mesma origem: entrada viva com `<canvas>` arquitetônico interativo, Hub Inicial Base30 (`#/inicio`, pulso real, grade de módulos `01`–`05` e "Sua fila agora"), Flow30 (quadro por área com dnd-kit + física de mola, tabela, cronograma com seletor rápido Mês/Ano, Minha fila, criar, detalhe com checklist de tachado animado, gerenciar etiquetas com prévia ao vivo) com menu lateral recolhível, `CommandButton` (`Ctrl+K`), gaveta de Perfil (conta, foto, nome de exibição, `@handle` único, áreas e papéis) e tema claro/escuro nas 4 paletas (marca Base30)
   src/components/ui/              primitivas no padrão shadcn/ui com os tokens da identidade (Button, Badge, Card, Input, Label, Separator, ThemeToggle, Shell, CommandButton, BarraSegmentada, Dialog, Select, Textarea, Campo, Alert)
   src/hub/                        Hub Inicial Base30 (`HubInicio`, rota padrão `#/inicio`)
+  src/atende/                     módulo `02 Atende30` (`AtendeTela`, `NovoProtocolo`, `DetalheProtocolo`, catálogo local dos 92 municípios do RJ e cliente tipado `/atendimento/*`)
   src/mesa/                       telas da Mesa (Quadro, MinhaFila, NovoCard, DetalheCard), cliente tipado das rotas /mesa e regras de exibição
   src/perfil/                     gaveta de Perfil (PainelPerfil), cliente tipado de /perfil, endereço da foto e regras do nome e da foto
   public/assets/tema-inicial.js   aplica o tema antes do primeiro desenho (arquivo da mesma origem, sem script inline)

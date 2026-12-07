@@ -266,6 +266,7 @@ export interface Anexo {
 /** O card no detalhe: tudo da listagem, mais a descrição, os checklists e o histórico. */
 export interface Card extends CardLista {
   descricao: string;
+  demanda_id?: string | null;
   checklists: Checklist[];
   historico?: Evento[];
   prazo_externo?: string | null;

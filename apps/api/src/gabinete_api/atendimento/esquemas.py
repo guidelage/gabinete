@@ -1,11 +1,11 @@
-"""Esquemas Pydantic das rotas /atendimento (Atende30 — Fase 1).
+"""Esquemas Pydantic das rotas /atendimento (Atende30 — Fases 1 e 2).
 
 Entrada estrita (`extra="forbid"`): nenhum campo inesperado é aceito. Mensagens de erro nunca ecoam PII.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -17,8 +17,24 @@ CanalTodos = Literal["formulario", "whatsapp_business", "presencial", "telefone"
 
 # Status públicos de atendimento.demanda.
 StatusPublico = Literal["recebida", "em_analise", "encaminhada", "respondida", "arquivada"]
-# Transições permitidas na triagem do PR #48: `respondida` fica bloqueada até o portão em_revisao (PR #49).
+# Transições permitidas na triagem direta: `respondida` exige aprovação via portão em_revisao.
 StatusTriagem = Literal["recebida", "em_analise", "arquivada"]
+
+TipoAndamento = Literal[
+    "criada",
+    "triagem",
+    "encaminhada",
+    "nota_interna",
+    "resposta_rascunho",
+    "resposta_revisao",
+    "resposta_devolvida",
+    "resposta_aprovada",
+    "arquivada",
+]
+
+StatusResposta = Literal["rascunho", "em_revisao", "aprovada", "devolvida"]
+PrioridadeEncaminhamento = Literal["baixa", "media", "alta", "urgente"]
+DecisaoRevisao = Literal["aprovar", "devolver"]
 
 
 def _limpar_opcional(valor: object, limite: int) -> str | None:
@@ -31,6 +47,17 @@ def _limpar_opcional(valor: object, limite: int) -> str | None:
         return None
     if len(texto) > limite or any(ord(c) < 0x20 or ord(c) == 0x7F for c in texto):
         raise ValueError("tamanho ou caractere inválido")
+    return texto
+
+
+def _limpar_multilinha(valor: object, minimo: int, maximo: int) -> str:
+    if not isinstance(valor, str):
+        raise ValueError("texto inválido")
+    texto = valor.strip()
+    if len(texto) < minimo or len(texto) > maximo:
+        raise ValueError(f"texto deve ter entre {minimo} e {maximo} caracteres")
+    if any((ord(c) < 0x20 and c not in ("\n", "\r", "\t")) or ord(c) == 0x7F for c in texto):
+        raise ValueError("caractere de controle inválido")
     return texto
 
 
@@ -72,12 +99,7 @@ class DemandaNova(BaseModel):
     @field_validator("relato", mode="before")
     @classmethod
     def _limpar_relato(cls, v: object) -> str:
-        if not isinstance(v, str):
-            raise ValueError("relato inválido")
-        texto = v.strip()
-        if not texto or len(texto) > 4000:
-            raise ValueError("relato obrigatório (até 4000 caracteres)")
-        return texto
+        return _limpar_multilinha(v, 1, 4000)
 
 
 class DemandaTriagem(BaseModel):
@@ -123,6 +145,124 @@ class BuscaContatoEntrada(BaseModel):
         return self
 
 
+class NotaInternaEntrada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nota: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("nota", mode="before")
+    @classmethod
+    def _limpar_nota(cls, v: object) -> str:
+        return _limpar_multilinha(v, 1, 2000)
+
+
+class EncaminharEntrada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    area_id: UUID
+    titulo: str = Field(min_length=1, max_length=200)
+    descricao_operacional: str = Field(default="", max_length=4000)
+    prioridade: PrioridadeEncaminhamento = "media"
+    prazo_conclusao: date | None = None
+
+    @field_validator("titulo", mode="before")
+    @classmethod
+    def _limpar_titulo(cls, v: object) -> str:
+        limpo = _limpar_opcional(v, 200)
+        if limpo is None:
+            raise ValueError("título operacional obrigatório")
+        return limpo
+
+    @field_validator("descricao_operacional", mode="before")
+    @classmethod
+    def _limpar_desc(cls, v: object) -> str:
+        if v is None:
+            return ""
+        if not isinstance(v, str):
+            raise ValueError("descrição operacional inválida")
+        texto = v.strip()
+        if not texto:
+            return ""
+        return _limpar_multilinha(texto, 1, 4000)
+
+
+class RespostaRascunhoEntrada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    texto: str = Field(min_length=1, max_length=8000)
+
+    @field_validator("texto", mode="before")
+    @classmethod
+    def _limpar_texto(cls, v: object) -> str:
+        return _limpar_multilinha(v, 1, 8000)
+
+
+class RevisarRespostaEntrada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decisao: DecisaoRevisao
+    motivo_devolucao: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("motivo_devolucao", mode="before")
+    @classmethod
+    def _limpar_motivo(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        if not isinstance(v, str):
+            raise ValueError("motivo inválido")
+        texto = v.strip()
+        if not texto:
+            return None
+        return _limpar_multilinha(texto, 1, 2000)
+
+    @model_validator(mode="after")
+    def _exigir_motivo_ao_devolver(self) -> RevisarRespostaEntrada:
+        if self.decisao == "devolver" and (self.motivo_devolucao is None or len(self.motivo_devolucao) < 5):
+            raise ValueError("motivo de devolução obrigatório (mínimo 5 caracteres)")
+        return self
+
+
+class AreaDestino(BaseModel):
+    id: UUID
+    codigo: str
+    nome: str
+
+
+class AndamentoItem(BaseModel):
+    id: UUID
+    tipo: TipoAndamento
+    ator_id: UUID | None
+    ator_nome: str | None
+    card_id: UUID | None
+    nota: str | None
+    criado_em: datetime
+
+
+class CardVinculado(BaseModel):
+    id: UUID
+    titulo: str
+    area_id: UUID
+    area_nome: str
+    status: str
+    prazo_conclusao: date | None
+    pode_abrir: bool
+
+
+class RespostaItem(BaseModel):
+    id: UUID
+    versao: int
+    texto: str
+    status: StatusResposta
+    autor_id: UUID
+    autor_nome: str | None
+    revisor_id: UUID | None
+    revisor_nome: str | None
+    motivo_devolucao: str | None
+    criada_em: datetime
+    atualizada_em: datetime
+    aprovada_em: datetime | None
+
+
 class DemandaResumo(BaseModel):
     id: UUID
     protocolo: str
@@ -148,6 +288,10 @@ class DemandaDetalhe(BaseModel):
     status_publico: StatusPublico
     criada_em: datetime
     atualizada_em: datetime
+    andamentos: list[AndamentoItem] = Field(default_factory=list)
+    cards_vinculados: list[CardVinculado] = Field(default_factory=list)
+    respostas: list[RespostaItem] = Field(default_factory=list)
+    pode_aprovar: bool = False
 
 
 class DemandaCriada(DemandaDetalhe):
@@ -156,12 +300,19 @@ class DemandaCriada(DemandaDetalhe):
     codigo_consulta: str
 
 
+class EncaminhamentoResposta(BaseModel):
+    card_id: UUID
+    demanda: DemandaDetalhe
+
+
 class PaginaDemandas(BaseModel):
     itens: list[DemandaResumo]
     proximo_cursor: str | None
     por_status: dict[str, int]
     pode_escrever: bool
+    pode_aprovar: bool = False
     exige_motivo_contato: bool
+    areas_destino: list[AreaDestino] = Field(default_factory=list)
 
 
 class ContatoResposta(BaseModel):

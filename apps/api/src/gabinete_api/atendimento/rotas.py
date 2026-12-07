@@ -1,4 +1,4 @@
-"""Rotas /atendimento do Atende30 (Fase 1 — Núcleo, Triagem e LGPD).
+"""Rotas /atendimento do Atende30 (Fase 1 — Núcleo/LGPD e Fase 2 — Tramitação, Ponte Flow30 e Portão em_revisao).
 
 Regras de segurança inegociáveis:
 - Toda rota exige sessão válida + RLS (`contexto_do_usuario`) e devolve `404` uniforme para quem não tem acesso ao
@@ -7,9 +7,12 @@ Regras de segurança inegociáveis:
   - Leitura de contato passa exclusivamente por `ler_contato()` (`atendimento.ver_contato()`).
   - Gravação de contato passa por `atendimento.registrar_contato()`.
   - Busca por índice cego passa por `atendimento.buscar_demandas_por_indice()`.
-- Mascaramento determinístico de telefone e e-mail quando o usuário é `estagiario` da área `atendimento` (fecha a
-  pendência do ADR 0005), com flag explícita `mascarado: true`.
-- `POST /atendimento/demandas/{id}/contato` responde com `Cache-Control: no-store` e exige CSRF (POST).
+- Mascaramento determinístico de telefone e e-mail quando o usuário é `estagiario` da área `atendimento` (ADR 0005),
+  com flag explícita `mascarado: true`.
+- Encaminhamento para o Flow30 passa por `atendimento.encaminhar_para_mesa()` (card `restrito`, `origem='demanda'`,
+  `demanda_id`, zero PII no card ou na auditoria).
+- Aprovação de resposta passa pelo portão `em_revisao` imposto no banco (`atendimento.revisar_resposta()`), sem disparo
+  externo na Onda 0 (ADR 0010).
 """
 
 from __future__ import annotations
@@ -30,14 +33,23 @@ from psycopg import sql
 from psycopg.rows import dict_row
 
 from gabinete_api.atendimento.esquemas import (
+    AndamentoItem,
+    AreaDestino,
     BuscaContatoEntrada,
+    CardVinculado,
     ContatoResposta,
     DemandaCriada,
     DemandaDetalhe,
     DemandaNova,
     DemandaResumo,
     DemandaTriagem,
+    EncaminhamentoResposta,
+    EncaminharEntrada,
+    NotaInternaEntrada,
     PaginaDemandas,
+    RespostaItem,
+    RespostaRascunhoEntrada,
+    RevisarRespostaEntrada,
     StatusPublico,
     VerContatoEntrada,
 )
@@ -63,6 +75,7 @@ _STATUS_TODOS: tuple[str, ...] = ("recebida", "em_analise", "encaminhada", "resp
 class _AcessoAtende:
     pode_ler: bool
     pode_escrever: bool
+    pode_aprovar: bool
     membro_atendimento: bool
     estagiario_apenas: bool
 
@@ -73,6 +86,7 @@ def _acesso_usuario(conn: psycopg.Connection) -> _AcessoAtende:
         """SELECT
              (app.tem_papel('chefia') OR app.tem_papel('deputado') OR app.membro_da_area('atendimento')),
              (app.tem_papel('chefia') OR app.pode_escrever_area(app.id_area('atendimento'))),
+             atendimento.pode_aprovar_resposta(),
              app.membro_da_area('atendimento'),
              (
                NOT app.tem_papel('chefia')
@@ -82,8 +96,8 @@ def _acesso_usuario(conn: psycopg.Connection) -> _AcessoAtende:
              )"""
     ).fetchone()
     if linha is None:
-        return _AcessoAtende(False, False, False, False)
-    return _AcessoAtende(bool(linha[0]), bool(linha[1]), bool(linha[2]), bool(linha[3]))
+        return _AcessoAtende(False, False, False, False, False)
+    return _AcessoAtende(bool(linha[0]), bool(linha[1]), bool(linha[2]), bool(linha[3]), bool(linha[4]))
 
 
 def _exigir_leitura(conn: psycopg.Connection) -> _AcessoAtende:
@@ -99,6 +113,15 @@ def _exigir_escrita(conn: psycopg.Connection) -> _AcessoAtende:
         raise HTTPException(status_code=404, detail="não encontrado")
     if not acesso.pode_escrever:
         raise HTTPException(status_code=403, detail="sem permissão para alterar atendimentos")
+    return acesso
+
+
+def _exigir_aprovacao(conn: psycopg.Connection) -> _AcessoAtende:
+    acesso = _acesso_usuario(conn)
+    if not acesso.pode_ler:
+        raise HTTPException(status_code=404, detail="não encontrado")
+    if not acesso.pode_aprovar:
+        raise HTTPException(status_code=403, detail="sem permissão para aprovar respostas")
     return acesso
 
 
@@ -173,20 +196,120 @@ def _para_resumo(row: dict[str, Any]) -> DemandaResumo:
     )
 
 
-def _para_detalhe(row: dict[str, Any]) -> DemandaDetalhe:
-    return DemandaDetalhe(
+def _para_andamento(row: dict[str, Any]) -> AndamentoItem:
+    return AndamentoItem(
         id=row["id"],
-        protocolo=row["protocolo"],
-        canal=row["canal"],
-        municipio_ibge=row["municipio_ibge"],
-        bairro=row["bairro"],
-        tema=row["tema"],
-        relato=row["relato"],
-        pauta_id=row["pauta_id"],
-        status_publico=row["status_publico"],
+        tipo=row["tipo"],
+        ator_id=row["ator_id"],
+        ator_nome=row["ator_nome"],
+        card_id=row["card_id"],
+        nota=row["nota"],
+        criado_em=row["criado_em"],
+    )
+
+
+def _para_card_vinculado(row: dict[str, Any]) -> CardVinculado:
+    return CardVinculado(
+        id=row["id"],
+        titulo=row["titulo"],
+        area_id=row["area_id"],
+        area_nome=row["area_nome"],
+        status=row["status"],
+        prazo_conclusao=row["prazo_conclusao"],
+        pode_abrir=bool(row["pode_abrir"]),
+    )
+
+
+def _para_resposta(row: dict[str, Any]) -> RespostaItem:
+    return RespostaItem(
+        id=row["id"],
+        versao=int(row["versao"]),
+        texto=row["texto"],
+        status=row["status"],
+        autor_id=row["autor_id"],
+        autor_nome=row["autor_nome"],
+        revisor_id=row["revisor_id"],
+        revisor_nome=row["revisor_nome"],
+        motivo_devolucao=row["motivo_devolucao"],
         criada_em=row["criada_em"],
         atualizada_em=row["atualizada_em"],
+        aprovada_em=row["aprovada_em"],
     )
+
+
+def _carregar_detalhe(conn: psycopg.Connection, demanda_id: UUID, *, pode_aprovar: bool) -> DemandaDetalhe:
+    with conn.cursor(row_factory=dict_row) as cur:
+        linha = cur.execute(
+            """SELECT id, protocolo, canal, municipio_ibge, bairro, tema, relato, pauta_id,
+                      status_publico, criada_em, atualizada_em
+                 FROM atendimento.demanda
+                WHERE id = %s""",
+            (demanda_id,),
+        ).fetchone()
+        if linha is None:
+            raise HTTPException(status_code=404, detail="não encontrado")
+
+        andamentos = cur.execute(
+            """SELECT a.id, a.tipo, a.ator_id, p.nome AS ator_nome, a.card_id, a.nota, a.criado_em
+                 FROM atendimento.andamento a
+                 LEFT JOIN core.pessoa p ON p.id = a.ator_id
+                WHERE a.demanda_id = %s
+                ORDER BY a.criado_em ASC, a.id ASC""",
+            (demanda_id,),
+        ).fetchall()
+
+        cards = cur.execute(
+            """SELECT id, titulo, area_id, area_nome, status, prazo_conclusao, pode_abrir
+                 FROM atendimento.cards_vinculados(%s)""",
+            (demanda_id,),
+        ).fetchall()
+
+        respostas = cur.execute(
+            """SELECT r.id, r.versao, r.texto, r.status, r.autor_id, pa.nome AS autor_nome,
+                      r.revisor_id, pr.nome AS revisor_nome, r.motivo_devolucao,
+                      r.criada_em, r.atualizada_em, r.aprovada_em
+                 FROM atendimento.resposta r
+                 LEFT JOIN core.pessoa pa ON pa.id = r.autor_id
+                 LEFT JOIN core.pessoa pr ON pr.id = r.revisor_id
+                WHERE r.demanda_id = %s
+                ORDER BY r.versao DESC""",
+            (demanda_id,),
+        ).fetchall()
+
+    return DemandaDetalhe(
+        id=linha["id"],
+        protocolo=linha["protocolo"],
+        canal=linha["canal"],
+        municipio_ibge=linha["municipio_ibge"],
+        bairro=linha["bairro"],
+        tema=linha["tema"],
+        relato=linha["relato"],
+        pauta_id=linha["pauta_id"],
+        status_publico=linha["status_publico"],
+        criada_em=linha["criada_em"],
+        atualizada_em=linha["atualizada_em"],
+        andamentos=[_para_andamento(a) for a in andamentos],
+        cards_vinculados=[_para_card_vinculado(c) for c in cards],
+        respostas=[_para_resposta(r) for r in respostas],
+        pode_aprovar=pode_aprovar,
+    )
+
+
+def _carregar_resposta_item(conn: psycopg.Connection, resposta_id: UUID) -> RespostaItem:
+    with conn.cursor(row_factory=dict_row) as cur:
+        linha = cur.execute(
+            """SELECT r.id, r.versao, r.texto, r.status, r.autor_id, pa.nome AS autor_nome,
+                      r.revisor_id, pr.nome AS revisor_nome, r.motivo_devolucao,
+                      r.criada_em, r.atualizada_em, r.aprovada_em
+                 FROM atendimento.resposta r
+                 LEFT JOIN core.pessoa pa ON pa.id = r.autor_id
+                 LEFT JOIN core.pessoa pr ON pr.id = r.revisor_id
+                WHERE r.id = %s""",
+            (resposta_id,),
+        ).fetchone()
+    if linha is None:
+        raise HTTPException(status_code=404, detail="não encontrado")
+    return _para_resposta(linha)
 
 
 @router.get("/demandas", response_model=PaginaDemandas)
@@ -240,6 +363,7 @@ def listar_demandas(
     params.append(limite + 1)
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         linhas = cur.execute(query, params).fetchall()
+        areas = cur.execute("SELECT id, codigo, nome FROM core.area WHERE ativa ORDER BY nome, id").fetchall()
 
     tem_mais = len(linhas) > limite
     pagina = linhas[:limite]
@@ -250,7 +374,9 @@ def listar_demandas(
         proximo_cursor=proximo,
         por_status=por_status,
         pode_escrever=acesso.pode_escrever,
+        pode_aprovar=acesso.pode_aprovar,
         exige_motivo_contato=not acesso.membro_atendimento,
+        areas_destino=[AreaDestino(id=a["id"], codigo=a["codigo"], nome=a["nome"]) for a in areas],
     )
 
 
@@ -260,7 +386,7 @@ def criar_demanda(
     request: Request,
     ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
 ) -> DemandaCriada:
-    _exigir_escrita(ctx.conn)
+    acesso = _exigir_escrita(ctx.conn)
     provedor = _provedor_chaves(request) if corpo.contato is not None else None
 
     protocolo_row = ctx.conn.execute("SELECT atendimento.novo_protocolo()").fetchone()
@@ -274,8 +400,7 @@ def criar_demanda(
             """INSERT INTO atendimento.demanda
                  (protocolo, codigo_consulta_hash, canal, municipio_ibge, bairro, tema, relato)
                VALUES (%s, %s, %s, %s, %s, %s, %s)
-               RETURNING id, protocolo, canal, municipio_ibge, bairro, tema, relato, pauta_id,
-                         status_publico, criada_em, atualizada_em""",
+               RETURNING id""",
             (
                 protocolo,
                 codigo_hash,
@@ -288,12 +413,13 @@ def criar_demanda(
         ).fetchone()
     if linha is None:
         raise HTTPException(status_code=500, detail="erro_interno")
+    demanda_id = UUID(str(linha["id"]))
 
     if corpo.contato is not None and provedor is not None:
         try:
             cifrado = cifrar_contato(
                 provedor,
-                linha["id"],
+                demanda_id,
                 nome=corpo.contato.nome,
                 telefone=corpo.contato.telefone,
                 email=corpo.contato.email,
@@ -319,7 +445,8 @@ def criar_demanda(
             ),
         )
 
-    return DemandaCriada(**_para_detalhe(linha).model_dump(), codigo_consulta=codigo_consulta)
+    detalhe = _carregar_detalhe(ctx.conn, demanda_id, pode_aprovar=acesso.pode_aprovar)
+    return DemandaCriada(**detalhe.model_dump(), codigo_consulta=codigo_consulta)
 
 
 @router.get("/demandas/{demanda_id}", response_model=DemandaDetalhe)
@@ -327,18 +454,8 @@ def detalhar_demanda(
     demanda_id: UUID,
     ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
 ) -> DemandaDetalhe:
-    _exigir_leitura(ctx.conn)
-    with ctx.conn.cursor(row_factory=dict_row) as cur:
-        linha = cur.execute(
-            """SELECT id, protocolo, canal, municipio_ibge, bairro, tema, relato, pauta_id,
-                      status_publico, criada_em, atualizada_em
-                 FROM atendimento.demanda
-                WHERE id = %s""",
-            (demanda_id,),
-        ).fetchone()
-    if linha is None:
-        raise HTTPException(status_code=404, detail="não encontrado")
-    return _para_detalhe(linha)
+    acesso = _exigir_leitura(ctx.conn)
+    return _carregar_detalhe(ctx.conn, demanda_id, pode_aprovar=acesso.pode_aprovar)
 
 
 @router.patch("/demandas/{demanda_id}", response_model=DemandaDetalhe)
@@ -347,12 +464,11 @@ def triar_demanda(
     corpo: DemandaTriagem,
     ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
 ) -> DemandaDetalhe:
-    _exigir_escrita(ctx.conn)
+    acesso = _exigir_escrita(ctx.conn)
     enviados = corpo.model_fields_set
     if not enviados:
         raise HTTPException(status_code=422, detail="nada_a_alterar")
 
-    # Confere existência e impede sobrescrever demandas já respondidas sem passar pelo fluxo de revisão (PR #49).
     atual = ctx.conn.execute(
         "SELECT status_publico FROM atendimento.demanda WHERE id = %s",
         (demanda_id,),
@@ -373,17 +489,212 @@ def triar_demanda(
             """UPDATE atendimento.demanda
                   SET {sets}
                 WHERE id = %s
-            RETURNING id, protocolo, canal, municipio_ibge, bairro, tema, relato, pauta_id,
-                      status_publico, criada_em, atualizada_em"""
+            RETURNING id, status_publico"""
         ).format(sets=sql.SQL(", ").join(atribuicoes))
-        with ctx.conn.cursor(row_factory=dict_row) as cur:
-            linha = cur.execute(query, valores).fetchone()
+        linha = ctx.conn.execute(query, valores).fetchone()
     except psycopg.errors.ForeignKeyViolation as erro:
         raise HTTPException(status_code=422, detail="referencia_invalida") from erro
+    except psycopg.errors.CheckViolation as erro:
+        raise HTTPException(status_code=422, detail="transicao_invalida") from erro
 
     if linha is None:
         raise HTTPException(status_code=404, detail="não encontrado")
-    return _para_detalhe(linha)
+
+    tipo_andamento = "arquivada" if corpo.status_publico == "arquivada" else "triagem"
+    ctx.conn.execute(
+        """INSERT INTO atendimento.andamento (demanda_id, tipo, ator_id)
+           VALUES (%s, %s, %s)""",
+        (demanda_id, tipo_andamento, ctx.usuario_id),
+    )
+
+    return _carregar_detalhe(ctx.conn, demanda_id, pode_aprovar=acesso.pode_aprovar)
+
+
+@router.post("/demandas/{demanda_id}/andamentos", response_model=AndamentoItem, status_code=201)
+def adicionar_andamento(
+    demanda_id: UUID,
+    corpo: NotaInternaEntrada,
+    ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
+) -> AndamentoItem:
+    _exigir_escrita(ctx.conn)
+    existe = ctx.conn.execute("SELECT 1 FROM atendimento.demanda WHERE id = %s", (demanda_id,)).fetchone()
+    if existe is None:
+        raise HTTPException(status_code=404, detail="não encontrado")
+
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        inserido = cur.execute(
+            """INSERT INTO atendimento.andamento (demanda_id, tipo, ator_id, nota)
+               VALUES (%s, 'nota_interna', %s, %s)
+               RETURNING id""",
+            (demanda_id, ctx.usuario_id, corpo.nota),
+        ).fetchone()
+        if inserido is None:
+            raise HTTPException(status_code=500, detail="erro_interno")
+        linha = cur.execute(
+            """SELECT a.id, a.tipo, a.ator_id, p.nome AS ator_nome, a.card_id, a.nota, a.criado_em
+                 FROM atendimento.andamento a
+                 LEFT JOIN core.pessoa p ON p.id = a.ator_id
+                WHERE a.id = %s""",
+            (inserido["id"],),
+        ).fetchone()
+    if linha is None:
+        raise HTTPException(status_code=500, detail="erro_interno")
+    return _para_andamento(linha)
+
+
+@router.post("/demandas/{demanda_id}/encaminhar", response_model=EncaminhamentoResposta, status_code=201)
+def encaminhar_demanda(
+    demanda_id: UUID,
+    corpo: EncaminharEntrada,
+    ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
+) -> EncaminhamentoResposta:
+    acesso = _exigir_escrita(ctx.conn)
+    try:
+        linha = ctx.conn.execute(
+            "SELECT atendimento.encaminhar_para_mesa(%s, %s, %s, %s, %s, %s)",
+            (
+                demanda_id,
+                corpo.area_id,
+                corpo.titulo,
+                corpo.descricao_operacional,
+                corpo.prioridade,
+                corpo.prazo_conclusao,
+            ),
+        ).fetchone()
+    except psycopg.errors.NoDataFound as erro:
+        raise HTTPException(status_code=404, detail="não encontrado") from erro
+    except psycopg.errors.InsufficientPrivilege as erro:
+        raise HTTPException(status_code=403, detail="sem permissão para encaminhar demanda") from erro
+    except psycopg.errors.ForeignKeyViolation as erro:
+        raise HTTPException(status_code=422, detail="area_invalida") from erro
+    except psycopg.errors.CheckViolation as erro:
+        raise HTTPException(status_code=422, detail="encaminhamento_invalido") from erro
+
+    if linha is None:
+        raise HTTPException(status_code=500, detail="erro_interno")
+    card_id = UUID(str(linha[0]))
+    detalhe = _carregar_detalhe(ctx.conn, demanda_id, pode_aprovar=acesso.pode_aprovar)
+    return EncaminhamentoResposta(card_id=card_id, demanda=detalhe)
+
+
+@router.post("/demandas/{demanda_id}/respostas", response_model=RespostaItem)
+def salvar_rascunho_resposta(
+    demanda_id: UUID,
+    corpo: RespostaRascunhoEntrada,
+    response: Response,
+    ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
+) -> RespostaItem:
+    _exigir_escrita(ctx.conn)
+    existe = ctx.conn.execute("SELECT 1 FROM atendimento.demanda WHERE id = %s", (demanda_id,)).fetchone()
+    if existe is None:
+        raise HTTPException(status_code=404, detail="não encontrado")
+
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        existentes = cur.execute(
+            """SELECT id, versao, status
+                 FROM atendimento.resposta
+                WHERE demanda_id = %s
+                ORDER BY versao DESC""",
+            (demanda_id,),
+        ).fetchall()
+
+        if any(r["status"] == "aprovada" for r in existentes):
+            raise HTTPException(status_code=409, detail="resposta_ja_aprovada")
+        if any(r["status"] == "em_revisao" for r in existentes):
+            raise HTTPException(status_code=409, detail="resposta_em_revisao")
+
+        rascunho = next((r for r in existentes if r["status"] == "rascunho"), None)
+        if rascunho is not None:
+            cur.execute(
+                "UPDATE atendimento.resposta SET texto = %s WHERE id = %s",
+                (corpo.texto, rascunho["id"]),
+            )
+            response.status_code = 200
+            resposta_id = UUID(str(rascunho["id"]))
+        else:
+            proxima_versao = (max(int(r["versao"]) for r in existentes) + 1) if existentes else 1
+            try:
+                criada = cur.execute(
+                    """INSERT INTO atendimento.resposta (demanda_id, versao, texto, autor_id)
+                       VALUES (%s, %s, %s, %s)
+                       RETURNING id""",
+                    (demanda_id, proxima_versao, corpo.texto, ctx.usuario_id),
+                ).fetchone()
+            except (psycopg.errors.UniqueViolation, psycopg.errors.CheckViolation) as erro:
+                raise HTTPException(status_code=409, detail="conflito_resposta") from erro
+            if criada is None:
+                raise HTTPException(status_code=500, detail="erro_interno")
+            resposta_id = UUID(str(criada["id"]))
+            cur.execute(
+                """INSERT INTO atendimento.andamento (demanda_id, tipo, ator_id)
+                   VALUES (%s, 'resposta_rascunho', %s)""",
+                (demanda_id, ctx.usuario_id),
+            )
+            response.status_code = 201
+
+    return _carregar_resposta_item(ctx.conn, resposta_id)
+
+
+@router.post("/demandas/{demanda_id}/respostas/{resposta_id}/enviar-revisao", response_model=RespostaItem)
+def enviar_resposta_para_revisao(
+    demanda_id: UUID,
+    resposta_id: UUID,
+    ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
+) -> RespostaItem:
+    _exigir_escrita(ctx.conn)
+    linha = ctx.conn.execute(
+        "SELECT status FROM atendimento.resposta WHERE id = %s AND demanda_id = %s",
+        (resposta_id, demanda_id),
+    ).fetchone()
+    if linha is None:
+        raise HTTPException(status_code=404, detail="não encontrado")
+    if linha[0] != "rascunho":
+        raise HTTPException(status_code=409, detail="resposta_nao_rascunho")
+
+    try:
+        ctx.conn.execute(
+            "UPDATE atendimento.resposta SET status = 'em_revisao' WHERE id = %s",
+            (resposta_id,),
+        )
+    except psycopg.errors.CheckViolation as erro:
+        raise HTTPException(status_code=409, detail="resposta_nao_rascunho") from erro
+
+    ctx.conn.execute(
+        """INSERT INTO atendimento.andamento (demanda_id, tipo, ator_id)
+           VALUES (%s, 'resposta_revisao', %s)""",
+        (demanda_id, ctx.usuario_id),
+    )
+    return _carregar_resposta_item(ctx.conn, resposta_id)
+
+
+@router.post("/demandas/{demanda_id}/respostas/{resposta_id}/revisar", response_model=RespostaItem)
+def revisar_resposta(
+    demanda_id: UUID,
+    resposta_id: UUID,
+    corpo: RevisarRespostaEntrada,
+    ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
+) -> RespostaItem:
+    _exigir_aprovacao(ctx.conn)
+    existe = ctx.conn.execute(
+        "SELECT 1 FROM atendimento.resposta WHERE id = %s AND demanda_id = %s",
+        (resposta_id, demanda_id),
+    ).fetchone()
+    if existe is None:
+        raise HTTPException(status_code=404, detail="não encontrado")
+
+    try:
+        ctx.conn.execute(
+            "SELECT id FROM atendimento.revisar_resposta(%s, %s, %s)",
+            (resposta_id, corpo.decisao, corpo.motivo_devolucao),
+        )
+    except psycopg.errors.NoDataFound as erro:
+        raise HTTPException(status_code=404, detail="não encontrado") from erro
+    except psycopg.errors.InsufficientPrivilege as erro:
+        raise HTTPException(status_code=403, detail="sem permissão para aprovar respostas") from erro
+    except psycopg.errors.CheckViolation as erro:
+        raise HTTPException(status_code=409, detail="revisao_invalida") from erro
+
+    return _carregar_resposta_item(ctx.conn, resposta_id)
 
 
 @router.post("/demandas/{demanda_id}/contato", response_model=ContatoResposta)

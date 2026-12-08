@@ -14,6 +14,7 @@ import {
   type DemandaDetalhe,
   type DemandaResumo,
   type PaginaDemandas,
+  type Territorio,
 } from "./api";
 import { MUNICIPIOS_RJ, nomeMunicipioRj } from "./municipios-rj";
 
@@ -36,6 +37,18 @@ const RESUMO_EX: DemandaResumo = {
   contato: { nome: "Maria da Silva", telefone: "+5521987654321", email: "maria.silva@exemplo.invalid", mascarado: false },
   orgao_rj: { id: "00000000-0000-4000-8000-0000000000e1", sigla: "HEGV", nome: "Hospital Estadual Getúlio Vargas" },
   card: null,
+};
+
+const TERRITORIO_VAZIO: Territorio = {
+  total: 0,
+  georreferenciadas: 0,
+  sem_municipio: 0,
+  municipios_atingidos: 0,
+  por_municipio: [],
+  por_regiao: [],
+  por_orgao: [],
+  por_status: [],
+  por_canal: [],
 };
 
 const AREA_FISC_ID = "00000000-0000-4000-8000-00000000f001";
@@ -208,6 +221,9 @@ function clienteAtendeFalso(
         { id: "00000000-0000-4000-8000-000000000005", nome: "Estagiária Atendimento", pode_responsavel: false },
       ]),
     ),
+    territorio: vi.fn(async () => ok(TERRITORIO_VAZIO)),
+    canais: vi.fn(async () => ok({ ambiente_dev: false, canais: [], ultimas: [] })),
+    simularEntrada: vi.fn(async () => ok({ demanda_id: DEMANDA_ID, protocolo: "2026-000099", card_id: CARD_VINC_ID })),
     ...sobrescrever,
   };
 }
@@ -646,5 +662,50 @@ describe("AtendeTela — fila, triagem, LGPD e motion", () => {
 
     expect(gaveta.textContent).toContain("Aguardando aprovação");
     expect(gaveta.textContent).not.toContain("Segure para aprovar resposta");
+  });
+});
+
+describe("AtendeTela — abas Fila e Canais", () => {
+  it("a aba Canais fica ao lado da Fila, só carrega os canais quando aberta e a simulação recarrega a fila", async () => {
+    const canais = vi.fn(async () =>
+      ok({
+        ambiente_dev: true,
+        canais: [
+          { canal: "formulario" as const, ativo: true, aguardando: 1, em_andamento: 0, concluidas_hoje: 0, ultima_entrada_em: null },
+          { canal: "email" as const, ativo: false, aguardando: 0, em_andamento: 0, concluidas_hoje: 0, ultima_entrada_em: null },
+          { canal: "whatsapp_business" as const, ativo: false, aguardando: 0, em_andamento: 0, concluidas_hoje: 0, ultima_entrada_em: null },
+        ],
+        ultimas: [],
+      }),
+    );
+    const cliente = clienteAtendeFalso({ canais });
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={cliente} protocoloDoLink={null} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+
+    const abas = [...document.querySelectorAll("[role='tablist'][aria-label='Visão do Disk30'] [role='tab']")];
+    expect(abas.map((a) => a.textContent)).toEqual(["Fila", "Canais"]);
+    expect(abas[0]?.getAttribute("aria-selected")).toBe("true");
+    expect(canais).not.toHaveBeenCalled();
+    expect(document.querySelector("section[aria-label='Protocolos']")).not.toBeNull();
+
+    await clicar(abas[1]);
+    await assentar();
+    expect(canais).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("section[aria-label='Canais de entrada']")).not.toBeNull();
+    expect(document.querySelector("section[aria-label='Protocolos']")).toBeNull();
+
+    const listarAntes = (cliente.listar as ReturnType<typeof vi.fn>).mock.calls.length;
+    await clicar(document.querySelector("button[aria-label='Testar entrada E-mail']"));
+    await assentar();
+    expect(cliente.simularEntrada).toHaveBeenCalledWith("email");
+    expect((cliente.listar as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(listarAntes);
+
+    await clicar(abas[0]);
+    expect(document.querySelector("section[aria-label='Protocolos']")).not.toBeNull();
   });
 });

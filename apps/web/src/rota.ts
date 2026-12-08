@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { comTransicao } from "./lib/transicao";
 
-// Rotas da tela por hash (#/inicio é a Central Base30; #/disk é o Disk30 e #/atende segue como alias compatível; #/mesa é o
+// Rotas da tela por hash (#/inicio é a Central Base30; #/disk é o Disk30 e #/atende segue como alias compatível; #/territorio é o
+// mapa do RJ do Disk30; #/mesa é o
 // Quadro, #/tabela, #/cronograma, #/fila): o BFF só serve "/", e o hash nunca vai ao servidor. Sem biblioteca.
 // "#/eu" e "#/perfil" abrem o Perfil sobre a rota atual (useLinkDoPerfil).
-export const ROTAS = ["inicio", "disk", "mesa", "tabela", "cronograma", "fila"] as const;
+export const ROTAS = ["inicio", "disk", "territorio", "mesa", "tabela", "cronograma", "fila"] as const;
 export type Rota = (typeof ROTAS)[number];
 export const ROTA_PADRAO: Rota = "inicio";
 

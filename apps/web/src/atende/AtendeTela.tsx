@@ -25,8 +25,15 @@ import {
 import { DetalheProtocolo } from "./DetalheProtocolo";
 import { nomeMunicipioRj } from "./municipios-rj";
 import { NovoProtocolo } from "./NovoProtocolo";
+import { PainelCanais } from "./PainelCanais";
 
 type FiltroStatus = "todas" | StatusPublico;
+type AbaDisk = "fila" | "canais";
+
+const ABAS_DISK: readonly OpcaoSegmento<AbaDisk>[] = [
+  { valor: "fila", rotulo: "Fila" },
+  { valor: "canais", rotulo: "Canais" },
+];
 
 export interface AtendeTelaProps {
   cliente: ClienteAtende;
@@ -84,6 +91,7 @@ export function AtendeTela({
   const [buscando, setBuscando] = useState(false);
   const [erroBusca, setErroBusca] = useState<string | null>(null);
 
+  const [aba, setAba] = useState<AbaDisk>("fila");
   const [criando, setCriando] = useState(false);
   const [aberto, setAberto] = useState<{ id: string; aba: "resumo" | "resposta" } | null>(null);
   const pedido = useRef(0);
@@ -186,256 +194,264 @@ export function AtendeTela({
         )}
       </header>
 
-      <section aria-label="Resumo do atendimento">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {[
-            { id: "recebida" as const, rotulo: "Recebidas", filete: "border-t-destaque" },
-            { id: "em_analise" as const, rotulo: "Em análise", filete: "border-t-estagio-a-fazer" },
-            { id: "encaminhada" as const, rotulo: "Encaminhadas", filete: "border-t-estagio-revisao" },
-            { id: "respondida" as const, rotulo: "Respondidas", filete: "border-t-sucesso" },
-          ].map((k) => (
-            <button
-              key={k.id}
-              type="button"
-              onClick={() => {
-                limparBusca();
-                setStatusFiltro(statusFiltro === k.id ? "todas" : k.id);
-              }}
-              className={cn(
-                "flex cursor-pointer flex-col justify-between rounded-painel border border-t-[3px] border-borda-cartao bg-cartao p-3.5 text-left text-texto shadow-cartao transicao active:scale-[0.98] [@media(any-hover:hover)]:hover:-translate-y-px [@media(any-hover:hover)]:hover:border-texto-fraco motion-reduce:active:scale-100",
-                k.filete,
-                statusFiltro === k.id && "bg-selecao",
-              )}
-            >
-              <span className="etiqueta text-texto-fraco">{k.rotulo}</span>
-              <span className="mt-2 font-display text-2xl leading-none font-extrabold tabular-nums">
-                {itens === null && !erro ? "…" : (porStatus[k.id] ?? 0)}
-              </span>
-            </button>
-          ))}
-        </div>
-      </section>
+      <SegmentedControl rotulo="Visão do Disk30" opcoes={ABAS_DISK} valor={aba} aoMudar={setAba} />
 
-      <section aria-label="Busca e filtros" className="space-y-3">
-        {/* Uma busca só: campo, limpar e botão na mesma linha e na mesma altura. */}
-        <form
-          role="search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void buscar();
-          }}
-          className="flex h-11 items-center gap-1 rounded-pilula border border-borda-campo bg-superficie py-1 pr-1 pl-4 shadow-cartao transicao focus-within:border-texto"
-        >
-          <Search aria-hidden="true" focusable="false" size={16} className="shrink-0 text-texto-fraco" />
-          <input
-            type="search"
-            aria-label="Buscar por nome, telefone, e-mail ou protocolo"
-            placeholder="Buscar por nome, telefone, e-mail ou protocolo..."
-            value={busca}
-            maxLength={200}
-            autoComplete="off"
-            onChange={(e) => setBusca(e.target.value)}
-            className="h-full min-w-0 flex-1 border-0 bg-transparent px-2 text-base text-texto outline-none [&::-webkit-search-cancel-button]:hidden"
-          />
-          {(busca || resultados !== null) && (
-            <button
-              type="button"
-              aria-label="Limpar busca"
-              onClick={limparBusca}
-              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-texto-fraco transicao hover:text-texto"
-            >
-              <X aria-hidden="true" focusable="false" size={15} />
-            </button>
-          )}
-          <Button type="submit" variante="primaria" disabled={buscando} className="h-full shrink-0 rounded-pilula px-5">
-            {buscando ? "Buscando…" : "Buscar"}
-          </Button>
-        </form>
-        {erroBusca && <Alert variante="perigo">{erroBusca}</Alert>}
+      {aba === "canais" && <PainelCanais cliente={cliente} aoSimular={() => void carregar(null)} />}
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <SegmentedControl
-            rotulo="Filtrar por status"
-            opcoes={opcoesSegmento}
-            valor={statusFiltro}
-            aoMudar={(novo) => {
-              limparBusca();
-              setStatusFiltro(novo);
-            }}
-          />
-          <Select
-            aria-label="Filtrar por canal"
-            value={canalFiltro}
-            onChange={(e) => {
-              limparBusca();
-              setCanalFiltro(e.target.value as CanalAbertura | "");
-            }}
-            className="h-9 w-40 rounded-pilula text-sm"
-          >
-            <option value="">Todos os canais</option>
-            {CANAIS_ABERTURA.map((c) => (
-              <option key={c} value={c}>
-                {ROTULO_CANAL[c]}
-              </option>
+      {aba === "fila" && (
+        <>
+        <section aria-label="Resumo do atendimento">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[
+              { id: "recebida" as const, rotulo: "Recebidas", filete: "border-t-destaque" },
+              { id: "em_analise" as const, rotulo: "Em análise", filete: "border-t-estagio-a-fazer" },
+              { id: "encaminhada" as const, rotulo: "Encaminhadas", filete: "border-t-estagio-revisao" },
+              { id: "respondida" as const, rotulo: "Respondidas", filete: "border-t-sucesso" },
+            ].map((k) => (
+              <button
+                key={k.id}
+                type="button"
+                onClick={() => {
+                  limparBusca();
+                  setStatusFiltro(statusFiltro === k.id ? "todas" : k.id);
+                }}
+                className={cn(
+                  "flex cursor-pointer flex-col justify-between rounded-painel border border-t-[3px] border-borda-cartao bg-cartao p-3.5 text-left text-texto shadow-cartao transicao active:scale-[0.98] [@media(any-hover:hover)]:hover:-translate-y-px [@media(any-hover:hover)]:hover:border-texto-fraco motion-reduce:active:scale-100",
+                  k.filete,
+                  statusFiltro === k.id && "bg-selecao",
+                )}
+              >
+                <span className="etiqueta text-texto-fraco">{k.rotulo}</span>
+                <span className="mt-2 font-display text-2xl leading-none font-extrabold tabular-nums">
+                  {itens === null && !erro ? "…" : (porStatus[k.id] ?? 0)}
+                </span>
+              </button>
             ))}
-          </Select>
-        </div>
+          </div>
+        </section>
 
-        {resultados !== null && (
+        <section aria-label="Busca e filtros" className="space-y-3">
+          {/* Uma busca só: campo, limpar e botão na mesma linha e na mesma altura. */}
+          <form
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void buscar();
+            }}
+            className="flex h-11 items-center gap-1 rounded-pilula border border-borda-campo bg-superficie py-1 pr-1 pl-4 shadow-cartao transicao focus-within:border-texto"
+          >
+            <Search aria-hidden="true" focusable="false" size={16} className="shrink-0 text-texto-fraco" />
+            <input
+              type="search"
+              aria-label="Buscar por nome, telefone, e-mail ou protocolo"
+              placeholder="Buscar por nome, telefone, e-mail ou protocolo..."
+              value={busca}
+              maxLength={200}
+              autoComplete="off"
+              onChange={(e) => setBusca(e.target.value)}
+              className="h-full min-w-0 flex-1 border-0 bg-transparent px-2 text-base text-texto outline-none [&::-webkit-search-cancel-button]:hidden"
+            />
+            {(busca || resultados !== null) && (
+              <button
+                type="button"
+                aria-label="Limpar busca"
+                onClick={limparBusca}
+                className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-texto-fraco transicao hover:text-texto"
+              >
+                <X aria-hidden="true" focusable="false" size={15} />
+              </button>
+            )}
+            <Button type="submit" variante="primaria" disabled={buscando} className="h-full shrink-0 rounded-pilula px-5">
+              {buscando ? "Buscando…" : "Buscar"}
+            </Button>
+          </form>
+          {erroBusca && <Alert variante="perigo">{erroBusca}</Alert>}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SegmentedControl
+              rotulo="Filtrar por status"
+              opcoes={opcoesSegmento}
+              valor={statusFiltro}
+              aoMudar={(novo) => {
+                limparBusca();
+                setStatusFiltro(novo);
+              }}
+            />
+            <Select
+              aria-label="Filtrar por canal"
+              value={canalFiltro}
+              onChange={(e) => {
+                limparBusca();
+                setCanalFiltro(e.target.value as CanalAbertura | "");
+              }}
+              className="h-9 w-40 rounded-pilula text-sm"
+            >
+              <option value="">Todos os canais</option>
+              {CANAIS_ABERTURA.map((c) => (
+                <option key={c} value={c}>
+                  {ROTULO_CANAL[c]}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          {resultados !== null && (
+            <Alert
+              variante="neutro"
+              acoes={
+                <Button variante="fantasma" tamanho="compacto" onClick={limparBusca}>
+                  Voltar à fila
+                </Button>
+              }
+            >
+              <strong className="tabular-nums">{resultados.length}</strong>{" "}
+              {resultados.length === 1 ? "protocolo encontrado" : "protocolos encontrados"} para “{buscaAplicada}”.
+            </Alert>
+          )}
+        </section>
+
+        {erro && (
           <Alert
-            variante="neutro"
+            variante="perigo"
             acoes={
-              <Button variante="fantasma" tamanho="compacto" onClick={limparBusca}>
-                Voltar à fila
+              <Button variante="secundaria" tamanho="compacto" onClick={() => void carregar(null)}>
+                Tentar de novo
               </Button>
             }
           >
-            <strong className="tabular-nums">{resultados.length}</strong>{" "}
-            {resultados.length === 1 ? "protocolo encontrado" : "protocolos encontrados"} para “{buscaAplicada}”.
+            {erro}
           </Alert>
         )}
-      </section>
 
-      {erro && (
-        <Alert
-          variante="perigo"
-          acoes={
-            <Button variante="secundaria" tamanho="compacto" onClick={() => void carregar(null)}>
-              Tentar de novo
-            </Button>
-          }
-        >
-          {erro}
-        </Alert>
-      )}
-
-      <section aria-label="Protocolos" aria-busy={carregando}>
-        {itens === null && !erro && (
-          <Carregando className="overflow-hidden rounded-painel border border-borda-cartao bg-cartao">
-            {Array.from({ length: 4 }, (_, i) => (
-              <div key={i} className="flex items-center gap-4 border-b border-borda px-4 py-3 last:border-b-0">
-                <div className="flex-1">
-                  <Esqueleto className="mb-2 h-4 w-40" />
-                  <Esqueleto className="h-3 w-2/3" />
+        <section aria-label="Protocolos" aria-busy={carregando}>
+          {itens === null && !erro && (
+            <Carregando className="overflow-hidden rounded-painel border border-borda-cartao bg-cartao">
+              {Array.from({ length: 4 }, (_, i) => (
+                <div key={i} className="flex items-center gap-4 border-b border-borda px-4 py-3 last:border-b-0">
+                  <div className="flex-1">
+                    <Esqueleto className="mb-2 h-4 w-40" />
+                    <Esqueleto className="h-3 w-2/3" />
+                  </div>
+                  <Esqueleto className="h-5 w-20" />
                 </div>
-                <Esqueleto className="h-5 w-20" />
+              ))}
+            </Carregando>
+          )}
+
+          {itens !== null && lista.length === 0 && !erro && (
+            <div className="flex flex-col items-start justify-between gap-3 rounded-painel border border-borda-cartao bg-cartao p-5 shadow-cartao sm:flex-row sm:items-center">
+              <div>
+                <p className="m-0 text-sm font-semibold text-texto">Nenhum protocolo nesta visão</p>
+                <p className="m-0 mt-0.5 text-xs text-texto-fraco">Ajuste a busca ou os filtros, ou abra um novo protocolo.</p>
               </div>
-            ))}
-          </Carregando>
-        )}
-
-        {itens !== null && lista.length === 0 && !erro && (
-          <div className="flex flex-col items-start justify-between gap-3 rounded-painel border border-borda-cartao bg-cartao p-5 shadow-cartao sm:flex-row sm:items-center">
-            <div>
-              <p className="m-0 text-sm font-semibold text-texto">Nenhum protocolo nesta visão</p>
-              <p className="m-0 mt-0.5 text-xs text-texto-fraco">Ajuste a busca ou os filtros, ou abra um novo protocolo.</p>
+              {podeEscrever && (
+                <Button variante="primaria" tamanho="compacto" onClick={() => setCriando(true)}>
+                  <Plus aria-hidden="true" focusable="false" size={14} />
+                  Novo protocolo
+                </Button>
+              )}
             </div>
-            {podeEscrever && (
-              <Button variante="primaria" tamanho="compacto" onClick={() => setCriando(true)}>
-                <Plus aria-hidden="true" focusable="false" size={14} />
-                Novo protocolo
-              </Button>
-            )}
-          </div>
-        )}
+          )}
 
-        {itens !== null && lista.length > 0 && (
-          <div className="overflow-hidden rounded-painel border border-borda-cartao bg-cartao shadow-cartao">
-            <ul className="m-0 list-none p-0">
-              {lista.map((d) => {
-                const local = [d.bairro, nomeMunicipioRj(d.municipio_ibge)].filter(Boolean).join(" · ");
-                const podeResponder = d.card?.status === "concluido" && d.status_publico !== "respondida";
-                const quem = d.contato?.nome ?? "Sem identificação";
-                const contatoLinha = [d.contato?.telefone, d.contato?.email].filter(Boolean).join(" · ");
-                return (
-                  <li
-                    key={d.id}
-                    className="flex items-stretch border-b border-borda last:border-b-0 [@media(any-hover:hover)]:hover:bg-selecao"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setAberto({ id: d.id, aba: "resumo" })}
-                      className="group grid min-w-0 flex-1 cursor-pointer grid-cols-1 items-center gap-x-4 gap-y-1 border-0 bg-transparent px-4 py-3 text-left text-texto transicao md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_auto]"
+          {itens !== null && lista.length > 0 && (
+            <div className="overflow-hidden rounded-painel border border-borda-cartao bg-cartao shadow-cartao">
+              <ul className="m-0 list-none p-0">
+                {lista.map((d) => {
+                  const local = [d.bairro, nomeMunicipioRj(d.municipio_ibge)].filter(Boolean).join(" · ");
+                  const podeResponder = d.card?.status === "concluido" && d.status_publico !== "respondida";
+                  const quem = d.contato?.nome ?? "Sem identificação";
+                  const contatoLinha = [d.contato?.telefone, d.contato?.email].filter(Boolean).join(" · ");
+                  return (
+                    <li
+                      key={d.id}
+                      className="flex items-stretch border-b border-borda last:border-b-0 [@media(any-hover:hover)]:hover:bg-selecao"
                     >
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm font-semibold text-texto">{quem}</span>
-                        <span className="block truncate text-xs text-texto-fraco tabular-nums">
-                          {contatoLinha || "Sem telefone nem e-mail"}
-                        </span>
-                      </span>
-                      <span className="min-w-0">
-                        <span className="flex flex-wrap items-center gap-x-2 text-xs text-texto-fraco">
-                          <span className="font-mono font-bold tabular-nums text-texto">{d.protocolo}</span>
-                          {d.tema && <span>{d.tema}</span>}
-                          <span>{ROTULO_CANAL[d.canal]}</span>
-                        </span>
-                        <span className="block truncate text-xs text-texto-fraco">
-                          {[d.orgao_rj?.sigla ?? null, local || null].filter(Boolean).join(" · ") || "Local não informado"}
-                        </span>
-                      </span>
-                      <span className="flex flex-wrap items-center gap-2 md:justify-end">
-                        {d.aguardando_dias !== null && (
-                          <span
-                            className={cn(
-                              "rounded-pilula border px-2.5 py-0.5 text-xs font-semibold tabular-nums",
-                              d.aguardando_dias >= 7
-                                ? "border-urgente bg-urgente text-sobre-urgente"
-                                : "border-borda-cartao bg-trilho text-texto",
-                            )}
-                          >
-                            {textoEspera(d.aguardando_dias)}
+                      <button
+                        type="button"
+                        onClick={() => setAberto({ id: d.id, aba: "resumo" })}
+                        className="group grid min-w-0 flex-1 cursor-pointer grid-cols-1 items-center gap-x-4 gap-y-1 border-0 bg-transparent px-4 py-3 text-left text-texto transicao md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_auto]"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-semibold text-texto">{quem}</span>
+                          <span className="block truncate text-xs text-texto-fraco tabular-nums">
+                            {contatoLinha || "Sem telefone nem e-mail"}
                           </span>
-                        )}
-                        <Badge variante={BADGE_STATUS[d.status_publico]}>{ROTULO_STATUS_ATENDE[d.status_publico]}</Badge>
-                        {d.card && (
-                          <span className="inline-flex items-center gap-1.5 text-xs text-texto-fraco">
+                        </span>
+                        <span className="min-w-0">
+                          <span className="flex flex-wrap items-center gap-x-2 text-xs text-texto-fraco">
+                            <span className="font-mono font-bold tabular-nums text-texto">{d.protocolo}</span>
+                            {d.tema && <span>{d.tema}</span>}
+                            <span>{ROTULO_CANAL[d.canal]}</span>
+                          </span>
+                          <span className="block truncate text-xs text-texto-fraco">
+                            {[d.orgao_rj?.sigla ?? null, local || null].filter(Boolean).join(" · ") || "Local não informado"}
+                          </span>
+                        </span>
+                        <span className="flex flex-wrap items-center gap-2 md:justify-end">
+                          {d.aguardando_dias !== null && (
                             <span
                               className={cn(
-                                "inline-flex items-center gap-1 rounded-pilula border px-2 py-0.5 font-semibold",
-                                CLASSE_PRIORIDADE[d.card.prioridade],
+                                "rounded-pilula border px-2.5 py-0.5 text-xs font-semibold tabular-nums",
+                                d.aguardando_dias >= 7
+                                  ? "border-urgente bg-urgente text-sobre-urgente"
+                                  : "border-borda-cartao bg-trilho text-texto",
                               )}
                             >
-                              <span aria-hidden="true" className={cn("size-1.5 rounded-full", PONTO_PRIORIDADE[d.card.prioridade])} />
-                              {ROTULO_PRIORIDADE[d.card.prioridade]}
+                              {textoEspera(d.aguardando_dias)}
                             </span>
-                            Flow30: {ROTULO_STATUS[d.card.status as keyof typeof ROTULO_STATUS] ?? d.card.status}
-                          </span>
-                        )}
-                      </span>
-                    </button>
-                    <div className="flex shrink-0 items-center pr-3">
-                      <Button
-                        variante={podeResponder ? "primaria" : "secundaria"}
-                        tamanho="compacto"
-                        onClick={() => setAberto({ id: d.id, aba: podeResponder ? "resposta" : "resumo" })}
-                        aria-label={`${podeResponder ? "Responder" : "Abrir"} protocolo ${d.protocolo}`}
-                      >
-                        {podeResponder ? "Responder" : "Abrir"}
-                        <ChevronRight aria-hidden="true" focusable="false" size={14} />
-                      </Button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-            <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-borda bg-trilho px-4 py-2.5 text-xs text-texto-fraco">
-              <span>
-                <strong className="font-semibold tabular-nums text-texto">{lista.length}</strong>{" "}
-                {lista.length === 1 ? "protocolo na visão" : "protocolos na visão"}
-              </span>
-              <span>
-                <strong className="font-semibold tabular-nums text-texto">{aguardandoResposta}</strong> aguardando resposta
-              </span>
-            </footer>
-          </div>
-        )}
+                          )}
+                          <Badge variante={BADGE_STATUS[d.status_publico]}>{ROTULO_STATUS_ATENDE[d.status_publico]}</Badge>
+                          {d.card && (
+                            <span className="inline-flex items-center gap-1.5 text-xs text-texto-fraco">
+                              <span
+                                className={cn(
+                                  "inline-flex items-center gap-1 rounded-pilula border px-2 py-0.5 font-semibold",
+                                  CLASSE_PRIORIDADE[d.card.prioridade],
+                                )}
+                              >
+                                <span aria-hidden="true" className={cn("size-1.5 rounded-full", PONTO_PRIORIDADE[d.card.prioridade])} />
+                                {ROTULO_PRIORIDADE[d.card.prioridade]}
+                              </span>
+                              Flow30: {ROTULO_STATUS[d.card.status as keyof typeof ROTULO_STATUS] ?? d.card.status}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                      <div className="flex shrink-0 items-center pr-3">
+                        <Button
+                          variante={podeResponder ? "primaria" : "secundaria"}
+                          tamanho="compacto"
+                          onClick={() => setAberto({ id: d.id, aba: podeResponder ? "resposta" : "resumo" })}
+                          aria-label={`${podeResponder ? "Responder" : "Abrir"} protocolo ${d.protocolo}`}
+                        >
+                          {podeResponder ? "Responder" : "Abrir"}
+                          <ChevronRight aria-hidden="true" focusable="false" size={14} />
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-borda bg-trilho px-4 py-2.5 text-xs text-texto-fraco">
+                <span>
+                  <strong className="font-semibold tabular-nums text-texto">{lista.length}</strong>{" "}
+                  {lista.length === 1 ? "protocolo na visão" : "protocolos na visão"}
+                </span>
+                <span>
+                  <strong className="font-semibold tabular-nums text-texto">{aguardandoResposta}</strong> aguardando resposta
+                </span>
+              </footer>
+            </div>
+          )}
 
-        {resultados === null && cursor && (
-          <Button className="mt-3" variante="fantasma" disabled={carregando} onClick={() => void carregar(cursor)}>
-            Carregar mais
-          </Button>
-        )}
-      </section>
+          {resultados === null && cursor && (
+            <Button className="mt-3" variante="fantasma" disabled={carregando} onClick={() => void carregar(cursor)}>
+              Carregar mais
+            </Button>
+          )}
+        </section>
+        </>
+      )}
 
       {criando && podeEscrever && (
         <NovoProtocolo

@@ -125,6 +125,18 @@
   --sobre-etiqueta-roxo: #4c2a9e;
   /* Seleção: linha selecionada, hover ativo e item de comando ativo (texto, texto fraco e link legíveis sobre ela). */
   --selecao: #e6eef7;
+  /* Mapa do Território (SVG local): 8 regiões (tinta + trama), traço, bolha e barra de ranking; AA+ no identidade.test.ts. */
+  --mapa-regiao-a: #dbe7f7;
+  --mapa-regiao-b: #f6ddc4;
+  --mapa-regiao-c: #d3ecd9;
+  --mapa-regiao-d: #f2d4e4;
+  --mapa-regiao-e: #e6dcf5;
+  --mapa-regiao-f: #f5ecb8;
+  --mapa-regiao-g: #cdeaea;
+  --mapa-regiao-h: #e5dfd3;
+  --mapa-linha: #64748b;
+  --mapa-bolha: #9a3412;
+  --mapa-barra: #2c5088;
   --sombra-cartao: 0 1px 2px rgb(15 23 42 / 0.03), 0 4px 16px rgb(15 23 42 / 0.03);
   --sombra-cartao-alta: 0 8px 24px rgb(15 23 42 / 0.08), 0 2px 6px rgb(15 23 42 / 0.04);
   color-scheme: light;
@@ -213,6 +225,18 @@
   --etiqueta-roxo: #33245f;
   --sobre-etiqueta-roxo: #dccfff;
   --selecao: #173a73;
+  /* Mapa do Território (SVG local): 8 regiões (tinta + trama), traço, bolha e barra de ranking; AA+ no identidade.test.ts. */
+  --mapa-regiao-a: #2a5a94;
+  --mapa-regiao-b: #7a4a22;
+  --mapa-regiao-c: #1f6b45;
+  --mapa-regiao-d: #7d3a63;
+  --mapa-regiao-e: #5b4796;
+  --mapa-regiao-f: #6b5a10;
+  --mapa-regiao-g: #1b6c6e;
+  --mapa-regiao-h: #5d5a52;
+  --mapa-linha: #cbd5e1;
+  --mapa-bolha: #fbbf24;
+  --mapa-barra: #9dbfff;
   --sombra-cartao: 0 1px 2px rgb(0 0 0 / 0.45);
   --sombra-cartao-alta: 0 4px 12px rgb(0 0 0 / 0.55);
   color-scheme: dark;
@@ -303,6 +327,18 @@
     --etiqueta-roxo: #33245f;
     --sobre-etiqueta-roxo: #dccfff;
     --selecao: #173a73;
+    /* Mapa do Território (SVG local): 8 regiões (tinta + trama), traço, bolha e barra de ranking; AA+ no identidade.test.ts. */
+    --mapa-regiao-a: #2a5a94;
+    --mapa-regiao-b: #7a4a22;
+    --mapa-regiao-c: #1f6b45;
+    --mapa-regiao-d: #7d3a63;
+    --mapa-regiao-e: #5b4796;
+    --mapa-regiao-f: #6b5a10;
+    --mapa-regiao-g: #1b6c6e;
+    --mapa-regiao-h: #5d5a52;
+    --mapa-linha: #cbd5e1;
+    --mapa-bolha: #fbbf24;
+    --mapa-barra: #9dbfff;
     --sombra-cartao: 0 1px 2px rgb(0 0 0 / 0.45);
     --sombra-cartao-alta: 0 4px 12px rgb(0 0 0 / 0.55);
     color-scheme: dark;
@@ -536,6 +572,17 @@
   --color-marca-sup-grafite: var(--marca-sup-grafite);
   --color-marca-sup-novo: var(--marca-sup-novo);
   --color-selecao: var(--selecao);
+  --color-mapa-regiao-a: var(--mapa-regiao-a);
+  --color-mapa-regiao-b: var(--mapa-regiao-b);
+  --color-mapa-regiao-c: var(--mapa-regiao-c);
+  --color-mapa-regiao-d: var(--mapa-regiao-d);
+  --color-mapa-regiao-e: var(--mapa-regiao-e);
+  --color-mapa-regiao-f: var(--mapa-regiao-f);
+  --color-mapa-regiao-g: var(--mapa-regiao-g);
+  --color-mapa-regiao-h: var(--mapa-regiao-h);
+  --color-mapa-linha: var(--mapa-linha);
+  --color-mapa-bolha: var(--mapa-bolha);
+  --color-mapa-barra: var(--mapa-barra);
   --color-acento: var(--acento);
   --color-sobre-acento: var(--sobre-acento);
   --color-avatar: var(--avatar);
@@ -1487,5 +1534,94 @@ html.transicao-paleta ::after {
     &::after {
       transition: none;
     }
+  }
+}
+
+/* Mapa do Território (apps/web/src/territorio). Tudo por classe e variável: zero <style> injetado e zero style=. Cada
+   região tem tinta E trama (<pattern> em <defs>), então as 8 se distinguem sem depender só da cor. */
+@keyframes mapa-bolha-entra {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@utility mapa-municipio {
+  stroke: var(--mapa-linha);
+  stroke-width: 0.6;
+  stroke-linejoin: round;
+  cursor: pointer;
+  outline: none;
+  transition: fill-opacity var(--dur-toque) var(--ease-suave);
+
+  &[data-r="a"] { fill: url(#mapa-trama-a); }
+  &[data-r="b"] { fill: url(#mapa-trama-b); }
+  &[data-r="c"] { fill: url(#mapa-trama-c); }
+  &[data-r="d"] { fill: url(#mapa-trama-d); }
+  &[data-r="e"] { fill: url(#mapa-trama-e); }
+  &[data-r="f"] { fill: url(#mapa-trama-f); }
+  &[data-r="g"] { fill: url(#mapa-trama-g); }
+  &[data-r="h"] { fill: url(#mapa-trama-h); }
+
+  &[data-esmaecido="true"] {
+    fill-opacity: 0.4;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+/* Amostra de região na legenda: o mesmo <pattern> do mapa. */
+@utility mapa-amostra {
+  &[data-r="a"] { fill: url(#mapa-trama-a); }
+  &[data-r="b"] { fill: url(#mapa-trama-b); }
+  &[data-r="c"] { fill: url(#mapa-trama-c); }
+  &[data-r="d"] { fill: url(#mapa-trama-d); }
+  &[data-r="e"] { fill: url(#mapa-trama-e); }
+  &[data-r="f"] { fill: url(#mapa-trama-f); }
+  &[data-r="g"] { fill: url(#mapa-trama-g); }
+  &[data-r="h"] { fill: url(#mapa-trama-h); }
+}
+
+/* Contorno por cima do vizinho (foco, passagem do ponteiro e seleção): o traço não some sob o município desenhado depois. */
+@utility mapa-realce {
+  fill: none;
+  stroke: var(--foco);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  pointer-events: none;
+
+  &[data-forte="true"] {
+    stroke-width: 4.5;
+  }
+}
+
+@utility mapa-bolha {
+  fill: var(--mapa-bolha);
+  stroke: var(--mapa-bolha);
+  stroke-width: 1.5;
+  pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mapa-bolha-entra var(--dur-gaveta) var(--ease-mola-suave) both;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+/* Botão de região no mapa (círculo numerado): o foco é um anel de 3,5px em --foco no próprio círculo. */
+@utility mapa-botao-svg {
+  cursor: pointer;
+  outline: none;
+
+  &:focus-visible > circle {
+    stroke: var(--foco);
+    stroke-width: 3.5;
   }
 }

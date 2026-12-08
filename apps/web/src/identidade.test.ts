@@ -50,6 +50,8 @@ function contraste(a: string, b: string): number {
   return ((x ?? 0) + 0.05) / ((y ?? 0) + 0.05);
 }
 
+const REGIOES_MAPA = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
+
 // [texto ou elemento, fundo, mínimo]: 4,5 para texto; 3 para borda de campo e anel de foco (WCAG 1.4.11).
 const PARES: [string, string, number][] = [
   ["--texto", "--superficie", 4.5],
@@ -116,6 +118,19 @@ const PARES: [string, string, number][] = [
   ["--sobre-etiqueta-laranja", "--etiqueta-laranja", 4.5],
   ["--sobre-etiqueta-vermelho", "--etiqueta-vermelho", 4.5],
   ["--sobre-etiqueta-roxo", "--etiqueta-roxo", 4.5],
+  // Mapa do Território: barra e bolha (elementos gráficos, 3:1) sobre o cartão e o trilho; traço, bolha e foco (anel/contorno)
+  // sobre a tinta de cada uma das 8 regiões. O texto do mapa (número da região, tooltip) usa pares que já estão acima.
+  ["--mapa-barra", "--cartao", 3],
+  ["--mapa-barra", "--trilho", 3],
+  ["--mapa-bolha", "--cartao", 3],
+  ["--mapa-bolha", "--trilho", 3],
+  ["--mapa-linha", "--cartao", 3],
+  ...REGIOES_MAPA.flatMap((r): [string, string, number][] => [
+    ["--mapa-linha", `--mapa-regiao-${r}`, 3],
+    ["--mapa-bolha", `--mapa-regiao-${r}`, 3],
+    ["--foco", `--mapa-regiao-${r}`, 3],
+    ["--texto", `--mapa-regiao-${r}`, 4.5],
+  ]),
 ];
 
 describe("tokens e contraste", () => {

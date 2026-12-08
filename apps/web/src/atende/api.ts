@@ -1,5 +1,6 @@
 import type { Usuario } from "../api";
 import { pedir, type Buscar } from "../mesa/api";
+import type { RegiaoId } from "../territorio/geometria-rj";
 
 export const CANAIS_ABERTURA = ["presencial", "telefone", "email", "formulario"] as const;
 export type CanalAbertura = (typeof CANAIS_ABERTURA)[number];
@@ -286,6 +287,93 @@ export interface RevisarRespostaEntrada {
   motivo_devolucao?: string;
 }
 
+
+/** Janela de tempo dos filtros de território e da fila. `todos` é o padrão e não vai para a URL. */
+export const PERIODOS_DIAS = ["todos", "7", "30", "90"] as const;
+export type PeriodoDias = (typeof PERIODOS_DIAS)[number];
+
+/** Filtros do mapa de território: só parâmetros de baixa cardinalidade (nunca nome, telefone nem e-mail). */
+export interface FiltrosTerritorio {
+  status?: StatusPublico | null;
+  canal?: CanalTodos | null;
+  orgao_rj_id?: string | null;
+  dias?: PeriodoDias;
+}
+
+export interface TerritorioMunicipio {
+  municipio_ibge: string;
+  nome: string;
+  regiao: RegiaoId;
+  total: number;
+}
+
+export interface TerritorioRegiao {
+  regiao: RegiaoId;
+  nome: string;
+  total: number;
+}
+
+export interface TerritorioOrgao {
+  orgao_id: string;
+  sigla: string;
+  nome: string;
+  total: number;
+}
+
+export interface Territorio {
+  total: number;
+  georreferenciadas: number;
+  sem_municipio: number;
+  municipios_atingidos: number;
+  por_municipio: TerritorioMunicipio[];
+  por_regiao: TerritorioRegiao[];
+  por_orgao: TerritorioOrgao[];
+  por_status: { status: StatusPublico; total: number }[];
+  por_canal: { canal: CanalTodos; total: number }[];
+}
+
+/** Os três canais de entrada automática do Disk30, na ordem em que o painel os mostra. */
+export const CANAIS_AUTOMATICOS = ["formulario", "email", "whatsapp_business"] as const;
+export type CanalAutomatico = (typeof CANAIS_AUTOMATICOS)[number];
+
+export interface CanalSituacao {
+  canal: CanalAutomatico;
+  ativo: boolean;
+  aguardando: number;
+  em_andamento: number;
+  concluidas_hoje: number;
+  ultima_entrada_em: string | null;
+}
+
+export interface UltimaEntrada {
+  demanda_id: string;
+  protocolo: string;
+  canal: CanalTodos;
+  recebida_em: string;
+}
+
+export interface PainelCanaisDados {
+  ambiente_dev: boolean;
+  canais: CanalSituacao[];
+  ultimas: UltimaEntrada[];
+}
+
+export interface EntradaSimulada {
+  demanda_id: string;
+  protocolo: string;
+  card_id: string;
+}
+
+/** A query do mapa de território. Filtro vazio (e `dias=todos`) não entra na URL. */
+export function queryTerritorio(f: FiltrosTerritorio = {}): string {
+  const q = new URLSearchParams();
+  if (f.status) q.set("status", f.status);
+  if (f.canal) q.set("canal", f.canal);
+  if (f.orgao_rj_id) q.set("orgao_rj_id", f.orgao_rj_id);
+  if (f.dias && f.dias !== "todos") q.set("dias", f.dias);
+  return q.toString();
+}
+
 /** Verifica pelo `/me` se o usuário tem acesso ao módulo Disk30 (área atendimento, chefia ou deputado). */
 export function usuarioTemAcessoAtende(u: Pick<Usuario, "areas" | "papeis">): boolean {
   return u.areas.includes("atendimento") || u.papeis.includes("chefia") || u.papeis.includes("deputado");
@@ -466,19 +554,75 @@ function ehListaPessoas(v: unknown): v is PessoaEncaminhamento[] {
   );
 }
 
+
+const ehNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const IBGE_RJ = /^33\d{5}$/;
+
+function ehTerritorio(v: unknown): v is Territorio {
+  return (
+    ehObj(v) &&
+    ehNum(v.total) &&
+    ehNum(v.georreferenciadas) &&
+    ehNum(v.sem_municipio) &&
+    ehNum(v.municipios_atingidos) &&
+    ehLista(
+      v.por_municipio,
+      (m) => ehObj(m) && ehStr(m.municipio_ibge) && IBGE_RJ.test(m.municipio_ibge) && ehStr(m.nome) && ehStr(m.regiao) && ehNum(m.total),
+    ) &&
+    ehLista(v.por_regiao, (r) => ehObj(r) && ehStr(r.regiao) && ehStr(r.nome) && ehNum(r.total)) &&
+    ehLista(v.por_orgao, (o) => ehObj(o) && ehStr(o.orgao_id) && ehStr(o.sigla) && ehStr(o.nome) && ehNum(o.total)) &&
+    ehLista(v.por_status, (s) => ehObj(s) && ehStr(s.status) && ehNum(s.total)) &&
+    ehLista(v.por_canal, (c) => ehObj(c) && ehStr(c.canal) && ehNum(c.total))
+  );
+}
+
+function ehCanalSituacao(v: unknown): v is CanalSituacao {
+  return (
+    ehObj(v) &&
+    ehStr(v.canal) &&
+    typeof v.ativo === "boolean" &&
+    ehNum(v.aguardando) &&
+    ehNum(v.em_andamento) &&
+    ehNum(v.concluidas_hoje) &&
+    ehStrOuNull(v.ultima_entrada_em)
+  );
+}
+
+function ehPainelCanais(v: unknown): v is PainelCanaisDados {
+  return (
+    ehObj(v) &&
+    typeof v.ambiente_dev === "boolean" &&
+    ehLista(v.canais, ehCanalSituacao) &&
+    ehLista(v.ultimas, (u) => ehObj(u) && ehStr(u.demanda_id) && ehStr(u.protocolo) && ehStr(u.canal) && ehStr(u.recebida_em))
+  );
+}
+
+function ehEntradaSimulada(v: unknown): v is EntradaSimulada {
+  return ehObj(v) && ehStr(v.demanda_id) && ehStr(v.protocolo) && ehStr(v.card_id);
+}
+
 const seg = encodeURIComponent;
 
 export function criarClienteAtende(buscar: Buscar = fetch) {
   return {
     listar: (opcoes: {
       status_publico?: StatusPublico | null;
-      canal?: CanalAbertura | null;
+      canal?: CanalTodos | null;
+      /** Filtros de território (códigos e ids, nunca texto de pessoa). */
+      municipio_ibge?: string | null;
+      regiao?: RegiaoId | null;
+      orgao_rj_id?: string | null;
+      dias?: PeriodoDias;
       cursor?: string | null;
       limite?: number;
     } = {}) => {
       const q = new URLSearchParams();
       if (opcoes.status_publico) q.set("status_publico", opcoes.status_publico);
       if (opcoes.canal) q.set("canal", opcoes.canal);
+      if (opcoes.municipio_ibge) q.set("municipio_ibge", opcoes.municipio_ibge);
+      if (opcoes.regiao) q.set("regiao", opcoes.regiao);
+      if (opcoes.orgao_rj_id) q.set("orgao_rj_id", opcoes.orgao_rj_id);
+      if (opcoes.dias && opcoes.dias !== "todos") q.set("dias", opcoes.dias);
       if (opcoes.cursor) q.set("cursor", opcoes.cursor);
       if (opcoes.limite) q.set("limite", String(opcoes.limite));
       const qs = q.toString();
@@ -506,6 +650,16 @@ export function criarClienteAtende(buscar: Buscar = fetch) {
     vincularFlow: (id: string, corpo: VinculoFlowEntrada) =>
       pedir(buscar, `/atendimento/demandas/${seg(id)}/vinculo-flow`, ehDemandaDetalhe, { metodo: "PATCH", corpo }),
     orgaos: () => pedir(buscar, "/atendimento/orgaos-rj", ehListaOrgaos),
+    /** Agregados do mapa de território (sem dado pessoal). */
+    territorio: (filtros: FiltrosTerritorio = {}) => {
+      const qs = queryTerritorio(filtros);
+      return pedir(buscar, `/atendimento/territorio${qs ? `?${qs}` : ""}`, ehTerritorio);
+    },
+    /** Situação dos três canais de entrada automática e as últimas entradas. */
+    canais: () => pedir(buscar, "/atendimento/canais", ehPainelCanais),
+    /** Só em ambiente de desenvolvimento: o servidor responde 404 fora dele. */
+    simularEntrada: (canal: CanalAutomatico) =>
+      pedir(buscar, "/atendimento/canais/simular", ehEntradaSimulada, { metodo: "POST", corpo: { canal } }),
     pessoas: (areaId?: string | null) =>
       pedir(buscar, `/atendimento/pessoas${areaId ? `?area_id=${seg(areaId)}` : ""}`, ehListaPessoas),
     salvarRascunho: (id: string, texto: string) =>
@@ -548,6 +702,16 @@ const ERROS_ATENDE: Record<string, string> = {
   resposta_nao_rascunho: "Esta versão não está mais em rascunho.",
   revisao_invalida: "Não foi possível registrar a revisão desta resposta.",
 };
+
+/** Mensagem curta para a falha do painel de canais e da simulação (nunca ecoa o corpo da resposta). */
+export function mensagemErroCanais(status: number): string {
+  if (status === 404) return "A simulação só existe em ambiente de desenvolvimento.";
+  if (status === 403) return "Você não tem permissão para esta ação.";
+  if (status === 429) return "Muitas tentativas seguidas. Aguarde um instante.";
+  if (status === 503) return "O serviço está indisponível no momento. Tente de novo em instantes.";
+  if (status === 401) return "Sua sessão terminou. Entre de novo para continuar.";
+  return "Não foi possível concluir a operação. Tente de novo.";
+}
 
 export function mensagemErroAtende(codigo: string, status: number): string {
   if (ERROS_ATENDE[codigo]) return ERROS_ATENDE[codigo];

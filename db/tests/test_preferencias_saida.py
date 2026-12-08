@@ -1032,3 +1032,38 @@ def test_so_o_dono_e_as_funcoes_alcancam_o_outbox(db: psycopg.Connection) -> Non
     recusa(db, "SELECT 1 FROM mesa.saida_externa", erro=IP)
     recusa(db, "UPDATE mesa.saida_externa SET estado = 'enviado'", erro=IP)
     recusa(db, "DELETE FROM mesa.saida_externa", erro=IP)
+
+
+def test_preferencia_som_notificacao_rls_padrao_e_auditoria(db: psycopg.Connection) -> None:
+    """Migration 0030: som_notificacao vale true por padrão, grava sob RLS da própria pessoa e audita só o id."""
+    como(db, "app_api")  # sem usuário na sessão
+    assert um(db, "SELECT core.som_notificacao_do_usuario()") is None
+    recusa(db, "SELECT core.preferencia_som_salvar(false)", erro=IP)
+
+    como(db, "app_api", ESTAGIARIA_ATEND)
+    assert um(db, "SELECT core.som_notificacao_do_usuario()") is True
+    assert um(db, "SELECT core.preferencia_som_salvar(false)") is False
+    assert um(db, "SELECT core.som_notificacao_do_usuario()") is False
+    recusa(db, "SELECT core.preferencia_som_salvar(NULL)", erro=NN)
+
+    # Outra pessoa segue com seu próprio padrão (true), e salvar matriz sem informar som preserva o false gravado.
+    como(db, "app_api", COORD_ATEND)
+    assert um(db, "SELECT core.som_notificacao_do_usuario()") is True
+
+    como(db, "app_api", ESTAGIARIA_ATEND)
+    db.execute(
+        "SELECT core.preferencias_salvar(%s, '21:00', '06:30', false, '07:45', true)",
+        (Jsonb([{"tipo": "mencao", "canal": "email", "ativo": True}]),),
+    )
+    assert um(db, "SELECT core.som_notificacao_do_usuario()") is False
+    db.execute(
+        "SELECT core.preferencias_salvar(%s, '21:00', '06:30', false, '07:45', true, true)",
+        (Jsonb([{"tipo": "mencao", "canal": "email", "ativo": True}]),),
+    )
+    assert um(db, "SELECT core.som_notificacao_do_usuario()") is True
+
+    # Outros papéis não executam as funções de som.
+    for papel in ("app_worker", "app_notificador", "app_intake", "app_auditor"):
+        como(db, papel)
+        recusa(db, "SELECT core.som_notificacao_do_usuario()", erro=IP)
+        recusa(db, "SELECT core.preferencia_som_salvar(false)", erro=IP)

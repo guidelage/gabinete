@@ -108,6 +108,7 @@ def test_sem_nada_gravado_valem_os_padroes_do_banco(cliente: TestClient) -> None
         "resumo_hora": "07:30",
         "resumo_so_dias_uteis": True,
     }
+    assert r.json()["som_notificacao"] is True
 
 
 def test_salvar_devolve_o_estado_novo_e_o_get_concorda(cliente: TestClient) -> None:
@@ -205,3 +206,33 @@ def test_auditoria_leva_so_o_id_da_pessoa(cliente: TestClient) -> None:
     assert len(eventos) == 1
     detalhe, ator = eventos[0]
     assert detalhe == {"usuario_id": str(ESTAGIARIA)} and ator == str(ESTAGIARIA)
+
+
+def test_atalho_som_notificacao_get_patch_isolado_e_csrf(cliente: TestClient) -> None:
+    r0 = cliente.get("/perfil/preferencias/som", headers=_h(COORD_ATEND))
+    assert r0.status_code == 200 and r0.json() == {"som_notificacao": True}
+
+    r1 = cliente.patch("/perfil/preferencias/som", json={"som_notificacao": False}, headers=_h(COORD_ATEND))
+    assert r1.status_code == 200 and r1.json() == {"som_notificacao": False}
+    assert cliente.get("/perfil/preferencias/som", headers=_h(COORD_ATEND)).json() == {"som_notificacao": False}
+    assert cliente.get("/perfil/preferencias", headers=_h(COORD_ATEND)).json()["som_notificacao"] is False
+
+    # Outra pessoa segue com true.
+    assert cliente.get("/perfil/preferencias/som", headers=_h(CHEFIA)).json() == {"som_notificacao": True}
+
+    # Corpo inválido, campo extra, sem sessão e sem CSRF são recusados.
+    assert (
+        cliente.patch("/perfil/preferencias/som", json={"som_notificacao": "nao"}, headers=_h(COORD_ATEND)).status_code
+        == 422
+    )
+    assert (
+        cliente.patch(
+            "/perfil/preferencias/som",
+            json={"som_notificacao": True, "usuario_id": str(CHEFIA)},
+            headers=_h(COORD_ATEND),
+        ).status_code
+        == 422
+    )
+    assert cliente.get("/perfil/preferencias/som").status_code == 401
+    cruzada = _h(COORD_ATEND) | {"Sec-Fetch-Site": "cross-site"}
+    assert cliente.patch("/perfil/preferencias/som", json={"som_notificacao": True}, headers=cruzada).status_code == 403

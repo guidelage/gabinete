@@ -51,12 +51,14 @@ from gabinete_api.atendimento.esquemas import (
     EncaminhamentoResposta,
     EncaminharEntrada,
     EnderecoVisivel,
+    JanelaDias,
     NotaInternaEntrada,
     OrgaoResumo,
     OrgaoRj,
     PaginaDemandas,
     PessoaEncaminhamento,
     PessoaRef,
+    RegiaoGoverno,
     RespostaItem,
     RespostaRascunhoEntrada,
     ResultadoConsulta,
@@ -64,6 +66,7 @@ from gabinete_api.atendimento.esquemas import (
     StatusPublico,
     VinculoFlowEntrada,
 )
+from gabinete_api.atendimento.filtros import clausulas_demanda
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.seguranca import cifra
 from gabinete_api.seguranca.chaves import ProvedorDeChaves
@@ -435,6 +438,10 @@ def listar_demandas(
     status_publico: StatusPublico | None = None,
     canal: str | None = None,
     protocolo: str | None = None,
+    municipio_ibge: Annotated[str | None, Query(pattern=r"^[0-9]{7}$")] = None,
+    regiao: RegiaoGoverno | None = None,
+    orgao_rj_id: UUID | None = None,
+    dias: JanelaDias = "todos",
     cursor: str | None = None,
     limite: int = Query(default=30, ge=1, le=100),
 ) -> PaginaDemandas:
@@ -448,16 +455,16 @@ def listar_demandas(
     ).fetchall():
         por_status[str(st)] = int(qtd)
 
-    clausulas: list[sql.Composable] = []
-    params: list[Any] = []
-    if status_publico is not None:
-        clausulas.append(sql.SQL("d.status_publico = %s"))
-        params.append(status_publico)
-    if canal is not None:
-        if canal not in ("formulario", "whatsapp_business", "presencial", "telefone", "email"):
-            raise HTTPException(status_code=422, detail="canal_invalido")
-        clausulas.append(sql.SQL("d.canal = %s"))
-        params.append(canal)
+    if canal is not None and canal not in ("formulario", "whatsapp_business", "presencial", "telefone", "email"):
+        raise HTTPException(status_code=422, detail="canal_invalido")
+    clausulas, params = clausulas_demanda(
+        status_publico=status_publico,
+        canal=canal,
+        orgao_rj_id=orgao_rj_id,
+        dias=dias,
+        municipio_ibge=municipio_ibge,
+        regiao=regiao,
+    )
     if protocolo is not None:
         prot = protocolo.strip()
         if not _PROTOCOLO_RE.fullmatch(prot):

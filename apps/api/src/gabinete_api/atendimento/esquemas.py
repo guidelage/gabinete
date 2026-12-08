@@ -444,3 +444,138 @@ class PaginaDemandas(BaseModel):
 
 class ResultadoConsulta(BaseModel):
     itens: list[DemandaResumo]
+
+
+# --- Entrada automática, Território e Canais (PR #55, ADR 0015) -------------------------------------------------------
+
+CanalAutomatico = Literal["formulario", "email", "whatsapp_business"]
+JanelaDias = Literal["7", "30", "90", "todos"]
+RegiaoGoverno = Literal[
+    "metropolitana",
+    "noroeste_fluminense",
+    "norte_fluminense",
+    "serrana",
+    "baixadas_litoraneas",
+    "medio_paraiba",
+    "centro_sul_fluminense",
+    "costa_verde",
+]
+
+
+class DenunciaPublica(BaseModel):
+    """Corpo do formulário público. Estrito: campo desconhecido é 422. `website` é o honeypot (ninguém o preenche)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    relato: str = Field(min_length=10, max_length=4000)
+    municipio_ibge: str = Field(pattern=r"^33[0-9]{5}$")
+    bairro: str | None = Field(default=None, max_length=120)
+    tema: str | None = Field(default=None, max_length=120)
+    orgao_rj_id: UUID | None = None
+    contato: ContatoEntrada | None = None
+    endereco: EnderecoEntrada | None = None
+    #: O cidadão confirma que leu o aviso de privacidade (LGPD): sem isso, não se recebe contato nenhum.
+    aceite_privacidade: Literal[True]
+    website: str = Field(default="", max_length=200)
+
+    @field_validator("bairro", "tema", mode="before")
+    @classmethod
+    def _limpar_meta(cls, v: object) -> str | None:
+        return _limpar_opcional(v, 120)
+
+    @field_validator("relato", mode="before")
+    @classmethod
+    def _limpar_relato(cls, v: object) -> str:
+        return _limpar_multilinha(v, 10, 4000)
+
+
+class DenunciaRecebida(BaseModel):
+    protocolo: str
+    codigo_consulta: str
+    status: Literal["recebida"] = "recebida"
+
+
+class WebhookResposta(BaseModel):
+    """O que o provedor do webhook recebe: só contagens (nunca protocolo, texto ou contato)."""
+
+    recebidas: int
+    duplicadas: int
+    ignoradas: int
+
+
+class TotalPorMunicipio(BaseModel):
+    municipio_ibge: str
+    nome: str
+    regiao: RegiaoGoverno
+    total: int
+
+
+class TotalPorRegiao(BaseModel):
+    regiao: RegiaoGoverno
+    nome: str
+    total: int
+
+
+class TotalPorOrgao(BaseModel):
+    orgao_id: UUID
+    sigla: str
+    nome: str
+    total: int
+
+
+class TotalPorStatus(BaseModel):
+    status: StatusPublico
+    total: int
+
+
+class TotalPorCanal(BaseModel):
+    canal: CanalTodos
+    total: int
+
+
+class TerritorioResposta(BaseModel):
+    """Agregado territorial do Disk30. Só contagens: nenhum dado de cidadão nem texto de relato."""
+
+    total: int
+    georreferenciadas: int
+    sem_municipio: int
+    municipios_atingidos: int
+    por_municipio: list[TotalPorMunicipio]
+    por_regiao: list[TotalPorRegiao]
+    por_orgao: list[TotalPorOrgao]
+    por_status: list[TotalPorStatus]
+    por_canal: list[TotalPorCanal]
+
+
+class CanalResumo(BaseModel):
+    canal: CanalAutomatico
+    ativo: bool
+    aguardando: int
+    em_andamento: int
+    concluidas_hoje: int
+    ultima_entrada_em: datetime | None
+
+
+class UltimaEntrada(BaseModel):
+    demanda_id: UUID
+    protocolo: str
+    canal: CanalAutomatico
+    recebida_em: datetime
+
+
+class CanaisResposta(BaseModel):
+    ambiente_dev: bool
+    canais: list[CanalResumo]
+    ultimas: list[UltimaEntrada]
+
+
+class SimularEntrada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    canal: CanalAutomatico
+
+
+class SimularResposta(BaseModel):
+    demanda_id: UUID
+    protocolo: str
+    card_id: UUID | None

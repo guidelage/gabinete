@@ -126,11 +126,10 @@ def test_ver_contato_devolve_as_colunas_novas_e_audita(db: psycopg.Connection) -
     )
 
 
-def test_ver_contato_continua_exigindo_area_ou_motivo(db: psycopg.Connection) -> None:
+def test_ver_contato_exige_equipe_autorizada_e_dispensa_motivo(db: psycopg.Connection) -> None:
     d = _demanda(db)
     _contato(db, d)
     como(db, "app_api", ASSESSOR_FISC)
     recusa(db, "SELECT * FROM atendimento.ver_contato(%s)", (d,), erro=IP)
     como(db, "app_api", CHEFIA)
-    recusa(db, "SELECT * FROM atendimento.ver_contato(%s)", (d,), erro=IP, contem="motivo")
-    assert um(db, "SELECT count(*) FROM atendimento.ver_contato(%s, 'motivo de teste')", (d,)) == 1
+    assert um(db, "SELECT count(*) FROM atendimento.ver_contato(%s)", (d,)) == 1  # sem justificativa (0031)

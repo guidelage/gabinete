@@ -31,7 +31,14 @@ TAMANHO_NONCE = 12
 TAMANHO_TAG = 16
 TAMANHO_MINIMO = 1 + TAMANHO_NONCE + TAMANHO_TAG + 1  # 30: um byte de texto, no mínimo
 _PREFIXO_AAD = b"gabinete:atendimento.contato:v1"
-COLUNAS = ("nome_cifrado", "telefone_cifrado", "email_cifrado")
+COLUNAS = (
+    "nome_cifrado",
+    "telefone_cifrado",
+    "email_cifrado",
+    "logradouro_cifrado",
+    "complemento_cifrado",
+    "cep_cifrado",
+)
 
 
 class CifraInvalida(Exception):

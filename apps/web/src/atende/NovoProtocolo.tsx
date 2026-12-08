@@ -1,66 +1,101 @@
-import { ArrowLeft, ArrowRight, Check, Copy, Lock } from "lucide-react";
-import { useState } from "react";
+import { Check, Copy } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Campo, Select, Textarea } from "../components/ui/campos";
+import { Combobox } from "../components/ui/combobox";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { LoadingButton, type EstadoAcao } from "../components/ui/loading-button";
-import { StepProgress, type EtapaProgresso } from "../components/ui/step-progress";
 import {
   CANAIS_ABERTURA,
   ROTULO_CANAL,
   mensagemErroAtende,
+  type AreaDestino,
   type CanalAbertura,
   type ClienteAtende,
   type DemandaCriada,
+  type OrgaoRj,
 } from "./api";
+import { FLOW_VAZIO, FormularioFlow, flowParaApi, type EstadoFlow } from "./FormularioFlow";
 import { MUNICIPIOS_RJ } from "./municipios-rj";
-
-const ETAPAS: readonly EtapaProgresso[] = [
-  { id: "relato", rotulo: "Relato e origem" },
-  { id: "contato", rotulo: "Contato (LGPD)" },
-  { id: "protocolo", rotulo: "Protocolo" },
-];
 
 export interface NovoProtocoloProps {
   cliente: ClienteAtende;
+  areasDestino: readonly AreaDestino[];
   aoFechar: () => void;
   aoCriar: (demanda: DemandaCriada) => void;
 }
 
+function Bloco({ titulo, children }: { titulo: string; children: ReactNode }) {
+  return (
+    <fieldset className="m-0 min-w-0 space-y-3 rounded-painel border border-borda-cartao bg-cartao p-4">
+      <legend className="etiqueta px-1 text-texto-fraco">{titulo}</legend>
+      {children}
+    </fieldset>
+  );
+}
+
 /**
- * Modal "Novo protocolo" do Disk30 em 3 etapas com StepProgress e LoadingButton.
- * Na etapa 3, exibe o código de consulta uma única vez com botão de cópia.
+ * "Novo protocolo" do Disk30: um formulário contínuo em quatro blocos (denunciante, local e órgão, demanda e execução
+ * no Flow30). Ao salvar, cria o protocolo e o card único do Flow30 numa chamada só e mostra o código de consulta.
  */
-export function NovoProtocolo({ cliente, aoFechar, aoCriar }: NovoProtocoloProps) {
-  const [etapa, setEtapa] = useState(0);
-  const [canal, setCanal] = useState<CanalAbertura>("presencial");
-  const [municipio, setMunicipio] = useState("3304557"); // Rio de Janeiro como padrão editável
-  const [bairro, setBairro] = useState("");
-  const [tema, setTema] = useState("");
-  const [relato, setRelato] = useState("");
+export function NovoProtocolo({ cliente, areasDestino, aoFechar, aoCriar }: NovoProtocoloProps) {
   const [nome, setNome] = useState("");
   const [telefone, setTelefone] = useState("");
   const [email, setEmail] = useState("");
+  const [municipio, setMunicipio] = useState("3304557"); // Rio de Janeiro como padrão editável
+  const [bairro, setBairro] = useState("");
+  const [cep, setCep] = useState("");
+  const [logradouro, setLogradouro] = useState("");
+  const [complemento, setComplemento] = useState("");
+  const [orgaoId, setOrgaoId] = useState("");
+  const [orgaos, setOrgaos] = useState<OrgaoRj[]>([]);
+  const [canal, setCanal] = useState<CanalAbertura>("presencial");
+  const [tema, setTema] = useState("");
+  const [relato, setRelato] = useState("");
+  const [flow, setFlow] = useState<EstadoFlow>(FLOW_VAZIO);
   const [erro, setErro] = useState<string | null>(null);
   const [estadoEnvio, setEstadoEnvio] = useState<EstadoAcao>("ocioso");
   const [criada, setCriada] = useState<DemandaCriada | null>(null);
   const [copiado, setCopiado] = useState(false);
 
-  function avancarParaContato() {
+  useEffect(() => {
+    let vivo = true;
+    void cliente.orgaos().then((r) => {
+      if (vivo && r.ok) setOrgaos(r.dados);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [cliente]);
+
+  // Só aparecem os órgãos do município escolhido, mais os que valem para o estado todo (estado, União, concessionárias).
+  const orgaosDoMunicipio = useMemo(
+    () => orgaos.filter((o) => !o.municipio_ibge || !municipio || o.municipio_ibge === municipio),
+    [orgaos, municipio],
+  );
+
+  // Trocou de município: o órgão escolhido some se não pertencer mais à lista.
+  useEffect(() => {
+    if (orgaoId && !orgaosDoMunicipio.some((o) => o.id === orgaoId)) setOrgaoId("");
+  }, [orgaoId, orgaosDoMunicipio]);
+
+  // A área principal começa na primeira disponível (o usuário troca).
+  useEffect(() => {
+    const primeira = areasDestino[0];
+    if (!flow.areaId && primeira) setFlow((f) => ({ ...f, areaId: primeira.id }));
+  }, [areasDestino, flow.areaId]);
+
+  async function salvar() {
+    setErro(null);
     if (!relato.trim()) {
-      setErro("Descreva o relato da demanda antes de continuar.");
+      setErro("Descreva o relato da demanda antes de salvar.");
       return;
     }
-    setErro(null);
-    setEtapa(1);
-  }
-
-  async function salvarProtocolo() {
-    setErro(null);
     const temContato = Boolean(nome.trim() || telefone.trim() || email.trim());
+    const temEndereco = Boolean(cep.trim() || logradouro.trim() || complemento.trim());
     setEstadoEnvio("enviando");
     const r = await cliente.criar({
       canal,
@@ -69,12 +104,13 @@ export function NovoProtocolo({ cliente, aoFechar, aoCriar }: NovoProtocoloProps
       tema: tema.trim() || null,
       relato: relato.trim(),
       contato: temContato
-        ? {
-            nome: nome.trim() || null,
-            telefone: telefone.trim() || null,
-            email: email.trim() || null,
-          }
+        ? { nome: nome.trim() || null, telefone: telefone.trim() || null, email: email.trim() || null }
         : null,
+      endereco: temEndereco
+        ? { cep: cep.trim() || null, logradouro: logradouro.trim() || null, complemento: complemento.trim() || null }
+        : null,
+      orgao_rj_id: orgaoId || null,
+      flow: flow.areaId ? flowParaApi(flow) : null,
     });
     if (!r.ok) {
       setEstadoEnvio("ocioso");
@@ -83,7 +119,6 @@ export function NovoProtocolo({ cliente, aoFechar, aoCriar }: NovoProtocoloProps
     }
     setEstadoEnvio("sucesso");
     setCriada(r.dados);
-    setEtapa(2);
     aoCriar(r.dados);
   }
 
@@ -97,38 +132,26 @@ export function NovoProtocolo({ cliente, aoFechar, aoCriar }: NovoProtocoloProps
     }
   }
 
-  const rodape =
-    etapa === 0 ? (
-      <div className="flex w-full items-center justify-between gap-2">
-        <Button variante="fantasma" onClick={aoFechar}>
-          Cancelar
-        </Button>
-        <Button variante="primaria" onClick={avancarParaContato}>
-          Continuar
-          <ArrowRight aria-hidden="true" focusable="false" size={15} />
-        </Button>
-      </div>
-    ) : etapa === 1 ? (
-      <div className="flex w-full items-center justify-between gap-2">
-        <Button variante="secundaria" onClick={() => setEtapa(0)} disabled={estadoEnvio === "enviando"}>
-          <ArrowLeft aria-hidden="true" focusable="false" size={15} />
-          Voltar
-        </Button>
-        <LoadingButton
-          estado={estadoEnvio}
-          rotulo="Gerar protocolo"
-          rotuloEnviando="Gerando…"
-          rotuloSucesso="Gerado"
-          onClick={() => void salvarProtocolo()}
-        />
-      </div>
-    ) : (
-      <div className="flex w-full justify-end">
-        <Button variante="primaria" onClick={aoFechar}>
-          Concluir
-        </Button>
-      </div>
-    );
+  const rodape = criada ? (
+    <div className="flex w-full justify-end">
+      <Button variante="primaria" onClick={aoFechar}>
+        Concluir
+      </Button>
+    </div>
+  ) : (
+    <div className="flex w-full items-center justify-between gap-2">
+      <Button variante="fantasma" onClick={aoFechar} disabled={estadoEnvio === "enviando"}>
+        Cancelar
+      </Button>
+      <LoadingButton
+        estado={estadoEnvio}
+        rotulo="Abrir protocolo"
+        rotuloEnviando="Abrindo…"
+        rotuloSucesso="Aberto"
+        onClick={() => void salvar()}
+      />
+    </div>
+  );
 
   return (
     <Dialog
@@ -139,32 +162,71 @@ export function NovoProtocolo({ cliente, aoFechar, aoCriar }: NovoProtocoloProps
       aoFechar={aoFechar}
       rodape={rodape}
     >
-      <div className="space-y-4">
-        <StepProgress etapas={ETAPAS} atual={etapa} />
-        {erro && <Alert variante="perigo">{erro}</Alert>}
+      {criada ? (
+        <div className="space-y-4">
+          <Alert variante="sucesso">
+            Protocolo aberto
+            {criada.card_vinculado ? ` e card criado no Flow30 (${criada.card_vinculado.area_nome})` : ""}. Anote o
+            código de consulta: ele aparece <strong>uma única vez</strong>.
+          </Alert>
+          <div className="grid grid-cols-1 gap-3 rounded-painel border border-borda-cartao bg-trilho p-4 sm:grid-cols-2">
+            <div>
+              <p className="etiqueta m-0 text-texto-fraco">Protocolo</p>
+              <p className="m-0 mt-1 font-mono text-xl font-bold tabular-nums text-texto">{criada.protocolo}</p>
+            </div>
+            <div>
+              <p className="etiqueta m-0 text-texto-fraco">Código de consulta (uso único)</p>
+              <p className="m-0 mt-1 font-mono text-xl font-bold tabular-nums text-texto">{criada.codigo_consulta}</p>
+            </div>
+          </div>
+          <Button variante="secundaria" tamanho="compacto" onClick={() => void copiarCodigo()}>
+            {copiado ? (
+              <>
+                <Check aria-hidden="true" focusable="false" size={14} />
+                Copiado
+              </>
+            ) : (
+              <>
+                <Copy aria-hidden="true" focusable="false" size={14} />
+                Copiar protocolo e código
+              </>
+            )}
+          </Button>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {erro && <Alert variante="perigo">{erro}</Alert>}
 
-        {etapa === 0 && (
-          <div className="space-y-3">
+          <Bloco titulo="Denunciante">
+            <Campo id="disk-nome" rotulo="Nome">
+              <Input id="disk-nome" maxLength={200} value={nome} onChange={(e) => setNome(e.target.value)} />
+            </Campo>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Campo id="atende-canal" rotulo="Canal de entrada">
-                <Select
-                  id="atende-canal"
-                  value={canal}
-                  onChange={(e) => setCanal(e.target.value as CanalAbertura)}
-                >
-                  {CANAIS_ABERTURA.map((c) => (
-                    <option key={c} value={c}>
-                      {ROTULO_CANAL[c]}
-                    </option>
-                  ))}
-                </Select>
+              <Campo id="disk-tel" rotulo="Telefone com DDD">
+                <Input
+                  id="disk-tel"
+                  maxLength={40}
+                  value={telefone}
+                  onChange={(e) => setTelefone(e.target.value)}
+                  placeholder="(21) 99999-9999"
+                />
               </Campo>
-              <Campo id="atende-municipio" rotulo="Município (RJ)">
-                <Select
-                  id="atende-municipio"
-                  value={municipio}
-                  onChange={(e) => setMunicipio(e.target.value)}
-                >
+              <Campo id="disk-email" rotulo="E-mail">
+                <Input
+                  id="disk-email"
+                  type="email"
+                  maxLength={254}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </Campo>
+            </div>
+          </Bloco>
+
+          <Bloco titulo="Local e órgão">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Campo id="disk-municipio" rotulo="Município (RJ)">
+                <Select id="disk-municipio" value={municipio} onChange={(e) => setMunicipio(e.target.value)}>
                   <option value="">Não informado</option>
                   {MUNICIPIOS_RJ.map((m) => (
                     <option key={m.codigo} value={m.codigo}>
@@ -173,20 +235,68 @@ export function NovoProtocolo({ cliente, aoFechar, aoCriar }: NovoProtocoloProps
                   ))}
                 </Select>
               </Campo>
+              <Campo id="disk-bairro" rotulo="Bairro">
+                <Input id="disk-bairro" maxLength={120} value={bairro} onChange={(e) => setBairro(e.target.value)} />
+              </Campo>
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Campo id="atende-bairro" rotulo="Bairro">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[10rem_1fr_12rem]">
+              <Campo id="disk-cep" rotulo="CEP">
                 <Input
-                  id="atende-bairro"
-                  maxLength={120}
-                  value={bairro}
-                  onChange={(e) => setBairro(e.target.value)}
-                  placeholder="Ex.: Tijuca"
+                  id="disk-cep"
+                  inputMode="numeric"
+                  maxLength={9}
+                  value={cep}
+                  onChange={(e) => setCep(e.target.value)}
+                  placeholder="00000-000"
                 />
               </Campo>
-              <Campo id="atende-tema" rotulo="Tema">
+              <Campo id="disk-logradouro" rotulo="Endereço">
                 <Input
-                  id="atende-tema"
+                  id="disk-logradouro"
+                  maxLength={200}
+                  value={logradouro}
+                  onChange={(e) => setLogradouro(e.target.value)}
+                  placeholder="Rua, número"
+                />
+              </Campo>
+              <Campo id="disk-complemento" rotulo="Complemento">
+                <Input
+                  id="disk-complemento"
+                  maxLength={120}
+                  value={complemento}
+                  onChange={(e) => setComplemento(e.target.value)}
+                />
+              </Campo>
+            </div>
+            <Campo id="disk-orgao" rotulo="Órgão">
+              <Combobox
+                id="disk-orgao"
+                valor={orgaoId}
+                placeholder="Nenhum órgão"
+                buscaPlaceholder="Buscar pelo nome ou sigla…"
+                opcoes={[
+                  { valor: "", rotulo: "Nenhum órgão" },
+                  ...orgaosDoMunicipio.map((o) => ({ valor: o.id, rotulo: `${o.sigla} · ${o.nome}` })),
+                ]}
+                aoMudar={setOrgaoId}
+              />
+            </Campo>
+          </Bloco>
+
+          <Bloco titulo="Demanda">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Campo id="disk-canal" rotulo="Canal">
+                <Select id="disk-canal" value={canal} onChange={(e) => setCanal(e.target.value as CanalAbertura)}>
+                  {CANAIS_ABERTURA.map((c) => (
+                    <option key={c} value={c}>
+                      {ROTULO_CANAL[c]}
+                    </option>
+                  ))}
+                </Select>
+              </Campo>
+              <Campo id="disk-tema" rotulo="Tema">
+                <Input
+                  id="disk-tema"
                   maxLength={120}
                   value={tema}
                   onChange={(e) => setTema(e.target.value)}
@@ -194,100 +304,25 @@ export function NovoProtocolo({ cliente, aoFechar, aoCriar }: NovoProtocoloProps
                 />
               </Campo>
             </div>
-            <Campo
-              id="atende-relato"
-              rotulo="Relato da demanda"
-              dica="Evite colar telefone ou e-mail no relato: os dados de contato ficam cifrados na próxima etapa."
-            >
+            <Campo id="disk-relato" rotulo="Relato">
               <Textarea
-                id="atende-relato"
+                id="disk-relato"
                 rows={4}
                 maxLength={4000}
                 value={relato}
                 onChange={(e) => setRelato(e.target.value)}
-                placeholder="Descreva objetivamente a demanda do cidadão…"
+                placeholder="O que a pessoa pede ou relata"
               />
             </Campo>
-          </div>
-        )}
+          </Bloco>
 
-        {etapa === 1 && (
-          <div className="space-y-3">
-            <div className="flex items-start gap-2.5 rounded-painel border border-borda-cartao bg-trilho p-3 text-xs text-texto-fraco">
-              <Lock aria-hidden="true" focusable="false" size={15} className="mt-0.5 shrink-0 text-texto" />
-              <p className="m-0">
-                <strong className="font-semibold text-texto">Proteção LGPD (ADR 0005):</strong> nome, telefone e e-mail
-                são cifrados com chave exclusiva por protocolo (AES-256-GCM) e só podem ser revelados com registro na
-                trilha de auditoria. Etapa opcional para demandas anônimas.
-              </p>
-            </div>
-            <Campo id="atende-nome" rotulo="Nome do cidadão (opcional)">
-              <Input
-                id="atende-nome"
-                maxLength={200}
-                value={nome}
-                onChange={(e) => setNome(e.target.value)}
-                placeholder="Nome completo"
-              />
-            </Campo>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Campo id="atende-tel" rotulo="Telefone com DDD (opcional)" dica="Ex.: (21) 99999-9999">
-                <Input
-                  id="atende-tel"
-                  maxLength={40}
-                  value={telefone}
-                  onChange={(e) => setTelefone(e.target.value)}
-                  placeholder="(21) 99999-9999"
-                />
-              </Campo>
-              <Campo id="atende-email" rotulo="E-mail (opcional)">
-                <Input
-                  id="atende-email"
-                  type="email"
-                  maxLength={254}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="cidadao@exemplo.invalid"
-                />
-              </Campo>
-            </div>
-          </div>
-        )}
-
-        {etapa === 2 && criada && (
-          <div className="space-y-4">
-            <Alert variante="sucesso">
-              Protocolo registrado com sucesso. Anote o código de consulta abaixo — por segurança, ele é exibido{" "}
-              <strong>uma única vez</strong>.
-            </Alert>
-            <div className="grid grid-cols-1 gap-3 rounded-painel border border-borda-cartao bg-trilho p-4 sm:grid-cols-2">
-              <div>
-                <p className="etiqueta m-0 text-texto-fraco">Protocolo</p>
-                <p className="m-0 mt-1 font-mono text-xl font-bold tabular-nums text-texto">{criada.protocolo}</p>
-              </div>
-              <div>
-                <p className="etiqueta m-0 text-texto-fraco">Código de consulta (uso único)</p>
-                <p className="m-0 mt-1 font-mono text-xl font-bold tabular-nums text-texto">{criada.codigo_consulta}</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button variante="secundaria" tamanho="compacto" onClick={() => void copiarCodigo()}>
-                {copiado ? (
-                  <>
-                    <Check aria-hidden="true" focusable="false" size={14} />
-                    Copiado
-                  </>
-                ) : (
-                  <>
-                    <Copy aria-hidden="true" focusable="false" size={14} />
-                    Copiar protocolo e código
-                  </>
-                )}
-              </Button>
-            </div>
-          </div>
-        )}
-      </div>
+          {areasDestino.length > 0 && (
+            <Bloco titulo="Execução no Flow30">
+              <FormularioFlow cliente={cliente} areas={areasDestino} valor={flow} aoMudar={setFlow} idBase="disk-flow" />
+            </Bloco>
+          )}
+        </div>
+      )}
     </Dialog>
   );
 }

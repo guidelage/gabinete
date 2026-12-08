@@ -8,6 +8,7 @@ import { protocoloDoHash, rotaDoHash } from "../rota";
 import { PALETAS } from "../tema";
 import { AtendeTela } from "./AtendeTela";
 import {
+  type CardVinculado,
   type ClienteAtende,
   type DemandaCriada,
   type DemandaDetalhe,
@@ -31,14 +32,52 @@ const RESUMO_EX: DemandaResumo = {
   relato_resumo: "Falta de medicamentos no posto do bairro.",
   criada_em: "2026-12-06T12:00:00Z",
   atualizada_em: "2026-12-06T12:00:00Z",
+  aguardando_dias: 3,
+  contato: { nome: "Maria da Silva", telefone: "+5521987654321", email: "maria.silva@exemplo.invalid", mascarado: false },
+  orgao_rj: { id: "00000000-0000-4000-8000-0000000000e1", sigla: "HEGV", nome: "Hospital Estadual Getúlio Vargas" },
+  card: null,
 };
 
 const AREA_FISC_ID = "00000000-0000-4000-8000-00000000f001";
 const CARD_VINC_ID = "00000000-0000-4000-8000-00000000c001";
 const RESP_ID = "00000000-0000-4000-8000-00000000r001";
 
+const CARD_EX: CardVinculado = {
+  id: CARD_VINC_ID,
+  titulo: "2026-000001 — Saúde",
+  area_id: AREA_FISC_ID,
+  area_nome: "Fiscalização",
+  status: "em_andamento",
+  prioridade: "alta",
+  prazo_conclusao: null,
+  responsavel_id: "00000000-0000-4000-8000-000000000004",
+  responsavel_nome: "Assessor Fiscalização",
+  areas_apoio: [{ id: "00000000-0000-4000-8000-00000000f002", nome: "Comunicação" }],
+  envolvidos: [{ id: "00000000-0000-4000-8000-000000000002", nome: "Chefia de Gabinete" }],
+  pode_abrir: true,
+};
+
 const DETALHE_EX: DemandaDetalhe = {
-  ...RESUMO_EX,
+  id: RESUMO_EX.id,
+  protocolo: RESUMO_EX.protocolo,
+  canal: RESUMO_EX.canal,
+  municipio_ibge: RESUMO_EX.municipio_ibge,
+  bairro: RESUMO_EX.bairro,
+  tema: RESUMO_EX.tema,
+  status_publico: RESUMO_EX.status_publico,
+  criada_em: RESUMO_EX.criada_em,
+  atualizada_em: RESUMO_EX.atualizada_em,
+  aguardando_dias: 3,
+  contato: RESUMO_EX.contato,
+  endereco: {
+    cep: "20270-000",
+    logradouro: "Rua Conde de Bonfim, 100",
+    complemento: "apto 301",
+    bairro: "Tijuca",
+    municipio_ibge: "3304557",
+  },
+  orgao_rj: RESUMO_EX.orgao_rj,
+  card_vinculado: null,
   relato: "Falta de medicamentos no posto do bairro.",
   pauta_id: null,
   andamentos: [
@@ -52,7 +91,6 @@ const DETALHE_EX: DemandaDetalhe = {
       criado_em: "2026-12-06T12:00:00Z",
     },
   ],
-  cards_vinculados: [],
   respostas: [],
   pode_aprovar: true,
 };
@@ -66,7 +104,7 @@ const CRIADA_EX: DemandaCriada = {
 
 function clienteAtendeFalso(
   sobrescrever: Partial<ClienteAtende> = {},
-  opcoes: { pode_escrever?: boolean; exige_motivo_contato?: boolean } = {},
+  opcoes: { pode_escrever?: boolean } = {},
 ): ClienteAtende {
   const pagina: PaginaDemandas = {
     itens: [RESUMO_EX],
@@ -74,8 +112,11 @@ function clienteAtendeFalso(
     por_status: { recebida: 1, em_analise: 0, encaminhada: 0, respondida: 0, arquivada: 0 },
     pode_escrever: opcoes.pode_escrever ?? true,
     pode_aprovar: true,
-    exige_motivo_contato: opcoes.exige_motivo_contato ?? false,
-    areas_destino: [{ id: AREA_FISC_ID, codigo: "fiscalizacao", nome: "Fiscalização" }],
+    areas_destino: [
+      { id: AREA_FISC_ID, codigo: "fiscalizacao", nome: "Fiscalização" },
+      { id: "00000000-0000-4000-8000-00000000f002", codigo: "comunicacao", nome: "Comunicação" },
+      { id: "00000000-0000-4000-8000-00000000f003", codigo: "atendimento", nome: "Atendimento" },
+    ],
   };
   return {
     listar: vi.fn(async () => ok(pagina)),
@@ -99,17 +140,7 @@ function clienteAtendeFalso(
         demanda: {
           ...DETALHE_EX,
           status_publico: "encaminhada" as const,
-          cards_vinculados: [
-            {
-              id: CARD_VINC_ID,
-              titulo: "Protocolo 2026-000001 — Saúde",
-              area_id: AREA_FISC_ID,
-              area_nome: "Fiscalização",
-              status: "backlog",
-              prazo_conclusao: null,
-              pode_abrir: true,
-            },
-          ],
+          card_vinculado: { ...CARD_EX, status: "backlog" },
         },
       }),
     ),
@@ -161,16 +192,22 @@ function clienteAtendeFalso(
         aprovada_em: corpo.decisao === "aprovar" ? "2026-12-06T14:10:00Z" : null,
       }),
     ),
-    verContato: vi.fn(async () =>
-      ok({
-        encontrado: true,
-        nome: "Maria da Silva",
-        telefone: "+5521987654321",
-        email: "maria.silva@exemplo.invalid",
-        mascarado: false,
-      }),
+    consultar: vi.fn(async () => ok({ itens: [RESUMO_EX] })),
+    vincularFlow: vi.fn(async () => ok({ ...DETALHE_EX, status_publico: "encaminhada" as const, card_vinculado: CARD_EX })),
+    orgaos: vi.fn(async () =>
+      ok([
+        { id: "00000000-0000-4000-8000-0000000000e1", sigla: "HEGV", nome: "Hospital Estadual Getúlio Vargas", categoria: "hospital", esfera: "estadual", municipio_ibge: "3304557" },
+        { id: "00000000-0000-4000-8000-0000000000e2", sigla: "CEDAE", nome: "Companhia Estadual de Águas e Esgotos", categoria: "concessionaria", esfera: "estadual", municipio_ibge: null },
+        { id: "00000000-0000-4000-8000-0000000000e3", sigla: "SMS Niterói", nome: "Secretaria Municipal de Saúde de Niterói", categoria: "secretaria_municipal", esfera: "municipal", municipio_ibge: "3303302" },
+      ]),
     ),
-    buscarPorContato: vi.fn(async () => ok([RESUMO_EX])),
+    pessoas: vi.fn(async () =>
+      ok([
+        { id: "00000000-0000-4000-8000-000000000004", nome: "Assessor Fiscalização", pode_responsavel: true },
+        { id: "00000000-0000-4000-8000-000000000002", nome: "Chefia de Gabinete", pode_responsavel: true },
+        { id: "00000000-0000-4000-8000-000000000005", nome: "Estagiária Atendimento", pode_responsavel: false },
+      ]),
+    ),
     ...sobrescrever,
   };
 }
@@ -223,7 +260,7 @@ describe("Catálogo dos 92 municípios do RJ e roteamento #/disk", () => {
 });
 
 describe("AtendeTela — fila, triagem, LGPD e motion", () => {
-  it("renderiza fila, pulso, SegmentedControl, abre gaveta com bloco LGPD recolhido e revela contato com auditoria", async () => {
+  it("a fila mostra quem pediu, o órgão, há quantos dias aguarda e o rodapé; a gaveta traz tudo à vista, sem jargão", async () => {
     const cliente = clienteAtendeFalso();
     tela = montar();
     await tela.render(
@@ -234,56 +271,41 @@ describe("AtendeTela — fila, triagem, LGPD e motion", () => {
     await assentar();
 
     expect(document.querySelector("h1")?.textContent).toContain("Disk30");
-    expect(document.body.textContent).toContain("2026-000001");
-    expect(document.body.textContent).toContain("Tijuca · Rio de Janeiro");
-    // PII nunca aparece na fila
-    expect(document.body.textContent).not.toContain("Maria da Silva");
-    expect(document.body.textContent).not.toContain("987654321");
+    const fila = document.querySelector("section[aria-label='Protocolos']")!;
+    expect(fila.textContent).toContain("Maria da Silva");
+    expect(fila.textContent).toContain("+5521987654321");
+    expect(fila.textContent).toContain("2026-000001");
+    expect(fila.textContent).toContain("HEGV");
+    expect(fila.textContent).toContain("Tijuca · Rio de Janeiro");
+    expect(fila.textContent).toContain("Aguarda há 3 dias");
+    expect(fila.querySelector("footer")?.textContent).toContain("1 protocolo na visão");
+    expect(fila.querySelector("footer")?.textContent).toContain("1 aguardando resposta");
 
-    // Abre detalhe do protocolo
-    const item = [...document.querySelectorAll("section[aria-label='Fila de protocolos'] button")].find((b) =>
-      b.textContent?.includes("2026-000001"),
-    );
-    await clicar(item);
+    const abrir = [...fila.querySelectorAll("button")].find((b) => b.getAttribute("aria-label")?.includes("Abrir protocolo"));
+    await clicar(abrir);
     await assentar();
 
     const gaveta = document.querySelector("dialog[open]")!;
     expect(gaveta.textContent).toContain("Protocolo 2026-000001");
-    // Bloco LGPD nasce recolhido
-    expect(gaveta.textContent).toContain("Contato protegido por LGPD");
-    expect(gaveta.textContent).not.toContain("Maria da Silva");
-    // Status "Respondida" não entra no select de triagem (portão em_revisao fica para PR #49)
-    const opcoesStatus = [...gaveta.querySelectorAll("#atende-triagem-status option")].map((o) =>
-      (o as HTMLOptionElement).value,
-    );
-    expect(opcoesStatus).toEqual(["recebida", "em_analise", "arquivada"]);
-
-    // Clique explícito em "Ver contato" chama POST /contato
-    const btnVer = [...gaveta.querySelectorAll("button")].find((b) => b.textContent?.includes("Ver contato"));
-    await clicar(btnVer);
-    await assentar();
-    expect(cliente.verContato).toHaveBeenCalledWith(DEMANDA_ID, undefined);
+    // Denunciante e endereço à vista, sem botão de desbloqueio nem justificativa.
     expect(gaveta.textContent).toContain("Maria da Silva");
     expect(gaveta.textContent).toContain("+5521987654321");
+    expect(gaveta.textContent).toContain("Rua Conde de Bonfim, 100");
+    expect(gaveta.textContent).toContain("Hospital Estadual Getúlio Vargas");
+    expect(gaveta.querySelector("[aria-label='Copiar telefone']")).not.toBeNull();
+    expect(gaveta.querySelector("#atende-motivo-contato")).toBeNull();
+    const opcoesStatus = [...gaveta.querySelectorAll("#atende-triagem-status option")].map((o) => (o as HTMLOptionElement).value);
+    expect(opcoesStatus).toEqual(["recebida", "em_analise", "arquivada"]);
+    // Nenhum jargão técnico na tela.
+    expect(document.body.textContent).not.toMatch(/LGPD|PII|\bSLA\b|índice cego|Ver contato|Nunca inclua/i);
     expect(document.querySelectorAll("style")).toHaveLength(0);
   });
 
-  it("exige motivo >= 5 caracteres para chefia/deputado e sinaliza mascaramento para estagiário", async () => {
-    const cliente = clienteAtendeFalso(
-      {
-        verContato: vi.fn(async () =>
-          ok({
-            encontrado: true,
-            nome: "Maria da Silva",
-            telefone: "+55 21 *****-4321",
-            email: "ma***@exemplo.invalid",
-            mascarado: true,
-          }),
-        ),
-      },
-      { exige_motivo_contato: true },
-    );
-
+  it("para o estagiário, telefone e e-mail chegam parciais e a gaveta avisa em uma frase, sem pedir justificativa", async () => {
+    const mascarado = { nome: "Maria da Silva", telefone: "+55 21 *****-4321", email: "ma***@exemplo.invalid", mascarado: true };
+    const cliente = clienteAtendeFalso({
+      detalhar: vi.fn(async () => ok({ ...DETALHE_EX, contato: mascarado })),
+    });
     tela = montar();
     await tela.render(
       <ProvedorAvisos>
@@ -291,23 +313,13 @@ describe("AtendeTela — fila, triagem, LGPD e motion", () => {
       </ProvedorAvisos>,
     );
     await assentar();
-
     const gaveta = document.querySelector("dialog[open]")!;
-    const btnVer = [...gaveta.querySelectorAll("button")].find((b) => b.textContent?.includes("Ver contato"));
-    await clicar(btnVer);
-    expect(cliente.verContato).not.toHaveBeenCalled();
-    expect(gaveta.textContent).toContain("pelo menos 5 caracteres");
-
-    const campoMotivo = gaveta.querySelector("#atende-motivo-contato") as HTMLInputElement;
-    await digitar(campoMotivo, "Retorno institucional");
-    await clicar(btnVer);
-    await assentar();
-    expect(cliente.verContato).toHaveBeenCalledWith(DEMANDA_ID, "Retorno institucional");
-    expect(gaveta.textContent).toContain("Contato mascarado para o perfil estagiário");
     expect(gaveta.textContent).toContain("+55 21 *****-4321");
+    expect(gaveta.textContent).toContain("Telefone e e-mail parciais para o seu perfil");
+    expect(gaveta.textContent).not.toContain("+5521987654321");
   });
 
-  it("fluxo Novo protocolo em 3 etapas sem whatsapp_business e exibindo código de consulta uma única vez", async () => {
+  it("Novo protocolo é um formulário só: denunciante, local e órgão, demanda e execução no Flow30; cria tudo de uma vez", async () => {
     const cliente = clienteAtendeFalso();
     tela = montar();
     await tela.render(
@@ -322,29 +334,54 @@ describe("AtendeTela — fila, triagem, LGPD e motion", () => {
     await assentar();
 
     const modal = document.querySelector("dialog[open]")!;
-    const canais = [...modal.querySelectorAll("#atende-canal option")].map((o) => (o as HTMLOptionElement).value);
-    expect(canais).not.toContain("whatsapp_business");
+    const blocos = [...modal.querySelectorAll("fieldset > legend")].map((l) => l.textContent);
+    expect(blocos).toEqual(["Denunciante", "Local e órgão", "Demanda", "Execução no Flow30"]);
+    expect(modal.querySelector("[role='progressbar'], ol[aria-label]")).toBeNull(); // sem passos
+    const canais = [...modal.querySelectorAll("#disk-canal option")].map((o) => (o as HTMLOptionElement).value);
     expect(canais).toEqual(["presencial", "telefone", "email", "formulario"]);
+    expect(cliente.orgaos).toHaveBeenCalled();
+    expect(modal.textContent).not.toMatch(/LGPD|PII|Evite colar/i);
 
-    // Etapa 1 -> 2
-    await digitar(modal.querySelector("#atende-relato") as HTMLTextAreaElement, "Solicitação de iluminação pública.");
-    const btnContinuar = [...modal.querySelectorAll("button")].find((b) => b.textContent?.includes("Continuar"));
-    await clicar(btnContinuar);
-    await assentar();
+    await digitar(modal.querySelector("#disk-nome") as HTMLInputElement, "João Teste");
+    await digitar(modal.querySelector("#disk-tel") as HTMLInputElement, "(21) 99999-0000");
+    await digitar(modal.querySelector("#disk-cep") as HTMLInputElement, "20270-000");
+    await digitar(modal.querySelector("#disk-logradouro") as HTMLInputElement, "Rua A, 10");
+    await digitar(modal.querySelector("#disk-relato") as HTMLTextAreaElement, "Solicitação de iluminação pública.");
 
-    // Etapa 2 -> 3
-    await digitar(modal.querySelector("#atende-nome") as HTMLInputElement, "João Teste");
-    const btnGerar = [...modal.querySelectorAll("button")].find((b) => b.textContent?.includes("Gerar protocolo"));
-    await clicar(btnGerar);
+    // Órgão: combobox com busca pelo nome ou sigla.
+    await clicar(modal.querySelector("#disk-orgao"));
+    const rotulosOrgao = [...document.querySelectorAll("[role='option']")].map((o) => o.textContent ?? "");
+    expect(rotulosOrgao.some((r) => r.includes("CEDAE"))).toBe(true); // vale para o estado todo
+    expect(rotulosOrgao.some((r) => r.includes("Niterói"))).toBe(false); // outro município: fora da lista
+    const opcaoOrgao = [...document.querySelectorAll("[role='option']")].find((o) => o.textContent?.includes("HEGV"));
+    await clicar(opcaoOrgao);
+
+    // Execução: mais uma área (Comunicação) e prioridade urgente.
+    const chipArea = [...modal.querySelectorAll("[aria-pressed]")].find((b) => b.textContent === "Comunicação");
+    await clicar(chipArea);
+    const urgente = [...modal.querySelectorAll("[role='radio']")].find((b) => b.textContent?.includes("Urgente"));
+    await clicar(urgente);
+
+    const btnAbrir = [...modal.querySelectorAll("button")].find((b) => b.textContent?.includes("Abrir protocolo"));
+    await clicar(btnAbrir);
     await assentar();
 
     expect(cliente.criar).toHaveBeenCalledTimes(1);
+    const corpo = vi.mocked(cliente.criar).mock.calls[0]![0];
+    expect(corpo.contato).toEqual({ nome: "João Teste", telefone: "(21) 99999-0000", email: null });
+    expect(corpo.endereco).toEqual({ cep: "20270-000", logradouro: "Rua A, 10", complemento: null });
+    expect(corpo.orgao_rj_id).toBe("00000000-0000-4000-8000-0000000000e1");
+    expect(corpo.flow).toMatchObject({
+      area_id: AREA_FISC_ID,
+      areas_apoio_ids: ["00000000-0000-4000-8000-00000000f002"],
+      prioridade: "urgente",
+    });
     expect(modal.textContent).toContain("2026-000002");
     expect(modal.textContent).toContain("ABCD-2345");
     expect(modal.textContent).toContain("uma única vez");
   });
 
-  it("busca por índice cego via POST sem colocar PII na URL e funciona nas 4 paletas × 2 modos", async () => {
+  it("uma busca só, alinhada: o texto vai por POST, nunca para a URL, e funciona nas 4 paletas × 2 modos", async () => {
     const cliente = clienteAtendeFalso();
     tela = montar();
     await tela.render(
@@ -354,18 +391,30 @@ describe("AtendeTela — fila, triagem, LGPD e motion", () => {
     );
     await assentar();
 
-    const btnBusca = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Buscar por contato"));
-    await clicar(btnBusca);
-    await assentar();
-    const campo = document.querySelector("#atende-busca-valor") as HTMLInputElement;
-    await digitar(campo, "(21) 98765-4321");
-    const btnEnviar = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Buscar");
-    await clicar(btnEnviar);
-    await assentar();
+    expect(document.body.textContent).not.toContain("Buscar por contato");
+    const form = document.querySelector("form[role='search']") as HTMLFormElement;
+    expect(form.className).toContain("items-center");
+    const campo = form.querySelector("input[type='search']") as HTMLInputElement;
+    expect(campo.placeholder).toBe("Buscar por nome, telefone, e-mail ou protocolo...");
+    const botaoBuscar = [...form.querySelectorAll("button")].find((b) => b.textContent === "Buscar")!;
+    expect(botaoBuscar.className).toContain("h-full"); // mesma altura da barra
 
-    expect(cliente.buscarPorContato).toHaveBeenCalledWith({ telefone: "(21) 98765-4321" });
-    expect(window.location.hash).not.toContain("98765");
+    await digitar(campo, "x");
+    await clicar(botaoBuscar);
+    expect(cliente.consultar).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Digite um nome, telefone, e-mail ou protocolo");
+
+    await digitar(campo, "maria silva");
+    await clicar(botaoBuscar);
+    await assentar();
+    expect(cliente.consultar).toHaveBeenCalledWith("maria silva");
+    expect(window.location.hash).not.toContain("maria");
     expect(document.body.textContent).toContain("1 protocolo encontrado");
+
+    // O × limpa a busca e volta à fila.
+    await clicar(form.querySelector("[aria-label='Limpar busca']"));
+    expect(campo.value).toBe("");
+    expect(document.body.textContent).not.toContain("protocolo encontrado");
 
     for (const paleta of PALETAS) {
       for (const modo of ["claro", "escuro"] as const) {
@@ -376,8 +425,26 @@ describe("AtendeTela — fila, triagem, LGPD e motion", () => {
     }
   });
 
-  it("encaminha demanda para o Flow30 (card restrito) e registra nota interna na aba Tramitação", async () => {
-    const cliente = clienteAtendeFalso();
+  it("cria o card único no Flow30, depois só inclui áreas e pessoas; a linha do tempo mostra o mais recente no topo", async () => {
+    const comCard: DemandaDetalhe = {
+      ...DETALHE_EX,
+      status_publico: "encaminhada",
+      card_vinculado: CARD_EX,
+      andamentos: [
+        { id: "a3", tipo: "flow_movido", ator_id: null, ator_nome: "Assessor Fiscalização", card_id: CARD_VINC_ID, nota: "Movido no Flow30 para Em andamento", criado_em: "2026-12-07T15:30:00Z" },
+        { id: "a2", tipo: "encaminhada", ator_id: null, ator_nome: "Coordenação Atendimento", card_id: CARD_VINC_ID, nota: null, criado_em: "2026-12-06T13:00:00Z" },
+        { id: "a1", tipo: "criada", ator_id: null, ator_nome: "Coordenação Atendimento", card_id: null, nota: null, criado_em: "2026-12-06T12:00:00Z" },
+      ],
+    };
+    let detalhe: DemandaDetalhe = DETALHE_EX;
+    const cliente = clienteAtendeFalso({
+      detalhar: vi.fn(async () => ok(detalhe)),
+      vincularFlow: vi.fn(async () => ok(comCard)),
+      encaminhar: vi.fn(async () => {
+        detalhe = comCard;
+        return ok({ card_id: CARD_VINC_ID, demanda: comCard });
+      }),
+    });
     tela = montar();
     await tela.render(
       <ProvedorAvisos>
@@ -387,37 +454,73 @@ describe("AtendeTela — fila, triagem, LGPD e motion", () => {
     await assentar();
 
     const gaveta = document.querySelector("dialog[open]")!;
-    // Encaminhar para Flow30 na aba Resumo & Triagem
-    await digitar(gaveta.querySelector("#atende-enc-desc") as HTMLTextAreaElement, "Verificar estoque no posto.");
-    const btnEnc = [...gaveta.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Encaminhar para Flow30"),
-    );
-    await clicar(btnEnc);
+    // Sem card ainda: formulário de execução, sem título nem resumo para digitar.
+    expect(gaveta.querySelector("#atende-enc-desc, #atende-enc-titulo")).toBeNull();
+    await clicar([...gaveta.querySelectorAll("[role='radio']")].find((b) => b.textContent?.includes("Alta")));
+    await clicar([...gaveta.querySelectorAll("button")].find((b) => b.textContent?.includes("Criar card no Flow30")));
     await assentar();
-
     expect(cliente.encaminhar).toHaveBeenCalledWith(
       DEMANDA_ID,
-      expect.objectContaining({
-        area_id: AREA_FISC_ID,
-        titulo: "Protocolo 2026-000001 — Saúde",
-        descricao_operacional: "Verificar estoque no posto.",
-      }),
+      expect.objectContaining({ area_id: AREA_FISC_ID, titulo: "Protocolo 2026-000001 — Saúde", prioridade: "alta" }),
     );
     expect(gaveta.querySelector(`a[href="#/mesa/card/${CARD_VINC_ID}"]`)).not.toBeNull();
-
-    // Troca para aba Tramitação e adiciona nota interna
-    const tabTramitacao = [...gaveta.querySelectorAll("[role='tab']")].find((t) =>
-      t.textContent?.includes("Tramitação"),
-    );
-    await clicar(tabTramitacao);
+    expect(gaveta.textContent).toContain("Assessor Fiscalização");
+    expect(gaveta.textContent).toContain("Comunicação");
+    expect(gaveta.textContent).toContain("Chefia de Gabinete");
+    // Com card: não oferece criar outro, só incluir.
+    expect([...gaveta.querySelectorAll("button")].some((b) => b.textContent?.includes("Criar card"))).toBe(false);
+    await clicar([...gaveta.querySelectorAll("[aria-pressed]")][0]);
+    await clicar([...gaveta.querySelectorAll("button")].find((b) => b.textContent?.includes("Incluir no card")));
     await assentar();
-    expect(gaveta.textContent).toContain("Protocolo aberto");
+    expect(cliente.vincularFlow).toHaveBeenCalledTimes(1);
+
+    // Linha do tempo: a última atualização no topo, com data e hora.
+    await clicar([...gaveta.querySelectorAll("[role='tab']")].find((t) => t.textContent?.includes("Tramitação")));
+    await assentar();
+    const itens = [...gaveta.querySelectorAll("section[aria-labelledby='atende-linha-tempo'] li")];
+    expect(itens[0]?.textContent).toContain("Andamento no Flow30");
+    expect(itens[0]?.textContent).toContain("Movido no Flow30 para Em andamento");
+    expect(itens.at(-1)?.textContent).toContain("Protocolo aberto");
+    expect(itens[0]?.querySelector("time")?.textContent).toMatch(/\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}/);
 
     await digitar(gaveta.querySelector("#atende-campo-nota") as HTMLTextAreaElement, "Ofício enviado ao órgão.");
-    const btnNota = [...gaveta.querySelectorAll("button")].find((b) => b.textContent?.includes("Registrar nota"));
-    await clicar(btnNota);
+    await clicar([...gaveta.querySelectorAll("button")].find((b) => b.textContent === "Registrar"));
     await assentar();
     expect(cliente.adicionarAndamento).toHaveBeenCalledWith(DEMANDA_ID, "Ofício enviado ao órgão.");
+  });
+
+  it("na lista, o card concluído no Flow30 pede Responder e abre direto na aba Resposta", async () => {
+    const concluido: DemandaResumo = {
+      ...RESUMO_EX,
+      status_publico: "encaminhada",
+      card: { id: CARD_VINC_ID, status: "concluido", prioridade: "alta", area_nome: "Fiscalização", responsavel_nome: "Assessor" },
+    };
+    const cliente = clienteAtendeFalso({
+      listar: vi.fn(async () =>
+        ok({
+          itens: [concluido],
+          proximo_cursor: null,
+          por_status: { recebida: 0, em_analise: 0, encaminhada: 1, respondida: 0, arquivada: 0 },
+          pode_escrever: true,
+          pode_aprovar: true,
+          areas_destino: [{ id: AREA_FISC_ID, codigo: "fiscalizacao", nome: "Fiscalização" }],
+        }),
+      ),
+    });
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={cliente} protocoloDoLink={null} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+    const fila = document.querySelector("section[aria-label='Protocolos']")!;
+    expect(fila.textContent).toContain("Alta");
+    expect(fila.textContent).toContain("Flow30: Concluído");
+    await clicar([...fila.querySelectorAll("button")].find((b) => b.getAttribute("aria-label")?.startsWith("Responder protocolo")));
+    await assentar();
+    const gaveta = document.querySelector("dialog[open]")!;
+    expect(gaveta.querySelector("#atende-campo-resposta")).not.toBeNull();
   });
 
   it("fluxo da aba Resposta: envia rascunho para revisão, devolve com ajustes e aprova com HoldButton", async () => {

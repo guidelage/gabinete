@@ -16,7 +16,7 @@ import re
 import unicodedata
 from typing import Literal
 
-Campo = Literal["telefone", "email"]
+Campo = Literal["telefone", "email", "nome"]
 
 _CARACTERES_DE_TELEFONE = re.compile(r"^\+?[0-9 ().\-]+$")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -63,6 +63,34 @@ def normalizar_email(valor: str) -> str:
     if not texto or len(texto) > TAMANHO_MAXIMO_EMAIL or not _EMAIL.fullmatch(texto):
         raise ValorInvalido("e-mail vazio ou fora do formato")
     return texto
+
+
+def normalizar_nome(valor: str) -> str:
+    """Nome para busca: NFKD sem acento, minúsculas e palavras separadas por um espaço (só letras e dígitos)."""
+    decomposto = unicodedata.normalize("NFKD", valor)
+    sem_acento = "".join(c for c in decomposto if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[^0-9a-z]+", " ", sem_acento.lower()).split())
+
+
+PALAVRAS_MAXIMAS_DO_NOME = 7
+
+
+def palavras_do_nome(valor: str) -> list[str]:
+    """Cada palavra com 2+ caracteres, única e na ordem: é o que a busca por nome pede (todas têm de existir)."""
+    palavras: list[str] = []
+    for p in normalizar_nome(valor).split():
+        if len(p) >= 2 and p not in palavras:
+            palavras.append(p)
+    return palavras[:PALAVRAS_MAXIMAS_DO_NOME]
+
+
+def termos_do_nome(valor: str) -> list[str]:
+    """O que se indexa ao cadastrar: as palavras mais o nome inteiro normalizado (quando tem 2 palavras ou mais)."""
+    normalizado = normalizar_nome(valor)
+    termos = palavras_do_nome(valor)
+    if len(normalizado.split()) >= 2 and normalizado not in termos:
+        termos.append(normalizado)
+    return termos
 
 
 def indice_cego(chave: bytes, campo: Campo, normalizado: str) -> bytes:

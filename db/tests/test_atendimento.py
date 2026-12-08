@@ -129,17 +129,17 @@ def test_ver_contato_funciona_para_atendimento_e_deixa_rastro(db: psycopg.Connec
     assert rastro == [("contato.ver", ESTAGIARIA_ATEND, "true")]
 
 
-def test_ver_contato_recusa_quem_nao_e_do_atendimento_e_exige_motivo_da_chefia(db: psycopg.Connection) -> None:
+def test_ver_contato_recusa_quem_nao_e_da_equipe_e_dispensa_justificativa_da_chefia(db: psycopg.Connection) -> None:
     eid, protocolo = _entrada(db)
     did = _promover(db, eid, protocolo)
     como(db, "app_api", ASSESSOR_FISC)
     recusa(db, "SELECT atendimento.ver_contato(%s, 'curiosidade')", (did,), erro=IP)
     como(db, "app_api")  # sem usuário identificado
     recusa(db, "SELECT atendimento.ver_contato(%s)", (did,), erro=IP, contem="identificado")
-    como(db, "app_api", CHEFIA)
-    recusa(db, "SELECT atendimento.ver_contato(%s)", (did,), erro=IP, contem="motivo")
-    recusa(db, "SELECT atendimento.ver_contato(%s, 'abc')", (did,), erro=IP, contem="motivo")
-    assert um(db, "SELECT (atendimento.ver_contato(%s, 'retorno pedido pela chefia')).id IS NOT NULL", (did,)) is True
+    # Chefia e deputado leem sem justificativa (0031); a auditoria continua gravando contato.ver.
+    for uid in (CHEFIA, DEPUTADO):
+        como(db, "app_api", uid)
+        assert um(db, "SELECT (atendimento.ver_contato(%s)).id IS NOT NULL", (did,)) is True
     como(db, "app_intake")
     recusa(db, "SELECT atendimento.ver_contato(%s)", (did,), erro=IP)
 
@@ -273,7 +273,13 @@ def test_registrar_contato_via_funcao_mantendo_tabela_fechada_para_app_api(db: p
         " WHERE acao = 'contato.registrar' AND recurso_id = %s",
         (did,),
     )
-    assert rastro == [("contato.registrar", COORD_ATEND, {"tem_nome": True, "tem_telefone": True, "tem_email": True})]
+    assert rastro == [
+        (
+            "contato.registrar",
+            COORD_ATEND,
+            {"tem_nome": True, "tem_telefone": True, "tem_email": True, "tem_endereco": False},
+        )
+    ]
 
 
 def test_buscar_demandas_por_indice_audita_e_bloqueia_nao_autorizados(db: psycopg.Connection) -> None:
@@ -468,7 +474,7 @@ def test_fluxo_completo_resposta_devolucao_aprovacao_e_imutabilidade(db: psycopg
     assert "sentinela-devol" not in texto_auditoria
 
 
-def test_ponte_segura_flow30_cria_card_restrito_sem_pii_e_respeita_rls(db: psycopg.Connection) -> None:
+def test_ponte_segura_flow30_cria_card_interno_sem_pii_e_respeita_rls(db: psycopg.Connection) -> None:
     did = _criar_demanda_api(db, COORD_ATEND)
     area_fisc = str(um(db, "SELECT id FROM core.area WHERE codigo = 'fiscalizacao'"))
 
@@ -499,18 +505,17 @@ def test_ponte_segura_flow30_cria_card_restrito_sem_pii_e_respeita_rls(db: psyco
 
     assert um(db, "SELECT status_publico FROM atendimento.demanda WHERE id = %s", (did,)) == "encaminhada"
 
-    # Card nasceu restrito, origem='demanda', demanda_id preenchido e status='backlog'.
+    # Card nasceu interno (0031), origem='demanda', demanda_id preenchido e status='backlog'.
     card = consulta(
         db,
         "SELECT origem, demanda_id::text, confidencialidade, status, area_id::text, prioridade"
         " FROM mesa.tarefa WHERE id = %s",
         (card_id,),
     )
-    assert card == [("demanda", did, "restrito", "backlog", area_fisc, "alta")]
+    assert card == [("demanda", did, "interno", "backlog", area_fisc, "alta")]
 
-    # cards_vinculados mostra pode_abrir=True para quem vê o card (COORD_ATEND criador, CHEFIA, DEPUTADO)
-    # e pode_abrir=False para ESTAGIARIA_ATEND (card restrito em fiscalizacao criado por outro).
-    for uid, esperado in ((COORD_ATEND, True), (CHEFIA, True), (DEPUTADO, True), (ESTAGIARIA_ATEND, False)):
+    # cards_vinculados: a área de atendimento entra como apoio no card interno, então toda a equipe do atendimento abre.
+    for uid, esperado in ((COORD_ATEND, True), (CHEFIA, True), (DEPUTADO, True), (ESTAGIARIA_ATEND, True)):
         como(db, "app_api", uid)
         vinc = consulta(db, "SELECT id::text, pode_abrir FROM atendimento.cards_vinculados(%s)", (did,))
         assert vinc == [(card_id, esperado)], uid
@@ -518,7 +523,7 @@ def test_ponte_segura_flow30_cria_card_restrito_sem_pii_e_respeita_rls(db: psyco
     # Quem não é do atendimento não chama cards_vinculados.
     como(db, "app_api", ASSESSOR_FISC)
     recusa(db, "SELECT * FROM atendimento.cards_vinculados(%s)", (did,), erro=IP)
-    # Mas o assessor de fiscalização vê o card restrito na sua própria área!
+    # Mas o assessor de fiscalização vê o card na sua própria área!
     assert um(db, "SELECT count(*) FROM mesa.tarefa WHERE id = %s", (card_id,)) == 1
 
     # Auditoria do encaminhamento tem apenas UUIDs e metadados, sem título/descrição/PII.
@@ -530,6 +535,6 @@ def test_ponte_segura_flow30_cria_card_restrito_sem_pii_e_respeita_rls(db: psyco
     )
     assert len(ev) == 1
     assert ev[0][1]["card_id"] == card_id
-    assert ev[0][1]["confidencialidade"] == "restrito"
+    assert ev[0][1]["confidencialidade"] == "interno"
     assert "sentinela-titulo" not in str(ev)
     assert "sentinela-desc" not in str(ev)

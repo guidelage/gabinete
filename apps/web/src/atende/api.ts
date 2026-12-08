@@ -21,7 +21,11 @@ export type TipoAndamento =
   | "resposta_revisao"
   | "resposta_devolvida"
   | "resposta_aprovada"
-  | "arquivada";
+  | "arquivada"
+  | "flow_movido"
+  | "flow_reatribuido"
+  | "flow_concluido"
+  | "flow_vinculo";
 
 export type StatusResposta = "rascunho" | "em_revisao" | "aprovada" | "devolvida";
 export type PrioridadeEncaminhamento = "baixa" | "media" | "alta" | "urgente";
@@ -52,6 +56,10 @@ export const ROTULO_ANDAMENTO: Record<TipoAndamento, string> = {
   resposta_devolvida: "Resposta devolvida com ajustes",
   resposta_aprovada: "Resposta aprovada",
   arquivada: "Demanda arquivada",
+  flow_movido: "Andamento no Flow30",
+  flow_reatribuido: "Reatribuição no Flow30",
+  flow_concluido: "Concluído no Flow30",
+  flow_vinculo: "Equipe do Flow30 ampliada",
 };
 
 export const ROTULO_STATUS_RESPOSTA: Record<StatusResposta, string> = {
@@ -77,14 +85,72 @@ export interface AndamentoItem {
   criado_em: string;
 }
 
+export interface AreaRef {
+  id: string;
+  nome: string;
+}
+
+export interface PessoaRef {
+  id: string;
+  nome: string;
+}
+
+/** O card único do Flow30 (um protocolo, um card). */
 export interface CardVinculado {
   id: string;
   titulo: string;
   area_id: string;
   area_nome: string;
   status: string;
+  prioridade: PrioridadeEncaminhamento;
   prazo_conclusao: string | null;
+  responsavel_id: string | null;
+  responsavel_nome: string | null;
+  areas_apoio: AreaRef[];
+  envolvidos: PessoaRef[];
   pode_abrir: boolean;
+}
+
+export interface CardResumo {
+  id: string;
+  status: string;
+  prioridade: PrioridadeEncaminhamento;
+  area_nome: string;
+  responsavel_nome: string | null;
+}
+
+export interface OrgaoResumo {
+  id: string;
+  sigla: string;
+  nome: string;
+}
+
+export interface OrgaoRj extends OrgaoResumo {
+  categoria: string;
+  esfera: string;
+  municipio_ibge: string | null;
+}
+
+export interface PessoaEncaminhamento {
+  id: string;
+  nome: string;
+  pode_responsavel: boolean;
+}
+
+export interface ContatoVisivel {
+  nome: string | null;
+  telefone: string | null;
+  email: string | null;
+  /** Estagiário vê telefone e e-mail mascarados (ADR 0005). */
+  mascarado: boolean;
+}
+
+export interface EnderecoVisivel {
+  cep: string | null;
+  logradouro: string | null;
+  complemento: string | null;
+  bairro: string | null;
+  municipio_ibge: string | null;
 }
 
 export interface RespostaItem {
@@ -113,6 +179,11 @@ export interface DemandaResumo {
   relato_resumo: string;
   criada_em: string;
   atualizada_em: string;
+  /** Dias desde a abertura enquanto não houve resposta; nulo em respondida e arquivada. */
+  aguardando_dias: number | null;
+  contato: ContatoVisivel | null;
+  orgao_rj: OrgaoResumo | null;
+  card: CardResumo | null;
 }
 
 export interface DemandaDetalhe {
@@ -127,8 +198,13 @@ export interface DemandaDetalhe {
   status_publico: StatusPublico;
   criada_em: string;
   atualizada_em: string;
+  aguardando_dias: number | null;
+  contato: ContatoVisivel | null;
+  endereco: EnderecoVisivel | null;
+  orgao_rj: OrgaoResumo | null;
+  card_vinculado: CardVinculado | null;
+  /** Do mais recente para o mais antigo. */
   andamentos: AndamentoItem[];
-  cards_vinculados: CardVinculado[];
   respostas: RespostaItem[];
   pode_aprovar: boolean;
 }
@@ -148,16 +224,16 @@ export interface PaginaDemandas {
   por_status: Record<string, number>;
   pode_escrever: boolean;
   pode_aprovar?: boolean;
-  exige_motivo_contato: boolean;
   areas_destino?: AreaDestino[];
 }
 
-export interface ContatoResposta {
-  encontrado: boolean;
-  nome: string | null;
-  telefone: string | null;
-  email: string | null;
-  mascarado: boolean;
+export interface FlowEntrada {
+  area_id: string;
+  responsavel_id?: string | null;
+  areas_apoio_ids?: string[];
+  envolvidos_ids?: string[];
+  prioridade?: PrioridadeEncaminhamento;
+  prazo_conclusao?: string | null;
 }
 
 export interface NovaDemandaEntrada {
@@ -171,6 +247,14 @@ export interface NovaDemandaEntrada {
     telefone?: string | null;
     email?: string | null;
   } | null;
+  endereco?: {
+    cep?: string | null;
+    logradouro?: string | null;
+    complemento?: string | null;
+  } | null;
+  orgao_rj_id?: string | null;
+  /** Cria o card único no Flow30 na mesma chamada. */
+  flow?: FlowEntrada | null;
 }
 
 export interface TriagemEntrada {
@@ -178,6 +262,7 @@ export interface TriagemEntrada {
   municipio_ibge?: string | null;
   bairro?: string | null;
   tema?: string | null;
+  orgao_rj_id?: string | null;
 }
 
 export interface EncaminharEntrada {
@@ -186,6 +271,14 @@ export interface EncaminharEntrada {
   descricao_operacional?: string;
   prioridade?: PrioridadeEncaminhamento;
   prazo_conclusao?: string | null;
+  responsavel_id?: string | null;
+  areas_apoio_ids?: string[];
+  envolvidos_ids?: string[];
+}
+
+export interface VinculoFlowEntrada {
+  areas_apoio_ids?: string[];
+  envolvidos_ids?: string[];
 }
 
 export interface RevisarRespostaEntrada {
@@ -193,7 +286,7 @@ export interface RevisarRespostaEntrada {
   motivo_devolucao?: string;
 }
 
-/** Verifica pelo `/me` se o usuário tem acesso ao módulo Atende30 (área atendimento, chefia ou deputado). */
+/** Verifica pelo `/me` se o usuário tem acesso ao módulo Disk30 (área atendimento, chefia ou deputado). */
 export function usuarioTemAcessoAtende(u: Pick<Usuario, "areas" | "papeis">): boolean {
   return u.areas.includes("atendimento") || u.papeis.includes("chefia") || u.papeis.includes("deputado");
 }
@@ -201,9 +294,15 @@ export function usuarioTemAcessoAtende(u: Pick<Usuario, "areas" | "papeis">): bo
 const ehObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const ehStr = (v: unknown): v is string => typeof v === "string";
 const ehStrOuNull = (v: unknown): v is string | null => v === null || typeof v === "string";
+const ehNumOuNull = (v: unknown): v is number | null => v === null || typeof v === "number";
+const ehLista = (v: unknown, teste: (x: unknown) => boolean): boolean => Array.isArray(v) && v.every(teste);
 
 function ehAreaDestino(v: unknown): v is AreaDestino {
   return ehObj(v) && ehStr(v.id) && ehStr(v.codigo) && ehStr(v.nome);
+}
+
+function ehRef(v: unknown): v is AreaRef {
+  return ehObj(v) && ehStr(v.id) && ehStr(v.nome);
 }
 
 function ehAndamentoItem(v: unknown): v is AndamentoItem {
@@ -227,8 +326,38 @@ function ehCardVinculado(v: unknown): v is CardVinculado {
     ehStr(v.area_id) &&
     ehStr(v.area_nome) &&
     ehStr(v.status) &&
+    ehStr(v.prioridade) &&
     ehStrOuNull(v.prazo_conclusao) &&
+    ehStrOuNull(v.responsavel_id) &&
+    ehStrOuNull(v.responsavel_nome) &&
+    ehLista(v.areas_apoio, ehRef) &&
+    ehLista(v.envolvidos, ehRef) &&
     typeof v.pode_abrir === "boolean"
+  );
+}
+
+function ehCardResumo(v: unknown): v is CardResumo {
+  return ehObj(v) && ehStr(v.id) && ehStr(v.status) && ehStr(v.prioridade) && ehStr(v.area_nome) && ehStrOuNull(v.responsavel_nome);
+}
+
+function ehOrgaoResumo(v: unknown): v is OrgaoResumo {
+  return ehObj(v) && ehStr(v.id) && ehStr(v.sigla) && ehStr(v.nome);
+}
+
+function ehContato(v: unknown): v is ContatoVisivel {
+  return (
+    ehObj(v) && ehStrOuNull(v.nome) && ehStrOuNull(v.telefone) && ehStrOuNull(v.email) && typeof v.mascarado === "boolean"
+  );
+}
+
+function ehEndereco(v: unknown): v is EnderecoVisivel {
+  return (
+    ehObj(v) &&
+    ehStrOuNull(v.cep) &&
+    ehStrOuNull(v.logradouro) &&
+    ehStrOuNull(v.complemento) &&
+    ehStrOuNull(v.bairro) &&
+    ehStrOuNull(v.municipio_ibge)
   );
 }
 
@@ -262,7 +391,11 @@ function ehDemandaResumo(v: unknown): v is DemandaResumo {
     ehStr(v.status_publico) &&
     ehStr(v.relato_resumo) &&
     ehStr(v.criada_em) &&
-    ehStr(v.atualizada_em)
+    ehStr(v.atualizada_em) &&
+    ehNumOuNull(v.aguardando_dias) &&
+    (v.contato === null || ehContato(v.contato)) &&
+    (v.orgao_rj === null || ehOrgaoResumo(v.orgao_rj)) &&
+    (v.card === null || ehCardResumo(v.card))
   );
 }
 
@@ -280,12 +413,13 @@ function ehDemandaDetalhe(v: unknown): v is DemandaDetalhe {
     ehStr(v.status_publico) &&
     ehStr(v.criada_em) &&
     ehStr(v.atualizada_em) &&
-    Array.isArray(v.andamentos) &&
-    v.andamentos.every(ehAndamentoItem) &&
-    Array.isArray(v.cards_vinculados) &&
-    v.cards_vinculados.every(ehCardVinculado) &&
-    Array.isArray(v.respostas) &&
-    v.respostas.every(ehRespostaItem) &&
+    ehNumOuNull(v.aguardando_dias) &&
+    (v.contato === null || ehContato(v.contato)) &&
+    (v.endereco === null || ehEndereco(v.endereco)) &&
+    (v.orgao_rj === null || ehOrgaoResumo(v.orgao_rj)) &&
+    (v.card_vinculado === null || ehCardVinculado(v.card_vinculado)) &&
+    ehLista(v.andamentos, ehAndamentoItem) &&
+    ehLista(v.respostas, ehRespostaItem) &&
     typeof v.pode_aprovar === "boolean"
   );
 }
@@ -301,29 +435,35 @@ function ehEncaminhamentoResposta(v: unknown): v is EncaminhamentoResposta {
 function ehPaginaDemandas(v: unknown): v is PaginaDemandas {
   return (
     ehObj(v) &&
-    Array.isArray(v.itens) &&
-    v.itens.every(ehDemandaResumo) &&
+    ehLista(v.itens, ehDemandaResumo) &&
     ehStrOuNull(v.proximo_cursor) &&
     ehObj(v.por_status) &&
     typeof v.pode_escrever === "boolean" &&
-    typeof v.exige_motivo_contato === "boolean" &&
-    (v.areas_destino === undefined || (Array.isArray(v.areas_destino) && v.areas_destino.every(ehAreaDestino)))
+    (v.areas_destino === undefined || ehLista(v.areas_destino, ehAreaDestino))
   );
 }
 
-function ehContatoResposta(v: unknown): v is ContatoResposta {
+function ehResultadoConsulta(v: unknown): v is { itens: DemandaResumo[] } {
+  return ehObj(v) && ehLista(v.itens, ehDemandaResumo);
+}
+
+function ehListaOrgaos(v: unknown): v is OrgaoRj[] {
   return (
-    ehObj(v) &&
-    typeof v.encontrado === "boolean" &&
-    ehStrOuNull(v.nome) &&
-    ehStrOuNull(v.telefone) &&
-    ehStrOuNull(v.email) &&
-    typeof v.mascarado === "boolean"
+    Array.isArray(v) &&
+    v.every(
+      (o) =>
+        ehOrgaoResumo(o) &&
+        ehStr((o as unknown as Record<string, unknown>).categoria) &&
+        ehStr((o as unknown as Record<string, unknown>).esfera) &&
+        ehStrOuNull((o as unknown as Record<string, unknown>).municipio_ibge),
+    )
   );
 }
 
-function ehListaDemandas(v: unknown): v is DemandaResumo[] {
-  return Array.isArray(v) && v.every(ehDemandaResumo);
+function ehListaPessoas(v: unknown): v is PessoaEncaminhamento[] {
+  return (
+    Array.isArray(v) && v.every((p) => ehRef(p) && typeof (p as unknown as Record<string, unknown>).pode_responsavel === "boolean")
+  );
 }
 
 const seg = encodeURIComponent;
@@ -333,19 +473,20 @@ export function criarClienteAtende(buscar: Buscar = fetch) {
     listar: (opcoes: {
       status_publico?: StatusPublico | null;
       canal?: CanalAbertura | null;
-      protocolo?: string | null;
       cursor?: string | null;
       limite?: number;
     } = {}) => {
       const q = new URLSearchParams();
       if (opcoes.status_publico) q.set("status_publico", opcoes.status_publico);
       if (opcoes.canal) q.set("canal", opcoes.canal);
-      if (opcoes.protocolo) q.set("protocolo", opcoes.protocolo);
       if (opcoes.cursor) q.set("cursor", opcoes.cursor);
       if (opcoes.limite) q.set("limite", String(opcoes.limite));
       const qs = q.toString();
       return pedir(buscar, `/atendimento/demandas${qs ? `?${qs}` : ""}`, ehPaginaDemandas);
     },
+    /** Busca única por nome, telefone, e-mail ou protocolo. O texto vai no corpo do POST, nunca na URL. */
+    consultar: (q: string) =>
+      pedir(buscar, "/atendimento/demandas/consultar", ehResultadoConsulta, { metodo: "POST", corpo: { q } }),
     criar: (corpo: NovaDemandaEntrada) =>
       pedir(buscar, "/atendimento/demandas", ehDemandaCriada, { metodo: "POST", corpo }),
     detalhar: (id: string) => pedir(buscar, `/atendimento/demandas/${seg(id)}`, ehDemandaDetalhe),
@@ -361,6 +502,12 @@ export function criarClienteAtende(buscar: Buscar = fetch) {
         metodo: "POST",
         corpo,
       }),
+    /** Inclui áreas de apoio e pessoas no card que o protocolo já tem. */
+    vincularFlow: (id: string, corpo: VinculoFlowEntrada) =>
+      pedir(buscar, `/atendimento/demandas/${seg(id)}/vinculo-flow`, ehDemandaDetalhe, { metodo: "PATCH", corpo }),
+    orgaos: () => pedir(buscar, "/atendimento/orgaos-rj", ehListaOrgaos),
+    pessoas: (areaId?: string | null) =>
+      pedir(buscar, `/atendimento/pessoas${areaId ? `?area_id=${seg(areaId)}` : ""}`, ehListaPessoas),
     salvarRascunho: (id: string, texto: string) =>
       pedir(buscar, `/atendimento/demandas/${seg(id)}/respostas`, ehRespostaItem, {
         metodo: "POST",
@@ -376,28 +523,26 @@ export function criarClienteAtende(buscar: Buscar = fetch) {
         metodo: "POST",
         corpo,
       }),
-    verContato: (id: string, motivo?: string | null) =>
-      pedir(buscar, `/atendimento/demandas/${seg(id)}/contato`, ehContatoResposta, {
-        metodo: "POST",
-        corpo: motivo ? { motivo } : {},
-      }),
-    buscarPorContato: (corpo: { telefone?: string; email?: string }) =>
-      pedir(buscar, "/atendimento/busca-contato", ehListaDemandas, { metodo: "POST", corpo }),
   };
 }
 
 export type ClienteAtende = ReturnType<typeof criarClienteAtende>;
 
 const ERROS_ATENDE: Record<string, string> = {
-  motivo_obrigatorio: "Informe um motivo com pelo menos 5 caracteres para registrar na auditoria.",
   telefone_invalido: "Informe um telefone brasileiro válido com DDD (ex.: (21) 99999-9999).",
   email_invalido: "Informe um endereço de e-mail válido.",
-  contato_invalido: "Confira os dados de contato informados (telefone com DDD ou e-mail válido).",
+  contato_invalido: "Confira os dados informados (telefone com DDD, e-mail válido e CEP com 8 números).",
+  busca_invalida: "Digite um nome, telefone, e-mail ou protocolo (AAAA-NNNNNN).",
+  orgao_invalido: "Escolha um órgão da lista.",
   protocolo_invalido: "Informe o protocolo completo no formato AAAA-NNNNNN (ex.: 2026-000001).",
-  cifra_indisponivel: "A cifra de contato não está configurada neste ambiente.",
+  cifra_indisponivel: "Os dados do denunciante não estão disponíveis neste ambiente.",
+  cifra_invalida: "Não foi possível abrir os dados do denunciante deste protocolo.",
   nada_a_alterar: "Nenhuma alteração para salvar.",
-  area_invalida: "Selecione uma área de destino ativa no Flow30.",
-  encaminhamento_invalido: "Não é possível encaminhar esta demanda no status atual.",
+  area_invalida: "Selecione uma área ativa no Flow30.",
+  flow_invalido: "Confira a área, as áreas de apoio e as pessoas escolhidas.",
+  encaminhamento_invalido: "Confira o responsável (precisa ser da área escolhida) e a prioridade.",
+  vinculo_invalido: "Não foi possível incluir essas pessoas ou áreas no card.",
+  card_ja_existe: "Este protocolo já tem card no Flow30. Inclua áreas ou pessoas no card existente.",
   resposta_ja_aprovada: "Esta demanda já possui resposta aprovada.",
   resposta_em_revisao: "Há uma resposta aguardando revisão. Aguarde a decisão ou peça devolução.",
   resposta_nao_rascunho: "Esta versão não está mais em rascunho.",

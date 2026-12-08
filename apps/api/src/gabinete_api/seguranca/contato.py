@@ -1,7 +1,7 @@
 """Contato do cidadão: cifrar (worker, S5) e ler (API, só por `atendimento.ver_contato()`). ADR 0005.
 
 Ninguém lê `atendimento.contato` direto (regra do Semgrep `gabinete-contato-so-por-ver-contato`): `ler_contato()` chama
-`ver_contato()`, que confere a área ou o motivo e grava `contato.ver` na auditoria ANTES de devolver a linha cifrada; só
+`ver_contato()`, que confere a área ou o papel e grava `contato.ver` na auditoria ANTES de devolver a linha cifrada; só
 então a API desembrulha a DEK e decifra em memória.
 
 O contato em claro (`ContatoClaro`) não aparece em `repr`, traceback ou log. A falha de decifragem vira o evento fixo
@@ -21,7 +21,12 @@ from psycopg.rows import dict_row
 
 from gabinete_api.seguranca import cifra
 from gabinete_api.seguranca.chaves import ProvedorDeChaves
-from gabinete_api.seguranca.indice import indice_cego, normalizar_email, normalizar_telefone
+from gabinete_api.seguranca.indice import (
+    indice_cego,
+    normalizar_email,
+    normalizar_telefone,
+    termos_do_nome,
+)
 
 log = logging.getLogger("gabinete_api.contato")
 
@@ -37,6 +42,9 @@ class ContatoClaro:
     nome: str | None = field(default=None)
     telefone: str | None = field(default=None)
     email: str | None = field(default=None)
+    logradouro: str | None = field(default=None)
+    complemento: str | None = field(default=None)
+    cep: str | None = field(default=None)
 
     def __repr__(self) -> str:
         return "ContatoClaro(<oculto>)"
@@ -56,6 +64,11 @@ class ContatoCifrado:
     chave_versao: int
     indice_versao: int
     dek_cifrada: bytes
+    logradouro_cifrado: bytes | None = None
+    complemento_cifrado: bytes | None = None
+    cep_cifrado: bytes | None = None
+    #: HMAC do nome (palavras e nome inteiro) para a busca por nome; nunca o texto.
+    termos: tuple[bytes, ...] = ()
 
     def __repr__(self) -> str:
         return f"ContatoCifrado(id={self.id}, demanda_id={self.demanda_id}, chave_versao={self.chave_versao})"
@@ -72,6 +85,9 @@ class ContatoCifrado:
             "chave_versao": self.chave_versao,
             "indice_versao": self.indice_versao,
             "dek_cifrada": self.dek_cifrada,
+            "logradouro_cifrado": self.logradouro_cifrado,
+            "complemento_cifrado": self.complemento_cifrado,
+            "cep_cifrado": self.cep_cifrado,
         }
 
 
@@ -92,6 +108,9 @@ def cifrar_contato(
     telefone: str | None = None,
     email: str | None = None,
     contato_id: UUID | None = None,
+    logradouro: str | None = None,
+    complemento: str | None = None,
+    cep: str | None = None,
 ) -> ContatoCifrado:
     """Cifra com uma DEK nova, embrulhada na versão atual. O `id` é gerado aqui, porque entra no AAD.
 
@@ -101,7 +120,8 @@ def cifrar_contato(
     nome_ok = _nome(nome)
     telefone_ok = normalizar_telefone(telefone) if telefone is not None else None
     email_ok = normalizar_email(email) if email is not None else None
-    if nome_ok is None and telefone_ok is None and email_ok is None:
+    logradouro_ok, complemento_ok, cep_ok = _nome(logradouro), _nome(complemento), _nome(cep)
+    if all(v is None for v in (nome_ok, telefone_ok, email_ok, logradouro_ok, complemento_ok, cep_ok)):
         raise ContatoInvalido("contato sem nenhum campo")
     cid = contato_id or uuid4()
     dek = cifra.nova_dek()
@@ -122,6 +142,10 @@ def cifrar_contato(
         chave_versao=versao,
         indice_versao=provedor.versao_indice_atual,
         dek_cifrada=dek_cifrada,
+        logradouro_cifrado=campo(logradouro_ok, "logradouro_cifrado"),
+        complemento_cifrado=campo(complemento_ok, "complemento_cifrado"),
+        cep_cifrado=campo(cep_ok, "cep_cifrado"),
+        termos=tuple(indice_cego(chave_idx, "nome", t) for t in termos_do_nome(nome_ok)) if nome_ok else (),
     )
 
 
@@ -134,7 +158,14 @@ def decifrar_contato(provedor: ProvedorDeChaves, linha: dict[str, Any]) -> Conta
         blob = linha.get(coluna)
         return None if blob is None else cifra.decifrar_campo(dek, bytes(blob), cid, did, coluna)
 
-    return ContatoClaro(nome=campo("nome_cifrado"), telefone=campo("telefone_cifrado"), email=campo("email_cifrado"))
+    return ContatoClaro(
+        nome=campo("nome_cifrado"),
+        telefone=campo("telefone_cifrado"),
+        email=campo("email_cifrado"),
+        logradouro=campo("logradouro_cifrado"),
+        complemento=campo("complemento_cifrado"),
+        cep=campo("cep_cifrado"),
+    )
 
 
 def ler_contato(

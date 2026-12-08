@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import uuid
@@ -40,7 +41,8 @@ def _ingerir(
     contato: bool = True,
     codigo_hash: bytes = HASH,
 ) -> tuple[Any, ...]:
-    """Chama a função como o BFF (app_api, SEM usuário na transação) e devolve a linha (demanda, protocolo, card, dup)."""
+    """Chama a função como o BFF (app_api, SEM usuário na transação) e devolve a linha (demanda, protocolo,
+    card, dup)."""
     como(db, "app_api")
     linha = db.execute(
         """SELECT * FROM atendimento.ingerir_entrada_automatica(
@@ -84,7 +86,8 @@ def test_ingestao_promove_entrada_em_demanda_contato_card_e_andamento(db: psycop
 
     e = consulta(
         db,
-        "SELECT status, canal, origem_externa_id, demanda_id, protocolo, payload FROM atendimento.entrada WHERE id = %s",
+        "SELECT status, canal, origem_externa_id, demanda_id, protocolo, payload"
+        " FROM atendimento.entrada WHERE id = %s",
         (d[3],),
     )[0]
     assert e[0] == "promovida" and e[1] == "whatsapp_business" and e[2] == "wamid.AAA"
@@ -102,15 +105,11 @@ def test_ingestao_promove_entrada_em_demanda_contato_card_e_andamento(db: psycop
              FROM mesa.tarefa t JOIN core.area a ON a.id = t.area_id WHERE t.demanda_id = %s""",
         (demanda,),
     )
-    assert len(t) == 1 and str(card) == str(
-        um(db, "SELECT id FROM mesa.tarefa WHERE demanda_id = %s", (demanda,))
-    )
+    assert len(t) == 1 and str(card) == str(um(db, "SELECT id FROM mesa.tarefa WHERE demanda_id = %s", (demanda,)))
     assert t[0][:4] == ("backlog", "interno", "demanda", "atendimento")
     assert "UPA" not in t[0][4] and "UPA" not in t[0][5]  # o relato nunca vai para o card
 
-    notas = consulta(
-        db, "SELECT tipo, nota FROM atendimento.andamento WHERE demanda_id = %s ORDER BY seq", (demanda,)
-    )
+    notas = consulta(db, "SELECT tipo, nota FROM atendimento.andamento WHERE demanda_id = %s ORDER BY seq", (demanda,))
     assert notas[0] == ("criada", "Recebida automaticamente via WhatsApp")
     assert notas[1][0] == "encaminhada"
 
@@ -202,7 +201,8 @@ def test_contato_exige_envelope_e_formato_cifrado(db: psycopg.Connection) -> Non
     recusa(
         db,
         """SELECT atendimento.ingerir_entrada_automatica('formulario', NULL, gen_random_uuid(), 'Relato de teste', NULL,
-             NULL, NULL, NULL, %s, NULL, gen_random_uuid(), %s, NULL, NULL, NULL, NULL, 1::smallint, 1::smallint, %s)""",
+             NULL, NULL, NULL, %s, NULL, gen_random_uuid(), %s, NULL, NULL, NULL, NULL, 1::smallint,
+             1::smallint, %s)""",
         (HASH, b"Maria da Silva", DEK),
         CV,
     )
@@ -227,7 +227,8 @@ def test_teto_por_ip_no_banco(db: psycopg.Connection) -> None:
 def test_teto_do_canal_no_banco(db: psycopg.Connection) -> None:
     _admin(db)
     db.execute(
-        """INSERT INTO atendimento.entrada (id, protocolo, codigo_consulta_hash, payload, status, canal, origem_externa_id)
+        """INSERT INTO atendimento.entrada (id, protocolo, codigo_consulta_hash, payload, status, canal,
+             origem_externa_id)
            SELECT gen_random_uuid(), 'T-' || g, %s, '{}'::jsonb, 'promovida', 'whatsapp_business', 'lote-' || g
              FROM generate_series(1, 600) g""",
         (HASH,),
@@ -235,7 +236,8 @@ def test_teto_do_canal_no_banco(db: psycopg.Connection) -> None:
     como(db, "app_api")
     recusa(
         db,
-        """SELECT atendimento.ingerir_entrada_automatica('whatsapp_business', 'novo-id', gen_random_uuid(), 'Relato de teste',
+        """SELECT atendimento.ingerir_entrada_automatica('whatsapp_business', 'novo-id', gen_random_uuid(),
+             'Relato de teste',
              NULL, NULL, NULL, NULL, %s, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)""",
         (HASH,),
         LIMITE,
@@ -246,15 +248,13 @@ def test_falha_de_promocao_desfaz_tudo(db: psycopg.Connection) -> None:
     antes = um(db, "SELECT count(*) FROM atendimento.entrada")
     como(db, "app_api")
     # Órgão inexistente: a função falha depois de validar, e nada fica gravado (a transação do chamador reverte).
-    with db.transaction(force_rollback=True):
-        try:
-            db.execute(
-                """SELECT atendimento.ingerir_entrada_automatica('formulario', NULL, gen_random_uuid(), 'Relato de teste',
+    with db.transaction(force_rollback=True), contextlib.suppress(psycopg.Error):
+        db.execute(
+            """SELECT atendimento.ingerir_entrada_automatica('formulario', NULL, gen_random_uuid(), 'Relato
+                de teste',
                      NULL, NULL, NULL, %s, %s, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)""",
-                (str(uuid.uuid4()), HASH),
-            )
-        except psycopg.Error:
-            pass
+            (str(uuid.uuid4()), HASH),
+        )
     _admin(db)
     assert um(db, "SELECT count(*) FROM atendimento.entrada") == antes
 
@@ -299,7 +299,8 @@ def test_auditoria_da_promocao_nao_leva_dado_do_cidadao(db: psycopg.Connection) 
     _admin(db)
     eventos = consulta(
         db,
-        "SELECT acao, ator_tipo, detalhe::text FROM auditoria.evento WHERE recurso_id = %s OR detalhe::text LIKE %s ORDER BY id",
+        "SELECT acao, ator_tipo, detalhe::text FROM auditoria.evento"
+        " WHERE recurso_id = %s OR detalhe::text LIKE %s ORDER BY id",
         (str(demanda), f"%{demanda}%"),
     )
     acoes = {e[0] for e in eventos}
@@ -316,8 +317,14 @@ def test_conta_de_servico_do_card_e_inativa_e_sem_identidade_externa(db: psycopg
              FROM core.usuario u WHERE u.email = 'entrada-automatica@sistema.invalid'""",
     )[0]
     assert ativo is False and ident == 0
-    assert um(db, "SELECT count(*) FROM core.papel_global g JOIN core.usuario u ON u.id = g.usuario_id "
-                  "WHERE u.email = 'entrada-automatica@sistema.invalid'") == 0
+    assert (
+        um(
+            db,
+            "SELECT count(*) FROM core.papel_global g JOIN core.usuario u ON u.id = g.usuario_id "
+            "WHERE u.email = 'entrada-automatica@sistema.invalid'",
+        )
+        == 0
+    )
 
 
 def test_municipios_e_regioes_do_rj(db: psycopg.Connection) -> None:
@@ -344,7 +351,9 @@ def test_municipios_e_regioes_do_rj(db: psycopg.Connection) -> None:
     recusa(db, "UPDATE core.municipio_rj SET regiao = 'serrana'", None, IP)
 
 
-def test_todo_municipio_do_catalogo_tem_regiao_e_cada_demanda_aponta_para_um_municipio_valido(db: psycopg.Connection) -> None:
+def test_todo_municipio_do_catalogo_tem_regiao_e_cada_demanda_aponta_para_um_municipio_valido(
+    db: psycopg.Connection,
+) -> None:
     _admin(db)
     # Códigos que o formulário aceita (92 do IBGE 33xxxxx) = os da referência; nenhum órfão.
     assert um(db, "SELECT count(*) FROM core.municipio_rj WHERE ibge !~ '^33[0-9]{5}$'") == 0

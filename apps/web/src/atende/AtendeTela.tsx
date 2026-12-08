@@ -1,17 +1,16 @@
-import { ChevronRight, Lock, Plus, Search, UserSearch, X } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ChevronRight, Plus, Search, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Campo, Select } from "../components/ui/campos";
+import { Select } from "../components/ui/campos";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
-import { Input } from "../components/ui/input";
 import { SegmentedControl, type OpcaoSegmento } from "../components/ui/segmented-control";
 import { NomeModulo } from "../components/ui/shell";
 import { useAvisos } from "../components/ui/toast";
 import { cn } from "../lib/cn";
-import { tempoRelativo } from "../mesa/regras";
+import { CLASSE_PRIORIDADE, PONTO_PRIORIDADE, ROTULO_PRIORIDADE, ROTULO_STATUS } from "../mesa/regras";
 import {
   CANAIS_ABERTURA,
   ROTULO_CANAL,
@@ -45,9 +44,17 @@ const BADGE_STATUS: Record<StatusPublico, "neutro" | "destaque" | "sucesso" | "p
   arquivada: "neutro",
 };
 
+const ABERTAS: readonly StatusPublico[] = ["recebida", "em_analise", "encaminhada"];
+
+function textoEspera(dias: number): string {
+  if (dias === 0) return "Aguarda desde hoje";
+  return dias === 1 ? "Aguarda há 1 dia" : `Aguarda há ${dias} dias`;
+}
+
 /**
- * Tela principal do módulo Disk30 (`#/disk`, alias `#/atende`): fila de triagem, pulso real, busca por protocolo e busca
- * auditada por índice cego de contato (POST, nunca na URL), abertura de novo protocolo e gaveta LGPD.
+ * Tela principal do Disk30 (`#/disk`, alias `#/atende`): a entrada e o retorno ao cidadão. Uma busca só (nome,
+ * telefone, e-mail ou protocolo), a lista com quem pediu, o órgão, há quantos dias aguarda e o andamento no Flow30
+ * (onde a equipe executa), e o rodapé com os totais.
  */
 export function AtendeTela({
   cliente,
@@ -57,34 +64,28 @@ export function AtendeTela({
   aoConsumirAbrirNovo,
 }: AtendeTelaProps) {
   const { avisar } = useAvisos();
-  const idBuscaContato = useId();
 
   const [itens, setItens] = useState<DemandaResumo[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [porStatus, setPorStatus] = useState<Record<string, number>>({});
   const [podeEscrever, setPodeEscrever] = useState(false);
-  const [exigeMotivoContato, setExigeMotivoContato] = useState(false);
   const [areasDestino, setAreasDestino] = useState<AreaDestino[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
 
-  // Filtros da fila (apenas em memória — nunca vão para localStorage)
+  // Filtros da fila (só em memória)
   const [statusFiltro, setStatusFiltro] = useState<FiltroStatus>("todas");
   const [canalFiltro, setCanalFiltro] = useState<CanalAbertura | "">("");
-  const [protocoloInput, setProtocoloInput] = useState("");
-  const [protocoloAplicado, setProtocoloAplicado] = useState<string | null>(null);
 
-  // Busca por índice cego (POST /atendimento/busca-contato)
-  const [painelContatoAberto, setPainelContatoAberto] = useState(false);
-  const [tipoBuscaContato, setTipoBuscaContato] = useState<"telefone" | "email">("telefone");
-  const [valorBuscaContato, setValorBuscaContato] = useState("");
-  const [resultadosContato, setResultadosContato] = useState<DemandaResumo[] | null>(null);
-  const [erroBuscaContato, setErroBuscaContato] = useState<string | null>(null);
-  const [buscandoContato, setBuscandoContato] = useState(false);
+  // Busca única (POST: o texto nunca vai para a URL)
+  const [busca, setBusca] = useState("");
+  const [resultados, setResultados] = useState<DemandaResumo[] | null>(null);
+  const [buscaAplicada, setBuscaAplicada] = useState("");
+  const [buscando, setBuscando] = useState(false);
+  const [erroBusca, setErroBusca] = useState<string | null>(null);
 
-  // Modais e gaveta
   const [criando, setCriando] = useState(false);
-  const [abertoId, setAbertoId] = useState<string | null>(null);
+  const [aberto, setAberto] = useState<{ id: string; aba: "resumo" | "resposta" } | null>(null);
   const pedido = useRef(0);
 
   const carregar = useCallback(
@@ -94,7 +95,6 @@ export function AtendeTela({
       const r = await cliente.listar({
         status_publico: statusFiltro === "todas" ? null : statusFiltro,
         canal: canalFiltro || null,
-        protocolo: protocoloAplicado,
         cursor: continuar,
       });
       if (meu !== pedido.current) return;
@@ -108,10 +108,9 @@ export function AtendeTela({
       setCursor(r.dados.proximo_cursor);
       setPorStatus(r.dados.por_status);
       setPodeEscrever(r.dados.pode_escrever);
-      setExigeMotivoContato(r.dados.exige_motivo_contato);
       if (r.dados.areas_destino) setAreasDestino(r.dados.areas_destino);
     },
-    [cliente, statusFiltro, canalFiltro, protocoloAplicado],
+    [cliente, statusFiltro, canalFiltro],
   );
 
   useEffect(() => {
@@ -125,10 +124,8 @@ export function AtendeTela({
     }
   }, [abrirNovoNaCarga, podeEscrever, aoConsumirAbrirNovo]);
 
-  const totalGeral = useMemo(
-    () => Object.values(porStatus).reduce((acc, n) => acc + n, 0),
-    [porStatus],
-  );
+  const totalGeral = useMemo(() => Object.values(porStatus).reduce((acc, n) => acc + n, 0), [porStatus]);
+  const aguardandoResposta = useMemo(() => ABERTAS.reduce((acc, s) => acc + (porStatus[s] ?? 0), 0), [porStatus]);
 
   const opcoesSegmento = useMemo<OpcaoSegmento<FiltroStatus>[]>(
     () => [
@@ -141,38 +138,36 @@ export function AtendeTela({
     [porStatus, totalGeral],
   );
 
-  async function executarBuscaContato() {
-    setErroBuscaContato(null);
-    const val = valorBuscaContato.trim();
-    if (!val) {
-      setErroBuscaContato(tipoBuscaContato === "telefone" ? "Informe um telefone com DDD." : "Informe um e-mail.");
+  async function buscar() {
+    const texto = busca.trim();
+    if (texto.length < 2) {
+      setErroBusca("Digite um nome, telefone, e-mail ou protocolo.");
       return;
     }
-    setBuscandoContato(true);
-    const r = await cliente.buscarPorContato(
-      tipoBuscaContato === "telefone" ? { telefone: val } : { email: val },
-    );
-    setBuscandoContato(false);
+    setErroBusca(null);
+    setBuscando(true);
+    const r = await cliente.consultar(texto);
+    setBuscando(false);
     if (!r.ok) {
-      setErroBuscaContato(mensagemErroAtende(r.codigo, r.status));
+      setErroBusca(mensagemErroAtende(r.codigo, r.status));
       return;
     }
-    setResultadosContato(r.dados);
-    setPainelContatoAberto(false);
+    setResultados(r.dados.itens);
+    setBuscaAplicada(texto);
   }
 
-  function limparBuscaContato() {
-    setResultadosContato(null);
-    setValorBuscaContato("");
-    setErroBuscaContato(null);
+  function limparBusca() {
+    setBusca("");
+    setResultados(null);
+    setBuscaAplicada("");
+    setErroBusca(null);
   }
 
-  const listaExibida = resultadosContato !== null ? resultadosContato : (itens ?? []);
-  const demandaAberta = abertoId ?? protocoloDoLink;
+  const lista = resultados ?? itens ?? [];
+  const demandaAberta = aberto ?? (protocoloDoLink ? { id: protocoloDoLink, aba: "resumo" as const } : null);
 
   return (
     <div className="space-y-5 pb-4">
-      {/* Cabeçalho editorial */}
       <header className="flex flex-col gap-3 border-b border-borda pb-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="etiqueta m-0 text-texto-fraco">Módulo 02 · Atendimento ao cidadão</p>
@@ -180,21 +175,18 @@ export function AtendeTela({
             <NomeModulo base="Disk" tom="texto" ativo />
           </h1>
           <p className="m-0 mt-1 text-sm text-texto-fraco">
-            Fila de protocolos, triagem e proteção de dados pessoais sob LGPD.
+            Entrada e retorno ao cidadão. A equipe executa no Flow30; aqui você acompanha e responde.
           </p>
         </div>
         {podeEscrever && (
-          <div className="flex shrink-0 items-center gap-2">
-            <Button variante="primaria" onClick={() => setCriando(true)}>
-              <Plus aria-hidden="true" focusable="false" size={16} />
-              Novo protocolo
-            </Button>
-          </div>
+          <Button variante="primaria" onClick={() => setCriando(true)} className="shrink-0">
+            <Plus aria-hidden="true" focusable="false" size={16} />
+            Novo protocolo
+          </Button>
         )}
       </header>
 
-      {/* Pulso real do atendimento */}
-      <section aria-label="Pulso do atendimento">
+      <section aria-label="Resumo do atendimento">
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[
             { id: "recebida" as const, rotulo: "Recebidas", filete: "border-t-destaque" },
@@ -206,7 +198,7 @@ export function AtendeTela({
               key={k.id}
               type="button"
               onClick={() => {
-                limparBuscaContato();
+                limparBusca();
                 setStatusFiltro(statusFiltro === k.id ? "todas" : k.id);
               }}
               className={cn(
@@ -224,153 +216,82 @@ export function AtendeTela({
         </div>
       </section>
 
-      {/* Barra de filtros + SegmentedControl + Busca segura por contato */}
-      <section aria-label="Filtros da fila" className="space-y-3">
+      <section aria-label="Busca e filtros" className="space-y-3">
+        {/* Uma busca só: campo, limpar e botão na mesma linha e na mesma altura. */}
+        <form
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void buscar();
+          }}
+          className="flex h-11 items-center gap-1 rounded-pilula border border-borda-campo bg-superficie py-1 pr-1 pl-4 shadow-cartao transicao focus-within:border-texto"
+        >
+          <Search aria-hidden="true" focusable="false" size={16} className="shrink-0 text-texto-fraco" />
+          <input
+            type="search"
+            aria-label="Buscar por nome, telefone, e-mail ou protocolo"
+            placeholder="Buscar por nome, telefone, e-mail ou protocolo..."
+            value={busca}
+            maxLength={200}
+            autoComplete="off"
+            onChange={(e) => setBusca(e.target.value)}
+            className="h-full min-w-0 flex-1 border-0 bg-transparent px-2 text-base text-texto outline-none [&::-webkit-search-cancel-button]:hidden"
+          />
+          {(busca || resultados !== null) && (
+            <button
+              type="button"
+              aria-label="Limpar busca"
+              onClick={limparBusca}
+              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-texto-fraco transicao hover:text-texto"
+            >
+              <X aria-hidden="true" focusable="false" size={15} />
+            </button>
+          )}
+          <Button type="submit" variante="primaria" disabled={buscando} className="h-full shrink-0 rounded-pilula px-5">
+            {buscando ? "Buscando…" : "Buscar"}
+          </Button>
+        </form>
+        {erroBusca && <Alert variante="perigo">{erroBusca}</Alert>}
+
         <div className="flex flex-wrap items-center justify-between gap-2">
           <SegmentedControl
             rotulo="Filtrar por status"
             opcoes={opcoesSegmento}
             valor={statusFiltro}
             aoMudar={(novo) => {
-              limparBuscaContato();
+              limparBusca();
               setStatusFiltro(novo);
             }}
           />
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Select
-              aria-label="Filtrar por canal"
-              value={canalFiltro}
-              onChange={(e) => {
-                limparBuscaContato();
-                setCanalFiltro(e.target.value as CanalAbertura | "");
-              }}
-              className="h-9 w-36 text-xs"
-            >
-              <option value="">Todos os canais</option>
-              {CANAIS_ABERTURA.map((c) => (
-                <option key={c} value={c}>
-                  {ROTULO_CANAL[c]}
-                </option>
-              ))}
-            </Select>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                limparBuscaContato();
-                setProtocoloAplicado(protocoloInput.trim() || null);
-              }}
-              className="flex items-center gap-1"
-            >
-              <Input
-                aria-label="Buscar por número de protocolo"
-                placeholder="Protocolo (AAAA-NNNNNN)"
-                value={protocoloInput}
-                onChange={(e) => setProtocoloInput(e.target.value)}
-                className="h-9 w-48 font-mono text-xs"
-              />
-              <Button type="submit" variante="secundaria" tamanho="compacto" aria-label="Aplicar busca por protocolo">
-                <Search aria-hidden="true" focusable="false" size={14} />
-              </Button>
-              {protocoloAplicado && (
-                <Button
-                  variante="fantasma"
-                  tamanho="compacto"
-                  aria-label="Limpar filtro de protocolo"
-                  onClick={() => {
-                    setProtocoloInput("");
-                    setProtocoloAplicado(null);
-                  }}
-                >
-                  <X aria-hidden="true" focusable="false" size={14} />
-                </Button>
-              )}
-            </form>
-
-            <Button
-              variante="secundaria"
-              tamanho="compacto"
-              aria-expanded={painelContatoAberto}
-              aria-controls={idBuscaContato}
-              onClick={() => setPainelContatoAberto((v) => !v)}
-            >
-              <UserSearch aria-hidden="true" focusable="false" size={14} />
-              Buscar por contato
-            </Button>
-          </div>
+          <Select
+            aria-label="Filtrar por canal"
+            value={canalFiltro}
+            onChange={(e) => {
+              limparBusca();
+              setCanalFiltro(e.target.value as CanalAbertura | "");
+            }}
+            className="h-9 w-40 rounded-pilula text-sm"
+          >
+            <option value="">Todos os canais</option>
+            {CANAIS_ABERTURA.map((c) => (
+              <option key={c} value={c}>
+                {ROTULO_CANAL[c]}
+              </option>
+            ))}
+          </Select>
         </div>
 
-        {/* Painel de busca por índice cego (POST — nunca na URL, auditado) */}
-        {painelContatoAberto && (
-          <div
-            id={idBuscaContato}
-            className="surge-popover rounded-painel border border-borda-cartao bg-cartao p-4 shadow-cartao"
-          >
-            <div className="mb-3 flex items-start justify-between gap-2">
-              <div className="flex items-start gap-2">
-                <Lock aria-hidden="true" focusable="false" size={15} className="mt-0.5 shrink-0 text-texto" />
-                <div>
-                  <p className="m-0 text-sm font-semibold text-texto">Busca exata por índice cego (LGPD)</p>
-                  <p className="m-0 text-xs text-texto-fraco">
-                    Enviada via POST e registrada na auditoria sem guardar o dado pesquisado.
-                  </p>
-                </div>
-              </div>
-              <Button variante="fantasma" tamanho="compacto" aria-label="Fechar busca por contato" onClick={() => setPainelContatoAberto(false)}>
-                <X aria-hidden="true" focusable="false" size={14} />
-              </Button>
-            </div>
-            {erroBuscaContato && (
-              <div className="mb-3">
-                <Alert variante="perigo">{erroBuscaContato}</Alert>
-              </div>
-            )}
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-              <div className="sm:w-36">
-                <Campo id="atende-busca-tipo" rotulo="Campo">
-                  <Select
-                    id="atende-busca-tipo"
-                    value={tipoBuscaContato}
-                    onChange={(e) => setTipoBuscaContato(e.target.value as "telefone" | "email")}
-                  >
-                    <option value="telefone">Telefone</option>
-                    <option value="email">E-mail</option>
-                  </Select>
-                </Campo>
-              </div>
-              <div className="min-w-0 flex-1">
-                <Campo
-                  id="atende-busca-valor"
-                  rotulo={tipoBuscaContato === "telefone" ? "Telefone com DDD" : "E-mail"}
-                >
-                  <Input
-                    id="atende-busca-valor"
-                    type={tipoBuscaContato === "email" ? "email" : "text"}
-                    value={valorBuscaContato}
-                    onChange={(e) => setValorBuscaContato(e.target.value)}
-                    placeholder={tipoBuscaContato === "telefone" ? "(21) 99999-9999" : "cidadao@exemplo.invalid"}
-                  />
-                </Campo>
-              </div>
-              <Button variante="primaria" disabled={buscandoContato} onClick={() => void executarBuscaContato()}>
-                {buscandoContato ? "Buscando…" : "Buscar"}
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {resultadosContato !== null && (
+        {resultados !== null && (
           <Alert
             variante="neutro"
             acoes={
-              <Button variante="fantasma" tamanho="compacto" onClick={limparBuscaContato}>
+              <Button variante="fantasma" tamanho="compacto" onClick={limparBusca}>
                 Voltar à fila
               </Button>
             }
           >
-            Resultado da busca por índice cego: <strong className="tabular-nums">{resultadosContato.length}</strong>{" "}
-            {resultadosContato.length === 1 ? "protocolo encontrado" : "protocolos encontrados"}.
+            <strong className="tabular-nums">{resultados.length}</strong>{" "}
+            {resultados.length === 1 ? "protocolo encontrado" : "protocolos encontrados"} para “{buscaAplicada}”.
           </Alert>
         )}
       </section>
@@ -388,8 +309,7 @@ export function AtendeTela({
         </Alert>
       )}
 
-      {/* Lista de protocolos */}
-      <section aria-label="Fila de protocolos" aria-busy={carregando}>
+      <section aria-label="Protocolos" aria-busy={carregando}>
         {itens === null && !erro && (
           <Carregando className="overflow-hidden rounded-painel border border-borda-cartao bg-cartao">
             {Array.from({ length: 4 }, (_, i) => (
@@ -404,13 +324,11 @@ export function AtendeTela({
           </Carregando>
         )}
 
-        {itens !== null && listaExibida.length === 0 && !erro && (
+        {itens !== null && lista.length === 0 && !erro && (
           <div className="flex flex-col items-start justify-between gap-3 rounded-painel border border-borda-cartao bg-cartao p-5 shadow-cartao sm:flex-row sm:items-center">
             <div>
-              <p className="m-0 text-sm font-semibold text-texto">Nenhum protocolo nesta visualização</p>
-              <p className="m-0 mt-0.5 text-xs text-texto-fraco">
-                Ajuste os filtros ou registre um novo atendimento ao cidadão.
-              </p>
+              <p className="m-0 text-sm font-semibold text-texto">Nenhum protocolo nesta visão</p>
+              <p className="m-0 mt-0.5 text-xs text-texto-fraco">Ajuste a busca ou os filtros, ou abra um novo protocolo.</p>
             </div>
             {podeEscrever && (
               <Button variante="primaria" tamanho="compacto" onClick={() => setCriando(true)}>
@@ -421,58 +339,98 @@ export function AtendeTela({
           </div>
         )}
 
-        {itens !== null && listaExibida.length > 0 && (
-          <ul className="m-0 list-none overflow-hidden rounded-painel border border-borda-cartao bg-cartao p-0 shadow-cartao">
-            {listaExibida.map((d) => {
-              const mun = nomeMunicipioRj(d.municipio_ibge);
-              const local = [d.bairro, mun].filter(Boolean).join(" · ");
-              return (
-                <li key={d.id} className="border-b border-borda last:border-b-0">
-                  <button
-                    type="button"
-                    onClick={() => setAbertoId(d.id)}
-                    className="group flex w-full cursor-pointer items-center justify-between gap-3 border-0 bg-transparent px-4 py-3 text-left text-texto transicao active:scale-[0.995] [@media(any-hover:hover)]:hover:bg-selecao motion-reduce:active:scale-100"
+        {itens !== null && lista.length > 0 && (
+          <div className="overflow-hidden rounded-painel border border-borda-cartao bg-cartao shadow-cartao">
+            <ul className="m-0 list-none p-0">
+              {lista.map((d) => {
+                const local = [d.bairro, nomeMunicipioRj(d.municipio_ibge)].filter(Boolean).join(" · ");
+                const podeResponder = d.card?.status === "concluido" && d.status_publico !== "respondida";
+                const quem = d.contato?.nome ?? "Sem identificação";
+                const contatoLinha = [d.contato?.telefone, d.contato?.email].filter(Boolean).join(" · ");
+                return (
+                  <li
+                    key={d.id}
+                    className="flex items-stretch border-b border-borda last:border-b-0 [@media(any-hover:hover)]:hover:bg-selecao"
                   >
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-bold tabular-nums text-texto">{d.protocolo}</span>
-                        {d.tema && (
-                          <span className="rounded-campo border border-borda-cartao bg-trilho px-1.5 py-0 text-xs font-medium text-texto">
-                            {d.tema}
+                    <button
+                      type="button"
+                      onClick={() => setAberto({ id: d.id, aba: "resumo" })}
+                      className="group grid min-w-0 flex-1 cursor-pointer grid-cols-1 items-center gap-x-4 gap-y-1 border-0 bg-transparent px-4 py-3 text-left text-texto transicao md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_auto]"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold text-texto">{quem}</span>
+                        <span className="block truncate text-xs text-texto-fraco tabular-nums">
+                          {contatoLinha || "Sem telefone nem e-mail"}
+                        </span>
+                      </span>
+                      <span className="min-w-0">
+                        <span className="flex flex-wrap items-center gap-x-2 text-xs text-texto-fraco">
+                          <span className="font-mono font-bold tabular-nums text-texto">{d.protocolo}</span>
+                          {d.tema && <span>{d.tema}</span>}
+                          <span>{ROTULO_CANAL[d.canal]}</span>
+                        </span>
+                        <span className="block truncate text-xs text-texto-fraco">
+                          {[d.orgao_rj?.sigla ?? null, local || null].filter(Boolean).join(" · ") || "Local não informado"}
+                        </span>
+                      </span>
+                      <span className="flex flex-wrap items-center gap-2 md:justify-end">
+                        {d.aguardando_dias !== null && (
+                          <span
+                            className={cn(
+                              "rounded-pilula border px-2.5 py-0.5 text-xs font-semibold tabular-nums",
+                              d.aguardando_dias >= 7
+                                ? "border-urgente bg-urgente text-sobre-urgente"
+                                : "border-borda-cartao bg-trilho text-texto",
+                            )}
+                          >
+                            {textoEspera(d.aguardando_dias)}
                           </span>
                         )}
-                        <span className="text-xs text-texto-fraco">{ROTULO_CANAL[d.canal]}</span>
-                        {local && (
-                          <>
-                            <span aria-hidden="true" className="text-xs text-texto-fraco">·</span>
-                            <span className="text-xs text-texto-fraco">{local}</span>
-                          </>
+                        <Badge variante={BADGE_STATUS[d.status_publico]}>{ROTULO_STATUS_ATENDE[d.status_publico]}</Badge>
+                        {d.card && (
+                          <span className="inline-flex items-center gap-1.5 text-xs text-texto-fraco">
+                            <span
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-pilula border px-2 py-0.5 font-semibold",
+                                CLASSE_PRIORIDADE[d.card.prioridade],
+                              )}
+                            >
+                              <span aria-hidden="true" className={cn("size-1.5 rounded-full", PONTO_PRIORIDADE[d.card.prioridade])} />
+                              {ROTULO_PRIORIDADE[d.card.prioridade]}
+                            </span>
+                            Flow30: {ROTULO_STATUS[d.card.status as keyof typeof ROTULO_STATUS] ?? d.card.status}
+                          </span>
                         )}
                       </span>
-                      <span className="mt-1 block truncate text-sm text-texto-fraco">{d.relato_resumo}</span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-2.5">
-                      <Badge variante={BADGE_STATUS[d.status_publico]}>
-                        {ROTULO_STATUS_ATENDE[d.status_publico]}
-                      </Badge>
-                      <span className="hidden text-xs tabular-nums text-texto-fraco sm:inline">
-                        {tempoRelativo(d.criada_em)}
-                      </span>
-                      <ChevronRight
-                        aria-hidden="true"
-                        focusable="false"
-                        size={16}
-                        className="text-texto-fraco transicao [@media(any-hover:hover)]:group-hover:translate-x-0.5 motion-reduce:group-hover:translate-x-0"
-                      />
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+                    </button>
+                    <div className="flex shrink-0 items-center pr-3">
+                      <Button
+                        variante={podeResponder ? "primaria" : "secundaria"}
+                        tamanho="compacto"
+                        onClick={() => setAberto({ id: d.id, aba: podeResponder ? "resposta" : "resumo" })}
+                        aria-label={`${podeResponder ? "Responder" : "Abrir"} protocolo ${d.protocolo}`}
+                      >
+                        {podeResponder ? "Responder" : "Abrir"}
+                        <ChevronRight aria-hidden="true" focusable="false" size={14} />
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-borda bg-trilho px-4 py-2.5 text-xs text-texto-fraco">
+              <span>
+                <strong className="font-semibold tabular-nums text-texto">{lista.length}</strong>{" "}
+                {lista.length === 1 ? "protocolo na visão" : "protocolos na visão"}
+              </span>
+              <span>
+                <strong className="font-semibold tabular-nums text-texto">{aguardandoResposta}</strong> aguardando resposta
+              </span>
+            </footer>
+          </div>
         )}
 
-        {resultadosContato === null && cursor && (
+        {resultados === null && cursor && (
           <Button className="mt-3" variante="fantasma" disabled={carregando} onClick={() => void carregar(cursor)}>
             Carregar mais
           </Button>
@@ -482,9 +440,10 @@ export function AtendeTela({
       {criando && podeEscrever && (
         <NovoProtocolo
           cliente={cliente}
+          areasDestino={areasDestino}
           aoFechar={() => setCriando(false)}
           aoCriar={() => {
-            avisar("Protocolo gerado", "sucesso");
+            avisar("Protocolo aberto", "sucesso");
             void carregar(null);
           }}
         />
@@ -493,12 +452,12 @@ export function AtendeTela({
       {demandaAberta && (
         <DetalheProtocolo
           cliente={cliente}
-          demandaId={demandaAberta}
+          demandaId={demandaAberta.id}
+          abaInicial={demandaAberta.aba}
           podeEscrever={podeEscrever}
-          exigeMotivoContato={exigeMotivoContato}
           areasDestino={areasDestino}
           aoFechar={() => {
-            setAbertoId(null);
+            setAberto(null);
             if (protocoloDoLink) aoFecharProtocoloDoLink();
           }}
           aoAtualizar={() => void carregar(null)}

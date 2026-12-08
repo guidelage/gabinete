@@ -1,15 +1,4 @@
-import {
-  CheckCircle2,
-  Clock,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  Lock,
-  MessageSquareText,
-  RotateCcw,
-  Send,
-  ShieldAlert,
-} from "lucide-react";
+import { Check, CheckCircle2, Clock, Copy, ExternalLink, RotateCcw, Send } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -24,7 +13,8 @@ import { LoadingButton, type EstadoAcao } from "../components/ui/loading-button"
 import { SegmentedControl, type OpcaoSegmento } from "../components/ui/segmented-control";
 import { StepProgress, type EtapaProgresso } from "../components/ui/step-progress";
 import { useAvisos } from "../components/ui/toast";
-import { ROTULO_PRIORIDADE, ROTULO_STATUS, dataCurta, dataHora } from "../mesa/regras";
+import { cn } from "../lib/cn";
+import { CLASSE_PRIORIDADE, PONTO_PRIORIDADE, ROTULO_PRIORIDADE, ROTULO_STATUS, dataCurta, dataHora } from "../mesa/regras";
 import {
   ROTULO_ANDAMENTO,
   ROTULO_CANAL,
@@ -34,15 +24,16 @@ import {
   mensagemErroAtende,
   type AreaDestino,
   type ClienteAtende,
-  type ContatoResposta,
   type DemandaDetalhe,
-  type PrioridadeEncaminhamento,
+  type PessoaEncaminhamento,
   type StatusPublico,
   type StatusTriagem,
 } from "./api";
+import { EscolhaAreas, EscolhaPessoas, FLOW_VAZIO, FormularioFlow, flowParaApi, type EstadoFlow } from "./FormularioFlow";
 import { MUNICIPIOS_RJ, nomeMunicipioRj } from "./municipios-rj";
 
 type AbaProtocolo = "resumo" | "tramitacao" | "resposta";
+
 
 const ETAPAS_CICLO: readonly EtapaProgresso[] = [
   { id: "recebida", rotulo: "Recebida" },
@@ -50,8 +41,6 @@ const ETAPAS_CICLO: readonly EtapaProgresso[] = [
   { id: "encaminhada", rotulo: "Encaminhada" },
   { id: "respondida", rotulo: "Respondida" },
 ];
-
-const PRIORIDADES_ENC: readonly PrioridadeEncaminhamento[] = ["baixa", "media", "alta", "urgente"];
 
 function indiceStatus(st: StatusPublico): number {
   const idx = ETAPAS_CICLO.findIndex((e) => e.id === st);
@@ -67,21 +56,22 @@ export interface DetalheProtocoloProps {
   cliente: ClienteAtende;
   demandaId: string;
   podeEscrever: boolean;
-  exigeMotivoContato: boolean;
+  /** Aba em que a gaveta abre (a lista abre "resposta" quando o card do Flow30 já foi concluído). */
+  abaInicial?: AbaProtocolo;
   areasDestino?: readonly AreaDestino[];
   aoFechar: () => void;
   aoAtualizar: () => void;
 }
 
 /**
- * Gaveta de detalhe, tramitação, encaminhamento seguro ao Flow30 e revisão de resposta do Disk30.
- * Bloco de contato LGPD nasce sempre recolhido e limpa os dados da memória ao fechar ou trocar de demanda.
+ * Gaveta do protocolo do Disk30: quem pediu (nome, telefone, e-mail e endereço já à vista, para copiar), o card único
+ * do Flow30 com quem faz e quem acompanha, a linha do tempo (a última atualização no topo) e a resposta ao cidadão.
  */
 export function DetalheProtocolo({
   cliente,
   demandaId,
   podeEscrever,
-  exigeMotivoContato,
+  abaInicial = "resumo",
   areasDestino = [],
   aoFechar,
   aoAtualizar,
@@ -89,7 +79,8 @@ export function DetalheProtocolo({
   const { avisar } = useAvisos();
   const [demanda, setDemanda] = useState<DemandaDetalhe | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [aba, setAba] = useState<AbaProtocolo>("resumo");
+  const [aba, setAba] = useState<AbaProtocolo>(abaInicial);
+  const [copiado, setCopiado] = useState<string | null>(null);
 
   // Estado do formulário de triagem
   const [statusTriagem, setStatusTriagem] = useState<StatusTriagem>("recebida");
@@ -98,19 +89,13 @@ export function DetalheProtocolo({
   const [tema, setTema] = useState("");
   const [estadoSalvar, setEstadoSalvar] = useState<EstadoAcao>("ocioso");
 
-  // Estado LGPD do contato (nasce sempre oculto e é limpo ao desmontar/trocar demandaId)
-  const [contato, setContato] = useState<ContatoResposta | null>(null);
-  const [motivo, setMotivo] = useState("");
-  const [erroContato, setErroContato] = useState<string | null>(null);
-  const [carregandoContato, setCarregandoContato] = useState(false);
-
-  // Estado da ponte segura com Flow30 (Encaminhar)
-  const [areaDestinoId, setAreaDestinoId] = useState("");
-  const [tituloCard, setTituloCard] = useState("");
-  const [descCard, setDescCard] = useState("");
-  const [prioridadeCard, setPrioridadeCard] = useState<PrioridadeEncaminhamento>("media");
-  const [prazoCard, setPrazoCard] = useState("");
+  // Execução no Flow30: criar o card (se ainda não existe) ou incluir apoio e pessoas (se já existe)
+  const [flow, setFlow] = useState<EstadoFlow>(FLOW_VAZIO);
+  const [maisAreas, setMaisAreas] = useState<string[]>([]);
+  const [maisPessoas, setMaisPessoas] = useState<string[]>([]);
+  const [pessoas, setPessoas] = useState<PessoaEncaminhamento[]>([]);
   const [estadoEncaminhar, setEstadoEncaminhar] = useState<EstadoAcao>("ocioso");
+  const [estadoIncluir, setEstadoIncluir] = useState<EstadoAcao>("ocioso");
   const [erroEncaminhar, setErroEncaminhar] = useState<string | null>(null);
 
   // Estado da aba Tramitação (nota interna)
@@ -135,7 +120,6 @@ export function DetalheProtocolo({
     setMunicipio(d.municipio_ibge ?? "");
     setBairro(d.bairro ?? "");
     setTema(d.tema ?? "");
-    setTituloCard((atual) => (atual.trim() ? atual : tituloSugeridoEncaminhamento(d)));
     const rascunhoAtual = d.respostas.find((r) => r.status === "rascunho");
     setTextoResposta(rascunhoAtual ? rascunhoAtual.texto : "");
   }, []);
@@ -150,23 +134,27 @@ export function DetalheProtocolo({
   }, [cliente, demandaId, sincronizarEstado]);
 
   useEffect(() => {
-    if (!areaDestinoId && areasDestino.length > 0) {
-      const primeira = areasDestino[0];
-      if (primeira) setAreaDestinoId(primeira.id);
-    }
-  }, [areaDestinoId, areasDestino]);
+    const primeira = areasDestino[0];
+    if (!flow.areaId && primeira) setFlow((f) => ({ ...f, areaId: primeira.id }));
+  }, [flow.areaId, areasDestino]);
+
+  useEffect(() => {
+    let vivo = true;
+    void cliente.pessoas(null).then((r) => {
+      if (vivo && r.ok) setPessoas(r.dados);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [cliente]);
 
   useEffect(() => {
     let vivo = true;
     setDemanda(null);
     setErro(null);
-    setAba("resumo");
-    setContato(null);
-    setMotivo("");
-    setErroContato(null);
-    setTituloCard("");
-    setDescCard("");
-    setPrazoCard("");
+    setAba(abaInicial);
+    setMaisAreas([]);
+    setMaisPessoas([]);
     setErroEncaminhar(null);
     setNovaNota("");
     setErroNota(null);
@@ -185,9 +173,8 @@ export function DetalheProtocolo({
 
     return () => {
       vivo = false;
-      setContato(null);
     };
-  }, [cliente, demandaId, sincronizarEstado]);
+  }, [cliente, demandaId, abaInicial, sincronizarEstado]);
 
   const opcoesAba = useMemo<OpcaoSegmento<AbaProtocolo>[]>(
     () => [
@@ -206,20 +193,15 @@ export function DetalheProtocolo({
     [demanda],
   );
 
-  async function revelarContato() {
-    setErroContato(null);
-    if (exigeMotivoContato && motivo.trim().length < 5) {
-      setErroContato("Informe um motivo com pelo menos 5 caracteres para registrar na auditoria.");
-      return;
+  async function copiar(chave: string, texto: string | null) {
+    if (!texto) return;
+    try {
+      await navigator.clipboard.writeText(texto);
+      setCopiado(chave);
+      setTimeout(() => setCopiado((atual) => (atual === chave ? null : atual)), 1500);
+    } catch {
+      setCopiado(null);
     }
-    setCarregandoContato(true);
-    const r = await cliente.verContato(demandaId, exigeMotivoContato ? motivo.trim() : undefined);
-    setCarregandoContato(false);
-    if (!r.ok) {
-      setErroContato(mensagemErroAtende(r.codigo, r.status));
-      return;
-    }
-    setContato(r.dados);
   }
 
   async function salvarTriagem() {
@@ -247,21 +229,14 @@ export function DetalheProtocolo({
   async function encaminharParaFlow() {
     if (!demanda) return;
     setErroEncaminhar(null);
-    if (!areaDestinoId) {
-      setErroEncaminhar("Selecione a área de destino no Flow30.");
-      return;
-    }
-    if (!tituloCard.trim()) {
-      setErroEncaminhar("Informe um título operacional sem dados pessoais.");
+    if (!flow.areaId) {
+      setErroEncaminhar("Escolha a área principal no Flow30.");
       return;
     }
     setEstadoEncaminhar("enviando");
     const r = await cliente.encaminhar(demanda.id, {
-      area_id: areaDestinoId,
-      titulo: tituloCard.trim(),
-      descricao_operacional: descCard.trim(),
-      prioridade: prioridadeCard,
-      prazo_conclusao: prazoCard || null,
+      ...flowParaApi(flow),
+      titulo: tituloSugeridoEncaminhamento(demanda),
     });
     if (!r.ok) {
       setEstadoEncaminhar("ocioso");
@@ -269,12 +244,33 @@ export function DetalheProtocolo({
       return;
     }
     sincronizarEstado(r.dados.demanda);
-    setDescCard("");
-    setPrazoCard("");
     setEstadoEncaminhar("sucesso");
-    avisar("Card restrito criado no Flow30", "sucesso");
+    avisar("Card criado no Flow30", "sucesso");
     aoAtualizar();
     setTimeout(() => setEstadoEncaminhar("ocioso"), 1200);
+  }
+
+  async function incluirNoCard() {
+    if (!demanda) return;
+    setErroEncaminhar(null);
+    if (maisAreas.length === 0 && maisPessoas.length === 0) {
+      setErroEncaminhar("Escolha ao menos uma área ou uma pessoa para incluir.");
+      return;
+    }
+    setEstadoIncluir("enviando");
+    const r = await cliente.vincularFlow(demanda.id, { areas_apoio_ids: maisAreas, envolvidos_ids: maisPessoas });
+    if (!r.ok) {
+      setEstadoIncluir("ocioso");
+      setErroEncaminhar(mensagemErroAtende(r.codigo, r.status));
+      return;
+    }
+    sincronizarEstado(r.dados);
+    setMaisAreas([]);
+    setMaisPessoas([]);
+    setEstadoIncluir("sucesso");
+    avisar("Equipe do card atualizada", "sucesso");
+    aoAtualizar();
+    setTimeout(() => setEstadoIncluir("ocioso"), 1200);
   }
 
   async function registrarNotaInterna() {
@@ -402,12 +398,9 @@ export function DetalheProtocolo({
     <Dialog
       aberto
       variante="gaveta"
-      sobretitulo="Disk30 · Tramitação e LGPD"
+      sobretitulo="Disk30 · Protocolo"
       titulo={titulo}
-      aoFechar={() => {
-        setContato(null);
-        aoFechar();
-      }}
+      aoFechar={aoFechar}
       rodape={
         podeEscrever && demanda && aba === "resumo" ? (
           <div className="flex w-full items-center justify-between gap-2">
@@ -483,91 +476,74 @@ export function DetalheProtocolo({
                 </p>
               </section>
 
-              {/* Bloco LGPD — Contato do cidadão (sempre recolhido por padrão) */}
-              <section
-                aria-labelledby="atende-det-contato"
-                className="rounded-painel border border-borda-cartao bg-trilho p-4"
-              >
+              {/* Quem pediu: tudo à vista e copiável */}
+              <section aria-labelledby="atende-det-denunciante" className="rounded-painel border border-borda-cartao bg-trilho p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Lock aria-hidden="true" focusable="false" size={15} className="text-texto" />
-                    <h3 id="atende-det-contato" className="m-0 text-sm font-bold text-texto">
-                      Contato do cidadão (LGPD)
-                    </h3>
-                  </div>
-                  {contato && (
-                    <Button variante="fantasma" tamanho="compacto" onClick={() => setContato(null)}>
-                      <EyeOff aria-hidden="true" focusable="false" size={14} />
-                      Ocultar
-                    </Button>
+                  <h3 id="atende-det-denunciante" className="m-0 text-sm font-bold text-texto">
+                    Denunciante
+                  </h3>
+                  {demanda.aguardando_dias !== null && (
+                    <span className="rounded-pilula border border-borda-cartao bg-superficie px-2.5 py-0.5 text-xs font-semibold tabular-nums text-texto">
+                      {demanda.aguardando_dias === 0
+                        ? "Aguarda desde hoje"
+                        : `Aguarda há ${demanda.aguardando_dias} ${demanda.aguardando_dias === 1 ? "dia" : "dias"}`}
+                    </span>
                   )}
                 </div>
-
-                {erroContato && (
-                  <div className="mt-2.5">
-                    <Alert variante="perigo">{erroContato}</Alert>
-                  </div>
-                )}
-
-                {contato === null ? (
-                  <div className="mt-2.5 space-y-3">
-                    <p className="m-0 text-xs text-texto-fraco">
-                      Contato protegido por LGPD — toda leitura fica registrada na trilha de auditoria imutável.
-                    </p>
-                    {exigeMotivoContato && (
-                      <Campo
-                        id="atende-motivo-contato"
-                        rotulo="Motivo da leitura (obrigatório para chefia/deputado)"
-                        dica="Mínimo de 5 caracteres. Não inclua dados pessoais no motivo."
-                      >
-                        <Input
-                          id="atende-motivo-contato"
-                          maxLength={300}
-                          value={motivo}
-                          onChange={(e) => setMotivo(e.target.value)}
-                          placeholder="Ex.: Retorno institucional solicitado pela chefia"
-                        />
-                      </Campo>
-                    )}
-                    <Button
-                      variante="secundaria"
-                      tamanho="compacto"
-                      disabled={carregandoContato}
-                      onClick={() => void revelarContato()}
-                    >
-                      <Eye aria-hidden="true" focusable="false" size={14} />
-                      {carregandoContato ? "Verificando auditoria…" : "Ver contato"}
-                    </Button>
-                  </div>
-                ) : !contato.encontrado ? (
-                  <p className="m-0 mt-2.5 text-xs text-texto-fraco">
-                    Nenhum dado de contato vinculado a este protocolo (demanda sem identificação).
-                  </p>
+                {demanda.contato === null && !demanda.endereco?.logradouro && !demanda.endereco?.cep ? (
+                  <p className="m-0 mt-2.5 text-sm text-texto-fraco">Protocolo sem identificação do denunciante.</p>
                 ) : (
-                  <div className="mt-3 space-y-2 rounded-campo border border-borda-cartao bg-superficie p-3 text-sm">
-                    {contato.mascarado && (
-                      <p className="m-0 flex items-center gap-1.5 text-xs font-medium text-texto-fraco">
-                        <ShieldAlert aria-hidden="true" focusable="false" size={14} />
-                        Contato mascarado para o perfil estagiário (ADR 0005).
-                      </p>
-                    )}
-                    <dl className="m-0 grid grid-cols-1 gap-2 sm:grid-cols-3">
-                      <div>
-                        <dt className="etiqueta text-texto-fraco">Nome</dt>
-                        <dd className="m-0 mt-0.5 font-medium text-texto">{contato.nome ?? "—"}</dd>
-                      </div>
-                      <div>
-                        <dt className="etiqueta text-texto-fraco">Telefone</dt>
-                        <dd className="m-0 mt-0.5 font-mono text-xs tabular-nums text-texto">
-                          {contato.telefone ?? "—"}
+                  <dl className="m-0 mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                    {(
+                      [
+                        ["nome", "Nome", demanda.contato?.nome ?? null, false],
+                        ["telefone", "Telefone", demanda.contato?.telefone ?? null, true],
+                        ["email", "E-mail", demanda.contato?.email ?? null, true],
+                        [
+                          "endereco",
+                          "Endereço",
+                          [demanda.endereco?.logradouro, demanda.endereco?.complemento, demanda.endereco?.bairro, nomeMunicipioRj(demanda.endereco?.municipio_ibge ?? null), demanda.endereco?.cep]
+                            .filter(Boolean)
+                            .join(", ") || null,
+                          false,
+                        ],
+                      ] as const
+                    ).map(([chave, rotulo, valor, mono]) => (
+                      <div key={chave} className="min-w-0">
+                        <dt className="etiqueta text-texto-fraco">{rotulo}</dt>
+                        <dd className="m-0 mt-0.5 flex items-start gap-1.5">
+                          <span className={cn("min-w-0 break-words text-texto", mono && "font-mono text-xs tabular-nums")}>
+                            {valor ?? "—"}
+                          </span>
+                          {valor && (
+                            <button
+                              type="button"
+                              aria-label={`Copiar ${rotulo.toLowerCase()}`}
+                              onClick={() => void copiar(chave, valor)}
+                              className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-campo border-0 bg-transparent text-texto-fraco transicao hover:text-texto"
+                            >
+                              {copiado === chave ? (
+                                <Check aria-hidden="true" focusable="false" size={13} />
+                              ) : (
+                                <Copy aria-hidden="true" focusable="false" size={13} />
+                              )}
+                            </button>
+                          )}
                         </dd>
                       </div>
-                      <div>
-                        <dt className="etiqueta text-texto-fraco">E-mail</dt>
-                        <dd className="m-0 mt-0.5 break-all font-mono text-xs text-texto">{contato.email ?? "—"}</dd>
+                    ))}
+                    {demanda.orgao_rj && (
+                      <div className="min-w-0 sm:col-span-2">
+                        <dt className="etiqueta text-texto-fraco">Órgão</dt>
+                        <dd className="m-0 mt-0.5 text-texto">
+                          {demanda.orgao_rj.sigla} · {demanda.orgao_rj.nome}
+                        </dd>
                       </div>
-                    </dl>
-                  </div>
+                    )}
+                  </dl>
+                )}
+                {demanda.contato?.mascarado && (
+                  <p className="m-0 mt-2.5 text-xs text-texto-fraco">Telefone e e-mail parciais para o seu perfil.</p>
                 )}
               </section>
 
@@ -644,124 +620,127 @@ export function DetalheProtocolo({
                 )}
               </section>
 
-              {/* Ponte Segura com o Flow30 */}
-              <section
-                aria-labelledby="atende-det-encaminhar"
-                className="space-y-3 rounded-painel border border-borda-cartao bg-superficie p-4"
-              >
+              {/* Card único no Flow30 (um protocolo, um card) */}
+              <section aria-labelledby="atende-det-flow" className="space-y-3 rounded-painel border border-borda-cartao bg-superficie p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 id="atende-det-encaminhar" className="m-0 text-sm font-bold text-texto">
-                    Encaminhar para Flow30
+                  <h3 id="atende-det-flow" className="m-0 text-sm font-bold text-texto">
+                    Execução no Flow30
                   </h3>
-                  <Badge variante="neutro">Card restrito · Zero PII</Badge>
+                  <Badge variante="neutro">1 protocolo · 1 card</Badge>
                 </div>
 
-                {demanda.cards_vinculados.length > 0 && (
-                  <ul className="m-0 list-none space-y-2 p-0">
-                    {demanda.cards_vinculados.map((card) => (
-                      <li
-                        key={card.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-campo border border-borda-cartao bg-trilho px-3 py-2 text-xs"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="m-0 truncate font-semibold text-texto">{card.titulo}</p>
-                          <p className="m-0 mt-0.5 text-texto-fraco">
-                            {card.area_nome} ·{" "}
-                            {ROTULO_STATUS[card.status as keyof typeof ROTULO_STATUS] ?? card.status}
-                            {card.prazo_conclusao ? ` · Prazo ${dataCurta(card.prazo_conclusao)}` : ""}
-                          </p>
-                        </div>
-                        {card.pode_abrir ? (
+                {demanda.card_vinculado ? (
+                  <>
+                    <div className="space-y-2 rounded-campo border border-borda-cartao bg-trilho p-3 text-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex flex-wrap items-center gap-2">
+                          <Badge variante="destaque">
+                            {ROTULO_STATUS[demanda.card_vinculado.status as keyof typeof ROTULO_STATUS] ?? demanda.card_vinculado.status}
+                          </Badge>
+                          <span
+                            className={cn(
+                              "inline-flex items-center gap-1 rounded-pilula border px-2 py-0.5 text-xs font-semibold",
+                              CLASSE_PRIORIDADE[demanda.card_vinculado.prioridade],
+                            )}
+                          >
+                            <span aria-hidden="true" className={cn("size-1.5 rounded-full", PONTO_PRIORIDADE[demanda.card_vinculado.prioridade])} />
+                            {ROTULO_PRIORIDADE[demanda.card_vinculado.prioridade]}
+                          </span>
+                          {demanda.card_vinculado.prazo_conclusao && (
+                            <span className="text-xs tabular-nums text-texto-fraco">
+                              Prazo {dataCurta(demanda.card_vinculado.prazo_conclusao)}
+                            </span>
+                          )}
+                        </span>
+                        {demanda.card_vinculado.pode_abrir ? (
                           <a
-                            href={`#/mesa/card/${card.id}`}
-                            className="inline-flex shrink-0 items-center gap-1 font-semibold text-link underline-offset-2 hover:underline"
+                            href={`#/mesa/card/${demanda.card_vinculado.id}`}
+                            className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-link underline-offset-2 hover:underline"
                           >
                             Abrir no Flow30
                             <ExternalLink aria-hidden="true" focusable="false" size={12} />
                           </a>
                         ) : (
-                          <span className="shrink-0 text-texto-fraco">Acesso restrito</span>
+                          <span className="text-xs text-texto-fraco">Sem acesso ao card</span>
                         )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                {podeEscrever && demanda.status_publico !== "arquivada" && (
-                  <div className="space-y-3 border-t border-borda pt-3">
-                    <p className="m-0 text-xs text-texto-fraco">
-                      O card nasce automaticamente como <strong>restrito</strong> no backlog da área escolhida. Nunca
-                      inclua nome, telefone ou e-mail do cidadão no título ou resumo operacional.
-                    </p>
-                    {erroEncaminhar && <Alert variante="perigo">{erroEncaminhar}</Alert>}
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <Campo id="atende-enc-area" rotulo="Área de destino">
-                        <Select
-                          id="atende-enc-area"
-                          value={areaDestinoId}
-                          onChange={(e) => setAreaDestinoId(e.target.value)}
-                        >
-                          {areasDestino.length === 0 && <option value="">Nenhuma área disponível</option>}
-                          {areasDestino.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.nome}
-                            </option>
-                          ))}
-                        </Select>
-                      </Campo>
-                      <Campo id="atende-enc-prioridade" rotulo="Prioridade">
-                        <Select
-                          id="atende-enc-prioridade"
-                          value={prioridadeCard}
-                          onChange={(e) => setPrioridadeCard(e.target.value as PrioridadeEncaminhamento)}
-                        >
-                          {PRIORIDADES_ENC.map((p) => (
-                            <option key={p} value={p}>
-                              {ROTULO_PRIORIDADE[p]}
-                            </option>
-                          ))}
-                        </Select>
-                      </Campo>
-                    </div>
-                    <Campo id="atende-enc-titulo" rotulo="Título operacional (sem PII)">
-                      <Input
-                        id="atende-enc-titulo"
-                        maxLength={200}
-                        value={tituloCard}
-                        onChange={(e) => setTituloCard(e.target.value)}
-                      />
-                    </Campo>
-                    <Campo id="atende-enc-desc" rotulo="Resumo operacional (opcional, sem PII)">
-                      <Textarea
-                        id="atende-enc-desc"
-                        rows={3}
-                        maxLength={4000}
-                        value={descCard}
-                        onChange={(e) => setDescCard(e.target.value)}
-                        placeholder="Descreva a providência técnica necessária sem dados pessoais do cidadão."
-                      />
-                    </Campo>
-                    <div className="flex flex-wrap items-end justify-between gap-3">
-                      <div className="w-44">
-                        <Campo id="atende-enc-prazo" rotulo="Prazo interno (opcional)">
-                          <Input
-                            id="atende-enc-prazo"
-                            type="date"
-                            value={prazoCard}
-                            onChange={(e) => setPrazoCard(e.target.value)}
-                          />
-                        </Campo>
                       </div>
+                      <dl className="m-0 grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
+                        <div>
+                          <dt className="etiqueta text-texto-fraco">Área principal</dt>
+                          <dd className="m-0 mt-0.5 text-texto">{demanda.card_vinculado.area_nome}</dd>
+                        </div>
+                        <div>
+                          <dt className="etiqueta text-texto-fraco">Responsável</dt>
+                          <dd className="m-0 mt-0.5 text-texto">{demanda.card_vinculado.responsavel_nome ?? "Ainda sem responsável"}</dd>
+                        </div>
+                        <div>
+                          <dt className="etiqueta text-texto-fraco">Mais áreas</dt>
+                          <dd className="m-0 mt-0.5 text-texto">
+                            {demanda.card_vinculado.areas_apoio.map((a) => a.nome).join(", ") || "—"}
+                          </dd>
+                        </div>
+                        <div className="sm:col-span-3">
+                          <dt className="etiqueta text-texto-fraco">Pessoas envolvidas</dt>
+                          <dd className="m-0 mt-0.5 text-texto">
+                            {demanda.card_vinculado.envolvidos.map((e) => e.nome).join(", ") || "—"}
+                          </dd>
+                        </div>
+                      </dl>
+                    </div>
+
+                    {podeEscrever && (
+                      <div className="space-y-3 border-t border-borda pt-3">
+                        <p className="m-0 text-xs text-texto-fraco">Incluir mais áreas ou pessoas neste card:</p>
+                        {erroEncaminhar && <Alert variante="perigo">{erroEncaminhar}</Alert>}
+                        <EscolhaAreas
+                          rotulo="Incluir áreas"
+                          areas={areasDestino.filter(
+                            (a) =>
+                              a.id !== demanda.card_vinculado?.area_id &&
+                              !demanda.card_vinculado?.areas_apoio.some((x) => x.id === a.id),
+                          )}
+                          marcadas={maisAreas}
+                          aoMudar={setMaisAreas}
+                        />
+                        <EscolhaPessoas
+                          id="atende-incluir-pessoas"
+                          rotulo="Incluir pessoas"
+                          pessoas={pessoas}
+                          escolhidas={maisPessoas}
+                          aoMudar={setMaisPessoas}
+                          excluir={demanda.card_vinculado.envolvidos.map((e) => e.id)}
+                        />
+                        <div className="flex justify-end">
+                          <LoadingButton
+                            estado={estadoIncluir}
+                            variante="secundaria"
+                            rotulo="Incluir no card"
+                            rotuloEnviando="Incluindo…"
+                            rotuloSucesso="Incluído"
+                            onClick={() => void incluirNoCard()}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </>
+                ) : podeEscrever && demanda.status_publico !== "arquivada" ? (
+                  <div className="space-y-3">
+                    <p className="m-0 text-xs text-texto-fraco">Este protocolo ainda não tem card. Crie o card único no Flow30:</p>
+                    {erroEncaminhar && <Alert variante="perigo">{erroEncaminhar}</Alert>}
+                    <FormularioFlow cliente={cliente} areas={areasDestino} valor={flow} aoMudar={setFlow} idBase="atende-enc" />
+                    <div className="flex justify-end">
                       <LoadingButton
                         estado={estadoEncaminhar}
-                        variante="secundaria"
-                        rotulo="Encaminhar para Flow30"
-                        rotuloEnviando="Encaminhando…"
-                        rotuloSucesso="Encaminhado"
+                        variante="primaria"
+                        rotulo="Criar card no Flow30"
+                        rotuloEnviando="Criando…"
+                        rotuloSucesso="Criado"
                         onClick={() => void encaminharParaFlow()}
                       />
                     </div>
                   </div>
+                ) : (
+                  <p className="m-0 text-xs text-texto-fraco">Sem card no Flow30.</p>
                 )}
               </section>
             </div>
@@ -771,27 +750,26 @@ export function DetalheProtocolo({
           {aba === "tramitacao" && (
             <div className="space-y-4">
               {podeEscrever && (
-                <section aria-labelledby="atende-nova-nota" className="space-y-2.5 rounded-painel border border-borda-cartao bg-trilho p-4">
-                  <h3 id="atende-nova-nota" className="m-0 text-sm font-bold text-texto">
-                    Registrar nota interna
+                <section aria-labelledby="atende-nova-nota" className="space-y-2 rounded-painel border border-borda-cartao bg-trilho p-3.5">
+                  <h3 id="atende-nova-nota" className="sr-only">
+                    Registrar atualização
                   </h3>
                   {erroNota && <Alert variante="perigo">{erroNota}</Alert>}
-                  <Campo id="atende-campo-nota" rotulo="Nota operacional" dica="Visível apenas para a equipe autorizada. Não inclua PII desnecessária.">
-                    <Textarea
-                      id="atende-campo-nota"
-                      rows={3}
-                      maxLength={2000}
-                      value={novaNota}
-                      onChange={(e) => setNovaNota(e.target.value)}
-                      placeholder="Ex.: Ofício encaminhado ao órgão responsável; aguardando protocolo externo."
-                    />
-                  </Campo>
+                  <Textarea
+                    id="atende-campo-nota"
+                    aria-label="Atualização"
+                    rows={2}
+                    maxLength={2000}
+                    value={novaNota}
+                    onChange={(e) => setNovaNota(e.target.value)}
+                    placeholder="Registre uma atualização: ofício enviado, retorno do órgão, contato com a pessoa…"
+                  />
                   <div className="flex justify-end">
                     <LoadingButton
                       estado={estadoNota}
                       variante="primaria"
                       tamanho="compacto"
-                      rotulo="Registrar nota"
+                      rotulo="Registrar"
                       rotuloEnviando="Registrando…"
                       rotuloSucesso="Registrada"
                       onClick={() => void registrarNotaInterna()}
@@ -800,36 +778,43 @@ export function DetalheProtocolo({
                 </section>
               )}
 
-              <section aria-labelledby="atende-linha-tempo" className="space-y-2">
-                <h3 id="atende-linha-tempo" className="etiqueta m-0 text-texto-fraco">
-                  Linha do tempo imutável
+              <section aria-labelledby="atende-linha-tempo">
+                <h3 id="atende-linha-tempo" className="etiqueta m-0 mb-3 text-texto-fraco">
+                  Linha do tempo
                 </h3>
                 {demanda.andamentos.length === 0 ? (
-                  <p className="m-0 text-xs text-texto-fraco">Nenhum andamento registrado ainda.</p>
+                  <p className="m-0 text-xs text-texto-fraco">Nada registrado ainda.</p>
                 ) : (
-                  <ol className="m-0 list-none space-y-2.5 p-0">
-                    {demanda.andamentos.map((a) => (
-                      <li
-                        key={a.id}
-                        className="rounded-painel border border-borda-cartao bg-superficie p-3 text-sm"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 font-semibold text-texto">
-                            <MessageSquareText aria-hidden="true" focusable="false" size={14} className="text-texto-fraco" />
-                            {ROTULO_ANDAMENTO[a.tipo]}
-                          </span>
-                          <span className="font-mono text-xs tabular-nums text-texto-fraco">
-                            {dataHora(a.criado_em)}
-                          </span>
+                  <ol className="m-0 list-none p-0">
+                    {demanda.andamentos.map((a, i) => (
+                      <li key={a.id} className="relative flex gap-3 pb-5 last:pb-0">
+                        {i < demanda.andamentos.length - 1 && (
+                          <span aria-hidden="true" className="absolute top-3 bottom-0 left-[5px] w-px bg-borda-cartao" />
+                        )}
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "relative z-10 mt-1 size-[11px] shrink-0 rounded-full border-2",
+                            a.tipo.startsWith("flow_")
+                              ? "border-estagio-a-fazer bg-superficie"
+                              : "border-acento bg-superficie",
+                            i === 0 && "bg-acento",
+                          )}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                            <span className="text-sm font-semibold text-texto">{ROTULO_ANDAMENTO[a.tipo]}</span>
+                            <time dateTime={a.criado_em} className="font-mono text-xs font-medium tabular-nums text-texto">
+                              {dataHora(a.criado_em)}
+                            </time>
+                          </div>
+                          {a.ator_nome && <p className="m-0 text-xs text-texto-fraco">Por {a.ator_nome}</p>}
+                          {a.nota && (
+                            <p className="m-0 mt-1.5 rounded-campo bg-trilho p-2.5 text-xs leading-relaxed whitespace-pre-wrap text-texto">
+                              {a.nota}
+                            </p>
+                          )}
                         </div>
-                        {a.ator_nome && (
-                          <p className="m-0 mt-0.5 text-xs text-texto-fraco">Por {a.ator_nome}</p>
-                        )}
-                        {a.nota && (
-                          <p className="m-0 mt-2 rounded-campo bg-trilho p-2.5 text-xs leading-relaxed whitespace-pre-wrap text-texto">
-                            {a.nota}
-                          </p>
-                        )}
                       </li>
                     ))}
                   </ol>
@@ -864,7 +849,7 @@ export function DetalheProtocolo({
                   </p>
                   <p className="m-0 text-xs text-sucesso">
                     Aprovada por {respostaAprovada.revisor_nome ?? "perfil aprovador"}.{" "}
-                    <strong>Resposta aprovada (envio externo entra no próximo marco)</strong>.
+                    O envio ao cidadão é feito pela equipe.
                   </p>
                 </section>
               )}

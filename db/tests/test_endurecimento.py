@@ -33,6 +33,7 @@ SEM_RLS_ESPERADO = {
     "core.calendario",
     "core.calendario_ano",
     "core.orgao_rj",  # referência pública (Nível 1), 0031
+    "core.municipio_rj",  # referência pública (Nível 1), 0032
     "mesa.tipo_demanda",
     "mesa.transicao_permitida",
     *FILA,

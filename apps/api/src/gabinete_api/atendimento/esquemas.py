@@ -30,6 +30,10 @@ TipoAndamento = Literal[
     "resposta_devolvida",
     "resposta_aprovada",
     "arquivada",
+    "flow_movido",
+    "flow_reatribuido",
+    "flow_concluido",
+    "flow_vinculo",
 ]
 
 StatusResposta = Literal["rascunho", "em_revisao", "aprovada", "devolvida"]
@@ -81,6 +85,45 @@ class ContatoEntrada(BaseModel):
         return self
 
 
+class EnderecoEntrada(BaseModel):
+    """Endereço do denunciante (cifrado no envelope do contato). Bairro e município ficam na demanda."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cep: str | None = Field(default=None, max_length=9)
+    logradouro: str | None = Field(default=None, max_length=200)
+    complemento: str | None = Field(default=None, max_length=120)
+
+    @field_validator("logradouro", "complemento", mode="before")
+    @classmethod
+    def _limpar_texto(cls, v: object) -> str | None:
+        return _limpar_opcional(v, 200)
+
+    @field_validator("cep", mode="before")
+    @classmethod
+    def _limpar_cep(cls, v: object) -> str | None:
+        texto = _limpar_opcional(v, 9)
+        if texto is None:
+            return None
+        digitos = "".join(c for c in texto if c.isdigit())
+        if len(digitos) != 8 or any(c not in "0123456789-" for c in texto):
+            raise ValueError("CEP inválido")
+        return f"{digitos[:5]}-{digitos[5:]}"
+
+
+class FlowEntrada(BaseModel):
+    """Execução no Flow30 (vínculo 1:1): quem faz, quem apoia e quem acompanha."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    area_id: UUID
+    responsavel_id: UUID | None = None
+    areas_apoio_ids: list[UUID] = Field(default_factory=list, max_length=8)
+    envolvidos_ids: list[UUID] = Field(default_factory=list, max_length=20)
+    prioridade: PrioridadeEncaminhamento = "media"
+    prazo_conclusao: date | None = None
+
+
 class DemandaNova(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -90,6 +133,9 @@ class DemandaNova(BaseModel):
     tema: str | None = Field(default=None, max_length=120)
     relato: str = Field(min_length=1, max_length=4000)
     contato: ContatoEntrada | None = None
+    endereco: EnderecoEntrada | None = None
+    orgao_rj_id: UUID | None = None
+    flow: FlowEntrada | None = None
 
     @field_validator("bairro", "tema", mode="before")
     @classmethod
@@ -110,6 +156,7 @@ class DemandaTriagem(BaseModel):
     bairro: str | None = Field(default=None, max_length=120)
     tema: str | None = Field(default=None, max_length=120)
     pauta_id: UUID | None = None
+    orgao_rj_id: UUID | None = None
 
     @field_validator("bairro", "tema", mode="before")
     @classmethod
@@ -117,31 +164,36 @@ class DemandaTriagem(BaseModel):
         return _limpar_opcional(v, 120)
 
 
-class VerContatoEntrada(BaseModel):
+class ConsultaEntrada(BaseModel):
+    """Busca única por texto livre (protocolo, e-mail, telefone ou nome), sempre no corpo do POST, nunca na URL."""
+
     model_config = ConfigDict(extra="forbid")
 
-    motivo: str | None = Field(default=None, max_length=300)
+    q: str = Field(min_length=2, max_length=200)
 
-    @field_validator("motivo", mode="before")
+    @field_validator("q", mode="before")
     @classmethod
-    def _limpar_motivo(cls, v: object) -> str | None:
-        return _limpar_opcional(v, 300)
+    def _limpar_q(cls, v: object) -> str:
+        if not isinstance(v, str):
+            raise ValueError("busca inválida")
+        texto = " ".join(v.split())
+        if len(texto) < 2 or any(ord(c) < 0x20 or ord(c) == 0x7F for c in texto):
+            raise ValueError("busca inválida")
+        return texto
 
 
-class BuscaContatoEntrada(BaseModel):
+class VinculoFlowEntrada(BaseModel):
+    """Inclui áreas de apoio e pessoas envolvidas no card que o protocolo já tem."""
+
     model_config = ConfigDict(extra="forbid")
 
-    telefone: str | None = Field(default=None, max_length=40)
-    email: str | None = Field(default=None, max_length=254)
+    areas_apoio_ids: list[UUID] = Field(default_factory=list, max_length=8)
+    envolvidos_ids: list[UUID] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
-    def _exatamente_um(self) -> BuscaContatoEntrada:
-        tel = self.telefone.strip() if isinstance(self.telefone, str) else ""
-        email = self.email.strip() if isinstance(self.email, str) else ""
-        if bool(tel) == bool(email):
-            raise ValueError("informe exatamente telefone ou email")
-        self.telefone = tel or None
-        self.email = email or None
+    def _ao_menos_um(self) -> VinculoFlowEntrada:
+        if not self.areas_apoio_ids and not self.envolvidos_ids:
+            raise ValueError("informe áreas de apoio ou pessoas envolvidas")
         return self
 
 
@@ -164,6 +216,9 @@ class EncaminharEntrada(BaseModel):
     descricao_operacional: str = Field(default="", max_length=4000)
     prioridade: PrioridadeEncaminhamento = "media"
     prazo_conclusao: date | None = None
+    responsavel_id: UUID | None = None
+    areas_apoio_ids: list[UUID] = Field(default_factory=list, max_length=8)
+    envolvidos_ids: list[UUID] = Field(default_factory=list, max_length=20)
 
     @field_validator("titulo", mode="before")
     @classmethod
@@ -238,14 +293,77 @@ class AndamentoItem(BaseModel):
     criado_em: datetime
 
 
+class PessoaRef(BaseModel):
+    id: UUID
+    nome: str
+
+
+class AreaRef(BaseModel):
+    id: UUID
+    nome: str
+
+
 class CardVinculado(BaseModel):
     id: UUID
     titulo: str
     area_id: UUID
     area_nome: str
     status: str
+    prioridade: str
     prazo_conclusao: date | None
+    responsavel_id: UUID | None
+    responsavel_nome: str | None
+    areas_apoio: list[AreaRef] = Field(default_factory=list)
+    envolvidos: list[PessoaRef] = Field(default_factory=list)
     pode_abrir: bool
+
+
+class OrgaoRj(BaseModel):
+    id: UUID
+    sigla: str
+    nome: str
+    categoria: str
+    esfera: str
+    municipio_ibge: str | None
+
+
+class OrgaoResumo(BaseModel):
+    id: UUID
+    sigla: str
+    nome: str
+
+
+class PessoaEncaminhamento(BaseModel):
+    id: UUID
+    nome: str
+    pode_responsavel: bool
+
+
+class ContatoVisivel(BaseModel):
+    """Contato do denunciante já decifrado para a equipe autorizada. `mascarado` vale para estagiário (ADR 0005)."""
+
+    nome: str | None = None
+    telefone: str | None = None
+    email: str | None = None
+    mascarado: bool = False
+
+
+class EnderecoVisivel(BaseModel):
+    cep: str | None = None
+    logradouro: str | None = None
+    complemento: str | None = None
+    bairro: str | None = None
+    municipio_ibge: str | None = None
+
+
+class CardResumo(BaseModel):
+    """O que a lista mostra do card único do Flow30."""
+
+    id: UUID
+    status: str
+    prioridade: str
+    area_nome: str
+    responsavel_nome: str | None
 
 
 class RespostaItem(BaseModel):
@@ -274,6 +392,10 @@ class DemandaResumo(BaseModel):
     relato_resumo: str
     criada_em: datetime
     atualizada_em: datetime
+    aguardando_dias: int | None = None
+    contato: ContatoVisivel | None = None
+    orgao_rj: OrgaoResumo | None = None
+    card: CardResumo | None = None
 
 
 class DemandaDetalhe(BaseModel):
@@ -288,8 +410,14 @@ class DemandaDetalhe(BaseModel):
     status_publico: StatusPublico
     criada_em: datetime
     atualizada_em: datetime
+    aguardando_dias: int | None = None
+    contato: ContatoVisivel | None = None
+    endereco: EnderecoVisivel | None = None
+    orgao_rj: OrgaoResumo | None = None
+    #: O card único do Flow30 (um protocolo, um card); nulo enquanto não foi criado.
+    card_vinculado: CardVinculado | None = None
+    #: Do mais recente para o mais antigo.
     andamentos: list[AndamentoItem] = Field(default_factory=list)
-    cards_vinculados: list[CardVinculado] = Field(default_factory=list)
     respostas: list[RespostaItem] = Field(default_factory=list)
     pode_aprovar: bool = False
 
@@ -311,13 +439,8 @@ class PaginaDemandas(BaseModel):
     por_status: dict[str, int]
     pode_escrever: bool
     pode_aprovar: bool = False
-    exige_motivo_contato: bool
     areas_destino: list[AreaDestino] = Field(default_factory=list)
 
 
-class ContatoResposta(BaseModel):
-    encontrado: bool
-    nome: str | None = None
-    telefone: str | None = None
-    email: str | None = None
-    mascarado: bool = False
+class ResultadoConsulta(BaseModel):
+    itens: list[DemandaResumo]

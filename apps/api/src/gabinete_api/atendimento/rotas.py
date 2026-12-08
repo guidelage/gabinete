@@ -1,4 +1,4 @@
-"""Rotas /atendimento do Atende30 (Fase 1 — Núcleo/LGPD e Fase 2 — Tramitação, Ponte Flow30 e Portão em_revisao).
+"""Rotas /atendimento do Disk30 (núcleo, tramitação, ponte 1:1 com o Flow30 e portão em_revisao).
 
 Regras de segurança inegociáveis:
 - Toda rota exige sessão válida + RLS (`contexto_do_usuario`) e devolve `404` uniforme para quem não tem acesso ao
@@ -7,10 +7,13 @@ Regras de segurança inegociáveis:
   - Leitura de contato passa exclusivamente por `ler_contato()` (`atendimento.ver_contato()`).
   - Gravação de contato passa por `atendimento.registrar_contato()`.
   - Busca por índice cego passa por `atendimento.buscar_demandas_por_indice()`.
-- Mascaramento determinístico de telefone e e-mail quando o usuário é `estagiario` da área `atendimento` (ADR 0005),
-  com flag explícita `mascarado: true`.
-- Encaminhamento para o Flow30 passa por `atendimento.encaminhar_para_mesa()` (card `restrito`, `origem='demanda'`,
-  `demanda_id`, zero PII no card ou na auditoria).
+- Contato e endereço do denunciante voltam já decifrados para a equipe autorizada, sem justificativa manual: o banco
+  confere o papel e grava `contato.ver` na auditoria. Mascaramento determinístico de telefone e e-mail para o
+  `estagiario` da área `atendimento` (ADR 0005), com flag explícita `mascarado: true`. Resposta com `no-store`.
+- Busca única por nome, telefone, e-mail ou protocolo no corpo de um POST (nunca na URL): nome pelos termos HMAC.
+- Encaminhamento para o Flow30 passa por `atendimento.encaminhar_para_mesa()`: um protocolo, um card `interno`
+  (`origem='demanda'`, `demanda_id`, zero dado de cidadão no card ou na auditoria), com responsável, áreas de apoio e
+  pessoas envolvidas; incluir apoio ou envolvidos depois passa por `atendimento.atualizar_vinculo_flow()`.
 - Aprovação de resposta passa pelo portão `em_revisao` imposto no banco (`atendimento.revisar_resposta()`), sem disparo
   externo na Onda 0 (ADR 0010).
 """
@@ -24,7 +27,7 @@ import re
 import secrets
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from uuid import UUID
 
 import psycopg
@@ -35,9 +38,11 @@ from psycopg.rows import dict_row
 from gabinete_api.atendimento.esquemas import (
     AndamentoItem,
     AreaDestino,
-    BuscaContatoEntrada,
+    AreaRef,
+    CardResumo,
     CardVinculado,
-    ContatoResposta,
+    ConsultaEntrada,
+    ContatoVisivel,
     DemandaCriada,
     DemandaDetalhe,
     DemandaNova,
@@ -45,23 +50,30 @@ from gabinete_api.atendimento.esquemas import (
     DemandaTriagem,
     EncaminhamentoResposta,
     EncaminharEntrada,
+    EnderecoVisivel,
     NotaInternaEntrada,
+    OrgaoResumo,
+    OrgaoRj,
     PaginaDemandas,
+    PessoaEncaminhamento,
+    PessoaRef,
     RespostaItem,
     RespostaRascunhoEntrada,
+    ResultadoConsulta,
     RevisarRespostaEntrada,
     StatusPublico,
-    VerContatoEntrada,
+    VinculoFlowEntrada,
 )
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.seguranca import cifra
 from gabinete_api.seguranca.chaves import ProvedorDeChaves
-from gabinete_api.seguranca.contato import ContatoInvalido, cifrar_contato, ler_contato
+from gabinete_api.seguranca.contato import ContatoClaro, ContatoInvalido, cifrar_contato, ler_contato
 from gabinete_api.seguranca.indice import (
     ValorInvalido,
     indice_cego,
     normalizar_email,
     normalizar_telefone,
+    palavras_do_nome,
 )
 
 router = APIRouter(prefix="/atendimento", tags=["atendimento"])
@@ -132,6 +144,10 @@ def _provedor_chaves(request: Request) -> ProvedorDeChaves:
     return provedor  # type: ignore[no-any-return]
 
 
+def _provedor_opcional(request: Request) -> ProvedorDeChaves | None:
+    return getattr(request.app.state, "chaves", None)
+
+
 def _gerar_codigo_consulta() -> tuple[str, bytes]:
     """Gera código legível de 8 caracteres (sem O/0/I/1) e devolve (codigo_formatado, sha256_bytes)."""
     bruto = "".join(secrets.choice(_ALFABETO_CODIGO) for _ in range(8))
@@ -181,7 +197,73 @@ def _resumo_relato(texto: str, limite: int = 160) -> str:
     return limpo if len(limpo) <= limite else limpo[: limite - 1].rstrip() + "…"
 
 
-def _para_resumo(row: dict[str, Any]) -> DemandaResumo:
+_SELECT_RESUMO = """SELECT d.id, d.protocolo, d.canal, d.municipio_ibge, d.bairro, d.tema, d.relato,
+                  d.status_publico, d.criada_em, d.atualizada_em,
+                  CASE WHEN d.status_publico IN ('respondida', 'arquivada') THEN NULL
+                       ELSE greatest(0, current_date - d.criada_em::date) END AS aguardando_dias,
+                  o.id AS orgao_id, o.sigla AS orgao_sigla, o.nome AS orgao_nome,
+                  c.id AS card_id, c.status AS card_status, c.prioridade AS card_prioridade,
+                  c.area_nome AS card_area_nome, c.responsavel_nome AS card_responsavel_nome
+             FROM atendimento.demanda d
+             LEFT JOIN core.orgao_rj o ON o.id = d.orgao_rj_id
+             LEFT JOIN LATERAL atendimento.cards_vinculados(d.id) c ON true"""
+
+
+def _orgao_resumo(row: dict[str, Any]) -> OrgaoResumo | None:
+    if row.get("orgao_id") is None:
+        return None
+    return OrgaoResumo(id=row["orgao_id"], sigla=row["orgao_sigla"], nome=row["orgao_nome"])
+
+
+def _contato_visivel(
+    conn: psycopg.Connection,
+    provedor: ProvedorDeChaves | None,
+    demanda_id: UUID,
+    acesso: _AcessoAtende,
+    *,
+    estrito: bool,
+) -> tuple[ContatoVisivel | None, ContatoClaro | None]:
+    """Lê (e audita) o contato pela `ver_contato()`. Na lista, falha de cifra vira ausência; no detalhe, erro 500."""
+    if provedor is None:
+        return None, None
+    try:
+        claro = ler_contato(conn, provedor, demanda_id)
+    except cifra.CifraInvalida as erro:
+        if estrito:
+            raise HTTPException(status_code=500, detail="cifra_invalida") from erro
+        return None, None
+    if claro is None:
+        return None, None
+    if acesso.estagiario_apenas:
+        visivel = ContatoVisivel(
+            nome=claro.nome,
+            telefone=mascarar_telefone(claro.telefone),
+            email=mascarar_email(claro.email),
+            mascarado=True,
+        )
+    else:
+        visivel = ContatoVisivel(nome=claro.nome, telefone=claro.telefone, email=claro.email, mascarado=False)
+    return visivel, claro
+
+
+def _para_resumo(
+    row: dict[str, Any],
+    conn: psycopg.Connection | None = None,
+    provedor: ProvedorDeChaves | None = None,
+    acesso: _AcessoAtende | None = None,
+) -> DemandaResumo:
+    contato = None
+    if conn is not None and acesso is not None:
+        contato, _ = _contato_visivel(conn, provedor, row["id"], acesso, estrito=False)
+    card = None
+    if row.get("card_id") is not None:
+        card = CardResumo(
+            id=row["card_id"],
+            status=row["card_status"],
+            prioridade=row["card_prioridade"],
+            area_nome=row["card_area_nome"],
+            responsavel_nome=row["card_responsavel_nome"],
+        )
     return DemandaResumo(
         id=row["id"],
         protocolo=row["protocolo"],
@@ -193,6 +275,10 @@ def _para_resumo(row: dict[str, Any]) -> DemandaResumo:
         relato_resumo=_resumo_relato(str(row["relato"])),
         criada_em=row["criada_em"],
         atualizada_em=row["atualizada_em"],
+        aguardando_dias=row["aguardando_dias"],
+        contato=contato,
+        orgao_rj=_orgao_resumo(row),
+        card=card,
     )
 
 
@@ -215,7 +301,12 @@ def _para_card_vinculado(row: dict[str, Any]) -> CardVinculado:
         area_id=row["area_id"],
         area_nome=row["area_nome"],
         status=row["status"],
+        prioridade=row["prioridade"],
         prazo_conclusao=row["prazo_conclusao"],
+        responsavel_id=row["responsavel_id"],
+        responsavel_nome=row["responsavel_nome"],
+        areas_apoio=[AreaRef(id=a["id"], nome=a["nome"]) for a in row["areas_apoio"]],
+        envolvidos=[PessoaRef(id=e["id"], nome=e["nome"]) for e in row["envolvidos"]],
         pode_abrir=bool(row["pode_abrir"]),
     )
 
@@ -237,13 +328,23 @@ def _para_resposta(row: dict[str, Any]) -> RespostaItem:
     )
 
 
-def _carregar_detalhe(conn: psycopg.Connection, demanda_id: UUID, *, pode_aprovar: bool) -> DemandaDetalhe:
+def _carregar_detalhe(
+    conn: psycopg.Connection,
+    demanda_id: UUID,
+    *,
+    acesso: _AcessoAtende,
+    provedor: ProvedorDeChaves | None,
+) -> DemandaDetalhe:
     with conn.cursor(row_factory=dict_row) as cur:
         linha = cur.execute(
-            """SELECT id, protocolo, canal, municipio_ibge, bairro, tema, relato, pauta_id,
-                      status_publico, criada_em, atualizada_em
-                 FROM atendimento.demanda
-                WHERE id = %s""",
+            """SELECT d.id, d.protocolo, d.canal, d.municipio_ibge, d.bairro, d.tema, d.relato, d.pauta_id,
+                      d.status_publico, d.criada_em, d.atualizada_em,
+                      CASE WHEN d.status_publico IN ('respondida', 'arquivada') THEN NULL
+                           ELSE greatest(0, current_date - d.criada_em::date) END AS aguardando_dias,
+                      o.id AS orgao_id, o.sigla AS orgao_sigla, o.nome AS orgao_nome
+                 FROM atendimento.demanda d
+                 LEFT JOIN core.orgao_rj o ON o.id = d.orgao_rj_id
+                WHERE d.id = %s""",
             (demanda_id,),
         ).fetchone()
         if linha is None:
@@ -254,12 +355,13 @@ def _carregar_detalhe(conn: psycopg.Connection, demanda_id: UUID, *, pode_aprova
                  FROM atendimento.andamento a
                  LEFT JOIN core.pessoa p ON p.id = a.ator_id
                 WHERE a.demanda_id = %s
-                ORDER BY a.criado_em ASC, a.id ASC""",
+                ORDER BY a.seq DESC""",
             (demanda_id,),
         ).fetchall()
 
         cards = cur.execute(
-            """SELECT id, titulo, area_id, area_nome, status, prazo_conclusao, pode_abrir
+            """SELECT id, titulo, area_id, area_nome, status, prioridade, prazo_conclusao, responsavel_id,
+                      responsavel_nome, areas_apoio, envolvidos, pode_abrir
                  FROM atendimento.cards_vinculados(%s)""",
             (demanda_id,),
         ).fetchall()
@@ -276,6 +378,15 @@ def _carregar_detalhe(conn: psycopg.Connection, demanda_id: UUID, *, pode_aprova
             (demanda_id,),
         ).fetchall()
 
+    contato, claro = _contato_visivel(conn, provedor, demanda_id, acesso, estrito=True)
+    endereco = EnderecoVisivel(
+        cep=claro.cep if claro else None,
+        logradouro=claro.logradouro if claro else None,
+        complemento=claro.complemento if claro else None,
+        bairro=linha["bairro"],
+        municipio_ibge=linha["municipio_ibge"],
+    )
+
     return DemandaDetalhe(
         id=linha["id"],
         protocolo=linha["protocolo"],
@@ -288,10 +399,14 @@ def _carregar_detalhe(conn: psycopg.Connection, demanda_id: UUID, *, pode_aprova
         status_publico=linha["status_publico"],
         criada_em=linha["criada_em"],
         atualizada_em=linha["atualizada_em"],
+        aguardando_dias=linha["aguardando_dias"],
+        contato=contato,
+        endereco=endereco,
+        orgao_rj=_orgao_resumo(linha),
+        card_vinculado=_para_card_vinculado(cards[0]) if cards else None,
         andamentos=[_para_andamento(a) for a in andamentos],
-        cards_vinculados=[_para_card_vinculado(c) for c in cards],
         respostas=[_para_resposta(r) for r in respostas],
-        pode_aprovar=pode_aprovar,
+        pode_aprovar=acesso.pode_aprovar,
     )
 
 
@@ -314,6 +429,8 @@ def _carregar_resposta_item(conn: psycopg.Connection, resposta_id: UUID) -> Resp
 
 @router.get("/demandas", response_model=PaginaDemandas)
 def listar_demandas(
+    request: Request,
+    response: Response,
     ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
     status_publico: StatusPublico | None = None,
     canal: str | None = None,
@@ -322,8 +439,9 @@ def listar_demandas(
     limite: int = Query(default=30, ge=1, le=100),
 ) -> PaginaDemandas:
     acesso = _exigir_leitura(ctx.conn)
+    response.headers["Cache-Control"] = "no-store"  # a lista traz contato do denunciante
 
-    # Contagens reais por status (pulso do Atende30).
+    # Contagens reais por status (pulso do Disk30).
     por_status: dict[str, int] = {s: 0 for s in _STATUS_TODOS}
     for st, qtd in ctx.conn.execute(
         "SELECT status_publico, count(*)::int FROM atendimento.demanda GROUP BY status_publico"
@@ -333,33 +451,31 @@ def listar_demandas(
     clausulas: list[sql.Composable] = []
     params: list[Any] = []
     if status_publico is not None:
-        clausulas.append(sql.SQL("status_publico = %s"))
+        clausulas.append(sql.SQL("d.status_publico = %s"))
         params.append(status_publico)
     if canal is not None:
         if canal not in ("formulario", "whatsapp_business", "presencial", "telefone", "email"):
             raise HTTPException(status_code=422, detail="canal_invalido")
-        clausulas.append(sql.SQL("canal = %s"))
+        clausulas.append(sql.SQL("d.canal = %s"))
         params.append(canal)
     if protocolo is not None:
         prot = protocolo.strip()
         if not _PROTOCOLO_RE.fullmatch(prot):
             raise HTTPException(status_code=422, detail="protocolo_invalido")
-        clausulas.append(sql.SQL("protocolo = %s"))
+        clausulas.append(sql.SQL("d.protocolo = %s"))
         params.append(prot)
     if cursor is not None:
         c_data, c_id = _decodificar_cursor(cursor)
-        clausulas.append(sql.SQL("(criada_em, id) < (%s, %s)"))
+        clausulas.append(sql.SQL("(d.criada_em, d.id) < (%s, %s)"))
         params.extend([c_data, c_id])
 
     where = sql.SQL("WHERE ") + sql.SQL(" AND ").join(clausulas) if clausulas else sql.SQL("")
     query = sql.SQL(
-        """SELECT id, protocolo, canal, municipio_ibge, bairro, tema, relato,
-                  status_publico, criada_em, atualizada_em
-             FROM atendimento.demanda
+        """{base}
              {where}
-            ORDER BY criada_em DESC, id DESC
+            ORDER BY d.criada_em DESC, d.id DESC
             LIMIT %s"""
-    ).format(where=where)
+    ).format(base=sql.SQL(_SELECT_RESUMO), where=where)
     params.append(limite + 1)
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         linhas = cur.execute(query, params).fetchall()
@@ -369,13 +485,13 @@ def listar_demandas(
     pagina = linhas[:limite]
     proximo = _codificar_cursor(pagina[-1]["criada_em"], pagina[-1]["id"]) if tem_mais and pagina else None
 
+    provedor = _provedor_opcional(request)
     return PaginaDemandas(
-        itens=[_para_resumo(r) for r in pagina],
+        itens=[_para_resumo(r, ctx.conn, provedor, acesso) for r in pagina],
         proximo_cursor=proximo,
         por_status=por_status,
         pode_escrever=acesso.pode_escrever,
         pode_aprovar=acesso.pode_aprovar,
-        exige_motivo_contato=not acesso.membro_atendimento,
         areas_destino=[AreaDestino(id=a["id"], codigo=a["codigo"], nome=a["nome"]) for a in areas],
     )
 
@@ -384,10 +500,24 @@ def listar_demandas(
 def criar_demanda(
     corpo: DemandaNova,
     request: Request,
+    response: Response,
     ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
 ) -> DemandaCriada:
+    """Abre o protocolo com contato, endereço e órgão e, se vier `flow`, já cria o card único no Flow30, tudo na
+    mesma transação: se qualquer passo falha, nada fica gravado."""
     acesso = _exigir_escrita(ctx.conn)
-    provedor = _provedor_chaves(request) if corpo.contato is not None else None
+    response.headers["Cache-Control"] = "no-store"
+    contato = corpo.contato
+    endereco = corpo.endereco
+    tem_contato = contato is not None or (
+        endereco is not None and any((endereco.cep, endereco.logradouro, endereco.complemento))
+    )
+    provedor = _provedor_chaves(request) if tem_contato else _provedor_opcional(request)
+
+    if corpo.orgao_rj_id is not None:
+        achou = ctx.conn.execute("SELECT 1 FROM core.orgao_rj WHERE id = %s AND ativo", (corpo.orgao_rj_id,)).fetchone()
+        if achou is None:
+            raise HTTPException(status_code=422, detail="orgao_invalido")
 
     protocolo_row = ctx.conn.execute("SELECT atendimento.novo_protocolo()").fetchone()
     if protocolo_row is None:
@@ -398,8 +528,8 @@ def criar_demanda(
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         linha = cur.execute(
             """INSERT INTO atendimento.demanda
-                 (protocolo, codigo_consulta_hash, canal, municipio_ibge, bairro, tema, relato)
-               VALUES (%s, %s, %s, %s, %s, %s, %s)
+                 (protocolo, codigo_consulta_hash, canal, municipio_ibge, bairro, tema, relato, orgao_rj_id)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                RETURNING id""",
             (
                 protocolo,
@@ -409,27 +539,31 @@ def criar_demanda(
                 corpo.bairro,
                 corpo.tema,
                 corpo.relato,
+                corpo.orgao_rj_id,
             ),
         ).fetchone()
     if linha is None:
         raise HTTPException(status_code=500, detail="erro_interno")
     demanda_id = UUID(str(linha["id"]))
 
-    if corpo.contato is not None and provedor is not None:
+    if tem_contato and provedor is not None:
         try:
             cifrado = cifrar_contato(
                 provedor,
                 demanda_id,
-                nome=corpo.contato.nome,
-                telefone=corpo.contato.telefone,
-                email=corpo.contato.email,
+                nome=contato.nome if contato else None,
+                telefone=contato.telefone if contato else None,
+                email=contato.email if contato else None,
+                logradouro=endereco.logradouro if endereco else None,
+                complemento=endereco.complemento if endereco else None,
+                cep=endereco.cep if endereco else None,
             )
         except (ValorInvalido, ContatoInvalido) as erro:
             raise HTTPException(status_code=422, detail="contato_invalido") from erro
 
         ctx.conn.execute(
             """SELECT atendimento.registrar_contato(
-                 %s, %s, %s, %s, %s, %s, %s, %s::smallint, %s::smallint, %s
+                 %s, %s, %s, %s, %s, %s, %s, %s::smallint, %s::smallint, %s, %s, %s, %s, %s
                )""",
             (
                 cifrado.id,
@@ -442,28 +576,87 @@ def criar_demanda(
                 cifrado.chave_versao,
                 cifrado.indice_versao,
                 cifrado.dek_cifrada,
+                cifrado.logradouro_cifrado,
+                cifrado.complemento_cifrado,
+                cifrado.cep_cifrado,
+                list(cifrado.termos),
             ),
         )
 
-    detalhe = _carregar_detalhe(ctx.conn, demanda_id, pode_aprovar=acesso.pode_aprovar)
+    if corpo.flow is not None:
+        titulo = f"{protocolo} — {corpo.tema or 'Demanda do Disk30'}"[:200]
+        _encaminhar_sql(
+            ctx.conn,
+            demanda_id,
+            area_id=corpo.flow.area_id,
+            titulo=titulo,
+            descricao=f"Protocolo {protocolo} do Disk30. Os dados do denunciante ficam só no Disk30.",
+            prioridade=corpo.flow.prioridade,
+            prazo=corpo.flow.prazo_conclusao,
+            responsavel_id=corpo.flow.responsavel_id,
+            areas_apoio=corpo.flow.areas_apoio_ids,
+            envolvidos=corpo.flow.envolvidos_ids,
+        )
+
+    detalhe = _carregar_detalhe(ctx.conn, demanda_id, acesso=acesso, provedor=provedor)
     return DemandaCriada(**detalhe.model_dump(), codigo_consulta=codigo_consulta)
+
+
+def _encaminhar_sql(
+    conn: psycopg.Connection,
+    demanda_id: UUID,
+    *,
+    area_id: UUID,
+    titulo: str,
+    descricao: str,
+    prioridade: str,
+    prazo: Any,
+    responsavel_id: UUID | None,
+    areas_apoio: list[UUID],
+    envolvidos: list[UUID],
+) -> UUID:
+    """Chama `atendimento.encaminhar_para_mesa()` e traduz os erros do banco para a resposta HTTP."""
+    try:
+        linha = conn.execute(
+            "SELECT atendimento.encaminhar_para_mesa(%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (demanda_id, area_id, titulo, descricao, prioridade, prazo, responsavel_id, areas_apoio, envolvidos),
+        ).fetchone()
+    except psycopg.errors.NoDataFound as erro:
+        raise HTTPException(status_code=404, detail="não encontrado") from erro
+    except psycopg.errors.InsufficientPrivilege as erro:
+        raise HTTPException(status_code=403, detail="sem permissão para encaminhar demanda") from erro
+    except psycopg.errors.UniqueViolation as erro:
+        raise HTTPException(status_code=409, detail="card_ja_existe") from erro
+    except psycopg.errors.ForeignKeyViolation as erro:
+        raise HTTPException(status_code=422, detail="flow_invalido") from erro
+    except psycopg.errors.CheckViolation as erro:
+        raise HTTPException(status_code=422, detail="encaminhamento_invalido") from erro
+    if linha is None:
+        raise HTTPException(status_code=500, detail="erro_interno")
+    return UUID(str(linha[0]))
 
 
 @router.get("/demandas/{demanda_id}", response_model=DemandaDetalhe)
 def detalhar_demanda(
     demanda_id: UUID,
+    request: Request,
+    response: Response,
     ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
 ) -> DemandaDetalhe:
     acesso = _exigir_leitura(ctx.conn)
-    return _carregar_detalhe(ctx.conn, demanda_id, pode_aprovar=acesso.pode_aprovar)
+    response.headers["Cache-Control"] = "no-store"
+    return _carregar_detalhe(ctx.conn, demanda_id, acesso=acesso, provedor=_provedor_opcional(request))
 
 
 @router.patch("/demandas/{demanda_id}", response_model=DemandaDetalhe)
 def triar_demanda(
     demanda_id: UUID,
     corpo: DemandaTriagem,
+    request: Request,
+    response: Response,
     ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
 ) -> DemandaDetalhe:
+    response.headers["Cache-Control"] = "no-store"
     acesso = _exigir_escrita(ctx.conn)
     enviados = corpo.model_fields_set
     if not enviados:
@@ -478,7 +671,7 @@ def triar_demanda(
 
     atribuicoes: list[sql.Composable] = []
     valores: list[Any] = []
-    for campo in ("status_publico", "municipio_ibge", "bairro", "tema", "pauta_id"):
+    for campo in ("status_publico", "municipio_ibge", "bairro", "tema", "pauta_id", "orgao_rj_id"):
         if campo in enviados:
             atribuicoes.append(sql.SQL("{} = %s").format(sql.Identifier(campo)))
             valores.append(getattr(corpo, campo))
@@ -507,7 +700,7 @@ def triar_demanda(
         (demanda_id, tipo_andamento, ctx.usuario_id),
     )
 
-    return _carregar_detalhe(ctx.conn, demanda_id, pode_aprovar=acesso.pode_aprovar)
+    return _carregar_detalhe(ctx.conn, demanda_id, acesso=acesso, provedor=_provedor_opcional(request))
 
 
 @router.post("/demandas/{demanda_id}/andamentos", response_model=AndamentoItem, status_code=201)
@@ -546,35 +739,53 @@ def adicionar_andamento(
 def encaminhar_demanda(
     demanda_id: UUID,
     corpo: EncaminharEntrada,
+    request: Request,
+    response: Response,
     ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
 ) -> EncaminhamentoResposta:
     acesso = _exigir_escrita(ctx.conn)
+    response.headers["Cache-Control"] = "no-store"
+    card_id = _encaminhar_sql(
+        ctx.conn,
+        demanda_id,
+        area_id=corpo.area_id,
+        titulo=corpo.titulo,
+        descricao=corpo.descricao_operacional,
+        prioridade=corpo.prioridade,
+        prazo=corpo.prazo_conclusao,
+        responsavel_id=corpo.responsavel_id,
+        areas_apoio=corpo.areas_apoio_ids,
+        envolvidos=corpo.envolvidos_ids,
+    )
+    detalhe = _carregar_detalhe(ctx.conn, demanda_id, acesso=acesso, provedor=_provedor_opcional(request))
+    return EncaminhamentoResposta(card_id=card_id, demanda=detalhe)
+
+
+@router.patch("/demandas/{demanda_id}/vinculo-flow", response_model=DemandaDetalhe)
+def atualizar_vinculo_flow(
+    demanda_id: UUID,
+    corpo: VinculoFlowEntrada,
+    request: Request,
+    response: Response,
+    ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
+) -> DemandaDetalhe:
+    """Inclui áreas de apoio e pessoas envolvidas no card que o protocolo já tem. Nunca cria um segundo card."""
+    acesso = _exigir_escrita(ctx.conn)
+    response.headers["Cache-Control"] = "no-store"
     try:
-        linha = ctx.conn.execute(
-            "SELECT atendimento.encaminhar_para_mesa(%s, %s, %s, %s, %s, %s)",
-            (
-                demanda_id,
-                corpo.area_id,
-                corpo.titulo,
-                corpo.descricao_operacional,
-                corpo.prioridade,
-                corpo.prazo_conclusao,
-            ),
-        ).fetchone()
+        ctx.conn.execute(
+            "SELECT atendimento.atualizar_vinculo_flow(%s, %s, %s)",
+            (demanda_id, corpo.areas_apoio_ids, corpo.envolvidos_ids),
+        )
     except psycopg.errors.NoDataFound as erro:
         raise HTTPException(status_code=404, detail="não encontrado") from erro
     except psycopg.errors.InsufficientPrivilege as erro:
-        raise HTTPException(status_code=403, detail="sem permissão para encaminhar demanda") from erro
+        raise HTTPException(status_code=403, detail="sem permissão para alterar o vínculo") from erro
     except psycopg.errors.ForeignKeyViolation as erro:
-        raise HTTPException(status_code=422, detail="area_invalida") from erro
+        raise HTTPException(status_code=422, detail="flow_invalido") from erro
     except psycopg.errors.CheckViolation as erro:
-        raise HTTPException(status_code=422, detail="encaminhamento_invalido") from erro
-
-    if linha is None:
-        raise HTTPException(status_code=500, detail="erro_interno")
-    card_id = UUID(str(linha[0]))
-    detalhe = _carregar_detalhe(ctx.conn, demanda_id, pode_aprovar=acesso.pode_aprovar)
-    return EncaminhamentoResposta(card_id=card_id, demanda=detalhe)
+        raise HTTPException(status_code=422, detail="vinculo_invalido") from erro
+    return _carregar_detalhe(ctx.conn, demanda_id, acesso=acesso, provedor=_provedor_opcional(request))
 
 
 @router.post("/demandas/{demanda_id}/respostas", response_model=RespostaItem)
@@ -697,95 +908,81 @@ def revisar_resposta(
     return _carregar_resposta_item(ctx.conn, resposta_id)
 
 
-@router.post("/demandas/{demanda_id}/contato", response_model=ContatoResposta)
-def revelar_contato(
-    demanda_id: UUID,
-    corpo: VerContatoEntrada,
+@router.post("/demandas/consultar", response_model=ResultadoConsulta)
+def consultar_demandas(
+    corpo: ConsultaEntrada,
     request: Request,
     response: Response,
     ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
-) -> ContatoResposta:
+) -> ResultadoConsulta:
+    """Busca única: protocolo (AAAA-NNNNNN), e-mail (tem `@`), telefone ou nome. O texto vai no corpo do POST e nunca
+    entra em URL, log ou auditoria; telefone, e-mail e nome só existem no banco como HMAC (índice cego)."""
     acesso = _exigir_leitura(ctx.conn)
     response.headers["Cache-Control"] = "no-store"
+    provedor = _provedor_opcional(request)
+    texto = corpo.q.strip()
 
-    existe = ctx.conn.execute("SELECT 1 FROM atendimento.demanda WHERE id = %s", (demanda_id,)).fetchone()
-    if existe is None:
-        raise HTTPException(status_code=404, detail="não encontrado")
+    ids: list[UUID] | None = None
+    protocolo: str | None = None
+    if _PROTOCOLO_RE.fullmatch(texto):
+        protocolo = texto
+    else:
+        if provedor is None:
+            raise HTTPException(status_code=503, detail="cifra_indisponivel")
+        chave_idx = provedor.chave_indice(provedor.versao_indice_atual)
+        consulta: tuple[str, tuple[Any, ...]]
+        try:
+            if "@" in texto:
+                idx = indice_cego(chave_idx, "email", normalizar_email(texto))
+                consulta = ("SELECT demanda_id FROM atendimento.buscar_demandas_por_indice('email', %s)", (idx,))
+            elif re.fullmatch(r"\+?[0-9 ().\-]{8,}", texto):
+                idx = indice_cego(chave_idx, "telefone", normalizar_telefone(texto))
+                consulta = ("SELECT demanda_id FROM atendimento.buscar_demandas_por_indice('telefone', %s)", (idx,))
+            else:
+                palavras = palavras_do_nome(texto)
+                if not palavras or not any(c.isalpha() for p in palavras for c in p):
+                    raise HTTPException(status_code=422, detail="busca_invalida")
+                termos = [indice_cego(chave_idx, "nome", p) for p in palavras]
+                consulta = ("SELECT demanda_id FROM atendimento.buscar_demandas_por_termos(%s)", (termos,))
+        except ValorInvalido as erro:
+            raise HTTPException(status_code=422, detail="busca_invalida") from erro
+        ids = [r[0] for r in ctx.conn.execute(consulta[0], consulta[1]).fetchall()]
+        if not ids:
+            return ResultadoConsulta(itens=[])
 
-    if not acesso.membro_atendimento and (corpo.motivo is None or len(corpo.motivo.strip()) < 5):
-        raise HTTPException(status_code=422, detail="motivo_obrigatorio")
-
-    provedor = _provedor_chaves(request)
-    try:
-        contato = ler_contato(ctx.conn, provedor, demanda_id, motivo=corpo.motivo)
-    except psycopg.errors.InsufficientPrivilege as erro:
-        raise HTTPException(status_code=403, detail="sem_permissao_contato") from erro
-    except cifra.CifraInvalida as erro:
-        raise HTTPException(status_code=500, detail="cifra_invalida") from erro
-
-    if contato is None:
-        return ContatoResposta(encontrado=False, mascarado=False)
-
-    if acesso.estagiario_apenas:
-        return ContatoResposta(
-            encontrado=True,
-            nome=contato.nome,
-            telefone=mascarar_telefone(contato.telefone),
-            email=mascarar_email(contato.email),
-            mascarado=True,
-        )
-    return ContatoResposta(
-        encontrado=True,
-        nome=contato.nome,
-        telefone=contato.telefone,
-        email=contato.email,
-        mascarado=False,
-    )
+    where = sql.SQL("d.protocolo = %s") if protocolo is not None else sql.SQL("d.id = ANY (%s)")
+    query = sql.SQL(
+        """{base}
+            WHERE {where}
+            ORDER BY d.criada_em DESC, d.id DESC
+            LIMIT 50"""
+    ).format(base=sql.SQL(_SELECT_RESUMO), where=where)
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        linhas = cur.execute(query, (protocolo if protocolo is not None else ids,)).fetchall()
+    return ResultadoConsulta(itens=[_para_resumo(r, ctx.conn, provedor, acesso) for r in linhas])
 
 
-@router.post("/busca-contato", response_model=list[DemandaResumo])
-def buscar_por_contato(
-    corpo: BuscaContatoEntrada,
-    request: Request,
-    ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
-) -> list[DemandaResumo]:
+@router.get("/orgaos-rj", response_model=list[OrgaoRj])
+def listar_orgaos_rj(ctx: Annotated[Contexto, Depends(contexto_do_usuario)]) -> list[OrgaoRj]:
+    """Catálogo público de órgãos do RJ (estado, municípios, União e concessionárias) (autocomplete da abertura)."""
     _exigir_leitura(ctx.conn)
-    provedor = _provedor_chaves(request)
-    chave_idx = provedor.chave_indice(provedor.versao_indice_atual)
-
-    campo: Literal["telefone", "email"]
-    try:
-        if corpo.telefone is not None:
-            campo = "telefone"
-            norm = normalizar_telefone(corpo.telefone)
-        elif corpo.email is not None:
-            campo = "email"
-            norm = normalizar_email(corpo.email)
-        else:
-            raise HTTPException(status_code=422, detail="contato_invalido")
-    except ValorInvalido as erro:
-        raise HTTPException(
-            status_code=422, detail="telefone_invalido" if corpo.telefone is not None else "email_invalido"
-        ) from erro
-
-    idx = indice_cego(chave_idx, campo, norm)
-    ids = [
-        r[0]
-        for r in ctx.conn.execute(
-            "SELECT demanda_id FROM atendimento.buscar_demandas_por_indice(%s, %s)",
-            (campo, idx),
-        ).fetchall()
-    ]
-    if not ids:
-        return []
-
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         linhas = cur.execute(
-            """SELECT id, protocolo, canal, municipio_ibge, bairro, tema, relato,
-                      status_publico, criada_em, atualizada_em
-                 FROM atendimento.demanda
-                WHERE id = ANY (%s)
-                ORDER BY criada_em DESC, id DESC""",
-            (ids,),
+            """SELECT id, sigla, nome, categoria, esfera, municipio_ibge
+                 FROM core.orgao_rj WHERE ativo ORDER BY nome, id"""
         ).fetchall()
-    return [_para_resumo(r) for r in linhas]
+    return [OrgaoRj(**r) for r in linhas]
+
+
+@router.get("/pessoas", response_model=list[PessoaEncaminhamento])
+def listar_pessoas(
+    ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
+    area_id: UUID | None = None,
+) -> list[PessoaEncaminhamento]:
+    """Pessoas ativas para escolher no encaminhamento (só id e nome). Com `area_id`, marca quem pode ser responsável."""
+    _exigir_leitura(ctx.conn)
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        linhas = cur.execute(
+            "SELECT id, nome, pode_responsavel FROM atendimento.pessoas_para_encaminhar(%s)", (area_id,)
+        ).fetchall()
+    return [PessoaEncaminhamento(**r) for r in linhas]

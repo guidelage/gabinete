@@ -30,6 +30,7 @@ EXIGIR_BANCO = os.environ.get("GABINETE_EXIGIR_BANCO") == "1"
 COORD_ATEND = UUID("00000000-0000-4000-8000-000000000003")
 ESTAGIARIA_ATEND = UUID("00000000-0000-4000-8000-000000000005")
 CHEFIA = UUID("00000000-0000-4000-8000-000000000002")
+DEPUTADO = UUID("00000000-0000-4000-8000-000000000001")
 ASSESSOR_FISC = UUID("00000000-0000-4000-8000-000000000004")
 NOME, TELEFONE, EMAIL = "José Sentinela Integração", "(21) 97654-3210", "jose.sentinela@exemplo.invalid"
 SENTINELAS = ("José Sentinela", "97654-3210", "976543210", "jose.sentinela")
@@ -116,13 +117,16 @@ def test_atendimento_le_e_decifra_com_auditoria(ambiente: dict[str, str], demand
     assert _leituras(demanda) == antes + 1
 
 
-def test_chefia_so_le_com_motivo(ambiente: dict[str, str], demanda: UUID) -> None:
+def test_chefia_e_deputado_leem_sem_justificativa_e_a_leitura_fica_auditada(
+    ambiente: dict[str, str], demanda: UUID
+) -> None:
     api = ProvedorLocal.de_ambiente(ambiente, "api")
-    with _api(CHEFIA) as conn, pytest.raises(psycopg.errors.InsufficientPrivilege):
-        ler_contato(conn, api, demanda)
-    with _api(CHEFIA) as conn:
-        claro = ler_contato(conn, api, demanda, motivo="retorno pedido pelo deputado")
-    assert claro is not None and claro.nome == NOME
+    antes = _leituras(demanda)
+    for usuario in (CHEFIA, DEPUTADO):
+        with _api(usuario) as conn:
+            claro = ler_contato(conn, api, demanda)
+        assert claro is not None and claro.nome == NOME
+    assert _leituras(demanda) == antes + 2
 
 
 def test_outra_area_e_recusada_mesmo_com_motivo(ambiente: dict[str, str], demanda: UUID) -> None:

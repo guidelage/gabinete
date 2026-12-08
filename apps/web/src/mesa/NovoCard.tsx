@@ -99,10 +99,10 @@ export function NovoCard({
   }
   const escolhido = tipos.find((t) => t.id === tipo);
   const dicaTipo = !escolhido
-    ? "Sem tipo, o card não tem SLA."
+    ? "Sem tipo, o card não tem prazo automático."
     : escolhido.primeira_acao_du === null && escolhido.conclusao_du === null
-      ? "Este tipo não tem SLA definido."
-      : `SLA em dias úteis: ${[
+      ? "Este tipo não tem prazo automático definido."
+      : `Prazo em dias úteis: ${[
           escolhido.primeira_acao_du !== null ? `1ª ação em ${escolhido.primeira_acao_du}` : null,
           escolhido.conclusao_du !== null ? `conclusão em ${escolhido.conclusao_du}` : null,
         ]
@@ -195,7 +195,7 @@ export function NovoCard({
           <div className="sm:col-span-2">
             <Campo id="nc-tipo" rotulo="Tipo" dica={dicaTipo}>
               <Select id="nc-tipo" value={tipo} aria-describedby="nc-tipo-dica" onChange={(e) => setTipo(e.target.value)}>
-                <option value="">Sem tipo (sem SLA)</option>
+                <option value="">Sem tipo (sem prazo automático)</option>
                 {tipos.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.nome}

@@ -12,7 +12,7 @@ import {
   urlSegura,
 } from "./regras";
 
-const PILULA = "inline-flex items-center rounded-campo border px-2 py-0.5 text-xs font-medium";
+const PILULA = "inline-flex items-center rounded-pilula border px-2.5 py-0.5 text-xs font-medium";
 
 /**
  * Bloco "Prazos" do painel lateral do detalhe: o SLA (calculado no banco, migration 0011) e o prazo externo com a base
@@ -27,7 +27,7 @@ export function PrazosCard({ card }: { card: Card }) {
       {temSla ? (
         <div>
           <div className="mb-1 flex items-center justify-between gap-2">
-            <span className="font-semibold">SLA</span>
+            <span className="font-semibold">Prazo do atendimento</span>
             {card.sla_situacao && card.sla_relogio && (
               <span className={cn(PILULA, CLASSE_SITUACAO_SLA[card.sla_situacao])}>
                 {ROTULO_RELOGIO_SLA[card.sla_relogio]}: {ROTULO_SITUACAO_SLA[card.sla_situacao]}
@@ -73,7 +73,7 @@ export function PrazosCard({ card }: { card: Card }) {
           )}
         </div>
       ) : (
-        <p className="m-0 text-texto-fraco">Sem SLA: o card não tem tipo, ou o tipo não tem política de SLA.</p>
+        <p className="m-0 text-texto-fraco">Sem prazo automático: o card não tem tipo, ou o tipo não define prazo.</p>
       )}
 
       <div>

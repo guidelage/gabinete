@@ -8,11 +8,13 @@ import { MenuConta } from "./components/ui/menu-conta";
 import { PaletaComandos } from "./components/ui/paleta-comandos";
 import { PainelTemas } from "./components/ui/painel-temas";
 import { Carregando, Esqueleto } from "./components/ui/esqueleto";
-import { Shell, type ItemAcao } from "./components/ui/shell";
+import { Shell, type ItemAcao, type ItemNavegacao } from "./components/ui/shell";
+import { MarcaDisk30, MarcaFlow30 } from "./components/ui/marca-base30";
+import { VISOES } from "./mesa/CabecalhoFlow";
 import { ThemeToggle } from "./components/ui/theme-toggle";
 import { ProvedorAvisos } from "./components/ui/toast";
 import { comTransicao, comTransicaoPaleta } from "./lib/transicao";
-import { TODAS_AS_AREAS, criarCliente, type Area, type Falha, type FiltrosQuadro } from "./mesa/api";
+import { criarCliente, type Area, type Falha, type FiltrosQuadro } from "./mesa/api";
 import { Alert } from "./components/ui/alert";
 import { AtendeTela } from "./atende/AtendeTela";
 import { criarClienteAtende, usuarioTemAcessoAtende } from "./atende/api";
@@ -31,8 +33,8 @@ import { useTema } from "./useTema";
 
 /** Trilha de cada tela: o módulo e, dentro dele, onde a pessoa está (a área entra por conta da tela). */
 const TRILHA: Record<Rota, string[]> = {
-  inicio: ["Base30", "Início"],
-  atende: ["Atende30"],
+  inicio: ["Base30", "Central"],
+  disk: ["Disk30"],
   mesa: ["Flow30"],
   tabela: ["Flow30", "Tabela"],
   cronograma: ["Flow30", "Cronograma"],
@@ -130,28 +132,6 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const areaAtual = visiveis.find((a) => a.id === areaId);
   const podeGerirEtiquetas = Boolean(areaAtual?.gere_etiquetas || areaAtual?.gere_etiquetas_gabinete);
 
-  const itensAreas = useMemo<ItemAcao[]>(() => {
-    const itens = visiveis.map((a) => ({
-      rotulo: a.nome,
-      // Em Minha fila (transversal às áreas) nenhuma área fica marcada, mas a escolhida não se perde.
-      atual: ehMesa && a.id === areaId,
-      aoClicar: () => {
-        setAreaId(a.id);
-        if (!ehMesa) window.location.hash = "#/mesa"; // trocar de área dentro do Flow30 mantém a visão
-      },
-    }));
-    if (!podeVerTodas) return itens;
-    // "Todas as áreas" fica no topo da lista: só chefia e deputado a veem.
-    const todas: ItemAcao = {
-      rotulo: "Todas as áreas",
-      atual: ehMesa && areaId === TODAS_AS_AREAS,
-      aoClicar: () => {
-        setAreaId(TODAS_AS_AREAS);
-        if (!ehMesa) window.location.hash = "#/mesa";
-      },
-    };
-    return [todas, ...itens];
-  }, [visiveis, ehMesa, areaId, podeVerTodas]);
   const configuracoes = useMemo<ItemAcao[]>(
     () => [
       ...(podeGerirEtiquetas
@@ -173,7 +153,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
 
   const itemInicio = useMemo<ItemAcao>(
     () => ({
-      rotulo: "Início",
+      rotulo: "Central",
       icone: Home,
       atual: rota === "inicio",
       aoClicar: () => {
@@ -182,19 +162,57 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     }),
     [rota],
   );
+  const ehFlow = ehMesa || rota === "fila";
+  const itemFlow = useMemo<ItemAcao>(
+    () => ({
+      rotulo: "Flow30",
+      marca: <MarcaFlow30 variante="compacta" sobreMarca />,
+      atual: ehFlow,
+      aoClicar: () => {
+        window.location.hash = "#/mesa";
+      },
+    }),
+    [ehFlow],
+  );
   const itemAtende = useMemo<ItemAcao | undefined>(
     () =>
       temAcessoAtende
         ? {
-            rotulo: "Atende30",
-            icone: Headset,
-            atual: rota === "atende",
+            rotulo: "Disk30",
+            marca: <MarcaDisk30 variante="compacta" sobreMarca />,
+            atual: rota === "disk",
             aoClicar: () => {
-              window.location.hash = "#/atende";
+              window.location.hash = "#/disk";
             },
           }
         : undefined,
     [temAcessoAtende, rota],
+  );
+  // Telas do módulo ativo no rail (as mesmas das abas do cabeçalho do Flow30).
+  const itensVisoes = useMemo<ItemAcao[]>(
+    () =>
+      ehFlow
+        ? VISOES.map((v) => ({
+            rotulo: v.rotulo,
+            icone: v.Icone,
+            atual: (v.valor === "quadro" ? "mesa" : v.valor) === rota,
+            aoClicar: () => {
+              window.location.hash = v.href;
+            },
+          }))
+        : [],
+    [ehFlow, rota],
+  );
+  // Navbar em pílulas da Central (sem sidebar): Central, Flow30 e Disk30 (para quem tem acesso).
+  const navegacao = useMemo<ItemNavegacao[]>(
+    () => [
+      { rotulo: "Central", href: "#/inicio", atual: rota === "inicio", icone: Home },
+      { rotulo: "Flow30", href: "#/mesa", atual: ehFlow, marca: <MarcaFlow30 variante="compacta" className="size-5" /> },
+      ...(temAcessoAtende
+        ? [{ rotulo: "Disk30", href: "#/disk", atual: rota === "disk", marca: <MarcaDisk30 variante="compacta" className="size-5" /> }]
+        : []),
+    ],
+    [rota, ehFlow, temAcessoAtende],
   );
 
   // Comandos de qualquer tela (Ctrl+K): ir para o Hub, Atende30, cada visão e trocar o tema. As áreas e os cards vêm do Quadro.
@@ -202,9 +220,9 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     () =>
       autenticado
         ? [
-            { id: "ir-inicio", rotulo: "Ir para Início (Base30)", grupo: "Ir para", icone: Home, palavras: "hub home base30 inicio painel", executar: () => { window.location.hash = "#/inicio"; } },
+            { id: "ir-inicio", rotulo: "Ir para a Central (Base30)", grupo: "Ir para", icone: Home, palavras: "hub home base30 inicio central painel", executar: () => { window.location.hash = "#/inicio"; } },
             ...(temAcessoAtende
-              ? [{ id: "ir-atende", rotulo: "Ir para Atende30", grupo: "Ir para", icone: Headset, palavras: "atendimento protocolo cidadao triagem lgpd atende30", executar: () => { window.location.hash = "#/atende"; } }]
+              ? [{ id: "ir-atende", rotulo: "Ir para Disk30", grupo: "Ir para", icone: Headset, palavras: "atendimento protocolo cidadao triagem disk disk30 atende30", executar: () => { window.location.hash = "#/disk"; } }]
               : []),
             { id: "ir-quadro", rotulo: "Ir para o Quadro", grupo: "Ir para", icone: Columns3, palavras: "mesa flow kanban", executar: () => { window.location.hash = "#/mesa"; } },
             { id: "ir-tabela", rotulo: "Ir para a Tabela", grupo: "Ir para", icone: Table2, palavras: "mesa flow lista", executar: () => { window.location.hash = "#/tabela"; } },
@@ -241,10 +259,10 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         aoAbrirAvisos={() => setSinalAbrirAvisos((n) => n + 1)}
         aoAbrirNovoProtocolo={() => {
           setAbrirNovoProtocolo(true);
-          window.location.hash = "#/atende";
+          window.location.hash = "#/disk";
         }}
       />
-    ) : rota === "atende" ? (
+    ) : rota === "disk" ? (
       temAcessoAtende ? (
         <AtendeTela
           key={chavePerfil}
@@ -256,7 +274,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         />
       ) : (
         <Alert variante="neutro">
-          O módulo Atende30 é restrito à equipe de Atendimento, Chefia e Deputado (LGPD).
+          O módulo Disk30 é restrito à equipe de Atendimento, Chefia e Deputado.
         </Alert>
       )
     ) : ehMesa ? (
@@ -298,9 +316,12 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
       aoAlternarTema={alternarTema}
       largura={ehMesa ? "larga" : "padrao"}
       comMenu
+      central={rota === "inicio"}
+      navegacao={navegacao}
       inicio={itemInicio}
+      flow={itemFlow}
       {...(itemAtende ? { atende: itemAtende } : {})}
-      areas={itensAreas}
+      visoes={itensVisoes}
       configuracoes={configuracoes}
       trilha={TRILHA[rota]}
       acoes={

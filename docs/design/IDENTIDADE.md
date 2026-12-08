@@ -360,3 +360,13 @@ O detalhe de cada um (e as exigências de segurança) está em [REFERENCIAS-COMP
 Atenção: o anexo de card passou pela revisão da regra 6 do `CLAUDE.md` no #32 (ADR 0006). O WhatsApp (sem número de PR) continua fora
 da Onda 0 e só entra depois de a regra ser revisada por decisão explícita (ADR 0010, no #37), com o modelo de ameaças
 (STRIDE) e a revisão de segurança no mesmo PR.
+
+## 10. Visual Fintech (PR #50)
+
+- **Raios:** campo e input 12 px (`--radius-campo`, `--radius-input`), painel e cartão Bento 20 px (`--radius-painel`), pílula 9999 px (`--radius-pilula`: botão primário, navbar, segmented control, pílula de prioridade).
+- **Card Escuro Invertido:** o KPI de atenção imediata usa `--cartao-invertido` com `--sobre-cartao-invertido` (texto), `--sobre-cartao-invertido-fraco` (secundário) e `--acento` (3:1). Os pares são travados em `apps/web/src/identidade.test.ts` nas 4 paletas × 2 modos.
+- **Prioridades coloridas:** Urgente, Alta, Média e Baixa em pílula com fundo, texto AA (4,5:1) e ponto indicador (3:1); a cor nunca é a única pista (o rótulo vai escrito).
+- **Linguagem:** a interface não mostra a sigla SLA nem WIP; usa "prazo" e "em andamento".
+- **Central (`#/inicio`):** sem sidebar. Topbar em grade `1fr auto 1fr` (marca, navbar em pílulas, busca, tema e conta) e Bento Grid de KPIs.
+- **Módulos:** rail lateral enxuto (Central, Flow30, Disk30, telas do módulo, configurações). A troca de área do Flow30 é o seletor em pílula do cabeçalho. A marca do módulo de atendimento na interface é **Disk30** (`#/disk`, `#/disk/protocolo/<uuid>`; `#/atende` segue como alias); o banco e as rotas `/mesa/*` não mudam.
+- **Som de notificação:** aviso curto pela Web Audio API (`apps/web/src/notificacoes/som.ts`, sem arquivo de áudio). A preferência mora no Postgres (`core.preferencia_silencio.som_notificacao`, migration 0030), nunca em `localStorage`; toca só quando a contagem de não lidas sobe.

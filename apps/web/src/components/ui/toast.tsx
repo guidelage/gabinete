@@ -73,13 +73,20 @@ export function ProvedorAvisos({ children }: { children: ReactNode }) {
     const id = proximo.current++;
     setAnunciado("");
     // Texto igual em seguida não seria relido: limpa e põe no próximo quadro.
-    setTimeout(() => setAnunciado(texto), 30);
+    const anunciar = setTimeout(() => {
+      temporizadores.current.delete(anunciar);
+      setAnunciado(texto);
+    }, 30);
     setAvisos((atual) => [...atual.slice(-(MAXIMO - 1)), { id, texto, tipo, estado: "visivel" }]);
-    const sair = setTimeout(
-      () => setAvisos((a) => a.map((x) => (x.id === id ? { ...x, estado: "saindo" } : x))),
-      DURACAO_AVISO_MS,
-    );
-    const remover = setTimeout(() => setAvisos((a) => a.filter((x) => x.id !== id)), DURACAO_AVISO_MS + DURACAO_SAIDA_MS);
+    const sair = setTimeout(() => {
+      temporizadores.current.delete(sair);
+      setAvisos((a) => a.map((x) => (x.id === id ? { ...x, estado: "saindo" } : x)));
+    }, DURACAO_AVISO_MS);
+    const remover = setTimeout(() => {
+      temporizadores.current.delete(remover);
+      setAvisos((a) => a.filter((x) => x.id !== id));
+    }, DURACAO_AVISO_MS + DURACAO_SAIDA_MS);
+    temporizadores.current.add(anunciar);
     temporizadores.current.add(sair);
     temporizadores.current.add(remover);
   }, []);

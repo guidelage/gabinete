@@ -13,6 +13,7 @@ import { CabecalhoFlow } from "./CabecalhoFlow";
 import { DetalheCard } from "./DetalheCard";
 import {
   CLASSE_PRIORIDADE,
+  PONTO_PRIORIDADE,
   ROTULO_ATIVIDADE,
   ROTULO_PRIORIDADE,
   ROTULO_STATUS,
@@ -187,7 +188,7 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
                 {emAndamento}/{LIMITE_WIP}
               </span>
               <span className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-texto-fraco">
-                <span>Em andamento (WIP)</span>
+                <span>Em andamento</span>
                 <progress
                   aria-hidden="true"
                   max={LIMITE_WIP}
@@ -263,7 +264,6 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
                 <ul className="m-0 list-none overflow-hidden rounded-painel border border-borda-cartao bg-cartao p-0 shadow-cartao">
                   {doGrupo.map((c) => {
                     const sinal = sinalDePrazo(c);
-                    const forte = c.prioridade === "urgente" || c.prioridade === "alta";
                     const completo = c.checklist_total > 0 && c.checklist_feitos === c.checklist_total;
                     return (
                       <li key={c.id} className="border-b border-borda last:border-b-0">
@@ -329,13 +329,10 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
                             )}
                           </span>
                           <span className="text-xs">
-                            {forte ? (
-                              <span className={cn("etiqueta inline-flex rounded-campo border px-2 font-medium", CLASSE_PRIORIDADE[c.prioridade])}>
-                                {ROTULO_PRIORIDADE[c.prioridade]}
-                              </span>
-                            ) : (
-                              <span className="text-texto-fraco">{ROTULO_PRIORIDADE[c.prioridade]}</span>
-                            )}
+                            <span className={cn("etiqueta inline-flex items-center gap-1.5 rounded-pilula border px-2.5 py-0.5 font-medium", CLASSE_PRIORIDADE[c.prioridade])}>
+                              <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", PONTO_PRIORIDADE[c.prioridade])} />
+                              {ROTULO_PRIORIDADE[c.prioridade]}
+                            </span>
                           </span>
                           <ChevronRight
                             aria-hidden="true"

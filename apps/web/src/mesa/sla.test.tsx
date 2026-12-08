@@ -49,7 +49,7 @@ describe("selo do SLA", () => {
     expect(html).toContain("Atenção");
     expect(html).toContain("bg-destaque");
     expect(html).toContain("text-sobre-destaque");
-    expect(html).toContain("SLA da 1ª ação: atenção, vence em 06/05/2026");
+    expect(html).toContain("Prazo da 1ª ação: atenção, vence em 06/05/2026");
     expect(html).not.toContain("style=");
   });
 
@@ -58,7 +58,7 @@ describe("selo do SLA", () => {
       <SeloSla sla_situacao="estourado" sla_relogio="conclusao" sla_vence_em="2026-05-18" sla_primeira_acao_vence_em="2026-05-06" />,
     );
     expect(estourado).toContain("bg-perigo-suave");
-    expect(estourado).toContain("SLA de conclusão: estourado, vence em 18/05/2026");
+    expect(estourado).toContain("Prazo de conclusão: atrasado, vence em 18/05/2026");
     const pausado = renderToString(
       <SeloSla sla_situacao="pausado" sla_relogio="conclusao" sla_vence_em="2026-05-18" sla_primeira_acao_vence_em={null} />,
     );
@@ -73,9 +73,9 @@ describe("selo do SLA", () => {
     const semSelo = renderToString(
       <ItemCard card={card({ sla_situacao: "no_prazo", sla_relogio: "conclusao", sla_vence_em: "2026-05-18" })} aoAbrir={() => undefined} />,
     );
-    expect(comSelo).toContain("Estourado");
+    expect(comSelo).toContain("Atrasado");
     expect(semSelo).not.toContain("No prazo");
-    expect(semSelo).not.toContain("SLA");
+    expect(semSelo).not.toContain("Prazo ·");
   });
 });
 
@@ -146,7 +146,7 @@ describe("bloco Prazos do detalhe", () => {
 
   it("card sem SLA e sem prazo externo diz isso com todas as letras", () => {
     const html = renderToString(<PrazosCard card={card()} />);
-    expect(html).toContain("Sem SLA");
+    expect(html).toContain("Sem prazo automático");
     expect(html).toContain("Sem prazo externo.");
   });
 
@@ -163,7 +163,7 @@ describe("bloco Prazos do detalhe", () => {
       />,
     );
     expect(html).toContain("encerrada pelo cancelamento");
-    expect(html).not.toContain("Estourado");
+    expect(html).not.toContain("Atrasado");
   });
 });
 
@@ -173,12 +173,12 @@ describe("Novo card com tipo", () => {
     tela = montar();
     await tela.render(<NovoCard cliente={cliente} area={ATEND} membros={[]} aoFechar={() => undefined} aoCriar={() => undefined} />);
     const select = document.querySelector<HTMLSelectElement>("#nc-tipo");
-    expect([...(select?.options ?? [])].map((o) => o.text)).toEqual(["Sem tipo (sem SLA)", "Demanda de cidadão", "Evento"]);
-    expect(document.getElementById("nc-tipo-dica")?.textContent).toBe("Sem tipo, o card não tem SLA.");
+    expect([...(select?.options ?? [])].map((o) => o.text)).toEqual(["Sem tipo (sem prazo automático)", "Demanda de cidadão", "Evento"]);
+    expect(document.getElementById("nc-tipo-dica")?.textContent).toBe("Sem tipo, o card não tem prazo automático.");
     await digitar(select, TIPOS[0]?.id ?? "");
     expect(document.getElementById("nc-tipo-dica")?.textContent).toContain("1ª ação em 2, conclusão em 10");
     await digitar(select, TIPOS[1]?.id ?? "");
-    expect(document.getElementById("nc-tipo-dica")?.textContent).toBe("Este tipo não tem SLA definido.");
+    expect(document.getElementById("nc-tipo-dica")?.textContent).toBe("Este tipo não tem prazo automático definido.");
     await digitar(select, TIPOS[0]?.id ?? "");
     await digitar(document.getElementById("nc-titulo"), "Card com SLA");
     await digitar(document.getElementById("nc-rotina"), "rotina");

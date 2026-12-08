@@ -74,7 +74,7 @@ export interface DetalheProtocoloProps {
 }
 
 /**
- * Gaveta de detalhe, tramitação, encaminhamento seguro ao Flow30 e revisão de resposta do Atende30.
+ * Gaveta de detalhe, tramitação, encaminhamento seguro ao Flow30 e revisão de resposta do Disk30.
  * Bloco de contato LGPD nasce sempre recolhido e limpa os dados da memória ao fechar ou trocar de demanda.
  */
 export function DetalheProtocolo({
@@ -402,7 +402,7 @@ export function DetalheProtocolo({
     <Dialog
       aberto
       variante="gaveta"
-      sobretitulo="Atende30 · Tramitação e LGPD"
+      sobretitulo="Disk30 · Tramitação e LGPD"
       titulo={titulo}
       aoFechar={() => {
         setContato(null);

@@ -232,3 +232,10 @@ Regras para todos:
   sou eu".
 - **Acabamento e movimento:** `surge-popover` nos painéis, `caixa-marca` nas caixas de seleção, scrollbars finas de 6px
   e o card tátil estão em [REFERENCIAS-COMPONENTES.md](REFERENCIAS-COMPONENTES.md).
+
+## Fintech (PR #50)
+
+- `Shell` tem dois modos: `central` (sem sidebar, `NavbarPilulas` com indicador `layoutId` em mola) e rail dos módulos (`inicio`, `flow`, `atende`, `visoes`, `configuracoes`; `ItemAcao.marca` aceita a logo do módulo).
+- `MarcaFlow30`, `MarcaDisk30` e `MarcaBase30` em `marca-base30.tsx`.
+- `micro-graficos.tsx`: SVG puro (anel, pílulas da semana), sem `style=`.
+- `Sininho`: botão "Som de aviso" (`aria-pressed`) que grava em `PATCH /perfil/preferencias/som`.

@@ -31,7 +31,7 @@ export interface NovoProtocoloProps {
 }
 
 /**
- * Modal "Novo protocolo" do Atende30 em 3 etapas com StepProgress e LoadingButton.
+ * Modal "Novo protocolo" do Disk30 em 3 etapas com StepProgress e LoadingButton.
  * Na etapa 3, exibe o código de consulta uma única vez com botão de cópia.
  */
 export function NovoProtocolo({ cliente, aoFechar, aoCriar }: NovoProtocoloProps) {
@@ -133,7 +133,7 @@ export function NovoProtocolo({ cliente, aoFechar, aoCriar }: NovoProtocoloProps
   return (
     <Dialog
       aberto
-      sobretitulo="Atende30 · Atendimento"
+      sobretitulo="Disk30 · Atendimento"
       titulo="Novo protocolo"
       tamanho="largo"
       aoFechar={aoFechar}

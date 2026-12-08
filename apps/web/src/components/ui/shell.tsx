@@ -1,4 +1,5 @@
-import { ChevronDown, Menu, PanelLeftClose, PanelLeftOpen, X, type LucideIcon } from "lucide-react";
+import { Menu, PanelLeftClose, PanelLeftOpen, X, type LucideIcon } from "lucide-react";
+import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/cn";
@@ -9,15 +10,26 @@ import { CommandButton } from "./command-button";
 import { MarcaBase30 } from "./marca-base30";
 import { ThemeToggle } from "./theme-toggle";
 
-/** Item do menu que faz algo em vez de navegar (trocar de área, abrir Etiquetas ou Temas): um botão. */
+/** Item do menu que faz algo em vez de navegar (abrir Etiquetas ou Temas, ir a um módulo): um botão. */
 export interface ItemAcao {
   rotulo: string;
   icone?: LucideIcon;
+  /** Logo do módulo (ícone compacto): no lugar do ícone genérico. */
+  marca?: ReactNode;
   aoClicar: () => void;
-  /** A área em uso (aria-current). */
+  /** O item em uso (aria-current). */
   atual?: boolean;
-  /** Contador discreto alinhado à direita em tabular-nums (inspiração árvore lateral limpa). */
+  /** Contador discreto alinhado à direita em tabular-nums. */
   contador?: number;
+}
+
+/** Item da navbar em pílulas da Central: um link de verdade. */
+export interface ItemNavegacao {
+  rotulo: string;
+  href: string;
+  atual?: boolean;
+  marca?: ReactNode;
+  icone?: LucideIcon;
 }
 
 interface NomeModuloProps {
@@ -29,7 +41,7 @@ interface NomeModuloProps {
   className?: string;
 }
 
-/** Nome de módulo com o "30" mais discreto (Inter + JetBrains Mono em cor secundária): "Flow30", "Atende30". */
+/** Nome de módulo com o "30" mais discreto (Inter + JetBrains Mono em cor secundária): "Flow30", "Disk30". */
 export function NomeModulo({ base, tom = "menu", ativo = false, className }: NomeModuloProps) {
   const cor =
     tom === "menu" ? (ativo ? "text-acento" : "text-sobre-menu-fraco") : ativo ? "text-texto" : "text-texto-fraco";
@@ -44,15 +56,21 @@ export function NomeModulo({ base, tom = "menu", ativo = false, className }: Nom
 interface ShellProps {
   temaEfetivo: TemaEfetivo;
   aoAlternarTema: () => void;
-  /** Com sessão: mostra o menu lateral (início, áreas e configurações). As visões (Quadro, Tabela, Cronograma, Minha fila) moram nas abas do cabeçalho de cada tela. */
+  /** Com sessão: mostra o rail lateral enxuto (Central, Flow30, Disk30, visões do módulo e configurações). */
   comMenu?: boolean;
-  /** Item principal de entrada do Base30 no topo da sidebar (Início -> #/inicio). */
+  /** Central (#/inicio): sem sidebar; topbar Fintech com a navbar em pílulas no centro. */
+  central?: boolean;
+  /** Os módulos da navbar em pílulas da Central. */
+  navegacao?: ItemNavegacao[];
+  /** Central no topo do rail. */
   inicio?: ItemAcao;
-  /** Módulo Atende30 na sidebar (visível apenas para quem tem acesso: atendimento, chefia ou deputado). */
+  /** Flow30 no rail (com a logo), acima do Disk30. */
+  flow?: ItemAcao;
+  /** Disk30 no rail (visível apenas para quem tem acesso: atendimento, chefia ou deputado). */
   atende?: ItemAcao;
-  /** Áreas (quadros) que a pessoa vê: trocar de área é um clique. */
-  areas?: ItemAcao[];
-  /** Configurações do quadro: Etiquetas (quem pode) e Temas. */
+  /** Visões do módulo ativo (Quadro, Tabela, Cronograma, Minha fila). */
+  visoes?: ItemAcao[];
+  /** Rodapé do rail: Etiquetas (quem pode) e Temas. */
   configuracoes?: ItemAcao[];
   /** Trilha da página, do módulo para dentro: ["Flow30"]. O trecho que a tela define (a área) entra no fim. */
   trilha?: string[];
@@ -91,7 +109,11 @@ function ItemBotao({ item, recolhido, aoNavegar }: { item: ItemAcao; recolhido: 
         }}
         className={cn(ITEM_BASE, DICA, recolhido && "justify-center px-0", item.atual ? ATIVO : INATIVO)}
       >
-        {Icone ? (
+        {item.marca ? (
+          <span aria-hidden="true" className="inline-flex shrink-0">
+            {item.marca}
+          </span>
+        ) : Icone ? (
           <Icone aria-hidden="true" focusable="false" size={17} className="shrink-0" />
         ) : (
           <span
@@ -114,85 +136,45 @@ function ItemBotao({ item, recolhido, aoNavegar }: { item: ItemAcao; recolhido: 
 
 function ConteudoMenu({
   inicio,
+  flow,
   atende,
-  areas,
+  visoes,
   configuracoes,
   recolhido,
-  areasAbertas,
-  aoAlternarAreas,
   aoNavegar,
 }: {
   inicio?: ItemAcao | undefined;
+  flow?: ItemAcao | undefined;
   atende?: ItemAcao | undefined;
-  areas: ItemAcao[];
+  visoes: ItemAcao[];
   configuracoes: ItemAcao[];
   recolhido: boolean;
-  areasAbertas: boolean;
-  aoAlternarAreas: () => void;
   aoNavegar?: () => void;
 }) {
-  const base = useId();
   const nav = aoNavegar ? { aoNavegar } : {};
-  const areaAtiva = areas.find((a) => a.atual);
-  const listaExpandida = recolhido || areasAbertas;
-
   return (
     <>
-      {(inicio || atende) && (
+      {(inicio || flow || atende) && (
         <div className="pt-2">
           <ul aria-label="Base30" className="m-0 flex list-none flex-col gap-0.5 p-0">
             {inicio && <ItemBotao item={inicio} recolhido={recolhido} {...nav} />}
+            {flow && <ItemBotao item={flow} recolhido={recolhido} {...nav} />}
             {atende && <ItemBotao item={atende} recolhido={recolhido} {...nav} />}
           </ul>
         </div>
       )}
-      {areas.length > 0 && (
+      {visoes.length > 0 && (
         <div className="pt-2">
-          {recolhido ? (
-            <p id={`${base}-areas`} className="sr-only">
-              Áreas
+          {!recolhido && (
+            <p aria-hidden="true" className="etiqueta m-0 px-4 pt-1 pb-1.5 text-sobre-menu-fraco">
+              Telas
             </p>
-          ) : (
-            <button
-              type="button"
-              aria-expanded={areasAbertas}
-              aria-controls={`${base}-areas-lista`}
-              onClick={aoAlternarAreas}
-              className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-2 text-left text-sobre-menu-fraco transicao hover:text-sobre-menu focus-visible:outline-acento"
-            >
-              <span id={`${base}-areas`} className="etiqueta m-0">
-                Áreas
-              </span>
-              <span className="flex min-w-0 items-center gap-1.5">
-                {!areasAbertas && areaAtiva && (
-                  <span className="max-w-[7.5rem] truncate rounded-campo border border-acento/50 bg-menu-ativo px-1.5 py-0.5 text-[0.6875rem] font-semibold text-sobre-menu">
-                    {areaAtiva.rotulo}
-                  </span>
-                )}
-                <ChevronDown
-                  aria-hidden="true"
-                  focusable="false"
-                  size={14}
-                  className={cn("shrink-0 transition-transform duration-150", !areasAbertas && "-rotate-90")}
-                />
-              </span>
-            </button>
           )}
-          <div
-            id={`${base}-areas-lista`}
-            data-aberto={listaExpandida ? "true" : "false"}
-            aria-hidden={!listaExpandida}
-            inert={!listaExpandida}
-            className="acordeao-grade"
-          >
-            <div className="acordeao-miolo">
-              <ul aria-labelledby={`${base}-areas`} className="m-0 flex list-none flex-col gap-0.5 p-0">
-                {areas.map((a) => (
-                  <ItemBotao key={a.rotulo} item={a} recolhido={recolhido} {...nav} />
-                ))}
-              </ul>
-            </div>
-          </div>
+          <ul aria-label="Telas do módulo" className="m-0 flex list-none flex-col gap-0.5 p-0">
+            {visoes.map((v) => (
+              <ItemBotao key={v.rotulo} item={v} recolhido={recolhido} {...nav} />
+            ))}
+          </ul>
         </div>
       )}
       {configuracoes.length > 0 && (
@@ -218,19 +200,72 @@ function digitando(alvo: EventTarget | null): boolean {
   return alvo instanceof HTMLElement && (alvo.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(alvo.tagName));
 }
 
+const MOLA_NAVBAR = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.7 };
+
+/** Navbar horizontal em pílulas da Central: links de verdade, indicador ativo que desliza (`layoutId`) em mola. */
+function NavbarPilulas({ itens }: { itens: ItemNavegacao[] }) {
+  const reduzido = Boolean(useReducedMotion());
+  return (
+    <nav
+      aria-label="Principal"
+      className="max-w-full max-sm:order-last max-sm:col-span-2 max-sm:justify-self-stretch max-sm:overflow-x-auto"
+    >
+      <LayoutGroup id="navbar-central">
+        <ul className="m-0 flex list-none items-center gap-1 rounded-pilula border border-borda-cartao bg-trilho p-1 max-sm:w-max max-sm:min-w-full max-sm:justify-center">
+          {itens.map((item) => {
+            const Icone = item.icone;
+            return (
+              <li key={item.rotulo}>
+                <a
+                  href={item.href}
+                  aria-current={item.atual ? "page" : undefined}
+                  className={cn(
+                    "relative inline-flex h-9 items-center gap-2 rounded-pilula px-4 text-sm font-semibold whitespace-nowrap no-underline transicao active:scale-[0.97] motion-reduce:active:scale-100",
+                    item.atual ? "text-texto" : "text-texto-fraco [@media(any-hover:hover)]:hover:text-texto",
+                  )}
+                >
+                  {item.atual && (
+                    <motion.span
+                      layoutId="navbar-pilula-ativa"
+                      aria-hidden="true"
+                      transition={reduzido ? { duration: 0.01 } : MOLA_NAVBAR}
+                      className="absolute inset-0 rounded-pilula border border-borda-cartao bg-superficie shadow-cartao"
+                    />
+                  )}
+                  {item.marca ? (
+                    <span aria-hidden="true" className="relative z-10 inline-flex">
+                      {item.marca}
+                    </span>
+                  ) : (
+                    Icone && <Icone aria-hidden="true" focusable="false" size={16} className="relative z-10" />
+                  )}
+                  <span className="relative z-10">{item.rotulo}</span>
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      </LayoutGroup>
+    </nav>
+  );
+}
+
 /**
- * Casca do app (Base30): menu lateral de 232px, recolhível para 64px (botão ou Ctrl+B), com o Flow30, os módulos que
- * vêm depois ("Em breve") e os utilitários; barra superior de 52px com a trilha, o gatilho da busca rápida (Ctrl+K), o
- * tema e a conta. Abaixo de 1024px o menu vira uma gaveta que abre pelo botão da barra. "Pular para o conteúdo" é o
- * primeiro foco. O estado recolhido não vai ao navegador (só o tema vai).
+ * Casca do app (Base30). Na Central (`central`): sem sidebar, topbar Fintech `1fr auto 1fr` (marca, navbar em pílulas,
+ * busca rápida, tema e conta). Nos módulos: rail lateral enxuto de 232px, recolhível para 64px (botão ou Ctrl+B), com
+ * Central, Flow30 (logo) acima do Disk30 (logo), as telas do módulo ativo e as configurações; abaixo de 1024px o rail
+ * vira uma gaveta. "Pular para o conteúdo" é o primeiro foco. O estado recolhido não vai ao navegador.
  */
 export function Shell({
   temaEfetivo,
   aoAlternarTema,
   comMenu = false,
+  central = false,
+  navegacao = [],
   inicio,
+  flow,
   atende,
-  areas = [],
+  visoes = [],
   configuracoes = [],
   trilha = [],
   acoes,
@@ -241,11 +276,11 @@ export function Shell({
   const ocupa = largura === "larga";
   const { trecho } = useShell();
   const [recolhido, setRecolhido] = useState(false);
-  const [areasAbertas, setAreasAbertas] = useState(true);
   const [gaveta, setGaveta] = useState(false);
   const idMenu = useId();
   const gavetaRef = useRef<HTMLDialogElement>(null);
   const botaoGaveta = useRef<HTMLButtonElement>(null);
+  const comRail = comMenu && !central;
 
   useEffect(() => {
     const el = gavetaRef.current;
@@ -261,9 +296,9 @@ export function Shell({
     };
   }, [gaveta]);
 
-  // Ctrl+B recolhe e expande o menu (fora de campo de texto).
+  // Ctrl+B recolhe e expande o rail (fora de campo de texto).
   useEffect(() => {
-    if (!comMenu) return;
+    if (!comRail) return;
     const aoTeclar = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "b" && !digitando(e.target)) {
         e.preventDefault();
@@ -272,36 +307,70 @@ export function Shell({
     };
     document.addEventListener("keydown", aoTeclar);
     return () => document.removeEventListener("keydown", aoTeclar);
-  }, [comMenu]);
+  }, [comRail]);
 
   const comandos = useMemo<Comando[]>(
     () =>
-      comMenu
+      comRail
         ? [
             {
               id: "shell-menu",
               rotulo: recolhido ? "Expandir o menu lateral" : "Recolher o menu lateral",
               grupo: "Tela",
               atalho: "Ctrl B",
-              palavras: "sidebar barra lateral",
+              palavras: "sidebar barra lateral rail",
               executar: () => setRecolhido((v) => !v),
             },
           ]
         : [],
-    [comMenu, recolhido],
+    [comRail, recolhido],
   );
   useRegistrarComandos("shell", comandos);
 
   const migalhas = [...trilha, ...(trecho ? [trecho] : [])];
 
+  const pular = (
+    <a
+      href="#conteudo"
+      className="sr-only rounded-campo bg-superficie px-3 py-2 text-texto focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50"
+    >
+      Pular para o conteúdo
+    </a>
+  );
+
+  if (central) {
+    return (
+      <div className="min-h-screen bg-fundo text-texto">
+        {pular}
+        <header className="sticky top-0 z-10 grid shrink-0 grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2 border-b border-borda bg-superficie/95 px-3 py-2.5 backdrop-blur-sm sm:grid-cols-[1fr_auto_1fr] lg:px-6">
+          <a
+            href="#/inicio"
+            aria-label="Ir para Início (Base30)"
+            className="inline-flex w-fit items-center rounded-campo no-underline transicao"
+          >
+            <MarcaBase30 />
+          </a>
+          <NavbarPilulas itens={navegacao} />
+          <div className="flex items-center justify-end gap-2">
+            {comMenu && <CommandButton />}
+            <ThemeToggle efetivo={temaEfetivo} aoAlternar={aoAlternarTema} />
+            {acoes}
+          </div>
+        </header>
+        <main
+          id="conteudo"
+          tabIndex={-1}
+          className="visao-transicao mx-auto w-full min-w-0 max-w-7xl px-4 py-6 outline-none lg:px-6"
+        >
+          {children}
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-fundo text-texto lg:flex">
-      <a
-        href="#conteudo"
-        className="sr-only rounded-campo bg-superficie px-3 py-2 text-texto focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50"
-      >
-        Pular para o conteúdo
-      </a>
+      {pular}
 
       {comMenu && (
         <aside
@@ -323,12 +392,11 @@ export function Shell({
           <nav id={idMenu} aria-label="Principal" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <ConteudoMenu
               inicio={inicio}
+              flow={flow}
               atende={atende}
-              areas={areas}
+              visoes={visoes}
               configuracoes={configuracoes}
               recolhido={recolhido}
-              areasAbertas={areasAbertas}
-              aoAlternarAreas={() => setAreasAbertas((v) => !v)}
             />
           </nav>
           {/* O botão de recolher mora no rodapé: some a linha extra sob o logotipo. */}
@@ -339,7 +407,7 @@ export function Shell({
       )}
 
       {comMenu && (
-        // Celular: o mesmo menu numa gaveta que vem da esquerda (dialog nativo: foco preso, Esc fecha).
+        // Celular: o mesmo rail numa gaveta que vem da esquerda (dialog nativo: foco preso, Esc fecha).
         <dialog
           ref={gavetaRef}
           aria-label="Menu principal"
@@ -363,26 +431,25 @@ export function Shell({
             </a>
             <span className="flex items-center">
               <AppSwitcher className="static" painelClassName="inset-x-2" aoEscolher={() => setGaveta(false)} />
-            <button
-              type="button"
-              aria-label="Fechar o menu"
-              onClick={() => setGaveta(false)}
-              className="inline-flex size-9 cursor-pointer items-center justify-center rounded-campo border border-transparent bg-transparent text-sobre-menu-fraco transicao hover:text-sobre-menu focus-visible:outline-acento"
-            >
-              <X aria-hidden="true" focusable="false" size={18} />
-            </button>
+              <button
+                type="button"
+                aria-label="Fechar o menu"
+                onClick={() => setGaveta(false)}
+                className="inline-flex size-9 cursor-pointer items-center justify-center rounded-campo border border-transparent bg-transparent text-sobre-menu-fraco transicao hover:text-sobre-menu focus-visible:outline-acento"
+              >
+                <X aria-hidden="true" focusable="false" size={18} />
+              </button>
             </span>
           </div>
           <nav aria-label="Principal (celular)" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             {gaveta && (
               <ConteudoMenu
                 inicio={inicio}
+                flow={flow}
                 atende={atende}
-                areas={areas}
+                visoes={visoes}
                 configuracoes={configuracoes}
                 recolhido={false}
-                areasAbertas={areasAbertas}
-                aoAlternarAreas={() => setAreasAbertas((v) => !v)}
                 aoNavegar={() => setGaveta(false)}
               />
             )}
@@ -421,7 +488,7 @@ export function Shell({
                       aria-current={i === migalhas.length - 1 ? "page" : undefined}
                       className={cn("truncate", i === migalhas.length - 1 && "font-semibold text-texto")}
                     >
-                      {/^(Flow|Atende|Fiscal|Radar|Eixo)30$/.test(m) ? <NomeModulo base={m.slice(0, -2)} tom="texto" ativo /> : m}
+                      {/^(Flow|Disk|Fiscal|Radar|Eixo)30$/.test(m) ? <NomeModulo base={m.slice(0, -2)} tom="texto" ativo /> : m}
                     </span>
                   </li>
                 ))}

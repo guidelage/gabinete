@@ -6,7 +6,7 @@ import { cn } from "../lib/cn";
 import type { CardLista } from "./api";
 import { EtiquetaPilula } from "./EtiquetaPilula";
 import { useRotuloDeArea } from "./rotulo-area";
-import { CLASSE_PRIORIDADE, ROTULO_PRIORIDADE, ROTULO_STATUS, sinalDePrazo } from "./regras";
+import { CLASSE_PRIORIDADE, PONTO_PRIORIDADE, ROTULO_PRIORIDADE, ROTULO_STATUS, sinalDePrazo } from "./regras";
 
 interface ItemCardProps {
   card: CardLista;
@@ -28,7 +28,7 @@ interface ItemCardProps {
   descritoPor?: string | undefined;
 }
 
-const PILULA = "inline-flex items-center gap-1 rounded-campo border px-2 text-xs font-medium tabular-nums";
+const PILULA = "inline-flex items-center gap-1.5 rounded-pilula border px-2 py-0.5 text-xs font-medium tabular-nums";
 /** No cartão, até 2 etiquetas numa linha só; o resto vira "+N" (o nome de todas no title e para o leitor de tela). */
 const ETIQUETAS_NO_CARTAO = 2;
 /** No máximo 3 sinais coloridos por cartão: alerta de prazo, prioridade forte, etiquetas e (só se sobrar) checklist completo. */
@@ -60,11 +60,10 @@ export function ItemCard({
 }: ItemCardProps) {
   const sinal = sinalDePrazo(card);
   const rotuloArea = useRotuloDeArea(card.area_id);
-  const prioridadeForte = card.prioridade === "urgente" || card.prioridade === "alta";
   const temEtiquetas = card.etiquetas.length > 0;
   const completo = card.checklist_total > 0 && card.checklist_feitos === card.checklist_total;
-  // O checklist completo só vira verde se o orçamento de sinais coloridos ainda tem folga.
-  const usados = (sinal?.nivel ? 1 : 0) + (prioridadeForte ? 1 : 0) + (temEtiquetas ? 1 : 0);
+  // O checklist completo só vira verde se o orçamento de sinais coloridos (máx. 3) ainda tem folga.
+  const usados = (sinal?.nivel ? 1 : 0) + 1 + (temEtiquetas ? 1 : 0);
   const verde = completo && usados < MAXIMO_DE_SINAIS;
   // Nome e foto vêm do próprio card, já resolvidos no banco (core.pessoa): os mesmos em todo lugar.
   const nome = card.responsavel_id === null ? null : (card.responsavel_nome ?? "Responsável definido");
@@ -128,18 +127,16 @@ export function ItemCard({
             <span className="sr-only">Restrito. </span>
           </span>
         )}
-        {!prioridadeForte && <span className="sr-only">Prioridade {ROTULO_PRIORIDADE[card.prioridade].toLowerCase()}. </span>}
         <span data-titulo-card="">{card.titulo}</span>
       </span>
 
       {/* N2: uma linha de rodapé. */}
       <span className="mt-2 flex items-center gap-x-2 gap-y-1">
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-texto-fraco">
-          {prioridadeForte && (
-            <span data-sinal="prioridade" className={cn(PILULA, "etiqueta py-0", CLASSE_PRIORIDADE[card.prioridade])}>
-              {ROTULO_PRIORIDADE[card.prioridade]}
-            </span>
-          )}
+          <span data-sinal="prioridade" className={cn(PILULA, "etiqueta", CLASSE_PRIORIDADE[card.prioridade])}>
+            <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", PONTO_PRIORIDADE[card.prioridade])} />
+            {ROTULO_PRIORIDADE[card.prioridade]}
+          </span>
           {sinal !== null && (
             <span
               data-sinal={sinal.nivel ? "alerta" : undefined}

@@ -63,7 +63,8 @@ async function irPara(hash: string): Promise<void> {
   await assentar();
 }
 
-const areaMarcada = () => document.querySelector("nav [aria-current='true'], aside [aria-current='true']")?.textContent ?? null;
+// A área ativa agora é o valor do seletor em pílula do cabeçalho do Flow30 (as áreas saíram do menu lateral).
+const areaMarcada = () => document.getElementById("area")?.textContent ?? null;
 
 describe("Minha fila é transversal às áreas (Ajuste 1 do #40)", () => {
   it("escolho a área B, vou à Minha fila e volto: a área B segue ativa, e a fila não leva o nome de área no H1", async () => {
@@ -72,9 +73,9 @@ describe("Minha fila é transversal às áreas (Ajuste 1 do #40)", () => {
     await assentar();
     expect(areaMarcada()).toContain("Atendimento");
 
-    // Troca para a área B pelo menu lateral.
-    const itemB = [...document.querySelectorAll("nav button, aside button")].find((b) => b.textContent?.includes("Fiscalização"));
-    await clicar(itemB);
+    // Troca para a área B pelo seletor do cabeçalho.
+    await clicar(document.getElementById("area"));
+    await clicar([...document.querySelectorAll("[role='option']")].find((o) => o.textContent?.includes("Fiscalização")));
     await assentar();
     expect(areaMarcada()).toContain("Fiscalização");
     expect(document.querySelector("h1")?.textContent).toContain("Fiscalização");

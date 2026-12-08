@@ -1001,8 +1001,8 @@ export function Quadro({
   }
 
   const seletorDeArea = !umaArea ? (
-    // Com mais de uma área, o seletor só existe onde o menu lateral é gaveta (abaixo de 1024px); no menu, o H1 basta.
-    <div className={cn("min-w-0", menuControla && "lg:hidden")}>
+    // Com mais de uma área, o seletor em pílula fica sempre no cabeçalho: as áreas saíram do menu lateral.
+    <div className="min-w-0">
       <Label htmlFor="area" className="sr-only">
         Área
       </Label>
@@ -1015,7 +1015,7 @@ export function Quadro({
         ]}
         aoMudar={trocarArea}
         buscaPlaceholder="Buscar área…"
-        className="min-w-48 font-semibold max-lg:h-10"
+        className="min-w-48 rounded-pilula font-semibold max-lg:h-10"
       />
     </div>
   ) : null;
@@ -1094,7 +1094,7 @@ export function Quadro({
             {todas ? "Todas as áreas" : area?.nome}
           </>
         }
-        tituloClasse={umaArea ? undefined : menuControla ? "max-lg:sr-only" : "sr-only"}
+        tituloClasse={umaArea ? undefined : "sr-only"}
         seletorArea={seletorDeArea}
         acoes={
           // Cronograma: barra própria da visão (Filtrar e Novo card entram nela); Quadro e Tabela: busca e filtros aqui.

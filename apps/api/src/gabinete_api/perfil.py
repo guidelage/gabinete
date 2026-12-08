@@ -52,7 +52,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 
 from gabinete_api.arquivos.corpo import ler_corpo
 from gabinete_api.arquivos.servico import AvatarPronto, preparar_avatar
@@ -389,6 +389,7 @@ class PreferenciasNovas(BaseModel):
 
     preferencias: Annotated[list[Preferencia], Field(max_length=MAX_PREFERENCIAS)]
     silencio: Silencio
+    som_notificacao: StrictBool | None = None
 
     @model_validator(mode="after")
     def _sem_par_repetido_e_resumo_so_por_email(self) -> Self:
@@ -400,12 +401,21 @@ class PreferenciasNovas(BaseModel):
         return self
 
 
+class PreferenciaSomMudanca(BaseModel):
+    """Corpo do `PATCH /perfil/preferencias/som`: liga ou silencia o som do Sininho."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    som_notificacao: StrictBool
+
+
 def _preferencias(conn: psycopg.Connection) -> dict[str, Any]:
     matriz = conn.execute("SELECT tipo, canal, ativo FROM core.preferencias_do_usuario() ORDER BY 1, 2").fetchall()
     silencio = conn.execute(
         "SELECT inicio, fim, furar_se_urgente, resumo_hora, resumo_so_dias_uteis FROM core.silencio_do_usuario()"
     ).fetchone()
-    if silencio is None:  # sem usuário na sessão: a função não devolve nada; falha fechado
+    som = conn.execute("SELECT core.som_notificacao_do_usuario()").fetchone()
+    if silencio is None or som is None or som[0] is None:  # sem usuário na sessão: falha fechado
         raise HTTPException(status_code=404, detail="não encontrado")
     return {
         "preferencias": [{"tipo": t, "canal": c, "ativo": a} for t, c, a in matriz],
@@ -416,6 +426,7 @@ def _preferencias(conn: psycopg.Connection) -> dict[str, Any]:
             "resumo_hora": silencio[3].strftime("%H:%M"),
             "resumo_so_dias_uteis": silencio[4],
         },
+        "som_notificacao": bool(som[0]),
     }
 
 
@@ -425,6 +436,25 @@ def ver_preferencias(sessao: Sessao) -> dict[str, Any]:
         return _preferencias(ctx.conn)
 
 
+@router.get("/perfil/preferencias/som")
+def ver_preferencia_som(sessao: Sessao) -> dict[str, bool]:
+    with sessao.transacao() as ctx:
+        linha = ctx.conn.execute("SELECT core.som_notificacao_do_usuario()").fetchone()
+        if linha is None or linha[0] is None:
+            raise HTTPException(status_code=404, detail="não encontrado")
+        return {"som_notificacao": bool(linha[0])}
+
+
+@router.patch("/perfil/preferencias/som")
+def salvar_preferencia_som(mudanca: PreferenciaSomMudanca, sessao: Sessao) -> dict[str, bool]:
+    with sessao.transacao() as ctx:
+        try:
+            linha = ctx.conn.execute("SELECT core.preferencia_som_salvar(%s)", (mudanca.som_notificacao,)).fetchone()
+        except psycopg.errors.CheckViolation, psycopg.errors.NotNullViolation:
+            raise HTTPException(status_code=422, detail="preferencias_invalidas") from None
+        return {"som_notificacao": bool(linha[0]) if linha else mudanca.som_notificacao}
+
+
 @router.put("/perfil/preferencias")
 def salvar_preferencias(novas: PreferenciasNovas, sessao: Sessao) -> dict[str, Any]:
     s = novas.silencio
@@ -432,7 +462,7 @@ def salvar_preferencias(novas: PreferenciasNovas, sessao: Sessao) -> dict[str, A
     with sessao.transacao() as ctx:
         try:
             ctx.conn.execute(
-                "SELECT core.preferencias_salvar(%s, %s, %s, %s, %s, %s)",
+                "SELECT core.preferencias_salvar(%s, %s, %s, %s, %s, %s, %s)",
                 (
                     Jsonb(matriz),
                     time.fromisoformat(s.inicio),
@@ -440,6 +470,7 @@ def salvar_preferencias(novas: PreferenciasNovas, sessao: Sessao) -> dict[str, A
                     s.furar_se_urgente,
                     time.fromisoformat(s.resumo_hora),
                     s.resumo_so_dias_uteis,
+                    novas.som_notificacao,
                 ),
             )
         except psycopg.errors.CheckViolation, psycopg.errors.NotNullViolation:

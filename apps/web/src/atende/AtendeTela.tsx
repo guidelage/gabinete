@@ -46,7 +46,7 @@ const BADGE_STATUS: Record<StatusPublico, "neutro" | "destaque" | "sucesso" | "p
 };
 
 /**
- * Tela principal do módulo Atende30 (`#/atende`): fila de triagem, pulso real, busca por protocolo e busca
+ * Tela principal do módulo Disk30 (`#/disk`, alias `#/atende`): fila de triagem, pulso real, busca por protocolo e busca
  * auditada por índice cego de contato (POST, nunca na URL), abertura de novo protocolo e gaveta LGPD.
  */
 export function AtendeTela({
@@ -177,7 +177,7 @@ export function AtendeTela({
         <div>
           <p className="etiqueta m-0 text-texto-fraco">Módulo 02 · Atendimento ao cidadão</p>
           <h1 className="m-0 mt-1 font-display text-2xl font-extrabold tracking-tight text-texto">
-            <NomeModulo base="Atende" tom="texto" ativo />
+            <NomeModulo base="Disk" tom="texto" ativo />
           </h1>
           <p className="m-0 mt-1 text-sm text-texto-fraco">
             Fila de protocolos, triagem e proteção de dados pessoais sob LGPD.

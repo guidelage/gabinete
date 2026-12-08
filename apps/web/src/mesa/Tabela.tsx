@@ -12,6 +12,7 @@ import { STATUS, type CardLista, type ClienteMesa, type Falha, type FiltrosQuadr
 import {
   CLASSE_PRIORIDADE,
   PONTO_DO_STATUS,
+  PONTO_PRIORIDADE,
   ROTULO_PRIORIDADE,
   ROTULO_STATUS,
   dataCurta,
@@ -168,7 +169,6 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
               const encerrado = c.status === "concluido" || c.status === "cancelado";
               const sinal = sinalDePrazo(c);
               const relativo = encerrado ? "" : prazoRelativo(c.prazo_interno);
-              const forte = c.prioridade === "urgente" || c.prioridade === "alta";
               const completo = c.checklist_total > 0 && c.checklist_feitos === c.checklist_total;
               return (
                 <tr
@@ -218,13 +218,10 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
                     </span>
                   </td>
                   <td className={cn(CELULA, "whitespace-nowrap")}>
-                    {forte ? (
-                      <span className={cn("etiqueta inline-flex rounded-campo border px-2 text-xs font-medium", CLASSE_PRIORIDADE[c.prioridade])}>
-                        {ROTULO_PRIORIDADE[c.prioridade]}
-                      </span>
-                    ) : (
-                      <span className="text-texto-fraco">{ROTULO_PRIORIDADE[c.prioridade]}</span>
-                    )}
+                    <span className={cn("etiqueta inline-flex items-center gap-1.5 rounded-pilula border px-2.5 py-0.5 text-xs font-medium", CLASSE_PRIORIDADE[c.prioridade])}>
+                      <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", PONTO_PRIORIDADE[c.prioridade])} />
+                      {ROTULO_PRIORIDADE[c.prioridade]}
+                    </span>
                   </td>
                   <td className={CELULA}>
                     <span className="flex items-center gap-1.5">

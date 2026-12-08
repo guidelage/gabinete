@@ -16,6 +16,93 @@ interface MarcaBase30Props {
  * temas, e uma borda fina clara separa o bloco do fundo escuro. O mesmo desenho está em /assets/favicon.svg.
  * O nome fica em texto de verdade ao lado (Plus Jakarta Sans), para o leitor de tela e para a seleção.
  */
+interface MarcaModuloProps {
+  /** "completa": ícone + nome; "compacta": só o ícone (com nome acessível). */
+  variante?: "completa" | "compacta";
+  /** Sobre o fundo escuro do menu (nome em branco) ou sobre a página (nome na cor do texto). */
+  sobreMarca?: boolean;
+  className?: string;
+}
+
+function NomeDaMarca({ base, sobreMarca }: { base: string; sobreMarca: boolean }) {
+  return (
+    <span
+      className={cn(
+        "font-display text-base leading-none font-extrabold tracking-tight",
+        sobreMarca ? "text-sobre-menu" : "text-texto",
+      )}
+    >
+      {base}
+      <span className={cn("font-mono tracking-normal", sobreMarca ? "text-marca-ouro" : "text-sucesso")}>30</span>
+    </span>
+  );
+}
+
+/** Logo do Flow30: três faixas de fluxo em degraus (demandas andando) sobre o bloco azul-marinho da marca. */
+export function MarcaFlow30({ variante = "completa", sobreMarca = false, className }: MarcaModuloProps) {
+  const compacta = variante === "compacta";
+  return (
+    <span className={cn("inline-flex items-center gap-2", className)}>
+      <svg
+        viewBox="0 0 28 28"
+        width="28"
+        height="28"
+        role={compacta ? "img" : undefined}
+        aria-label={compacta ? "Flow30" : undefined}
+        aria-hidden={compacta ? undefined : true}
+        focusable="false"
+        className="size-7 shrink-0"
+      >
+        <rect
+          x="0.5"
+          y="0.5"
+          width="27"
+          height="27"
+          rx="9"
+          className={cn("fill-marca-azul", sobreMarca ? "stroke-sobre-menu/30" : "stroke-borda")}
+        />
+        <path d="M7 9.5H15" fill="none" strokeWidth="3" strokeLinecap="round" className="stroke-sobre-menu" />
+        <path d="M7 14H19" fill="none" strokeWidth="3" strokeLinecap="round" className="stroke-marca-ouro" />
+        <path d="M7 18.5H12.5" fill="none" strokeWidth="3" strokeLinecap="round" className="stroke-sobre-menu" />
+        <circle cx="20.5" cy="9.5" r="1.75" className="fill-marca-ouro" />
+      </svg>
+      {!compacta && <NomeDaMarca base="Flow" sobreMarca={sobreMarca} />}
+    </span>
+  );
+}
+
+/** Logo do Disk30: um disco (discagem) com o ponteiro, sobre o bloco verde da marca. */
+export function MarcaDisk30({ variante = "completa", sobreMarca = false, className }: MarcaModuloProps) {
+  const compacta = variante === "compacta";
+  return (
+    <span className={cn("inline-flex items-center gap-2", className)}>
+      <svg
+        viewBox="0 0 28 28"
+        width="28"
+        height="28"
+        role={compacta ? "img" : undefined}
+        aria-label={compacta ? "Disk30" : undefined}
+        aria-hidden={compacta ? undefined : true}
+        focusable="false"
+        className="size-7 shrink-0"
+      >
+        <rect
+          x="0.5"
+          y="0.5"
+          width="27"
+          height="27"
+          rx="9"
+          className={cn("fill-marca-verde", sobreMarca ? "stroke-sobre-menu/30" : "stroke-borda")}
+        />
+        <circle cx="14" cy="14" r="7" fill="none" strokeWidth="2.5" className="stroke-sobre-menu" />
+        <path d="M14 14L19.5 9" fill="none" strokeWidth="2.5" strokeLinecap="round" className="stroke-marca-ouro" />
+        <circle cx="14" cy="14" r="1.75" className="fill-marca-ouro" />
+      </svg>
+      {!compacta && <NomeDaMarca base="Disk" sobreMarca={sobreMarca} />}
+    </span>
+  );
+}
+
 export function MarcaBase30({ variante = "completa", sobreMarca = false, className }: MarcaBase30Props) {
   const compacta = variante === "compacta";
   return (

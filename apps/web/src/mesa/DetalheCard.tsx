@@ -25,6 +25,7 @@ import { PrazosCard } from "./PrazosCard";
 import { SeguirCard } from "./SeguirCard";
 import {
   CLASSE_PRIORIDADE,
+  PONTO_PRIORIDADE,
   ROTULO_ACAO,
   proximoPasso,
   ROTULO_PRIORIDADE,
@@ -380,7 +381,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
               {card.demanda_id && areas.some((a) => a.codigo === "atendimento") && (
                 <div className="mb-3">
                   <a
-                    href={`#/atende/protocolo/${card.demanda_id}`}
+                    href={`#/disk/protocolo/${card.demanda_id}`}
                     className="inline-flex items-center gap-1.5 rounded-campo border border-borda-cartao bg-trilho px-2.5 py-0.5 text-xs font-semibold text-link no-underline transicao hover:border-foco"
                   >
                     Origem: Protocolo
@@ -706,8 +707,9 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                     <dt className="text-texto-fraco">Prioridade</dt>
                     <dd className="m-0">
                       <span
-                        className={cn("etiqueta inline-flex rounded-campo border px-2 py-0", CLASSE_PRIORIDADE[card.prioridade])}
+                        className={cn("etiqueta inline-flex items-center gap-1.5 rounded-pilula border px-2.5 py-0.5", CLASSE_PRIORIDADE[card.prioridade])}
                       >
+                        <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", PONTO_PRIORIDADE[card.prioridade])} />
                         {ROTULO_PRIORIDADE[card.prioridade]}
                       </span>
                     </dd>

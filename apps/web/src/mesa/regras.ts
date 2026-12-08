@@ -131,12 +131,19 @@ export const ROTULO_PRIORIDADE: Record<Prioridade, string> = {
   urgente: "Urgente",
 };
 
-/** Peso visual da prioridade (pares fundo + texto da IDENTIDADE). Baixa fica discreta de propósito. */
+/** Pílulas coloridas semânticas para todas as 4 prioridades (AA+ nas 4 paletas × 2 modos) com ponto indicador. */
 export const CLASSE_PRIORIDADE: Record<Prioridade, string> = {
   urgente: "border-urgente bg-urgente text-sobre-urgente",
-  alta: "border-destaque bg-destaque text-sobre-destaque",
-  media: "border-prioridade-media bg-prioridade-media text-sobre-prioridade-media",
-  baixa: "border-borda-cartao bg-transparent text-texto-fraco",
+  alta: "border-sobre-prioridade-alta/25 bg-prioridade-alta text-sobre-prioridade-alta",
+  media: "border-sobre-prioridade-media/25 bg-prioridade-media text-sobre-prioridade-media",
+  baixa: "border-sobre-prioridade-baixa/25 bg-prioridade-baixa text-sobre-prioridade-baixa",
+};
+
+export const PONTO_PRIORIDADE: Record<Prioridade, string> = {
+  urgente: "bg-ponto-prioridade-urgente",
+  alta: "bg-ponto-prioridade-alta",
+  media: "bg-ponto-prioridade-media",
+  baixa: "bg-ponto-prioridade-baixa",
 };
 
 export type EstadoPrazo = "vencido" | "proximo" | "concluido" | "normal";
@@ -181,7 +188,7 @@ export const SITUACOES_COM_SELO = ["atencao", "estourado", "pausado"] as const s
 export const ROTULO_SITUACAO_SLA: Record<SituacaoSla, string> = {
   no_prazo: "No prazo",
   atencao: "Atenção",
-  estourado: "Estourado",
+  estourado: "Atrasado",
   pausado: "Pausado",
 };
 
@@ -381,11 +388,11 @@ type PartesDoSla = Pick<
   "sla_situacao" | "sla_relogio" | "sla_vence_em" | "sla_primeira_acao_vence_em"
 >;
 
-/** A frase completa do selo de SLA ("SLA de conclusão: estourado, vence em 01/03/2027"), ou null se não há o que dizer. */
+/** A frase completa do selo de prazo ("Prazo de conclusão: atrasado, vence em 01/03/2027"), ou null se não há o que dizer. */
 export function fraseDoSla({ sla_situacao, sla_relogio, sla_vence_em, sla_primeira_acao_vence_em }: PartesDoSla): string | null {
   if (!sla_situacao || !sla_relogio || !(SITUACOES_COM_SELO as readonly string[]).includes(sla_situacao)) return null;
   const vence = sla_relogio === "primeira_acao" ? sla_primeira_acao_vence_em : sla_vence_em;
-  const qual = sla_relogio === "primeira_acao" ? "SLA da 1ª ação" : "SLA de conclusão";
+  const qual = sla_relogio === "primeira_acao" ? "Prazo da 1ª ação" : "Prazo de conclusão";
   return sla_situacao === "pausado"
     ? `${qual} pausado (aguardando terceiro)`
     : `${qual}: ${ROTULO_SITUACAO_SLA[sla_situacao].toLowerCase()}${vence ? `, vence em ${dataCurta(vence)}` : ""}`;

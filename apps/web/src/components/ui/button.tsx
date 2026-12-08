@@ -14,11 +14,11 @@ export const variantesBotao = cva(
     variants: {
       variante: {
         primaria:
-          "border-primaria bg-primaria text-sobre-primaria [@media(any-hover:hover)]:hover:brightness-105 [@media(any-hover:hover)]:hover:shadow-cartao [@media(any-hover:hover)]:hover:-translate-y-px active:translate-y-0",
+          "rounded-pilula border-primaria bg-primaria text-sobre-primaria [@media(any-hover:hover)]:hover:brightness-105 [@media(any-hover:hover)]:hover:shadow-cartao [@media(any-hover:hover)]:hover:-translate-y-px active:translate-y-0",
         // CTA de destaque (acento ouro, no máximo um por tela): sempre com texto azul-marinho em negrito.
         destaque:
-          "border-destaque bg-destaque font-bold text-sobre-destaque [@media(any-hover:hover)]:hover:brightness-95 [@media(any-hover:hover)]:hover:shadow-cartao [@media(any-hover:hover)]:hover:-translate-y-px active:translate-y-0",
-        secundaria: "border-borda-campo/80 bg-superficie text-texto [@media(any-hover:hover)]:hover:border-texto-fraco [@media(any-hover:hover)]:hover:bg-trilho/60 [@media(any-hover:hover)]:hover:shadow-cartao",
+          "rounded-pilula border-destaque bg-destaque font-bold text-sobre-destaque [@media(any-hover:hover)]:hover:brightness-95 [@media(any-hover:hover)]:hover:shadow-cartao [@media(any-hover:hover)]:hover:-translate-y-px active:translate-y-0",
+        secundaria: "border-borda-campo/70 bg-superficie text-texto [@media(any-hover:hover)]:hover:border-texto-fraco [@media(any-hover:hover)]:hover:bg-trilho/60 [@media(any-hover:hover)]:hover:shadow-cartao",
         fantasma: "border-transparent bg-transparent text-texto [@media(any-hover:hover)]:hover:border-borda [@media(any-hover:hover)]:hover:bg-trilho/70",
         perigo: "border-perigo/80 bg-superficie text-perigo [@media(any-hover:hover)]:hover:border-perigo [@media(any-hover:hover)]:hover:bg-perigo-suave",
       },

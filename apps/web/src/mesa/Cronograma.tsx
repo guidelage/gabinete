@@ -603,7 +603,7 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, 
             ))}
           </div>
           <Interruptor checked={mostrarSla} onChange={(e) => setMostrarSla(e.target.checked)}>
-            Mostrar SLA
+            Mostrar metas de prazo
           </Interruptor>
           <Interruptor checked={mostrarEncerrados} onChange={(e) => setMostrarEncerrados(e.target.checked)}>
             Mostrar encerrados

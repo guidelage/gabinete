@@ -269,7 +269,7 @@ describe("Cronograma (grade larga)", () => {
     expect(ultimoPedido(c)).toMatchObject({ de: "2026-11-30", ate: "2027-01-03" });
   });
 
-  it("Mostrar SLA e Mostrar encerrados vão ao servidor; o SLA tem rótulo e borda tracejada", async () => {
+  it("Mostrar metas de prazo e Mostrar encerrados vão ao servidor; a meta tem rótulo e borda tracejada", async () => {
     const comSla = cartao({ titulo: "Com SLA", sla_data: "2026-12-15", sla_situacao: "atencao" });
     const c = clienteFalso({
       calendario: async (p: PedidoCalendario) =>
@@ -281,9 +281,9 @@ describe("Cronograma (grade larga)", () => {
     await clicar(caixas[0]);
     expect(ultimoPedido(c)).toMatchObject({ incluirSla: true, encerrados: false });
     const chip = tela.caixa.querySelector("[role='gridcell'] li button");
-    expect(chip?.getAttribute("aria-label")).toContain("Vencimento do SLA: Com SLA");
+    expect(chip?.getAttribute("aria-label")).toContain("Meta de prazo do tipo: Com SLA");
     expect(chip?.className).toContain("border-dashed");
-    expect(chip?.textContent).toContain("SLA");
+    expect(chip?.textContent).toContain("Meta");
     await clicar(caixas[1]);
     expect(ultimoPedido(c)).toMatchObject({ incluirSla: true, encerrados: true });
   });

@@ -8,14 +8,14 @@ interface ModuloBase30 {
   descricao: string;
   icone: LucideIcon;
   href?: string;
-  /** Flow30 e Atende30 estão ativos; os demais ficam desativados com "Em breve". */
+  /** Flow30 e Disk30 estão ativos; os demais ficam desativados com "Em breve". */
   ativo: boolean;
 }
 
 /** O ecossistema Base30. Quem ainda não existe não vira rota: fica desativado, com "Em breve". */
 export const MODULOS_BASE30: ModuloBase30[] = [
   { base: "Flow", descricao: "Gestão de demandas", icone: Workflow, href: "#/mesa", ativo: true },
-  { base: "Atende", descricao: "Atendimento ao cidadão", icone: Headset, href: "#/atende", ativo: true },
+  { base: "Disk", descricao: "Atendimento ao cidadão", icone: Headset, href: "#/disk", ativo: true },
   { base: "Fiscal", descricao: "Fiscalização", icone: ShieldCheck, ativo: false },
   { base: "Radar", descricao: "Legislativo", icone: Radar, ativo: false },
   { base: "Eixo", descricao: "Iniciativas", icone: Compass, ativo: false },

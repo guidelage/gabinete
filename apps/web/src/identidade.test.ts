@@ -77,9 +77,19 @@ const PARES: [string, string, number][] = [
   ["--perigo", "--cartao", 4.5],
   ["--foco", "--canvas", 3],
   ["--foco", "--cartao", 3],
-  // Pílulas de prioridade e prazo: sempre o par fundo + texto.
+  // Card Escuro Invertido protagonista (PR #50): texto principal, texto secundário e acento legíveis nas 4 paletas × 2 modos.
+  ["--sobre-cartao-invertido", "--cartao-invertido", 4.5],
+  ["--sobre-cartao-invertido-fraco", "--cartao-invertido", 4.5],
+  ["--acento", "--cartao-invertido", 3],
+  // Pílulas de prioridade semânticas (4 níveis com fundo + texto AA+ + ponto indicador >= 3:1) e prazo.
   ["--sobre-urgente", "--urgente", 4.5],
+  ["--ponto-prioridade-urgente", "--urgente", 3],
+  ["--sobre-prioridade-alta", "--prioridade-alta", 4.5],
+  ["--ponto-prioridade-alta", "--prioridade-alta", 3],
   ["--sobre-prioridade-media", "--prioridade-media", 4.5],
+  ["--ponto-prioridade-media", "--prioridade-media", 3],
+  ["--sobre-prioridade-baixa", "--prioridade-baixa", 4.5],
+  ["--ponto-prioridade-baixa", "--prioridade-baixa", 3],
   ["--perigo", "--perigo-suave", 4.5],
   ["--sucesso", "--sucesso-suave", 4.5],
   // Etiquetas (0015): os 8 pares de cor, nome escrito sobre o fundo da própria etiqueta.
@@ -149,7 +159,7 @@ describe("tokens e contraste", () => {
       const t = tokensDaPaleta(paleta, "escuro");
       expect(t["--avatar"], `${paleta}: avatar`).not.toBe("#ffd000");
       expect(t["--avatar"]).not.toBe(t["--primaria"]);
-      for (const k of ["--fundo", "--superficie", "--canvas", "--trilho", "--cartao", "--menu", "--menu-ativo"]) {
+      for (const k of ["--fundo", "--superficie", "--canvas", "--trilho", "--cartao", "--cartao-invertido", "--menu", "--menu-ativo"]) {
         expect(t[k], `${paleta}: ${k}`).not.toBe("#ffd000");
       }
     }
@@ -243,15 +253,14 @@ describe("código do apps/web", () => {
     }
   });
 
-  it("nenhum canto acima de 12px e rounded-full só em avatar e ponto (quem tem tamanho fixo)", () => {
+  it("geometria Fintech: usa tokens --radius-campo (12px), --radius-painel (20px) e --radius-pilula (9999px), sem cantos arbitrários > 24px", () => {
+    expect(css).toMatch(/--radius-campo:\s*12px/);
+    expect(css).toMatch(/--radius-input:\s*12px/);
+    expect(css).toMatch(/--radius-painel:\s*20px/);
+    expect(css).toMatch(/--radius-pilula:\s*9999px/);
     for (const { nome, texto } of fontes) {
-      expect(texto, nome).not.toMatch(/rounded-(lg|xl|2xl|3xl)\b|rounded-\[(1[3-9]|[2-9]\d)/);
-      for (const linha of texto.split(/\r?\n/)) {
-        if (!/rounded-full/.test(linha)) continue;
-        expect(nome.endsWith("avatar.tsx") || /\bsize-\d/.test(linha), `${nome}: ${linha.trim()}`).toBe(true);
-      }
+      expect(texto, nome).not.toMatch(/rounded-(lg|xl|2xl|3xl)\b|rounded-\[(2[5-9]|[3-9]\d|\d{3,})px\]/);
     }
-    expect(css).not.toMatch(/border-radius:\s*(999|9999)/);
   });
 
   it("armazenamento do navegador só no módulo do tema", () => {

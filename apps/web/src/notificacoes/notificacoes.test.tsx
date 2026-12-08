@@ -8,11 +8,13 @@ import { botao, clicar, esperar, falha, montar, ok } from "../mesa/teste-apoio";
 import {
   criarClienteNotificacoes,
   ehNotificacao,
+  type ClienteDoSininho,
   type ClienteNotificacoes,
   type Notificacao,
   type PaginaNotificacoes,
 } from "./api";
 import { Sininho } from "./Sininho";
+import { tocarAviso } from "./som";
 import { contadorCurto, rotuloDoSininho, textoDaNotificacao } from "./texto";
 import {
   INTERVALO_MS,
@@ -21,6 +23,8 @@ import {
   useContagemDeNotificacoes,
   type ContagemDeNotificacoes,
 } from "./useContagem";
+
+vi.mock("./som", () => ({ tocarAviso: vi.fn(() => true) }));
 
 let tela: ReturnType<typeof montar>;
 afterEach(() => {
@@ -65,7 +69,7 @@ function clienteNotif(sobrescrever: Partial<Record<keyof ClienteNotificacoes, un
   return Object.assign(
     base,
     Object.fromEntries(Object.entries(sobrescrever).map(([k, f]) => [k, vi.fn(f as (...a: unknown[]) => unknown)])),
-  ) as typeof base & ClienteNotificacoes;
+  ) as typeof base & ClienteDoSininho;
 }
 
 /** `document.visibilityState` que o teste controla (o happy-dom não tem aba de verdade). */
@@ -315,7 +319,7 @@ describe("Sininho", () => {
   const sino = () => document.querySelector<HTMLButtonElement>("button[aria-controls]")!;
   const itensDaLista = () => [...document.querySelectorAll("[role='tabpanel'] a")];
 
-  async function abrir(cliente: ClienteNotificacoes) {
+  async function abrir(cliente: ClienteDoSininho) {
     tela = montar();
     await tela.render(
       <ProvedorAvisos>
@@ -522,3 +526,66 @@ describe("Sininho", () => {
   });
 });
 
+
+describe("Som de aviso do Sininho (preferência no banco, Web Audio)", () => {
+  beforeEach(() => vi.mocked(tocarAviso).mockClear());
+  const sino = () => document.querySelector<HTMLButtonElement>("button[aria-controls]")!;
+
+  function clienteComSom(som: boolean, contagens: number[]) {
+    const fila = [...contagens];
+    return {
+      ...clienteNotif({ contagem: async () => ok({ nao_lidas: fila.length > 1 ? (fila.shift() as number) : (fila[0] as number) }) }),
+      somNotificacao: vi.fn(async () => ok({ som_notificacao: som })),
+      salvarSom: vi.fn(async (ativo: boolean) => ok({ som_notificacao: ativo })),
+    };
+  }
+
+  async function montarSino(cliente: ReturnType<typeof clienteComSom>) {
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <Sininho cliente={cliente} />
+      </ProvedorAvisos>,
+    );
+    await esperar();
+  }
+
+  it("toca quando a contagem sobe com o som ligado; a primeira resposta não toca", async () => {
+    const cliente = clienteComSom(true, [1, 3]);
+    await montarSino(cliente);
+    expect(tocarAviso).not.toHaveBeenCalled(); // 1ª resposta: sem som
+    await clicar(sino()); // abrir atualiza a contagem: 1 -> 3
+    await esperar();
+    expect(tocarAviso).toHaveBeenCalledTimes(1);
+  });
+
+  it("com o som desligado no banco, a contagem sobe em silêncio", async () => {
+    const cliente = clienteComSom(false, [1, 3]);
+    await montarSino(cliente);
+    await clicar(sino());
+    await esperar();
+    expect(tocarAviso).not.toHaveBeenCalled();
+  });
+
+  it("o botão alterna o som, grava no banco (PATCH) e volta atrás se a gravação falhar", async () => {
+    const cliente = clienteComSom(true, [0]);
+    await montarSino(cliente);
+    await clicar(sino());
+    const botaoSom = () => document.querySelector<HTMLButtonElement>("button[aria-label='Som de aviso']")!;
+    expect(botaoSom().getAttribute("aria-pressed")).toBe("true");
+    await clicar(botaoSom());
+    expect(cliente.salvarSom).toHaveBeenCalledWith(false);
+    expect(botaoSom().getAttribute("aria-pressed")).toBe("false");
+    cliente.salvarSom.mockImplementationOnce(async () => falha(500, "erro_interno") as never);
+    await clicar(botaoSom());
+    await esperar();
+    expect(botaoSom().getAttribute("aria-pressed")).toBe("false"); // a gravação falhou: voltou ao que era
+  });
+
+  it("sem cliente de som não há botão", async () => {
+    tela = montar();
+    await tela.render(<Sininho cliente={clienteNotif()} />);
+    await clicar(sino());
+    expect(document.querySelector("button[aria-label='Som de aviso']")).toBeNull();
+  });
+});

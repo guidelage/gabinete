@@ -265,11 +265,20 @@ describe("Cartão: orçamento de sinais coloridos", () => {
     expect(tela.caixa.querySelector(".progresso.completo")).toBeNull();
   });
 
-  it("Média e Baixa não ganham pílula: a prioridade vai só para o leitor de tela", async () => {
-    tela = montar();
-    await tela.render(<ItemCard card={card({ prioridade: "media" })} aoAbrir={() => undefined} />);
-    expect(tela.caixa.querySelector("[data-sinal='prioridade']")).toBeNull();
-    expect(tela.caixa.querySelector(".sr-only")?.textContent).toContain("Prioridade média");
+  it("as 4 prioridades têm pílula colorida com ponto indicador (Média e Baixa também)", async () => {
+    for (const [prioridade, classe] of [
+      ["urgente", "bg-urgente"],
+      ["alta", "bg-prioridade-alta"],
+      ["media", "bg-prioridade-media"],
+      ["baixa", "bg-prioridade-baixa"],
+    ] as const) {
+      tela = montar();
+      await tela.render(<ItemCard card={card({ prioridade })} aoAbrir={() => undefined} />);
+      const pilula = tela.caixa.querySelector("[data-sinal='prioridade']");
+      expect(pilula?.className, prioridade).toContain(classe);
+      expect(pilula?.querySelector("span[aria-hidden='true']")).not.toBeNull();
+      tela.desmontar();
+    }
   });
 
   it("zero <style> injetado no cartão nem no menu (ADR 0014: style-src-elem 'self')", async () => {

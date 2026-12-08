@@ -199,7 +199,7 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-tema");
 });
 
-describe("Catálogo dos 92 municípios do RJ e roteamento #/atende", () => {
+describe("Catálogo dos 92 municípios do RJ e roteamento #/disk", () => {
   it("contém exatamente os 92 municípios do Estado do Rio de Janeiro com código IBGE 33xxxxx", () => {
     expect(MUNICIPIOS_RJ).toHaveLength(92);
     const codigos = new Set(MUNICIPIOS_RJ.map((m) => m.codigo));
@@ -211,9 +211,12 @@ describe("Catálogo dos 92 municípios do RJ e roteamento #/atende", () => {
     expect(nomeMunicipioRj("3303302")).toBe("Niterói");
   });
 
-  it("reconhece #/atende e deep-link #/atende/protocolo/<uuid>", () => {
-    expect(rotaDoHash("#/atende")).toBe("atende");
-    expect(rotaDoHash(`#/atende/protocolo/${DEMANDA_ID}`)).toBe("atende");
+  it("reconhece #/disk e deep-link #/disk/protocolo/<uuid>, com #/atende como alias", () => {
+    expect(rotaDoHash("#/disk")).toBe("disk");
+    expect(rotaDoHash("#/atende")).toBe("disk");
+    expect(rotaDoHash(`#/disk/protocolo/${DEMANDA_ID}`)).toBe("disk");
+    expect(rotaDoHash(`#/atende/protocolo/${DEMANDA_ID}`)).toBe("disk");
+    expect(protocoloDoHash(`#/disk/protocolo/${DEMANDA_ID}`)).toBe(DEMANDA_ID);
     expect(protocoloDoHash(`#/atende/protocolo/${DEMANDA_ID}`)).toBe(DEMANDA_ID);
     expect(protocoloDoHash("#/atende/protocolo/invalido")).toBeNull();
   });
@@ -230,7 +233,7 @@ describe("AtendeTela — fila, triagem, LGPD e motion", () => {
     );
     await assentar();
 
-    expect(document.querySelector("h1")?.textContent).toContain("Atende30");
+    expect(document.querySelector("h1")?.textContent).toContain("Disk30");
     expect(document.body.textContent).toContain("2026-000001");
     expect(document.body.textContent).toContain("Tijuca · Rio de Janeiro");
     // PII nunca aparece na fila

@@ -249,7 +249,7 @@ describe("Minha fila como lista operacional", () => {
     expect(linha?.textContent).toContain("Em andamento");
     expect(linha?.textContent).toContain("Alta");
     expect(linha?.textContent).toContain("(vencido)");
-    expect(linha?.innerHTML).toContain("bg-destaque");
+    expect(linha?.innerHTML).toContain("bg-prioridade-alta");
     await clicar(linha);
     expect(cliente.card).toHaveBeenCalledWith(c.id);
   });

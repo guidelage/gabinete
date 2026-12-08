@@ -40,7 +40,7 @@ export function SegmentedControl<T extends string>({
       role="tablist"
       aria-label={rotulo}
       className={cn(
-        "inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-input border border-borda-cartao bg-trilho p-0.5",
+        "inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-pilula border border-borda-cartao bg-trilho p-1",
         className,
       )}
     >
@@ -69,7 +69,7 @@ export function SegmentedControl<T extends string>({
               }
             }}
             className={cn(
-              "relative inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-campo border-0 bg-transparent px-2.5 text-xs font-semibold transicao active:scale-[0.97] motion-reduce:active:scale-100",
+              "relative inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-pilula border-0 bg-transparent px-3 text-xs font-semibold transicao active:scale-[0.97] motion-reduce:active:scale-100",
               ativo ? "text-texto" : "text-texto-fraco [@media(any-hover:hover)]:hover:text-texto",
             )}
           >
@@ -78,7 +78,7 @@ export function SegmentedControl<T extends string>({
                 layoutId={`${grupoId}-pilula`}
                 transition={reduzido ? { duration: 0.01 } : MOLA_SOFT}
                 aria-hidden="true"
-                className="absolute inset-0 rounded-campo border border-borda-cartao bg-superficie shadow-cartao"
+                className="absolute inset-0 rounded-pilula border border-borda-cartao bg-superficie shadow-cartao"
               />
             )}
             <span className="relative z-10 whitespace-nowrap">{o.rotulo}</span>

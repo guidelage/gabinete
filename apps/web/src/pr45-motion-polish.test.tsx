@@ -170,8 +170,8 @@ describe("PR #45: Gerenciar Etiquetas com pré-visualização ao vivo", () => {
   });
 });
 
-describe("PR #45: Sidebar com Áreas recolhível e atalhos rápidos", () => {
-  it("recolhe e expande o grupo Áreas preservando o selo da área ativa e 0 style=", async () => {
+describe("PR #45: rail lateral enxuto e atalhos rápidos", () => {
+  it("o rail traz as telas do módulo (sem lista fixa de áreas), o rodapé Recolher e 0 style=", async () => {
     tela = montar();
     await tela.render(
       <ProvedorShell>
@@ -179,9 +179,9 @@ describe("PR #45: Sidebar com Áreas recolhível e atalhos rápidos", () => {
           temaEfetivo="claro"
           aoAlternarTema={() => undefined}
           comMenu
-          areas={[
-            { rotulo: "Chefia", atual: true, aoClicar: () => undefined },
-            { rotulo: "Atendimento", atual: false, aoClicar: () => undefined },
+          visoes={[
+            { rotulo: "Quadro", atual: true, aoClicar: () => undefined },
+            { rotulo: "Tabela", atual: false, aoClicar: () => undefined },
           ]}
           configuracoes={[{ rotulo: "Temas", aoClicar: () => undefined }]}
         >
@@ -191,18 +191,9 @@ describe("PR #45: Sidebar com Áreas recolhível e atalhos rápidos", () => {
     );
 
     const aside = tela.caixa.querySelector("aside");
-    const btnAreas = [...(aside?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.includes("Áreas"));
-    expect(btnAreas?.getAttribute("aria-expanded")).toBe("true");
-    const listaId = btnAreas?.getAttribute("aria-controls") ?? "";
-    const listaEl = document.getElementById(listaId);
-    expect(listaEl?.getAttribute("data-aberto")).toBe("true");
-
-    await clicar(btnAreas);
-    expect(btnAreas?.getAttribute("aria-expanded")).toBe("false");
-    expect(listaEl?.getAttribute("data-aberto")).toBe("false");
-    // Mesmo recolhido, o selo da área ativa fica visível no cabeçalho da seção
-    expect(btnAreas?.textContent).toContain("Chefia");
-    // A busca rápida vive no CommandButton da barra superior (sem duplicação na sidebar); rodapé usa "Recolher"
+    expect(aside?.textContent).not.toContain("Áreas");
+    expect(aside?.querySelector("[aria-current='true']")?.textContent).toContain("Quadro");
+    // A busca rápida vive no CommandButton da barra superior (sem duplicação no rail); rodapé usa "Recolher"
     expect(aside?.textContent).not.toContain("Ir para…");
     expect(aside?.textContent).toContain("Recolher");
     expect(tela.caixa.querySelector("style")).toBeNull();

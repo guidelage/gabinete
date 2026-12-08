@@ -18,7 +18,7 @@ import {
   ok,
   pagina,
 } from "../mesa/teste-apoio";
-import type { ClienteNotificacoes } from "../notificacoes/api";
+import type { ClienteDoSininho } from "../notificacoes/api";
 import { rotaDoHash } from "../rota";
 import { PALETAS } from "../tema";
 import { HubInicio, dataEditorialHoje, saudacaoDoHorario } from "./HubInicio";
@@ -41,7 +41,7 @@ const ATEND = area({ id: AREA_ATEND, codigo: "atendimento", nome: "Atendimento",
 const FISC = area({ id: AREA_FISC, codigo: "fiscalizacao", nome: "Fiscalização", pode_escrever: true });
 const AGORA = new Date(2026, 11, 6, 10, 30, 0); // domingo, 6 de dezembro de 2026, 10:30
 
-function clienteNotifFalso(naoLidas = 3): ClienteNotificacoes {
+function clienteNotifFalso(naoLidas = 3): ClienteDoSininho {
   return {
     contagem: vi.fn(async () => ok({ nao_lidas: naoLidas })),
     listar: vi.fn(async () => ok({ itens: [], proximo_cursor: null })),
@@ -179,10 +179,10 @@ describe("HubInicio — dados reais, módulos e interações", () => {
     expect(modulos[0]?.textContent).toContain("Ativo");
     expect(modulos[0]?.textContent).toContain("2 áreas · 6 na sua fila");
     expect(modulos[1]?.textContent).toContain("02");
-    expect(modulos[1]?.textContent).toContain("Atende30");
+    expect(modulos[1]?.textContent).toContain("Disk30");
     expect(modulos[1]?.textContent).toContain("Ativo");
     expect(modulos[1]?.getAttribute("aria-disabled")).toBeNull();
-    expect(document.querySelector("nav[aria-label='Atalhos do Atende30'] a[href='#/atende']")).not.toBeNull();
+    expect(document.querySelector("nav[aria-label='Atalhos do Disk30'] a[href='#/disk']")).not.toBeNull();
     for (const futuro of modulos.slice(2)) {
       expect(futuro.textContent).toContain("Em breve");
       expect(futuro.getAttribute("aria-disabled")).toBe("true");
@@ -202,6 +202,13 @@ describe("HubInicio — dados reais, módulos e interações", () => {
     expect(itens[1]?.textContent).toContain("Vistoria que vence hoje");
     expect(itens[1]?.textContent).toContain("Convidado · Fiscalização");
     expect(document.body.textContent).not.toContain("Demanda excedente 6");
+
+    // O primeiro KPI é o card escuro invertido (atenção imediata) e há micro-visualizações em SVG puro.
+    expect(pulso.querySelector("[data-cartao='invertido']")?.textContent).toContain("Atrasadas / Hoje");
+    expect(pulso.querySelector("svg[data-micro='anel']")).not.toBeNull();
+    expect(pulso.querySelector("svg[data-micro='pilulas-da-semana']")).not.toBeNull();
+    // Só a física do motion (opacity/transform) pode ir em style= (ADR 0014); nenhuma cor ou medida fixa.
+    for (const el of pulso.querySelectorAll("[style]")) expect(el.getAttribute("style") ?? "").toMatch(/^(?:\s*(?:opacity|transform)\s*:[^;]*;?)+\s*$/);
 
     // Clique nos KPIs
     const botoesKpi = [...pulso.querySelectorAll("button")];
@@ -309,26 +316,30 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
     );
   });
 
-  it("sem hash abre o Hub Inicial Base30, marca Início na sidebar e registra comando no Ctrl+K", async () => {
+  it("sem hash abre a Central sem sidebar, com a navbar em pílulas, e registra comando no Ctrl+K", async () => {
     window.location.hash = "";
     tela = montar();
     await tela.render(<App />);
     await assentar();
 
     expect(document.querySelector("h1")?.textContent).toContain("Gabriel");
-    expect(document.body.textContent).toContain("Módulos do ecossistema");
-    expect(document.querySelector("nav[aria-label='Principal'] [aria-current='true']")?.textContent).toContain("Início");
+    expect(document.body.textContent).toContain("Ecossistema Base30");
+    expect(document.querySelector("aside")).toBeNull(); // Central: sem sidebar
+    const navbar = document.querySelector("nav[aria-label='Principal']");
+    expect(navbar?.querySelector("[aria-current='page']")?.textContent).toContain("Central");
+    expect([...(navbar?.querySelectorAll("a") ?? [])].map((a) => a.textContent)).toEqual(["Central", "Flow30", "Disk30"]);
+    expect(document.querySelector("header[class*='grid-cols']")).not.toBeNull();
     expect(document.querySelector("a[href='#/inicio'][aria-label='Ir para Início (Base30)']")).not.toBeNull();
 
-    // CommandButton contém o comando "Ir para Início (Base30)"
+    // CommandButton contém o comando "Ir para a Central (Base30)"
     const btnBusca = document.querySelector("button[aria-label='Abrir busca rápida de comandos']");
     await clicar(btnBusca);
     await assentar();
-    expect(document.body.textContent).toContain("Ir para Início (Base30)");
-    expect(document.body.textContent).toContain("Ir para Atende30");
+    expect(document.body.textContent).toContain("Ir para a Central (Base30)");
+    expect(document.body.textContent).toContain("Ir para Disk30");
   });
 
-  it("não dispara chamada /atendimento/* no Hub para usuário sem acesso ao Atende30", async () => {
+  it("não dispara chamada /atendimento/* no Hub para usuário sem acesso ao Disk30", async () => {
     const listarAtende = vi.fn();
     const cliente = clienteFalso({ minhaFila: vi.fn(async () => pagina([])) });
     const semAtende: Usuario = { ...USUARIO, areas: ["fiscalizacao"], papeis: ["assessor"] };
@@ -350,9 +361,9 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
     await assentar();
 
     expect(listarAtende).not.toHaveBeenCalled();
-    const cardAtende = document.querySelector("article[data-modulo='atende']");
-    expect(cardAtende?.textContent).toContain("Restrito");
-    expect(cardAtende?.getAttribute("aria-disabled")).toBe("true");
+    const cardDisk = document.querySelector("article[data-modulo='disk']");
+    expect(cardDisk?.textContent).toContain("Restrito");
+    expect(cardDisk?.getAttribute("aria-disabled")).toBe("true");
   });
 
   it("preserva deep-links diretos (#/mesa, #/tabela, #/cronograma, #/minha-fila, #/perfil, #/mesa/card/<uuid>)", async () => {

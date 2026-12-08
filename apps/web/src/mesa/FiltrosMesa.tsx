@@ -297,7 +297,7 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
             )}
           </Grupo>
 
-          <Grupo titulo="Prazo e SLA">
+          <Grupo titulo="Situação do prazo">
             {PRAZOS.map((p) => (
               <Caixa
                 key={p}

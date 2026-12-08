@@ -235,10 +235,10 @@ describe("Quadro | Tabela", () => {
     expect(titulo?.textContent).toContain("Ofício · Imprensa · Antiga");
     expect(titulo?.textContent).toContain("+1");
     expect([...tela.caixa.querySelectorAll("th")].map((th) => th.textContent)).not.toContain("Etiquetas");
-    // Status com o ponto do estágio; prioridade forte com o par de cor, média em texto simples.
+    // Status com o ponto do estágio; as 4 prioridades são pílulas coloridas com ponto indicador.
     expect(comTudo?.querySelector("td:nth-child(2) span[aria-hidden='true']")?.className).toContain("bg-estagio-andamento");
     expect(comTudo?.querySelector("td:nth-child(3) span")?.className).toContain("bg-urgente");
-    expect(semNada?.querySelector("td:nth-child(3) span")?.className).toContain("text-texto-fraco");
+    expect(semNada?.querySelector("td:nth-child(3) span")?.className).toContain("bg-prioridade-media");
     // Prazo vencido: data e "há N dias", colorido; atividade relativa com a data exata no title.
     expect(comTudo?.querySelector("td:nth-child(5)")?.textContent).toMatch(/01\/01\/2020há \d+ dias/);
     expect(comTudo?.querySelector("td:nth-child(5) .text-perigo")).not.toBeNull();

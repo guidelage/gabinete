@@ -3,7 +3,7 @@ import type { HTMLAttributes } from "react";
 
 import { cn } from "../../lib/cn";
 
-const variantesBadge = cva("etiqueta inline-flex items-center rounded-campo border px-2 py-0.5 tabular-nums", {
+const variantesBadge = cva("etiqueta inline-flex items-center rounded-pilula border px-2.5 py-0.5 tabular-nums", {
   variants: {
     variante: {
       neutro: "border-borda-campo bg-superficie text-texto-fraco",

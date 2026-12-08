@@ -79,6 +79,10 @@ function ehMarcadas(v: unknown): v is { marcadas: number } {
   return ehObjeto(v) && typeof v.marcadas === "number" && Number.isInteger(v.marcadas) && v.marcadas >= 0;
 }
 
+function ehSom(v: unknown): v is { som_notificacao: boolean } {
+  return ehObjeto(v) && typeof v.som_notificacao === "boolean";
+}
+
 const ehNulo = (v: unknown): v is null => v === null;
 const seg = encodeURIComponent;
 
@@ -92,8 +96,15 @@ export function criarClienteNotificacoes(buscar: Buscar = fetch) {
       return pedir(buscar, `/mesa/notificacoes?${q.toString()}`, ehPagina);
     },
     marcarLida: (id: string) => pedir(buscar, `/mesa/notificacoes/${seg(id)}/lida`, ehNulo, { metodo: "POST" }),
+    /** A preferência de som da pessoa, guardada no banco (nunca no navegador). */
+    somNotificacao: () => pedir(buscar, "/perfil/preferencias/som", ehSom),
+    salvarSom: (ativo: boolean) =>
+      pedir(buscar, "/perfil/preferencias/som", ehSom, { metodo: "PATCH", corpo: { som_notificacao: ativo } }),
     marcarTodasComoLidas: () => pedir(buscar, "/mesa/notificacoes/lidas", ehMarcadas, { metodo: "POST" }),
   };
 }
 
 export type ClienteNotificacoes = ReturnType<typeof criarClienteNotificacoes>;
+/** O que o Sininho exige: o som é opcional (cliente sem ele fica mudo e sem botão). */
+export type ClienteDoSininho = Omit<ClienteNotificacoes, "somNotificacao" | "salvarSom"> &
+  Partial<Pick<ClienteNotificacoes, "somNotificacao" | "salvarSom">>;

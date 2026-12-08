@@ -1,4 +1,4 @@
-import { Bell, CalendarClock, CheckCheck, TriangleAlert } from "lucide-react";
+import { Bell, CalendarClock, CheckCheck, TriangleAlert, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { Abas, PainelDeAba } from "../components/ui/abas";
@@ -11,7 +11,8 @@ import { cn } from "../lib/cn";
 import type { Falha } from "../mesa/api";
 import { CLASSE_SITUACAO_SLA, dataHora, mensagemDeErro } from "../mesa/regras";
 import { hashDoCard } from "../rota";
-import { ehTipoDeSla, type ClienteNotificacoes, type EstadoLista, type Notificacao } from "./api";
+import { ehTipoDeSla, type ClienteDoSininho, type EstadoLista, type Notificacao } from "./api";
+import { tocarAviso } from "./som";
 import { contadorCurto, rotuloDoSininho, textoDaNotificacao } from "./texto";
 import { useContagemDeNotificacoes } from "./useContagem";
 
@@ -56,7 +57,7 @@ function IconeDoAlertaDeSla({ estourado }: { estourado: boolean }) {
 }
 
 interface SininhoProps {
-  cliente: ClienteNotificacoes;
+  cliente: ClienteDoSininho;
   /** Só para os testes: o sorteio da variação da espera (padrão: Math.random). */
   aleatorio?: () => number;
   /** Incrementar para abrir o painel externamente (ex.: clique no KPI de avisos do Hub Base30). */
@@ -84,6 +85,8 @@ export function Sininho({ cliente, aleatorio, sinalAbrir = 0 }: SininhoProps) {
   const [falha, setFalha] = useState<Falha | null>(null);
   const [carregandoMais, setCarregandoMais] = useState(false);
   const [marcando, setMarcando] = useState(false);
+  const [som, setSom] = useState<boolean | null>(null); // nulo até o banco responder (ou sem cliente de som)
+  const anterior = useRef<number | null>(null);
   const base = useId();
   const caixa = useRef<HTMLDivElement>(null);
   const botao = useRef<HTMLButtonElement>(null);
@@ -107,6 +110,36 @@ export function Sininho({ cliente, aleatorio, sinalAbrir = 0 }: SininhoProps) {
     },
     [cliente],
   );
+
+  // A preferência de som mora no banco: lida uma vez ao montar.
+  useEffect(() => {
+    let vivo = true;
+    void cliente.somNotificacao?.().then((r) => {
+      if (vivo && r.ok) setSom(r.dados.som_notificacao);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [cliente]);
+
+  // Toca quando a contagem SOBE (nunca na primeira resposta, nem ao marcar como lida) e o som está ligado.
+  useEffect(() => {
+    if (naoLidas === null) return;
+    if (anterior.current !== null && naoLidas > anterior.current && som === true) tocarAviso();
+    anterior.current = naoLidas;
+  }, [naoLidas, som]);
+
+  async function alternarSom() {
+    if (som === null || cliente.salvarSom === undefined) return;
+    const novo = !som;
+    setSom(novo);
+    if (novo) tocarAviso(); // a pessoa acabou de clicar: o navegador libera o som e ela ouve como será
+    const r = await cliente.salvarSom(novo);
+    if (!r.ok) {
+      setSom(!novo);
+      avisar(mensagemDeErro(r), "erro");
+    }
+  }
 
   useEffect(() => {
     if (sinalAbrir > 0) setAberto(true);
@@ -222,6 +255,22 @@ export function Sininho({ cliente, aleatorio, sinalAbrir = 0 }: SininhoProps) {
         >
           <div className="flex items-center justify-between gap-2 border-b border-borda px-3 py-2">
             <h2 className="etiqueta m-0 text-texto-fraco">Notificações</h2>
+            {som !== null && (
+              <button
+                type="button"
+                aria-pressed={som}
+                aria-label="Som de aviso"
+                title={som ? "Som ligado: clique para silenciar" : "Som desligado: clique para ligar"}
+                onClick={() => void alternarSom()}
+                className="ml-auto inline-flex size-8 cursor-pointer items-center justify-center rounded-campo border border-transparent bg-transparent text-texto-fraco transicao hover:text-texto focus-visible:outline-acento"
+              >
+                {som ? (
+                  <Volume2 aria-hidden="true" focusable="false" size={16} />
+                ) : (
+                  <VolumeX aria-hidden="true" focusable="false" size={16} />
+                )}
+              </button>
+            )}
             <Button
               variante="fantasma"
               tamanho="compacto"

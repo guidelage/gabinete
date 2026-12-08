@@ -96,9 +96,9 @@ describe("primitivas", () => {
         temaEfetivo="claro"
         aoAlternarTema={() => undefined}
         comMenu
-        areas={[
-          { rotulo: "Chefia", atual: true, aoClicar: () => undefined },
-          { rotulo: "Atendimento", aoClicar: () => undefined },
+        visoes={[
+          { rotulo: "Quadro", atual: true, aoClicar: () => undefined },
+          { rotulo: "Tabela", aoClicar: () => undefined },
         ]}
         configuracoes={[{ rotulo: "Temas", icone: Palette, aoClicar: () => undefined }]}
       >
@@ -114,9 +114,10 @@ describe("primitivas", () => {
     expect(com).not.toContain("Em breve");
     expect(com).not.toContain("aria-disabled");
     expect(com).not.toContain("Quem sou eu");
-    // Áreas e configurações são botões (trocar de área não navega), e a área em uso leva aria-current.
-    expect(com).toMatch(/<button type="button" aria-current="true"[^>]*>.*Chefia/);
-    expect(com).toContain("Atendimento");
+    // Telas do módulo e configurações são botões (trocar de tela não navega), e a tela em uso leva aria-current.
+    expect(com).toMatch(/<button type="button" aria-current="true"[^>]*>.*Quadro/);
+    expect(com).toContain("Tabela");
+    expect(com).not.toContain("Áreas");
     expect(com).toContain('aria-label="Configurações do quadro"');
     expect(com).toContain("Temas");
     expect(com).toContain('aria-label="Módulos do Base30"');

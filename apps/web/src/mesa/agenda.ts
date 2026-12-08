@@ -18,12 +18,12 @@ export interface Chip {
 export const ROTULO_TIPO_PRAZO: Record<TipoPrazo, string> = {
   externo: "Externo",
   interno: "Interno",
-  sla: "SLA",
+  sla: "Meta",
 };
 export const DESCRICAO_TIPO_PRAZO: Record<TipoPrazo, string> = {
   externo: "Prazo externo (órgão ou comissão, com base legal)",
   interno: "Prazo interno do gabinete",
-  sla: "Vencimento do SLA",
+  sla: "Meta de prazo do tipo",
 };
 const ORDEM_TIPO: Record<TipoPrazo, number> = { externo: 0, interno: 1, sla: 2 };
 

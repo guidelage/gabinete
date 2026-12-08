@@ -486,10 +486,10 @@ describe("Paleta de comandos (Ctrl+K)", () => {
 });
 
 describe("Shell: menu lateral", () => {
-  // As visões (Quadro, Tabela, Cronograma, Minha fila) saíram do menu no #40: moram nas abas do cabeçalho de cada tela.
-  const AREAS = [
-    { rotulo: "Chefia", atual: true, aoClicar: () => undefined },
-    { rotulo: "Atendimento", aoClicar: () => undefined },
+  // O rail lateral só traz as telas do módulo ativo; as áreas saíram dele (seletor no cabeçalho do Flow30).
+  const VISOES = [
+    { rotulo: "Quadro", atual: true, aoClicar: () => undefined },
+    { rotulo: "Tabela", aoClicar: () => undefined },
   ];
 
   function Pagina() {
@@ -501,7 +501,7 @@ describe("Shell: menu lateral", () => {
     tela = montar();
     await tela.render(
       <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu areas={AREAS}>
+        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu visoes={VISOES}>
           <Pagina />
         </Shell>
       </ProvedorShell>,
@@ -513,9 +513,9 @@ describe("Shell: menu lateral", () => {
     expect(recolher?.getAttribute("aria-expanded")).toBe("true");
     await clicar(recolher);
     expect(menu.className).toContain("largura-menu-curto");
-    const item = [...menu.querySelectorAll("li > button")].find((b) => b.textContent?.includes("Atendimento"));
-    expect(item?.querySelector(".sr-only")?.textContent).toBe("Atendimento"); // o nome continua lá
-    expect(item?.getAttribute("data-rotulo")).toBe("Atendimento"); // e a dica é CSS puro (data-rotulo), sem title
+    const item = [...menu.querySelectorAll("li > button")].find((b) => b.textContent?.includes("Tabela"));
+    expect(item?.querySelector(".sr-only")?.textContent).toBe("Tabela"); // o nome continua lá
+    expect(item?.getAttribute("data-rotulo")).toBe("Tabela"); // e a dica é CSS puro (data-rotulo), sem title
     expect(item?.hasAttribute("title")).toBe(false);
     // O botão de recolher mora no rodapé do menu, não sob o logotipo.
     expect(menu.querySelector("nav")?.contains(menu.querySelector("[aria-label='Expandir o menu (Ctrl B)']"))).toBe(false);
@@ -530,7 +530,7 @@ describe("Shell: menu lateral", () => {
     tela = montar();
     await tela.render(
       <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu areas={AREAS}>
+        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu visoes={VISOES}>
           <input id="campo" />
         </Shell>
       </ProvedorShell>,
@@ -547,7 +547,7 @@ describe("Shell: menu lateral", () => {
     tela = montar();
     await tela.render(
       <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu areas={AREAS} trilha={["Flow30"]}>
+        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu visoes={VISOES} trilha={["Flow30"]}>
           <Pagina />
           <Gatilho />
         </Shell>
@@ -569,7 +569,7 @@ describe("Shell: menu lateral", () => {
     tela = montar();
     await tela.render(
       <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu areas={AREAS}>
+        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu visoes={VISOES}>
           x
         </Shell>
       </ProvedorShell>,
@@ -580,7 +580,7 @@ describe("Shell: menu lateral", () => {
     expect(gaveta.querySelector("nav button")).toBeNull(); // sem itens duplicados enquanto fechada
     await clicar(document.querySelector("[aria-label='Abrir o menu']"));
     expect(gaveta.open).toBe(true);
-    const botao = [...gaveta.querySelectorAll("nav button")].find((b) => b.textContent?.includes("Atendimento"));
+    const botao = [...gaveta.querySelectorAll("nav button")].find((b) => b.textContent?.includes("Tabela"));
     expect(botao).toBeDefined();
     await clicar(botao);
     expect(gaveta.open).toBe(false);
@@ -590,7 +590,7 @@ describe("Shell: menu lateral", () => {
     tela = montar();
     await tela.render(
       <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu areas={AREAS}>
+        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu visoes={VISOES}>
           x
         </Shell>
       </ProvedorShell>,
@@ -603,7 +603,7 @@ describe("Shell: menu lateral", () => {
     expect(document.querySelector("aside")?.textContent).not.toContain("Quem sou eu");
   });
 
-  it("áreas: lista clicável no menu, a ativa leva aria-current, trocar de área é um clique; configurações são botões", async () => {
+  it("telas do módulo: lista clicável no rail, a ativa leva aria-current, trocar de tela é um clique; configurações são botões", async () => {
     const cliques: string[] = [];
     tela = montar();
     await tela.render(
@@ -612,9 +612,9 @@ describe("Shell: menu lateral", () => {
           temaEfetivo="claro"
           aoAlternarTema={() => undefined}
           comMenu
-          areas={[
-            { rotulo: "Chefia", atual: true, aoClicar: () => cliques.push("chefia") },
-            { rotulo: "Atendimento", aoClicar: () => cliques.push("atendimento") },
+          visoes={[
+            { rotulo: "Quadro", atual: true, aoClicar: () => cliques.push("quadro") },
+            { rotulo: "Tabela", aoClicar: () => cliques.push("tabela") },
           ]}
           configuracoes={[{ rotulo: "Temas", icone: Palette, aoClicar: () => cliques.push("temas") }]}
         >
@@ -622,24 +622,24 @@ describe("Shell: menu lateral", () => {
         </Shell>
       </ProvedorShell>,
     );
-    const lista = document.querySelector("aside ul[aria-labelledby]");
+    const lista = document.querySelector("aside ul[aria-label='Telas do módulo']");
     expect(lista).not.toBeNull();
     const botoes = [...document.querySelectorAll<HTMLButtonElement>("aside li > button")];
-    const chefia = botoes.find((b) => b.textContent?.includes("Chefia"));
-    const atend = botoes.find((b) => b.textContent?.includes("Atendimento"));
+    const chefia = botoes.find((b) => b.textContent?.includes("Quadro"));
+    const atend = botoes.find((b) => b.textContent?.includes("Tabela"));
     expect(chefia?.getAttribute("aria-current")).toBe("true");
     expect(chefia?.className).toContain("border-acento");
     expect(atend?.getAttribute("aria-current")).toBeNull();
     await clicar(atend);
     await clicar(botoes.find((b) => b.textContent?.includes("Temas")));
-    expect(cliques).toEqual(["atendimento", "temas"]);
+    expect(cliques).toEqual(["tabela", "temas"]);
   });
 
   it("seletor de módulos: grade 3×3 ao lado do logotipo lista o Flow30 ativo e os 4 módulos planejados, desativados", async () => {
     tela = montar();
     await tela.render(
       <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu areas={AREAS}>
+        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu visoes={VISOES}>
           x
         </Shell>
       </ProvedorShell>,
@@ -653,7 +653,7 @@ describe("Shell: menu lateral", () => {
     const ativos = [...painel.querySelectorAll("a")];
     expect(ativos).toHaveLength(2);
     expect(ativos[0]?.textContent).toContain("Flow30");
-    expect(ativos[1]?.textContent).toContain("Atende30");
+    expect(ativos[1]?.textContent).toContain("Disk30");
     const futuros = [...painel.querySelectorAll("[aria-disabled='true']")];
     expect(futuros.map((f) => f.textContent)).toEqual([
       expect.stringContaining("Fiscal30"),
@@ -721,7 +721,7 @@ describe("Quadro controlado pelo menu lateral", () => {
   const ATEND = area({ id: AREA_ATEND, codigo: "atendimento", nome: "Atendimento", membro: true, coordena: true, gere_etiquetas: true });
   const FISC = area({ id: AREA_FISC, codigo: "fiscalizacao", nome: "Fiscalização" });
 
-  it("a barra fica enxuta: sem alternador Quadro | Tabela, sem seletor de área no desktop e sem 'Gerenciar etiquetas' duplicado", async () => {
+  it("a barra fica enxuta: sem alternador Quadro | Tabela, com o seletor de área sempre no cabeçalho e sem 'Gerenciar etiquetas' duplicado", async () => {
     const cliente = clienteFalso({ areas: async () => ok([ATEND, FISC]) });
     const trocas: string[] = [];
     const geriu: boolean[] = [];
@@ -745,8 +745,8 @@ describe("Quadro controlado pelo menu lateral", () => {
     expect(tela.caixa.querySelector("[role='group'][aria-label='Visão']")).toBeNull();
     expect(tela.caixa.querySelector("h1")?.className).toContain("sr-only");
     expect(tela.caixa.querySelector("h1")?.textContent).toBe("Flow30: Atendimento");
-    // O seletor de área só existe no celular (a classe lg:hidden esconde no desktop).
-    expect(document.getElementById("area")?.closest("[class*='lg:hidden']")).not.toBeNull();
+    // O seletor de área mora sempre no cabeçalho do Flow30 (as áreas saíram do menu lateral).
+    expect(document.getElementById("area")).not.toBeNull();
     // Barra: busca, Filtrar, total e Novo card.
     expect(tela.caixa.querySelector("input[type='search']")).not.toBeNull();
     expect(botao(tela.caixa, "Filtrar")).toBeDefined();

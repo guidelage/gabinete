@@ -19,8 +19,8 @@ interface Definicao {
 
 export const KPIS: readonly Definicao[] = [
   { id: "aberto", rotulo: "Em aberto", filtro: {}, filete: "border-t-texto", dica: "cards que não estão concluídos nem cancelados" },
-  { id: "atrasados", rotulo: "Atrasados", filtro: { prazos: ["atrasado"] }, filete: "border-t-perigo", dica: "cards com prazo ou SLA estourado" },
-  { id: "atencao", rotulo: "Atenção", filtro: { prazos: ["atencao"] }, filete: "border-t-destaque", dica: "cards que vencem em até 2 dias ou já gastaram 80% do SLA" },
+  { id: "atrasados", rotulo: "Atrasados", filtro: { prazos: ["atrasado"] }, filete: "border-t-perigo", dica: "cards com prazo atrasado" },
+  { id: "atencao", rotulo: "Atenção", filtro: { prazos: ["atencao"] }, filete: "border-t-destaque", dica: "cards que vencem em até 2 dias ou em atenção" },
   { id: "sem_responsavel", rotulo: "Sem responsável", filtro: { responsavel: "sem_responsavel" }, filete: "border-t-borda-campo", dica: "cards abertos sem responsável" },
 ] as const;
 

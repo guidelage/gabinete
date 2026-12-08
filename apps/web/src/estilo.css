@@ -37,11 +37,11 @@
 /* Tokens semânticos. Claro por padrão; escuro com data-tema="escuro" (posto antes do primeiro desenho por
    /assets/tema-inicial.js) ou, sem atributo, quando o sistema prefere escuro. */
 :root {
-  --fundo: #f8f9fa;
+  --fundo: #f6f7f9;
   --superficie: #ffffff;
   --texto: #0f172a;
   --texto-fraco: #475569;
-  --borda: #e2e8f0;
+  --borda: #e5e8ef;
   --borda-campo: #64748b;
   --primaria: #133a68;
   --sobre-primaria: #ffffff;
@@ -52,12 +52,16 @@
   --link: #133a68;
   --foco: #133a68;
   --veu: #081122;
-  /* Camadas da Mesa: canvas (fundo do quadro) < trilho (coluna) < cartão. No claro o degrau de cor é curto de
-     propósito (editorial plano): quem separa é a borda nítida de 1px. */
-  --canvas: #f8f9fa;
-  --trilho: #f1f5f9;
+  /* Camadas Fintech: canvas frio (#f6f7f9) < trilho (#eef1f6) < cartão branco puro (#ffffff), com hairlines sutis. */
+  --canvas: #f6f7f9;
+  --trilho: #eef1f6;
   --cartao: #ffffff;
-  --borda-cartao: #cbd5e1;
+  --borda-cartao: #e2e7f0;
+  /* Card Escuro Invertido protagonista (KPI principal da Central, adaptado a cada paleta × modo em AA+). */
+  --cartao-invertido: #0c2645;
+  --sobre-cartao-invertido: #ffffff;
+  --sobre-cartao-invertido-fraco: #c9d4e3;
+  --borda-cartao-invertido: #1f4473;
   /* Estágio de cada coluna (filete e ponto). Decorativo: a coluna sempre tem o nome escrito. */
   --estagio-backlog: #64748b;
   --estagio-a-fazer: #2563eb;
@@ -65,11 +69,19 @@
   --estagio-aguardando: #b45309;
   --estagio-revisao: #4338ca;
   --estagio-encerrado: #0a6230;
-  /* Prioridade e prazos: fundo + texto, sempre em par. */
-  --urgente: #b91c1c;
+  /* Prioridades semânticas em pílula (as 4 com fundo + texto AA+ + ponto indicador) e prazos. */
+  --urgente: #c81e1e;
   --sobre-urgente: #ffffff;
-  --prioridade-media: #e6eef7;
+  --ponto-prioridade-urgente: #ffffff;
+  --prioridade-alta: #fef3c7;
+  --sobre-prioridade-alta: #853a06;
+  --ponto-prioridade-alta: #c26304;
+  --prioridade-media: #e0ecff;
   --sobre-prioridade-media: #133a68;
+  --ponto-prioridade-media: #2563eb;
+  --prioridade-baixa: #e3f4ec;
+  --sobre-prioridade-baixa: #0f5138;
+  --ponto-prioridade-baixa: #109868;
   --perigo-suave: #fef2f2;
   --sucesso-suave: #e8f4ed;
   /* Menu lateral (Base30): azul-marinho com texto branco; o item ativo vai um degrau mais escuro, com filete dourado. */
@@ -113,8 +125,8 @@
   --sobre-etiqueta-roxo: #4c2a9e;
   /* Seleção: linha selecionada, hover ativo e item de comando ativo (texto, texto fraco e link legíveis sobre ela). */
   --selecao: #e6eef7;
-  --sombra-cartao: 0 1px 2px rgb(15 23 42 / 0.04);
-  --sombra-cartao-alta: 0 4px 12px rgb(15 23 42 / 0.08);
+  --sombra-cartao: 0 1px 2px rgb(15 23 42 / 0.03), 0 4px 16px rgb(15 23 42 / 0.03);
+  --sombra-cartao-alta: 0 8px 24px rgb(15 23 42 / 0.08), 0 2px 6px rgb(15 23 42 / 0.04);
   color-scheme: light;
 }
 
@@ -139,16 +151,28 @@
   --trilho: #0c2645;
   --cartao: #133a68;
   --borda-cartao: #2c5088;
+  --cartao-invertido: #194780;
+  --sobre-cartao-invertido: #ffffff;
+  --sobre-cartao-invertido-fraco: #d2e0f5;
+  --borda-cartao-invertido: #4f7ec2;
   --estagio-backlog: #7c8daa;
   --estagio-a-fazer: #6ea8fe;
   --estagio-andamento: #ffd000;
   --estagio-aguardando: #f59e0b;
   --estagio-revisao: #a5b4fc;
   --estagio-encerrado: #4ade80;
-  --urgente: #b91c1c;
-  --sobre-urgente: #ffffff;
-  --prioridade-media: #22396b;
-  --sobre-prioridade-media: #c9d8ff;
+  --urgente: #5c191b;
+  --sobre-urgente: #fecaca;
+  --ponto-prioridade-urgente: #f87171;
+  --prioridade-alta: #482e07;
+  --sobre-prioridade-alta: #fde68a;
+  --ponto-prioridade-alta: #fbbf24;
+  --prioridade-media: #163363;
+  --sobre-prioridade-media: #c9deff;
+  --ponto-prioridade-media: #60a5fa;
+  --prioridade-baixa: #113a2d;
+  --sobre-prioridade-baixa: #b6ebd4;
+  --ponto-prioridade-baixa: #34d399;
   --perigo-suave: #3a1418;
   --sucesso-suave: #0e2a1d;
   --menu: #0c2645;
@@ -217,16 +241,28 @@
     --trilho: #0c2645;
     --cartao: #133a68;
     --borda-cartao: #2c5088;
+    --cartao-invertido: #194780;
+    --sobre-cartao-invertido: #ffffff;
+    --sobre-cartao-invertido-fraco: #d2e0f5;
+    --borda-cartao-invertido: #4f7ec2;
     --estagio-backlog: #7c8daa;
     --estagio-a-fazer: #6ea8fe;
     --estagio-andamento: #ffd000;
     --estagio-aguardando: #f59e0b;
     --estagio-revisao: #a5b4fc;
     --estagio-encerrado: #4ade80;
-    --urgente: #b91c1c;
-    --sobre-urgente: #ffffff;
-    --prioridade-media: #22396b;
-    --sobre-prioridade-media: #c9d8ff;
+    --urgente: #5c191b;
+    --sobre-urgente: #fecaca;
+    --ponto-prioridade-urgente: #f87171;
+    --prioridade-alta: #482e07;
+    --sobre-prioridade-alta: #fde68a;
+    --ponto-prioridade-alta: #fbbf24;
+    --prioridade-media: #163363;
+    --sobre-prioridade-media: #c9deff;
+    --ponto-prioridade-media: #60a5fa;
+    --prioridade-baixa: #113a2d;
+    --sobre-prioridade-baixa: #b6ebd4;
+    --ponto-prioridade-baixa: #34d399;
     --perigo-suave: #3a1418;
     --sucesso-suave: #0e2a1d;
     --menu: #0c2645;
@@ -286,10 +322,12 @@
   --menu: #0a6230;
   --menu-ativo: #064722;
   --sobre-menu-fraco: #d3e7da;
-  --prioridade-media: #e8f4ed;
-  --sobre-prioridade-media: #064722;
+  --cartao-invertido: #07381b;
+  --sobre-cartao-invertido: #ffffff;
+  --sobre-cartao-invertido-fraco: #c6e2d1;
+  --borda-cartao-invertido: #145c32;
   --avatar: #0a6230;
-  --trilho: #f1f6f3;
+  --trilho: #eef4f0;
   --borda-campo: #5f7a6b;
   --selecao: #e8f4ed;
 }
@@ -308,11 +346,13 @@
   --trilho: #0d2418;
   --cartao: #14392a;
   --borda-cartao: #2a6148;
+  --cartao-invertido: #1b4d38;
+  --sobre-cartao-invertido: #ffffff;
+  --sobre-cartao-invertido-fraco: #d3ede0;
+  --borda-cartao-invertido: #438c6c;
   --menu: #0d2418;
   --menu-ativo: #07140d;
   --sobre-menu-fraco: #b5c7bc;
-  --prioridade-media: #1f4a36;
-  --sobre-prioridade-media: #cff0dc;
   --avatar: #2a6148;
   --sobre-acento: #064722;
   --selecao: #1f4a36;
@@ -321,9 +361,9 @@
 /* Grafite: neutro contemporâneo com acento índigo sóbrio */
 
 :root[data-paleta="grafite"]:not([data-tema="escuro"]) {
-  --fundo: #f4f4f5;
-  --canvas: #f4f4f5;
-  --trilho: #ececef;
+  --fundo: #f6f7f9;
+  --canvas: #f6f7f9;
+  --trilho: #eceef2;
   --texto: #18181b;
   --texto-fraco: #52525b;
   --borda-campo: #71717a;
@@ -333,8 +373,10 @@
   --menu: #18181b;
   --menu-ativo: #09090b;
   --sobre-menu-fraco: #a1a1aa;
-  --prioridade-media: #e4e4e7;
-  --sobre-prioridade-media: #18181b;
+  --cartao-invertido: #111114;
+  --sobre-cartao-invertido: #fafafa;
+  --sobre-cartao-invertido-fraco: #b4b4be;
+  --borda-cartao-invertido: #27272e;
   --acento: #818cf8;
   --sobre-acento: #0f0f12;
   --avatar: #3f3f46;
@@ -356,11 +398,13 @@
   --trilho: #131316;
   --cartao: #1c1c21;
   --borda-cartao: #34343b;
+  --cartao-invertido: #252533;
+  --sobre-cartao-invertido: #fafafa;
+  --sobre-cartao-invertido-fraco: #c7c9d9;
+  --borda-cartao-invertido: #585b82;
   --menu: #131316;
   --menu-ativo: #0b0b0d;
   --sobre-menu-fraco: #a1a1aa;
-  --prioridade-media: #2a2a31;
-  --sobre-prioridade-media: #e4e4e7;
   --acento: #a5b4fc;
   --sobre-acento: #0f0f12;
   --avatar: #3f3f46;
@@ -372,20 +416,24 @@
    texto ou link laranja sobre claro é #b93c0a, e o laranja como linha sobre claro é #e85d0c (--acento), com texto #071a33 (o #0b2545 daria 4,40:1). */
 
 :root[data-paleta="novo"]:not([data-tema="escuro"]) {
-  --fundo: #f8f9fa;
+  --fundo: #f6f7f9;
   --superficie: #ffffff;
   --texto: #0b1b33;
   --texto-fraco: #475569;
-  --borda: #e2e8f0;
+  --borda: #e5e8ef;
   --borda-campo: #64748b;
   --primaria: #f36c21;
   --sobre-primaria: #0b2545;
   --link: #b93c0a;
   --foco: #0b2545;
-  --canvas: #f8f9fa;
-  --trilho: #f1f4f8;
+  --canvas: #f6f7f9;
+  --trilho: #eef1f6;
   --cartao: #ffffff;
-  --borda-cartao: #cbd5e1;
+  --borda-cartao: #e2e7f0;
+  --cartao-invertido: #0b2545;
+  --sobre-cartao-invertido: #ffffff;
+  --sobre-cartao-invertido-fraco: #c8d4e6;
+  --borda-cartao-invertido: #1c3f6e;
   --menu: #0b2545;
   --menu-ativo: #071a33;
   --sobre-menu-fraco: #c3cedf;
@@ -411,6 +459,10 @@
   --trilho: #0b1426;
   --cartao: #14233f;
   --borda-cartao: #2a3f66;
+  --cartao-invertido: #1c3259;
+  --sobre-cartao-invertido: #ffffff;
+  --sobre-cartao-invertido-fraco: #d4dff2;
+  --borda-cartao-invertido: #4c6ba1;
   --menu: #0a1426;
   --menu-ativo: #050a14;
   --sobre-menu-fraco: #b4c0d4;
@@ -444,6 +496,10 @@
   --color-trilho: var(--trilho);
   --color-cartao: var(--cartao);
   --color-borda-cartao: var(--borda-cartao);
+  --color-cartao-invertido: var(--cartao-invertido);
+  --color-sobre-cartao-invertido: var(--sobre-cartao-invertido);
+  --color-sobre-cartao-invertido-fraco: var(--sobre-cartao-invertido-fraco);
+  --color-borda-cartao-invertido: var(--borda-cartao-invertido);
   --color-estagio-backlog: var(--estagio-backlog);
   --color-estagio-a-fazer: var(--estagio-a-fazer);
   --color-estagio-andamento: var(--estagio-andamento);
@@ -452,8 +508,16 @@
   --color-estagio-encerrado: var(--estagio-encerrado);
   --color-urgente: var(--urgente);
   --color-sobre-urgente: var(--sobre-urgente);
+  --color-ponto-prioridade-urgente: var(--ponto-prioridade-urgente);
+  --color-prioridade-alta: var(--prioridade-alta);
+  --color-sobre-prioridade-alta: var(--sobre-prioridade-alta);
+  --color-ponto-prioridade-alta: var(--ponto-prioridade-alta);
   --color-prioridade-media: var(--prioridade-media);
   --color-sobre-prioridade-media: var(--sobre-prioridade-media);
+  --color-ponto-prioridade-media: var(--ponto-prioridade-media);
+  --color-prioridade-baixa: var(--prioridade-baixa);
+  --color-sobre-prioridade-baixa: var(--sobre-prioridade-baixa);
+  --color-ponto-prioridade-baixa: var(--ponto-prioridade-baixa);
   --color-perigo-suave: var(--perigo-suave);
   --color-sucesso-suave: var(--sucesso-suave);
   --color-menu: var(--menu);
@@ -497,10 +561,11 @@
   --font-sans: "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-display: "Plus Jakarta Sans Variable", "Inter Variable", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Mono", Consolas, monospace;
-  /* Geometria editorial suíça: cantos firmes, nunca acima de 12px. */
-  --radius-campo: 4px; /* botão e badge */
-  --radius-input: 6px; /* campo de texto */
-  --radius-painel: 8px; /* cartão, painel, diálogo */
+  /* Geometria Fintech Moderno: campos 12px, cartões/painéis 20px e botões/chips/seletores em pílula (9999px). */
+  --radius-campo: 12px; /* botão secundário, item de menu e chip quadrado */
+  --radius-input: 12px; /* campo de texto, select, combobox */
+  --radius-painel: 20px; /* cartão Bento, painel, diálogo */
+  --radius-pilula: 9999px; /* botão primário, navbar, segmented control e pílula de prioridade */
   --shadow-*: initial;
   /* Só duas sombras, ultra sutis: a do cartão e a do que flutua (menu, popover). */
   --shadow-cartao: var(--sombra-cartao);
@@ -1375,10 +1440,10 @@ html.transicao-paleta ::after {
   position: relative;
   box-sizing: border-box;
   flex-shrink: 0;
-  width: 2rem;
+  width: 2.125rem;
   height: 1.25rem;
   border: 1px solid var(--borda-campo);
-  border-radius: 8px;
+  border-radius: var(--radius-pilula);
   background-color: var(--trilho);
   transition:
     background-color var(--dur-toque) var(--ease-snappy),
@@ -1391,7 +1456,7 @@ html.transicao-paleta ::after {
     left: 2px;
     width: 0.75rem;
     height: 0.75rem;
-    border-radius: 4px;
+    border-radius: var(--radius-pilula);
     background-color: var(--texto-fraco);
     transition:
       translate var(--dur-popover) var(--ease-mola-tatil),
@@ -1408,7 +1473,7 @@ html.transicao-paleta ::after {
   }
 
   &:checked::after {
-    translate: 0.875rem 0;
+    translate: 0.95rem 0;
     background-color: var(--sobre-primaria);
   }
 

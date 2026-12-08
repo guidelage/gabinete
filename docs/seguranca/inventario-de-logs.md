@@ -52,6 +52,10 @@ Todo valor de texto é cortado em 200 caracteres. O JSON escapa a quebra de linh
 | `auth.idp_resposta_invalida` | warning | IdP respondeu com status inesperado | `status_idp` | Saúde do login (sem a URL) |
 | `auth.discovery_emissor_diferente` | error | O `issuer` do discovery não é o configurado | — | Segurança do login |
 | `auth.idp_inacessivel_na_troca` | warning | Troca do `code` sem resposta do IdP | `tipo_erro` | Saúde do login |
+| `entrada.falhou` | warning | A promoção da entrada automática falhou no banco | `tipo_erro`, `sqlstate` | Saúde da entrada automática |
+| `entrada.banco_indisponivel` | warning | A entrada automática não conectou ao banco | `tipo_erro` | Saúde da entrada automática |
+| `entrada.erro_nao_registrado` | warning | Não deu para gravar o erro da entrada na quarentena | — | Saúde da entrada automática |
+| `entrada.honeypot` | info | Formulário público com o honeypot preenchido (descartado) | — | Detectar robô |
 | `auth.idp_recusou_a_troca` | warning | IdP recusou a troca do `code` | `status_idp` | Login, sem o corpo, que ecoaria o `code` |
 | `auth.login_pendente_falhou` | error | Não deu para guardar o login pendente | `erro` | Diagnóstico |
 | `auth.callback_consumo_falhou` | error | Não deu para consumir o login pendente | `erro` | Diagnóstico |

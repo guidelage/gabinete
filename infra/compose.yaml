@@ -118,6 +118,8 @@ services:
       # Perfil (ADR 0007): endereço da página de conta do IdP (senha e passkey), só https://. Vazio no Dex local, que não
       # tem página de conta: o botão "Alterar senha ou passkey" não aparece. Em homologação é o endereço do Zitadel Cloud.
       GABINETE_IDP_URL_CONTA: ${GABINETE_IDP_URL_CONTA:-}
+      # Entrada automática (ADR 0015): só o formulário liga em dev local. E-mail e WhatsApp seguem desligados.
+      GABINETE_FORMULARIO_PUBLICO_ATIVO: "true"
       # Anexos do card (ADR 0006). Sem env_file: só entra no container o que está listado aqui. O storage é o Azurite
       # (a conta "gabinete" é a do AZURITE_ACCOUNTS abaixo); o antivírus é o ClamAV, e a API não depende dele para subir
       # (sem o clamd, o envio falha fechado com 503). As chaves vêm de infra/.env, gerado por

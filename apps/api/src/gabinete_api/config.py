@@ -69,6 +69,22 @@ class Settings(BaseSettings):
     # Quantos envios e downloads de anexo processam ao mesmo tempo (memória: até 10 MiB e a decodificação por arquivo).
     arquivos_concorrencia: int = Field(default=2, ge=1, le=16)
 
+    # --- Entrada automática de denúncias (ADR 0015). TODOS nascem DESLIGADOS: a chave só vira em produção após o aval
+    # jurídico (LGPD) e, no WhatsApp, da Meta. Desligado, a rota responde 404 (não existe para quem sonda).
+    # Formulário público (POST /publico/denuncias).
+    formulario_publico_ativo: bool = False
+    # E-mail inbound (POST /webhooks/email-entrada): JSON com HMAC-SHA-256 do corpo cru (X-Signature: sha256=...).
+    email_inbound_ativo: bool = False
+    email_inbound_segredo: SecretStr | None = None
+    # E-mail do próprio gabinete: mensagem vinda dele é eco/laço e é ignorada (anti-loop).
+    email_inbound_remetente_proprio: str | None = None
+    # WhatsApp Cloud API oficial (Meta): GET de verificação (hub.verify_token) e POST com X-Hub-Signature-256.
+    whatsapp_inbound_ativo: bool = False
+    whatsapp_app_secret: SecretStr | None = None
+    whatsapp_verify_token: SecretStr | None = None
+    # Número do próprio gabinete (só dígitos, com DDI): mensagem dele para ele mesmo é eco e é ignorada (anti-loop).
+    whatsapp_numero_proprio: str | None = Field(default=None, pattern=r"^[0-9]{10,15}$")
+
     @field_validator("idp_url_conta", mode="before")
     @classmethod
     def _url_da_conta(cls, valor: object) -> object:
@@ -99,6 +115,22 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _entrada_automatica_coerente(self) -> Self:
+        """Canal ligado sem o segredo dele é erro de subida (falha fechado), nunca um webhook aberto."""
+        if self.whatsapp_inbound_ativo and (self.whatsapp_app_secret is None or self.whatsapp_verify_token is None):
+            raise ValueError("com whatsapp_inbound_ativo, whatsapp_app_secret e whatsapp_verify_token são obrigatórios")
+        if self.email_inbound_ativo and self.email_inbound_segredo is None:
+            raise ValueError("com email_inbound_ativo, email_inbound_segredo é obrigatório")
+        for nome, segredo in (
+            ("whatsapp_app_secret", self.whatsapp_app_secret),
+            ("whatsapp_verify_token", self.whatsapp_verify_token),
+            ("email_inbound_segredo", self.email_inbound_segredo),
+        ):
+            if segredo is not None and len(segredo.get_secret_value()) < 16:
+                raise ValueError(f"{nome} precisa ter ao menos 16 caracteres")
+        return self
+
+    @model_validator(mode="after")
     def _oidc_coerente(self) -> Self:
         algoritmos = set(self.oidc_algoritmos)
         if not algoritmos or not algoritmos <= ALGORITMOS_PERMITIDOS:
@@ -122,6 +154,11 @@ class Settings(BaseSettings):
     @property
     def oidc_redirect_uri(self) -> str:
         return f"{self.origem_publica}/auth/callback"
+
+    @property
+    def simulador_habilitado(self) -> bool:
+        """O simulador de entrada (POST /atendimento/canais/simular) existe em todo ambiente que não seja produção."""
+        return self.environment != "prod"
 
     @property
     def anexos_habilitados(self) -> bool:

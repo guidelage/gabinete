@@ -1,4 +1,4 @@
-import { CalendarRange, Columns3, Headset, Home, ListTodo, Moon, Palette, Sun, Table2, Tags, UserRound } from "lucide-react";
+import { CalendarRange, Columns3, Headset, Home, ListTodo, MapPinned, Moon, Palette, Sun, Table2, Tags, UserRound } from "lucide-react";
 import { MotionConfig } from "motion/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -19,6 +19,7 @@ import { Alert } from "./components/ui/alert";
 import { AtendeTela } from "./atende/AtendeTela";
 import { criarClienteAtende, usuarioTemAcessoAtende } from "./atende/api";
 import { HubInicio } from "./hub/HubInicio";
+import { TerritorioTela } from "./territorio/TerritorioTela";
 import { mensagemDeErro } from "./mesa/regras";
 import { MinhaFila } from "./mesa/MinhaFila";
 import { Quadro, type Modo } from "./mesa/Quadro";
@@ -35,6 +36,7 @@ import { useTema } from "./useTema";
 const TRILHA: Record<Rota, string[]> = {
   inicio: ["Base30", "Central"],
   disk: ["Disk30"],
+  territorio: ["Disk30", "Território"],
   mesa: ["Flow30"],
   tabela: ["Flow30", "Tabela"],
   cronograma: ["Flow30", "Cronograma"],
@@ -163,6 +165,8 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     [rota],
   );
   const ehFlow = ehMesa || rota === "fila";
+  // O Disk30 tem duas telas: a fila (#/disk) e o mapa do território (#/territorio).
+  const ehDisk = rota === "disk" || rota === "territorio";
   const itemFlow = useMemo<ItemAcao>(
     () => ({
       rotulo: "Flow30",
@@ -180,13 +184,13 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         ? {
             rotulo: "Disk30",
             marca: <MarcaDisk30 variante="compacta" sobreMarca />,
-            atual: rota === "disk",
+            atual: ehDisk,
             aoClicar: () => {
               window.location.hash = "#/disk";
             },
           }
         : undefined,
-    [temAcessoAtende, rota],
+    [temAcessoAtende, ehDisk],
   );
   // Telas do módulo ativo no rail (as mesmas das abas do cabeçalho do Flow30).
   const itensVisoes = useMemo<ItemAcao[]>(
@@ -200,8 +204,13 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
               window.location.hash = v.href;
             },
           }))
-        : [],
-    [ehFlow, rota],
+        : ehDisk && temAcessoAtende
+          ? [
+              { rotulo: "Fila", icone: Headset, atual: rota === "disk", aoClicar: () => { window.location.hash = "#/disk"; } },
+              { rotulo: "Território", icone: MapPinned, atual: rota === "territorio", aoClicar: () => { window.location.hash = "#/territorio"; } },
+            ]
+          : [],
+    [ehFlow, ehDisk, temAcessoAtende, rota],
   );
   // Navbar em pílulas da Central (sem sidebar): Central, Flow30 e Disk30 (para quem tem acesso).
   const navegacao = useMemo<ItemNavegacao[]>(
@@ -209,7 +218,10 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
       { rotulo: "Central", href: "#/inicio", atual: rota === "inicio", icone: Home },
       { rotulo: "Flow30", href: "#/mesa", atual: ehFlow, marca: <MarcaFlow30 variante="compacta" className="size-5" /> },
       ...(temAcessoAtende
-        ? [{ rotulo: "Disk30", href: "#/disk", atual: rota === "disk", marca: <MarcaDisk30 variante="compacta" className="size-5" /> }]
+        ? [
+            { rotulo: "Disk30", href: "#/disk", atual: rota === "disk", marca: <MarcaDisk30 variante="compacta" className="size-5" /> },
+            { rotulo: "Território", href: "#/territorio", atual: rota === "territorio", icone: MapPinned },
+          ]
         : []),
     ],
     [rota, ehFlow, temAcessoAtende],
@@ -223,6 +235,9 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
             { id: "ir-inicio", rotulo: "Ir para a Central (Base30)", grupo: "Ir para", icone: Home, palavras: "hub home base30 inicio central painel", executar: () => { window.location.hash = "#/inicio"; } },
             ...(temAcessoAtende
               ? [{ id: "ir-atende", rotulo: "Ir para Disk30", grupo: "Ir para", icone: Headset, palavras: "atendimento protocolo cidadao triagem disk disk30 atende30", executar: () => { window.location.hash = "#/disk"; } }]
+              : []),
+            ...(temAcessoAtende
+              ? [{ id: "ir-territorio", rotulo: "Ir para o Território (mapa do RJ)", grupo: "Ir para", icone: MapPinned, palavras: "mapa rio de janeiro rj municipio regiao orgao hospital demandas disk territorio bolhas", executar: () => { window.location.hash = "#/territorio"; } }]
               : []),
             { id: "ir-quadro", rotulo: "Ir para o Quadro", grupo: "Ir para", icone: Columns3, palavras: "mesa flow kanban", executar: () => { window.location.hash = "#/mesa"; } },
             { id: "ir-tabela", rotulo: "Ir para a Tabela", grupo: "Ir para", icone: Table2, palavras: "mesa flow lista", executar: () => { window.location.hash = "#/tabela"; } },
@@ -276,6 +291,12 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         <Alert variante="neutro">
           O módulo Disk30 é restrito à equipe de Atendimento, Chefia e Deputado.
         </Alert>
+      )
+    ) : rota === "territorio" ? (
+      temAcessoAtende ? (
+        <TerritorioTela cliente={clienteAtende} />
+      ) : (
+        <Alert variante="neutro">O Território é restrito à equipe de Atendimento, Chefia e Deputado.</Alert>
       )
     ) : ehMesa ? (
       falhaAreas ? (

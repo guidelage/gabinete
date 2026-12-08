@@ -1,0 +1,53 @@
+"""Filtros compartilhados da lista de protocolos e do Território (PR #55): status, canal, órgão, município, Região de
+Governo e janela de dias. Só parâmetros de baixa cardinalidade (nada de nome, telefone ou e-mail na query string)."""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID
+
+from psycopg import sql
+
+DIAS_PERMITIDOS = {"7": 7, "30": 30, "90": 90}
+
+
+def clausulas_demanda(
+    *,
+    status_publico: str | None = None,
+    canal: str | None = None,
+    orgao_rj_id: UUID | None = None,
+    dias: str = "todos",
+    municipio_ibge: str | None = None,
+    regiao: str | None = None,
+    alias: str = "d",
+) -> tuple[list[sql.Composable], list[Any]]:
+    """Cláusulas (já parametrizadas) sobre `atendimento.demanda <alias>`. `dias` fora de 7|30|90|todos é do chamador
+    (a rota valida com `Literal`)."""
+    col = sql.Identifier(alias)
+    clausulas: list[sql.Composable] = []
+    params: list[Any] = []
+    if status_publico is not None:
+        clausulas.append(sql.SQL("{a}.status_publico = %s").format(a=col))
+        params.append(status_publico)
+    if canal is not None:
+        clausulas.append(sql.SQL("{a}.canal = %s").format(a=col))
+        params.append(canal)
+    if orgao_rj_id is not None:
+        clausulas.append(sql.SQL("{a}.orgao_rj_id = %s").format(a=col))
+        params.append(orgao_rj_id)
+    if municipio_ibge is not None:
+        clausulas.append(sql.SQL("{a}.municipio_ibge = %s").format(a=col))
+        params.append(municipio_ibge)
+    if regiao is not None:
+        clausulas.append(
+            sql.SQL("{a}.municipio_ibge IN (SELECT m.ibge FROM core.municipio_rj m WHERE m.regiao = %s)").format(a=col)
+        )
+        params.append(regiao)
+    if dias in DIAS_PERMITIDOS:
+        clausulas.append(sql.SQL("{a}.criada_em >= now() - make_interval(days => %s)").format(a=col))
+        params.append(DIAS_PERMITIDOS[dias])
+    return clausulas, params
+
+
+def onde(clausulas: list[sql.Composable]) -> sql.Composable:
+    return sql.SQL("WHERE ") + sql.SQL(" AND ").join(clausulas) if clausulas else sql.SQL("")

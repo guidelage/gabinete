@@ -22,7 +22,9 @@ from gabinete_api.arquivos.antivirus import Antivirus, AntivirusDesligado, Clamd
 from gabinete_api.arquivos.erros import AntivirusIndisponivel, ArquivoRecusado
 from gabinete_api.arquivos.storage import StorageIndisponivel
 from gabinete_api.arquivos.storage_azure import ProvedorAzureBlob
+from gabinete_api.atendimento import publico as atendimento_publico
 from gabinete_api.atendimento import rotas as atendimento_rotas
+from gabinete_api.atendimento import territorio as atendimento_territorio
 from gabinete_api.auth import contexto, rotas
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.auth.csrf import guarda_csrf
@@ -39,6 +41,7 @@ from gabinete_api.mesa import notificacoes as mesa_notificacoes
 from gabinete_api.mesa import rotas as mesa_rotas
 from gabinete_api.mesa.anexos import ServicoDeAnexos
 from gabinete_api.seguranca.chaves import ProvedorDeChaves, ProvedorLocal
+from gabinete_api.webhooks import rotas as webhooks_rotas
 
 log = logging.getLogger("gabinete_api")
 
@@ -189,6 +192,9 @@ def criar_app(
         }
 
     app.include_router(atendimento_rotas.router)
+    app.include_router(atendimento_territorio.router)
+    app.include_router(atendimento_publico.router)
+    app.include_router(webhooks_rotas.router)
     app.include_router(mesa_rotas.router)
     app.include_router(mesa_colaboracao.router)
     app.include_router(mesa_convites.router)

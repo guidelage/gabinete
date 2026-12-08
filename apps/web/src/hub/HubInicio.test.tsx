@@ -327,7 +327,7 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
     expect(document.querySelector("aside")).toBeNull(); // Central: sem sidebar
     const navbar = document.querySelector("nav[aria-label='Principal']");
     expect(navbar?.querySelector("[aria-current='page']")?.textContent).toContain("Central");
-    expect([...(navbar?.querySelectorAll("a") ?? [])].map((a) => a.textContent)).toEqual(["Central", "Flow30", "Disk30"]);
+    expect([...(navbar?.querySelectorAll("a") ?? [])].map((a) => a.textContent)).toEqual(["Central", "Flow30", "Disk30", "Território"]);
     expect(document.querySelector("header[class*='grid-cols']")).not.toBeNull();
     expect(document.querySelector("a[href='#/inicio'][aria-label='Ir para Início (Base30)']")).not.toBeNull();
 
@@ -337,6 +337,42 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
     await assentar();
     expect(document.body.textContent).toContain("Ir para a Central (Base30)");
     expect(document.body.textContent).toContain("Ir para Disk30");
+    expect(document.body.textContent).toContain("Ir para o Território (mapa do RJ)");
+  });
+
+  it("#/territorio abre o mapa do Disk30: pílula ativa na navbar, trilha e rail com Fila e Território", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (entrada: string | URL | Request, init?: RequestInit) => {
+        if (String(entrada).startsWith("/atendimento/territorio")) {
+          return json({
+            total: 1,
+            georreferenciadas: 1,
+            sem_municipio: 0,
+            municipios_atingidos: 1,
+            por_municipio: [{ municipio_ibge: "3304557", nome: "Rio de Janeiro", regiao: "metropolitana", total: 1 }],
+            por_regiao: [{ regiao: "metropolitana", nome: "Metropolitana", total: 1 }],
+            por_orgao: [],
+            por_status: [],
+            por_canal: [],
+          });
+        }
+        return base(entrada, init);
+      }),
+    );
+    window.location.hash = "#/territorio";
+    tela = montar();
+    await tela.render(<App />);
+    await assentar();
+
+    expect(document.querySelector("h1")?.textContent).toContain("Território");
+    expect(document.querySelectorAll("path[data-municipio]")).toHaveLength(92);
+    const rail = [...document.querySelectorAll("aside button")].map((b) => b.textContent?.trim());
+    expect(rail).toEqual(expect.arrayContaining(["Disk30", "Fila", "Território"]));
+    const itemTerritorio = [...document.querySelectorAll("aside button")].find((b) => b.textContent?.trim() === "Território");
+    expect(itemTerritorio?.getAttribute("aria-current")).toBe("true");
+    expect([...document.querySelectorAll("aside button")].find((b) => b.textContent?.trim() === "Fila")?.getAttribute("aria-current")).toBeNull();
   });
 
   it("não dispara chamada /atendimento/* no Hub para usuário sem acesso ao Disk30", async () => {

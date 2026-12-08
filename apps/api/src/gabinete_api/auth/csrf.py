@@ -20,9 +20,16 @@ from gabinete_api.config import Settings
 
 METODOS_QUE_MUDAM_ESTADO = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
+# Rotas SEM cookie e SEM sessão: não há credencial ambiente para um site de fora abusar, então não há CSRF a barrar.
+# Cada uma se defende por outro meio: os webhooks, por assinatura HMAC do corpo cru (e chave desligada por padrão); o
+# formulário público, por honeypot, teto por IP e por canal no banco e corpo JSON estrito (ADR 0015).
+PREFIXOS_SEM_SESSAO = ("/webhooks/", "/publico/")
+
 
 def motivo_da_recusa(request: Request, origem_publica: str) -> str | None:
     if request.method not in METODOS_QUE_MUDAM_ESTADO:
+        return None
+    if request.url.path.startswith(PREFIXOS_SEM_SESSAO):
         return None
     fetch_site = request.headers.get("sec-fetch-site")
     if fetch_site is not None:

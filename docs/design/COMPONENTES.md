@@ -239,3 +239,39 @@ Regras para todos:
 - `MarcaFlow30`, `MarcaDisk30` e `MarcaBase30` em `marca-base30.tsx`.
 - `micro-graficos.tsx`: SVG puro (anel, pílulas da semana), sem `style=`.
 - `Sininho`: botão "Som de aviso" (`aria-pressed`) que grava em `PATCH /perfil/preferencias/som`.
+
+## Território e Canais (Disk30)
+
+Três peças novas, todas sem dependência nova e sem `style=`: o mapa em SVG puro e local, o ranking em barras e o painel de
+canais. Rota `#/territorio` (só para quem tem acesso ao Disk30: pílula "Território" na navbar da Central, item "Território" no
+rail do Disk30 ao lado de "Fila" e comando "Ir para o Território (mapa do RJ)" no `Ctrl+K`).
+
+| Componente | Arquivo | Contrato de teclado e leitor de tela |
+| --- | --- | --- |
+| `MapaRJ` | `territorio/MapaRJ.tsx` | SVG `role="group"` com os 92 municípios (`<path role="button" aria-pressed aria-label="Niterói: 10 demandas">`), um só Tab entre eles (roving `tabindex`; setas andam para o vizinho mais próximo na direção), Enter ou Espaço seleciona e o mesmo gesto, ou Esc, limpa. As 8 regiões são botões em círculo numerado no centro da região (`aria-label="Região Metropolitana: 50 demandas"`, Enter ou Espaço) e na legenda (`<button aria-pressed>`). Bolhas em (`cx`, `cy`) com **área** proporcional ao total (`raioDaBolha`, piso de 4) e miolo de 0,35 a 0,85 de opacidade; ficam `aria-hidden` e sem ponteiro (o município é o alvo). Tooltip em SVG (nome + contagem) no foco e no ponteiro. Movimento reduzido desliga a entrada das bolhas e a transição do esmaecimento |
+| `HorizontalRankBars` | `territorio/HorizontalRankBars.tsx` | `<ol>` de `<button aria-pressed aria-label="Rio de Janeiro: 40 demandas">`; a barra é um `<svg viewBox="0 0 100 8">` esticado, `aria-hidden`, com largura proporcional ao maior total (piso de 2). Tab, Enter e Espaço nativos |
+| `BarraFiltrosTerritorio` | `territorio/FiltrosTerritorio.tsx` | Período em `SegmentedControl` (Todos, 7d, 30d, 90d) e status e canal em grupos de pílulas (`role="group"`, `aria-pressed`; o marcado clica de novo e volta a "Todos"). Só valores de baixa cardinalidade |
+| `TerritorioTela` | `territorio/TerritorioTela.tsx` | KPIs (o primeiro é o Card Escuro Invertido), mapa, lista de protocolos do território (links `#/disk/protocolo/<uuid>`, sem nome nem contato do cidadão), dois rankings. Estados de carregando (`role="status"`), vazio e erro (`role="alert"` com "Tentar de novo") |
+| `PainelCanais` | `atende/PainelCanais.tsx` | Aba "Canais" ao lado de "Fila" (`SegmentedControl`). Um cartão por canal (`<li data-canal>`) com `Badge` "Ativo" ou "Aguardando configuração", três contadores em `<dl>`, última entrada em data relativa (`tempoRelativo`) e as últimas entradas com o protocolo como link. "Testar entrada" (`aria-label="Testar entrada E-mail"`) só aparece com `ambiente_dev`; a mensagem de falha é curta (404, 403, 429, 503) e nunca ecoa o corpo |
+
+**Como o mapa não depende só da cor:** cada região tem tinta (`--mapa-regiao-a` a `-h`) **e** uma trama própria em
+`<pattern>` (sólido, duas diagonais, pontos, horizontal, vertical, xis, pontos esparsos), número no mapa e legenda com o
+mesmo `<pattern>`. O preenchimento sai por classe do `estilo.css` (`.mapa-municipio[data-r="a"] { fill: url(#mapa-trama-a) }`),
+nunca por `style=` nem por `<style>`. Foco, passagem do ponteiro e seleção são contornos por cima (`.mapa-realce`, em `--foco`),
+porque o traço de um município some sob o vizinho desenhado depois.
+
+**Tokens novos** (nos três blocos do `estilo.css`: claro, escuro e escuro do sistema; as paletas não os sobrescrevem):
+
+| Token | Uso | Contraste conferido (`identidade.test.ts`, 4 paletas x 2 modos) |
+| --- | --- | --- |
+| `--mapa-regiao-a` a `--mapa-regiao-h` | tinta das 8 regiões | `--texto` 4,5:1; `--foco`, `--mapa-linha` e `--mapa-bolha` 3:1 sobre cada uma |
+| `--mapa-linha` | contorno dos municípios e traço da trama | 3:1 sobre o cartão e sobre cada tinta |
+| `--mapa-bolha` | bolha (contorno e miolo) | 3:1 sobre o cartão, o trilho e cada tinta |
+| `--mapa-barra` | barra do ranking | 3:1 sobre o cartão e o trilho |
+
+O tooltip usa `--cartao-invertido` e `--sobre-cartao-invertido` (já cobertos), e o número da região usa `--texto` sobre
+`--cartao`. Classes utilitárias novas: `mapa-municipio`, `mapa-amostra`, `mapa-realce`, `mapa-bolha` e `mapa-botao-svg`.
+
+**API usada** (cliente em `atende/api.ts`): `GET /atendimento/territorio` (filtros `status`, `canal`, `orgao_rj_id`, `dias`),
+`GET /atendimento/demandas` com `municipio_ibge`, `regiao`, `orgao_rj_id` e `dias`, `GET /atendimento/canais` e
+`POST /atendimento/canais/simular` (404 fora de dev). Nenhum filtro é dado pessoal e nada disso vai para a URL da página.

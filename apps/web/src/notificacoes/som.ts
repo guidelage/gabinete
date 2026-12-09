@@ -22,26 +22,28 @@ function obterContexto(): AudioContext | null {
 }
 
 const VOLUME = 0.06;
-const TONS: readonly { hz: number; inicio: number; duracao: number }[] = [
+type Tom = { hz: number; inicio: number; duracao: number };
+const TONS_AVISO: readonly Tom[] = [
   { hz: 880, inicio: 0, duracao: 0.12 },
   { hz: 1174.66, inicio: 0.09, duracao: 0.16 },
 ];
+/** Envio de mensagem do chat: um toque só, mais grave e curto que o aviso (um "tuc" discreto). */
+const TONS_ENVIO: readonly Tom[] = [{ hz: 660, inicio: 0, duracao: 0.09 }];
 
-/** Toca o aviso. Devolve `true` se mandou o som ao áudio do navegador (útil nos testes). */
-export function tocarAviso(): boolean {
+function tocar(tons: readonly Tom[], volume: number): boolean {
   const ctx = obterContexto();
   if (ctx === null) return false;
   try {
     if (ctx.state === "suspended") void ctx.resume().catch(() => undefined);
     const t0 = ctx.currentTime;
-    for (const tom of TONS) {
+    for (const tom of tons) {
       const osc = ctx.createOscillator();
       const ganho = ctx.createGain();
       osc.type = "sine";
       osc.frequency.value = tom.hz;
       const ini = t0 + tom.inicio;
       ganho.gain.setValueAtTime(0.0001, ini);
-      ganho.gain.exponentialRampToValueAtTime(VOLUME, ini + 0.015);
+      ganho.gain.exponentialRampToValueAtTime(volume, ini + 0.015);
       ganho.gain.exponentialRampToValueAtTime(0.0001, ini + tom.duracao);
       osc.connect(ganho).connect(ctx.destination);
       osc.start(ini);
@@ -51,4 +53,14 @@ export function tocarAviso(): boolean {
   } catch {
     return false;
   }
+}
+
+/** Toca o aviso (notificação, mensagem recebida). Devolve `true` se mandou o som ao áudio do navegador. */
+export function tocarAviso(): boolean {
+  return tocar(TONS_AVISO, VOLUME);
+}
+
+/** Toca o som discreto de envio do chat. Devolve `true` se mandou o som ao áudio do navegador. */
+export function tocarEnvio(): boolean {
+  return tocar(TONS_ENVIO, VOLUME * 0.8);
 }

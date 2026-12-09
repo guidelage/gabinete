@@ -51,6 +51,7 @@ const BADGE_STATUS: Record<StatusPublico, "neutro" | "destaque" | "sucesso" | "p
   arquivada: "neutro",
 };
 
+/** Colunas fixas da fila no desktop (CSS Grid, as mesmas no cabeçalho e em cada linha: tudo alinha na vertical); abaixo de 1280px a linha empilha. */
 const ABERTAS: readonly StatusPublico[] = ["recebida", "em_analise", "encaminhada"];
 
 function textoEspera(dias: number): string {
@@ -355,6 +356,19 @@ export function AtendeTela({
 
           {itens !== null && lista.length > 0 && (
             <div className="overflow-hidden rounded-painel border border-borda-cartao bg-cartao shadow-cartao">
+              <div
+                aria-hidden="true"
+                data-fila="cabecalho"
+                className="hidden gap-x-4 border-b border-borda bg-trilho px-4 py-2 text-xs font-semibold text-texto-fraco xl:grid xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1.35fr)_8rem_6.5rem_5.75rem_7rem_6.5rem]"
+              >
+                <span>Denunciante</span>
+                <span>Protocolo, tema e local</span>
+                <span>Espera</span>
+                <span>Status</span>
+                <span>Prioridade</span>
+                <span>Flow30</span>
+                <span className="text-right">Ação</span>
+              </div>
               <ul className="m-0 list-none p-0">
                 {lista.map((d) => {
                   const local = [d.bairro, nomeMunicipioRj(d.municipio_ibge)].filter(Boolean).join(" · ");
@@ -364,34 +378,38 @@ export function AtendeTela({
                   return (
                     <li
                       key={d.id}
-                      className="flex items-stretch border-b border-borda last:border-b-0 [@media(any-hover:hover)]:hover:bg-selecao"
+                      className="relative grid grid-cols-1 items-center gap-x-4 gap-y-2 border-b border-borda px-4 py-3 last:border-b-0 md:grid-cols-[minmax(0,1fr)_auto] xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1.35fr)_8rem_6.5rem_5.75rem_7rem_6.5rem] [@media(any-hover:hover)]:hover:bg-selecao"
                     >
-                      <button
-                        type="button"
-                        onClick={() => setAberto({ id: d.id, aba: "resumo" })}
-                        className="group grid min-w-0 flex-1 cursor-pointer grid-cols-1 items-center gap-x-4 gap-y-1 border-0 bg-transparent px-4 py-3 text-left text-texto transicao md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_auto]"
-                      >
-                        <span className="min-w-0">
+                      <div className="min-w-0 md:col-start-1">
+                        {/* O botão cobre a linha inteira (::after); a ação à direita fica por cima. */}
+                        <button
+                          type="button"
+                          onClick={() => setAberto({ id: d.id, aba: "resumo" })}
+                          className="block w-full min-w-0 cursor-pointer border-0 bg-transparent p-0 text-left text-texto after:absolute after:inset-0 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-foco"
+                        >
                           <span className="block truncate text-sm font-semibold text-texto">{quem}</span>
                           <span className="block truncate text-xs text-texto-fraco tabular-nums">
                             {contatoLinha || "Sem telefone nem e-mail"}
                           </span>
+                          <span className="sr-only">, protocolo {d.protocolo}</span>
+                        </button>
+                      </div>
+                      <div className="min-w-0 md:col-start-1 xl:col-start-auto">
+                        <span className="flex flex-wrap items-center gap-x-2 text-xs text-texto-fraco">
+                          <span className="font-mono font-bold tabular-nums text-texto">{d.protocolo}</span>
+                          {d.tema && <span className="truncate">{d.tema}</span>}
+                          <span>{ROTULO_CANAL[d.canal]}</span>
                         </span>
-                        <span className="min-w-0">
-                          <span className="flex flex-wrap items-center gap-x-2 text-xs text-texto-fraco">
-                            <span className="font-mono font-bold tabular-nums text-texto">{d.protocolo}</span>
-                            {d.tema && <span>{d.tema}</span>}
-                            <span>{ROTULO_CANAL[d.canal]}</span>
-                          </span>
-                          <span className="block truncate text-xs text-texto-fraco">
-                            {[d.orgao_rj?.sigla ?? null, local || null].filter(Boolean).join(" · ") || "Local não informado"}
-                          </span>
+                        <span className="block truncate text-xs text-texto-fraco">
+                          {[d.orgao_rj?.sigla ?? null, local || null].filter(Boolean).join(" · ") || "Local não informado"}
                         </span>
-                        <span className="flex flex-wrap items-center gap-2 md:justify-end">
-                          {d.aguardando_dias !== null && (
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 md:col-start-1 xl:contents">
+                        <span className="flex items-center xl:justify-start" data-coluna="espera">
+                          {d.aguardando_dias !== null ? (
                             <span
                               className={cn(
-                                "rounded-pilula border px-2.5 py-0.5 text-xs font-semibold tabular-nums",
+                                "rounded-pilula border px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap tabular-nums",
                                 d.aguardando_dias >= 7
                                   ? "border-urgente bg-urgente text-sobre-urgente"
                                   : "border-borda-cartao bg-trilho text-texto",
@@ -399,25 +417,42 @@ export function AtendeTela({
                             >
                               {textoEspera(d.aguardando_dias)}
                             </span>
-                          )}
-                          <Badge variante={BADGE_STATUS[d.status_publico]}>{ROTULO_STATUS_ATENDE[d.status_publico]}</Badge>
-                          {d.card && (
-                            <span className="inline-flex items-center gap-1.5 text-xs text-texto-fraco">
-                              <span
-                                className={cn(
-                                  "inline-flex items-center gap-1 rounded-pilula border px-2 py-0.5 font-semibold",
-                                  CLASSE_PRIORIDADE[d.card.prioridade],
-                                )}
-                              >
-                                <span aria-hidden="true" className={cn("size-1.5 rounded-full", PONTO_PRIORIDADE[d.card.prioridade])} />
-                                {ROTULO_PRIORIDADE[d.card.prioridade]}
-                              </span>
-                              Flow30: {ROTULO_STATUS[d.card.status as keyof typeof ROTULO_STATUS] ?? d.card.status}
-                            </span>
+                          ) : (
+                            <span className="hidden text-xs text-texto-fraco xl:inline">—</span>
                           )}
                         </span>
-                      </button>
-                      <div className="flex shrink-0 items-center pr-3">
+                        <span className="flex items-center" data-coluna="status">
+                          <Badge variante={BADGE_STATUS[d.status_publico]}>{ROTULO_STATUS_ATENDE[d.status_publico]}</Badge>
+                        </span>
+                        <span className="flex items-center" data-coluna="prioridade">
+                          {d.card ? (
+                            <span
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-pilula border px-2 py-0.5 text-xs font-semibold whitespace-nowrap",
+                                CLASSE_PRIORIDADE[d.card.prioridade],
+                              )}
+                            >
+                              <span aria-hidden="true" className={cn("size-1.5 rounded-full", PONTO_PRIORIDADE[d.card.prioridade])} />
+                              {ROTULO_PRIORIDADE[d.card.prioridade]}
+                            </span>
+                          ) : (
+                            <span className="hidden text-xs text-texto-fraco xl:inline">—</span>
+                          )}
+                        </span>
+                        <span className="min-w-0 text-xs text-texto-fraco" data-coluna="flow">
+                          {d.card ? (
+                            <>
+                              <span className="xl:sr-only">Flow30: </span>
+                              <span className="font-medium text-texto xl:truncate">
+                                {ROTULO_STATUS[d.card.status as keyof typeof ROTULO_STATUS] ?? d.card.status}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="hidden xl:inline">Sem card</span>
+                          )}
+                        </span>
+                      </div>
+                      <div className="relative z-10 flex items-center md:col-start-2 md:row-span-3 md:row-start-1 md:justify-end xl:col-start-auto xl:row-span-1 xl:row-start-auto">
                         <Button
                           variante={podeResponder ? "primaria" : "secundaria"}
                           tamanho="compacto"

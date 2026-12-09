@@ -316,7 +316,7 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
     );
   });
 
-  it("sem hash abre a Central sem sidebar, com a navbar em pílulas, e registra comando no Ctrl+K", async () => {
+  it("sem hash abre a Central com a sidebar única (seções e atalhos) e a topbar limpa, e registra comando no Ctrl+K", async () => {
     window.location.hash = "";
     tela = montar();
     await tela.render(<App />);
@@ -324,12 +324,36 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
 
     expect(document.querySelector("h1")?.textContent).toContain("Gabriel");
     expect(document.body.textContent).toContain("Ecossistema Base30");
-    expect(document.querySelector("aside")).toBeNull(); // Central: sem sidebar
-    const navbar = document.querySelector("nav[aria-label='Principal']");
-    expect(navbar?.querySelector("[aria-current='page']")?.textContent).toContain("Central");
-    expect([...(navbar?.querySelectorAll("a") ?? [])].map((a) => a.textContent)).toEqual(["Central", "Equipe", "Redes", "Flow30", "Disk30", "Território"]);
-    expect(document.querySelector("header[class*='grid-cols']")).not.toBeNull();
-    expect(document.querySelector("a[href='#/inicio'][aria-label='Ir para Início (Base30)']")).not.toBeNull();
+    // Sidebar única em todas as telas: seções, item atual com aria-current e atalhos rápidos.
+    const menu = document.querySelector("aside") as HTMLElement;
+    expect(menu).not.toBeNull();
+    expect([...menu.querySelectorAll("ul[aria-label]")].map((u) => u.getAttribute("aria-label"))).toEqual([
+      "Operação",
+      "Equipe & Mandato",
+      "Configurações",
+      "Atalhos rápidos",
+    ]);
+    expect([...(menu.querySelector("ul[aria-label='Operação']")?.querySelectorAll("a") ?? [])].map((a) => a.textContent?.trim())).toEqual([
+      "Central",
+      "Flow30",
+      "Disk30",
+      "Território",
+    ]);
+    expect(menu.querySelector("a[aria-current='page']")?.textContent).toContain("Central");
+    expect([...(menu.querySelector("ul[aria-label='Equipe & Mandato']")?.querySelectorAll("a, button") ?? [])].map((a) => a.textContent?.trim())).toEqual([
+      "Equipe",
+      "Chat da equipe",
+      "Redes",
+    ]);
+    expect(menu.querySelector("button[aria-label='+ Novo protocolo']")).not.toBeNull();
+    // Topbar limpa: título da página e, à direita, busca, chat, sininho, tema e conta (sem logos nem pílulas).
+    const topo = document.querySelector("header.sticky") as HTMLElement;
+    expect(document.querySelectorAll("header.sticky").length).toBe(1);
+    expect(topo.querySelector("[data-titulo-pagina]")?.textContent).toBe("Central");
+    expect(topo.querySelector("nav")).toBeNull();
+    expect(document.querySelector("a[href='#/inicio'][aria-label='Ir para a Central (Base30)']")).not.toBeNull();
+    expect(document.querySelector("header button[aria-label^='Chat interno']")).not.toBeNull();
+    expect(document.querySelector("header button[aria-label*='otificaç']")).not.toBeNull();
 
     // CommandButton contém o comando "Ir para a Central (Base30)"
     const btnBusca = document.querySelector("button[aria-label='Abrir busca rápida de comandos']");
@@ -340,11 +364,11 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
     expect(document.body.textContent).toContain("Ir para o Território (mapa do RJ)");
     // PR #56: Equipe e Redes (e as mensagens) também estão no Ctrl+K.
     expect(document.body.textContent).toContain("Ir para a Equipe (pessoas e atividade)");
-    expect(document.body.textContent).toContain("Abrir mensagens da equipe (mural e conversas)");
+    expect(document.body.textContent).toContain("Abrir o chat interno (mural e conversas)");
     expect(document.body.textContent).toContain("Ir para Redes (cockpit das redes sociais)");
   });
 
-  it("#/territorio abre o mapa do Disk30: pílula ativa na navbar, trilha e rail com Fila e Território", async () => {
+  it("#/territorio abre o mapa: item ativo na sidebar e título na topbar", async () => {
     const base = globalThis.fetch;
     vi.stubGlobal(
       "fetch",
@@ -372,11 +396,9 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
 
     expect(document.querySelector("h1")?.textContent).toContain("Território");
     expect(document.querySelectorAll("path[data-municipio]")).toHaveLength(92);
-    const rail = [...document.querySelectorAll("aside button")].map((b) => b.textContent?.trim());
-    expect(rail).toEqual(expect.arrayContaining(["Disk30", "Fila", "Território"]));
-    const itemTerritorio = [...document.querySelectorAll("aside button")].find((b) => b.textContent?.trim() === "Território");
-    expect(itemTerritorio?.getAttribute("aria-current")).toBe("true");
-    expect([...document.querySelectorAll("aside button")].find((b) => b.textContent?.trim() === "Fila")?.getAttribute("aria-current")).toBeNull();
+    expect(document.querySelector("aside a[aria-current='page']")?.textContent).toContain("Território");
+    expect(document.querySelector("[data-titulo-pagina]")?.textContent).toBe("Território");
+    expect(document.querySelector("[data-palco]")).not.toBeNull(); // o mapa vive no palco azul-marinho
   });
 
   it("não dispara chamada /atendimento/* no Hub para usuário sem acesso ao Disk30", async () => {

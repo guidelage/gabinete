@@ -362,8 +362,8 @@ export function TerritorioTela({ cliente }: TerritorioTelaProps) {
           )}
         </section>
 
-        <section aria-label="Top órgãos e hospitais do RJ" className={CARTAO}>
-          <h2 className="m-0 mb-3 font-display text-base font-extrabold text-texto">Top órgãos / hospitais do RJ</h2>
+        <section aria-label="Top órgãos" className={CARTAO}>
+          <h2 className="m-0 mb-3 font-display text-base font-extrabold text-texto">Top órgãos</h2>
           {primeiraCarga ? (
             <Carregando>
               <Esqueleto className="h-40 w-full" />

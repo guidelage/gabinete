@@ -153,7 +153,7 @@ function caixaDe(texto: string): HTMLInputElement | null {
 describe("Shell: Sair no cabeçalho", () => {
   it("as ações ficam no cabeçalho, depois do tema", () => {
     const html = renderToString(
-      <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} acoes={<button type="button">Sair</button>}>
+      <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} conta={<button type="button">Sair</button>}>
         x
       </Shell>,
     );

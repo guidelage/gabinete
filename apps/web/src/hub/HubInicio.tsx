@@ -184,6 +184,8 @@ export interface HubInicioProps {
   areas: Area[] | null;
   aoAbrirAvisos: () => void;
   aoAbrirNovoProtocolo?: (() => void) | undefined;
+  /** Abre a janela flutuante do chat interno (atalho do Pulso da equipe). */
+  aoAbrirChat?: (() => void) | undefined;
   /** Injeção opcional de relógio para testes determinísticos. */
   agora?: Date;
 }
@@ -208,6 +210,7 @@ export function HubInicio({
   areas,
   aoAbrirAvisos,
   aoAbrirNovoProtocolo,
+  aoAbrirChat,
   agora,
 }: HubInicioProps) {
   const reduzido = Boolean(useReducedMotion());
@@ -606,7 +609,7 @@ export function HubInicio({
           )}
         </section>
 
-        {clienteEquipe && <PulsoDaEquipe cliente={clienteEquipe} agora={dataRef} />}
+        {clienteEquipe && <PulsoDaEquipe cliente={clienteEquipe} agora={dataRef} aoAbrirChat={aoAbrirChat} />}
         </div>
 
         {/* Direita: Redes do mandato e Ecossistema Base30 */}

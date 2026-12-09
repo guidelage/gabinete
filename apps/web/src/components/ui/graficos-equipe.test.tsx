@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { montar } from "../../mesa/teste-apoio";
@@ -21,7 +22,7 @@ describe("MapaDeCalor (SVG puro)", () => {
     await tela.render(<MapaDeCalor celulas={grade({ "0:4": 6, "2:5": 3 })} rotulo="Atividade do gabinete" />);
     const celulas = tela.caixa.querySelectorAll("svg[data-micro='mapa-de-calor'] rect[data-nivel]");
     expect(celulas).toHaveLength(84);
-    const titulos = [...celulas].map((c) => c.querySelector("title")?.textContent);
+    const titulos = [...celulas].map((c) => c.getAttribute("aria-label"));
     expect(titulos).toContain("Segunda, 08h-10h: 6 ações");
     expect(titulos).toContain("Quarta, 10h-12h: 3 ações");
     expect(titulos).toContain("Domingo, 22h-24h: 0 ações");
@@ -32,10 +33,10 @@ describe("MapaDeCalor (SVG puro)", () => {
     tela = montar();
     await tela.render(<MapaDeCalor celulas={grade({ "0:0": 8, "0:1": 4, "0:2": 1 })} rotulo="x" />);
     const classe = (d: number, f: number) => tela!.caixa.querySelectorAll("rect[data-nivel]")[d * 12 + f]?.getAttribute("class");
-    expect(classe(0, 0)).toBe("fill-calor-maximo");
-    expect(classe(0, 1)).toBe("fill-calor-medio");
-    expect(classe(0, 2)).toBe("fill-calor-fraco");
-    expect(classe(1, 0)).toBe("fill-trilho");
+    expect(classe(0, 0)).toContain("fill-calor-maximo");
+    expect(classe(0, 1)).toContain("fill-calor-medio");
+    expect(classe(0, 2)).toContain("fill-calor-fraco");
+    expect(classe(1, 0)).toContain("fill-trilho");
     expect(tela.caixa.innerHTML).not.toMatch(/style=|#[0-9a-f]{6}/i);
   });
 
@@ -46,6 +47,35 @@ describe("MapaDeCalor (SVG puro)", () => {
     expect(linhas).toHaveLength(7);
     expect(linhas[0]).toEqual(["Segunda", "5"]);
     expect(linhas[6]).toEqual(["Domingo", "1"]);
+  });
+
+  it("tooltip imediato no mouse e no foco: \"Seg · 08h–10h · 6 ações\", com um só ponto de Tab e setas entre as células", async () => {
+    tela = montar();
+    await tela.render(<MapaDeCalor celulas={grade({ "0:4": 6 })} rotulo="Atividade" />);
+    const celula = (d: number, f: number) => tela!.caixa.querySelector(`rect[data-d="${d}"][data-f="${f}"]`) as SVGRectElement;
+    expect(tela.caixa.querySelector("[data-dica]")).toBeNull();
+    await act(async () => celula(0, 4).dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
+    expect(tela.caixa.querySelector("[data-dica]")?.textContent).toBe("Seg · 08h–10h · 6 ações");
+    await act(async () => celula(0, 4).dispatchEvent(new MouseEvent("pointerout", { bubbles: true })));
+    expect(tela.caixa.querySelector("[data-dica]")).toBeNull();
+    // Teclado: só uma célula está na ordem de Tab; a seta move o foco e mostra a dica da nova célula.
+    expect(tela.caixa.querySelectorAll("rect[tabindex='0']")).toHaveLength(1);
+    await act(async () => celula(0, 0).dispatchEvent(new FocusEvent("focusin", { bubbles: true })));
+    await act(async () => celula(0, 0).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+    expect(celula(0, 1).getAttribute("tabindex")).toBe("0");
+    expect(celula(0, 0).getAttribute("tabindex")).toBe("-1");
+  });
+
+  it("completo: tamanho natural com teto de 420px, células de 20 e rótulos de 11px em mono; compacto escala", async () => {
+    tela = montar();
+    await tela.render(<MapaDeCalor celulas={grade()} rotulo="x" />);
+    const svg = tela.caixa.querySelector("svg") as SVGSVGElement;
+    expect(tela.caixa.querySelector("figure")?.className).toContain("max-w-[420px]");
+    expect(Number(svg.getAttribute("width"))).toBeLessThanOrEqual(420);
+    expect(tela.caixa.querySelector("rect[data-nivel]")?.getAttribute("width")).toBe("20");
+    const rotulo = tela.caixa.querySelector("svg > text");
+    expect(rotulo?.getAttribute("font-size")).toBe("11");
+    expect(rotulo?.getAttribute("class")).toContain("font-mono");
   });
 
   it("o modo compacto não leva eixos nem legenda", async () => {

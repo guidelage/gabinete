@@ -38,13 +38,14 @@ describe("mapa do território e CSP (ADR 0014)", () => {
     }
   });
 
-  it("os fills do mapa são classes do estilo.css (tokens), e as 8 regiões têm tinta, trama e legenda", () => {
+  it("os fills do mapa são classes do estilo.css (tokens do palco), sem trama nem hachura", () => {
     const css = ler("../estilo.css");
-    for (const l of "abcdefgh") {
-      expect(css).toContain(`--mapa-regiao-${l}:`);
-      expect(css).toContain(`url(#mapa-trama-${l})`);
+    for (const t of ["fundo", "fundo-alto", "base", "contorno", "texto", "texto-fraco", "n1", "n2", "n3", "n4"]) {
+      expect(css).toContain(`--palco-${t}:`);
     }
-    for (const u of ["mapa-municipio", "mapa-realce", "mapa-bolha", "mapa-amostra", "mapa-botao-svg"]) {
+    expect(css).not.toContain("url(#mapa-trama");
+    expect(ler("./MapaRJ.tsx")).not.toMatch(/<pattern|mapa-trama/);
+    for (const u of ["mapa-municipio", "mapa-realce", "mapa-bolha", "mapa-celula", "mapa-amostra", "mapa-botao-svg"]) {
       expect(css).toContain(`@utility ${u}`);
     }
     // Movimento reduzido desliga a entrada das bolhas e a transição do esmaecimento.

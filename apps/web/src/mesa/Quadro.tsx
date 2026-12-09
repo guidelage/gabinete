@@ -228,6 +228,9 @@ interface QuadroProps {
    */
   filtrosSalvos?: { busca: string; painel: FiltrosQuadro } | undefined;
   aoMudarFiltros?: ((f: { busca: string; painel: FiltrosQuadro }) => void) | undefined;
+  /** "+ Nova demanda" do menu lateral: abre o "Novo card" assim que o Quadro puder criar, e avisa que consumiu o pedido. */
+  abrirNovoNaCarga?: boolean | undefined;
+  aoConsumirAbrirNovo?: (() => void) | undefined;
 }
 
 interface Abertura {
@@ -260,6 +263,8 @@ export function Quadro({
   aoFecharCardDoLink,
   filtrosSalvos,
   aoMudarFiltros,
+  abrirNovoNaCarga = false,
+  aoConsumirAbrirNovo,
 }: QuadroProps) {
   const { avisar } = useAvisos();
   const [areasInternas, setAreas] = useState<Area[] | null>(null);
@@ -908,6 +913,12 @@ export function Quadro({
   // um card já carregado. Ids e títulos vêm da própria tela (nada novo é pedido ao servidor).
   const areasParaCriar = visiveis.filter((a) => a.pode_escrever);
   const podeCriar = todas ? areasParaCriar.length > 0 : Boolean(area?.pode_escrever);
+  useEffect(() => {
+    if (abrirNovoNaCarga && podeCriar) {
+      setCriando("backlog");
+      aoConsumirAbrirNovo?.();
+    }
+  }, [abrirNovoNaCarga, podeCriar, aoConsumirAbrirNovo]);
   const cardsCarregados = useMemo(
     () => (modo === "quadro" ? STATUS.flatMap((st) => porStatus[st].itens) : []),
     [modo, porStatus],

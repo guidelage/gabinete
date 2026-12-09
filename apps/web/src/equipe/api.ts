@@ -239,6 +239,74 @@ const ehResultadoReacao = (v: unknown): v is { ativa: boolean; reacoes: Reacao[]
 
 const ehMarcadas = (v: unknown): v is { marcadas: number } => ehObjeto(v) && ehInteiro(v.marcadas);
 
+// --- Gestão da equipe (migration 0034): só chefia e deputado; o banco decide e recusa o resto ------------------------------
+
+export const PAPEIS_NA_AREA = ["coordenador", "assessor", "estagiario"] as const;
+export type PapelNaArea = (typeof PAPEIS_NA_AREA)[number];
+export const ROTULO_PAPEL_NA_AREA: Record<PapelNaArea, string> = {
+  coordenador: "Coordenação",
+  assessor: "Assessoria",
+  estagiario: "Estágio",
+};
+export type PapelGlobalGestao = "chefia" | "deputado";
+
+export interface AreaDoMembro {
+  codigo: string;
+  nome: string;
+  papel_na_area: PapelNaArea;
+  ativo: boolean;
+}
+
+/** Uma pessoa na lista da Gestão (ativa ou não). `protegido`: só o deputado mexe nela (tem papel global). */
+export interface MembroGestao {
+  id: string;
+  nome: string;
+  email: string;
+  handle: string | null;
+  ativo: boolean;
+  criado_em: string;
+  desativado_em: string | null;
+  papeis: PapelGlobalGestao[];
+  protegido: boolean;
+  areas: AreaDoMembro[];
+}
+
+const ehPapelNaArea = (v: unknown): v is PapelNaArea => typeof v === "string" && (PAPEIS_NA_AREA as readonly string[]).includes(v);
+const ehAreaDoMembro = (v: unknown): v is AreaDoMembro =>
+  ehObjeto(v) && ehTexto(v.codigo) && ehTexto(v.nome) && ehPapelNaArea(v.papel_na_area) && typeof v.ativo === "boolean";
+
+export const ehMembroGestao = (v: unknown): v is MembroGestao =>
+  ehObjeto(v) &&
+  ehTexto(v.id) &&
+  ehTexto(v.nome) &&
+  ehTexto(v.email) &&
+  ehTextoOuNulo(v.handle) &&
+  typeof v.ativo === "boolean" &&
+  ehTexto(v.criado_em) &&
+  ehTextoOuNulo(v.desativado_em) &&
+  Array.isArray(v.papeis) &&
+  v.papeis.every((p) => p === "chefia" || p === "deputado") &&
+  typeof v.protegido === "boolean" &&
+  Array.isArray(v.areas) &&
+  v.areas.every(ehAreaDoMembro);
+
+export interface AreaParaGestao {
+  codigo: string;
+  papel_na_area: PapelNaArea;
+}
+export interface NovoMembro {
+  nome: string;
+  email: string;
+  handle?: string;
+  papel_global?: PapelGlobalGestao;
+  areas: AreaParaGestao[];
+}
+export interface EdicaoDeMembro {
+  papel_global?: PapelGlobalGestao | "nenhum";
+  /** O conjunto COMPLETO de áreas desejado (o que faltar é retirado). */
+  areas?: AreaParaGestao[];
+}
+
 const seg = encodeURIComponent;
 
 export function criarClienteEquipe(buscar: Buscar = fetch) {
@@ -259,6 +327,12 @@ export function criarClienteEquipe(buscar: Buscar = fetch) {
       pedir(buscar, `/equipe/mensagens/${seg(mensagemId)}/reacao`, ehResultadoReacao, { metodo: "POST", corpo: { emoji } }),
     marcarConversaLida: (com: string) =>
       pedir(buscar, "/equipe/mensagens/lidas", ehMarcadas, { metodo: "POST", corpo: { com } }),
+    gestaoListar: () => pedir(buscar, "/equipe/gestao/membros", listaDe(ehMembroGestao)),
+    gestaoCriar: (corpo: NovoMembro) => pedir(buscar, "/equipe/gestao/membros", ehMembroGestao, { metodo: "POST", corpo }),
+    gestaoEditar: (id: string, corpo: EdicaoDeMembro) =>
+      pedir(buscar, `/equipe/gestao/membros/${seg(id)}`, ehMembroGestao, { metodo: "PATCH", corpo }),
+    gestaoDefinirAtivo: (id: string, ativo: boolean) =>
+      pedir(buscar, `/equipe/gestao/membros/${seg(id)}/ativo`, ehMembroGestao, { metodo: "POST", corpo: { ativo } }),
   };
 }
 

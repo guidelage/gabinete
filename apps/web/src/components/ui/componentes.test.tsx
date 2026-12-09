@@ -80,47 +80,47 @@ describe("primitivas", () => {
     );
     expect(html.indexOf('href="#conteudo"')).toBeLessThan(html.indexOf("<header"));
     expect(html).toMatch(/<main id="conteudo" tabindex="-1"/);
-    expect(html).toContain('aria-label="Alternar para tema escuro"');
+    // O tema vive no centro da topbar, num seletor segmentado Claro | Escuro.
+    expect(html).toContain('role="radiogroup"');
+    expect(html).toContain('aria-label="Escuro"');
   });
 
-  it("Shell: sem sessão não há menu lateral; com itens, o menu é <nav> com aria-current na página atual", () => {
+  it("Shell: sem sessão não há sidebar; com sessão, a sidebar única tem <nav> com seções e aria-current na página atual", () => {
     const sem = renderToString(
       <Shell temaEfetivo="claro" aoAlternarTema={() => undefined}>
         x
       </Shell>,
     );
-    expect(sem).not.toContain('aria-label="Principal"');
+    expect(sem).not.toContain('aria-label="Menu principal"');
     expect(sem).not.toContain("<aside");
     const com = renderToString(
       <Shell
         temaEfetivo="claro"
         aoAlternarTema={() => undefined}
         comMenu
-        visoes={[
-          { rotulo: "Quadro", atual: true, aoClicar: () => undefined },
-          { rotulo: "Tabela", aoClicar: () => undefined },
+        titulo="Flow30 · Quadro"
+        grupos={[
+          { titulo: "Operação", itens: [{ rotulo: "Flow30", href: "#/mesa", icone: Palette, atual: true }, { rotulo: "Central", href: "#/inicio", icone: Palette }] },
+          { titulo: "Configurações", itens: [{ rotulo: "Temas", icone: Palette, aoClicar: () => undefined }] },
         ]}
-        configuracoes={[{ rotulo: "Temas", icone: Palette, aoClicar: () => undefined }]}
+        atalhos={[{ rotulo: "+ Nova demanda", aoClicar: () => undefined }]}
       >
         x
       </Shell>,
     );
-    expect(com).toContain('<nav id="');
-    expect(com).toContain('aria-label="Principal"');
-    // As visões saíram do menu (#40): ficam nas abas do cabeçalho de cada tela.
-    expect(com).not.toContain('href="#/fila"');
-    expect(com).not.toContain("Visões");
-    // O menu é só do Flow30: nenhum módulo morto "Em breve" (eles ficam no seletor de módulos, ao lado do logotipo).
+    expect(com).toContain("<aside");
+    expect(com).toContain('aria-label="Menu principal"');
+    // Itens de navegação são links de verdade; a página em uso leva aria-current="page".
+    expect(com).toMatch(/<a href="#\/mesa" aria-current="page"[^>]*>.*Flow30/);
+    // Ações (Temas) são botões; os atalhos rápidos estão no rodapé.
+    expect(com).toContain('aria-label="Configurações"');
+    expect(com).toContain('aria-label="Atalhos rápidos"');
+    expect(com).toContain("Temas");
+    // O menu não tem módulo morto "Em breve" nem item desativado.
     expect(com).not.toContain("Em breve");
     expect(com).not.toContain("aria-disabled");
     expect(com).not.toContain("Quem sou eu");
-    // Telas do módulo e configurações são botões (trocar de tela não navega), e a tela em uso leva aria-current.
-    expect(com).toMatch(/<button type="button" aria-current="true"[^>]*>.*Quadro/);
-    expect(com).toContain("Tabela");
-    expect(com).not.toContain("Áreas");
-    expect(com).toContain('aria-label="Configurações do quadro"');
-    expect(com).toContain("Temas");
-    expect(com).toContain('aria-label="Módulos do Base30"');
+    expect(com).toContain("Flow30 · Quadro");
   });
 
   it("nenhuma primitiva gera style inline", () => {

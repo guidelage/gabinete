@@ -1,6 +1,6 @@
 import { CalendarRange, Columns3, Headset, Home, ListTodo, MapPinned, MessagesSquare, Moon, Palette, Sun, Table2, Tags, TrendingUp, UserRound, Users } from "lucide-react";
 import { MotionConfig } from "motion/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { buscarUsuario, sair, type Aviso, type Estado } from "./api";
 import { useRegistrarComandos, ProvedorShell, type Comando } from "./components/ui/comandos";
@@ -8,9 +8,8 @@ import { MenuConta } from "./components/ui/menu-conta";
 import { PaletaComandos } from "./components/ui/paleta-comandos";
 import { PainelTemas } from "./components/ui/painel-temas";
 import { Carregando, Esqueleto } from "./components/ui/esqueleto";
-import { Shell, type ItemAcao, type ItemNavegacao } from "./components/ui/shell";
-import { MarcaDisk30, MarcaFlow30 } from "./components/ui/marca-base30";
-import { VISOES } from "./mesa/CabecalhoFlow";
+import { Shell, type AtalhoMenu, type GrupoMenu } from "./components/ui/shell";
+import { Avatar } from "./components/ui/avatar";
 import { ThemeToggle } from "./components/ui/theme-toggle";
 import { ProvedorAvisos } from "./components/ui/toast";
 import { comTransicao, comTransicaoPaleta } from "./lib/transicao";
@@ -19,6 +18,7 @@ import { Alert } from "./components/ui/alert";
 import { AtendeTela } from "./atende/AtendeTela";
 import { criarClienteAtende, usuarioTemAcessoAtende } from "./atende/api";
 import { criarClienteEquipe } from "./equipe/api";
+import { BotaoChat, BotaoChatFlutuante, ChatFlutuante, useNaoLidasDoChat } from "./equipe/ChatFlutuante";
 import { EquipeTela } from "./equipe/EquipeTela";
 import { HubInicio } from "./hub/HubInicio";
 import { TerritorioTela } from "./territorio/TerritorioTela";
@@ -31,29 +31,26 @@ import { criarClientePerfil, type Perfil } from "./perfil/api";
 import { PainelPerfil } from "./perfil/PainelPerfil";
 import { criarClienteRedes } from "./redes/api";
 import { RedesTela } from "./redes/RedesTela";
-import { useCardNoHash, useLinkDoPerfil, useProtocoloNoHash, useRota, type Rota } from "./rota";
+import { irSemTransicao, useCardNoHash, useLinkDoPerfil, useProtocoloNoHash, useRota, type Rota } from "./rota";
 import { NOME_AREA, NOME_PAPEL } from "./rotulos";
 import { Tela } from "./Tela";
-import { useTema } from "./useTema";
-
-/** Trilha de cada tela: o módulo e, dentro dele, onde a pessoa está (a área entra por conta da tela). */
-const TRILHA: Record<Rota, string[]> = {
-  inicio: ["Base30", "Central"],
-  equipe: ["Base30", "Equipe"],
-  redes: ["Base30", "Redes"],
-  disk: ["Disk30"],
-  territorio: ["Disk30", "Território"],
-  mesa: ["Flow30"],
-  tabela: ["Flow30", "Tabela"],
-  cronograma: ["Flow30", "Cronograma"],
-  fila: ["Flow30", "Minha fila"],
-};
+import { useTema, type PersistirAparencia } from "./useTema";
 
 /** A aplicação inteira (sem o `createRoot`, que mora no main.tsx): os testes montam esta função com um `fetch` falso. */
 export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const [estado, setEstado] = useState<Estado>({ tipo: "carregando" });
   const [saindo, setSaindo] = useState(false);
-  const { efetivo, escolha, paleta, alternarTema: alternarTemaSemTransicao, definirEscolha, definirPaleta } = useTema();
+  const clientePerfil = useMemo(() => criarClientePerfil(), []);
+  // Modo e paleta também vão ao banco (só com sessão): a pessoa volta na mesma aparência em qualquer aparelho, mesmo depois
+  // do logout (que apaga o localStorage). Falha de rede não atrapalha: o navegador segue com o que já tem.
+  const comSessao = useRef(false);
+  const persistirAparencia = useCallback<PersistirAparencia>(
+    (alteracao) => {
+      if (comSessao.current) void clientePerfil.salvarAparencia(alteracao);
+    },
+    [clientePerfil],
+  );
+  const { efetivo, escolha, paleta, alternarTema: alternarTemaSemTransicao, definirEscolha, definirPaleta, aplicarDoServidor } = useTema(persistirAparencia);
   // Toggle Claro <-> Escuro usa View Transition com reveal radial em CSS puro (classe temporária transicao-tema).
   const alternarTema = useCallback(
     () => comTransicao(alternarTemaSemTransicao, "transicao-tema"),
@@ -63,6 +60,11 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const [perfilAberto, setPerfilAberto] = useState(false);
   const [sinalAbrirAvisos, setSinalAbrirAvisos] = useState(0);
   const [abrirNovoProtocolo, setAbrirNovoProtocolo] = useState(false);
+  const [abrirNovaDemanda, setAbrirNovaDemanda] = useState(false);
+  const [pendentesDisk, setPendentesDisk] = useState(0);
+  const [chatAberto, setChatAberto] = useState(false);
+  const [somChat, setSomChat] = useState(false);
+  const idChat = useId();
   const [areas, setAreas] = useState<Area[] | null>(null);
   const [falhaAreas, setFalhaAreas] = useState<Falha | null>(null);
   const [areaId, setAreaId] = useState("");
@@ -83,7 +85,6 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const cliente = useMemo(() => criarCliente(), []);
   const clienteAtende = useMemo(() => criarClienteAtende(), []);
   const clienteNotificacoes = useMemo(() => criarClienteNotificacoes(), []);
-  const clientePerfil = useMemo(() => criarClientePerfil(), []);
   const clienteEquipe = useMemo(() => criarClienteEquipe(), []);
   const clienteRedes = useMemo(() => criarClienteRedes(), []);
 
@@ -115,6 +116,35 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   }, []);
 
   const autenticado = estado.tipo === "autenticado";
+  // Ao entrar: o que o banco guarda vale neste aparelho; o que o banco ainda não tem (e o aparelho já escolheu) sobe uma vez.
+  const aparenciaSincronizada = useRef<string | null>(null);
+  const idDoUsuario = estado.tipo === "autenticado" ? estado.usuario.id : null;
+  const doBanco = estado.tipo === "autenticado" ? estado.usuario : null;
+  useEffect(() => {
+    comSessao.current = idDoUsuario !== null;
+    if (idDoUsuario === null || doBanco === null || aparenciaSincronizada.current === idDoUsuario) return;
+    aparenciaSincronizada.current = idDoUsuario;
+    const tema = doBanco.tema_preferido ?? null;
+    const nova = doBanco.paleta_preferida ?? null;
+    aplicarDoServidor(tema, nova);
+    const subir: { tema?: typeof escolha; paleta?: typeof paleta } = {};
+    if (tema === null && escolha !== "sistema") subir.tema = escolha;
+    if (nova === null && paleta !== "marinho") subir.paleta = paleta;
+    if (subir.tema !== undefined || subir.paleta !== undefined) void clientePerfil.salvarAparencia(subir);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só ao entrar (o id da sessão muda)
+  }, [idDoUsuario]);
+  const [naoLidasChat, definirNaoLidasChat] = useNaoLidasDoChat(clienteEquipe, autenticado && !chatAberto);
+  // O som do chat segue a mesma preferência do sininho (guardada no banco): lida uma vez com sessão e ao abrir o chat.
+  useEffect(() => {
+    if (!autenticado) return;
+    let vivo = true;
+    void clienteNotificacoes.somNotificacao().then((r) => {
+      if (vivo && r.ok) setSomChat(r.dados.som_notificacao);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [autenticado, clienteNotificacoes, chatAberto]);
   // Chefia e deputado enxergam a visão "Todas as áreas" (o servidor confere o papel de novo e recusa o resto).
   const podeVerTodas = estado.tipo === "autenticado" && estado.usuario.papeis.some((p) => p === "chefia" || p === "deputado");
   const temAcessoAtende = estado.tipo === "autenticado" && usuarioTemAcessoAtende(estado.usuario);
@@ -142,100 +172,79 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const areaAtual = visiveis.find((a) => a.id === areaId);
   const podeGerirEtiquetas = Boolean(areaAtual?.gere_etiquetas || areaAtual?.gere_etiquetas_gabinete);
 
-  const configuracoes = useMemo<ItemAcao[]>(
-    () => [
-      ...(podeGerirEtiquetas
-        ? [
-            {
-              rotulo: "Etiquetas",
-              icone: Tags,
-              aoClicar: () => {
-                window.location.hash = "#/mesa";
-                setGerindo(true);
-              },
-            },
-          ]
-        : []),
-      { rotulo: "Temas", icone: Palette, aoClicar: () => setTemasAberto(true) },
-    ],
-    [podeGerirEtiquetas],
-  );
-
-  const itemInicio = useMemo<ItemAcao>(
-    () => ({
-      rotulo: "Central",
-      icone: Home,
-      atual: rota === "inicio",
-      aoClicar: () => {
-        window.location.hash = "#/inicio";
-      },
-    }),
-    [rota],
-  );
   const ehFlow = ehMesa || rota === "fila";
-  // O Disk30 tem duas telas: a fila (#/disk) e o mapa do território (#/territorio).
-  const ehDisk = rota === "disk" || rota === "territorio";
-  const itemFlow = useMemo<ItemAcao>(
-    () => ({
-      rotulo: "Flow30",
-      marca: <MarcaFlow30 variante="compacta" sobreMarca />,
-      atual: ehFlow,
-      aoClicar: () => {
-        window.location.hash = "#/mesa";
-      },
-    }),
-    [ehFlow],
-  );
-  const itemAtende = useMemo<ItemAcao | undefined>(
-    () =>
-      temAcessoAtende
-        ? {
-            rotulo: "Disk30",
-            marca: <MarcaDisk30 variante="compacta" sobreMarca />,
-            atual: ehDisk,
-            aoClicar: () => {
-              window.location.hash = "#/disk";
-            },
-          }
-        : undefined,
-    [temAcessoAtende, ehDisk],
-  );
-  // Telas do módulo ativo no rail (as mesmas das abas do cabeçalho do Flow30).
-  const itensVisoes = useMemo<ItemAcao[]>(
-    () =>
-      ehFlow
-        ? VISOES.map((v) => ({
-            rotulo: v.rotulo,
-            icone: v.Icone,
-            atual: (v.valor === "quadro" ? "mesa" : v.valor) === rota,
-            aoClicar: () => {
-              window.location.hash = v.href;
-            },
-          }))
-        : ehDisk && temAcessoAtende
-          ? [
-              { rotulo: "Fila", icone: Headset, atual: rota === "disk", aoClicar: () => { window.location.hash = "#/disk"; } },
-              { rotulo: "Território", icone: MapPinned, atual: rota === "territorio", aoClicar: () => { window.location.hash = "#/territorio"; } },
-            ]
-          : [],
-    [ehFlow, ehDisk, temAcessoAtende, rota],
-  );
-  // Navbar em pílulas da Central (sem sidebar): Central, Flow30 e Disk30 (para quem tem acesso).
-  const navegacao = useMemo<ItemNavegacao[]>(
+  const podeCriarDemanda = (areas ?? []).some((a) => a.ve_cards && a.pode_escrever);
+
+  // Protocolos que esperam triagem (recebidos): o selo do Disk30 na sidebar. Falha de rede só deixa o selo apagado.
+  useEffect(() => {
+    if (!autenticado || !temAcessoAtende) return;
+    let vivo = true;
+    void clienteAtende.listar({ limite: 1 }).then((r) => {
+      if (vivo && r.ok) setPendentesDisk(r.dados.por_status.recebida ?? 0);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [autenticado, temAcessoAtende, clienteAtende, rota]);
+
+  // Sidebar única: três seções. Os links são de verdade (#/rota); Chat, Etiquetas e Temas abrem painéis.
+  const grupos = useMemo<GrupoMenu[]>(
     () => [
-      { rotulo: "Central", href: "#/inicio", atual: rota === "inicio", icone: Home },
-      { rotulo: "Equipe", href: "#/equipe", atual: rota === "equipe", icone: Users },
-      { rotulo: "Redes", href: "#/redes", atual: rota === "redes", icone: TrendingUp },
-      { rotulo: "Flow30", href: "#/mesa", atual: ehFlow, marca: <MarcaFlow30 variante="compacta" className="size-5" /> },
+      {
+        titulo: "Operação",
+        itens: [
+          { rotulo: "Central", href: "#/inicio", atual: rota === "inicio", icone: Home },
+          { rotulo: "Flow30", href: "#/mesa", atual: ehFlow, icone: Columns3 },
+          ...(temAcessoAtende
+            ? [{ rotulo: "Disk30", href: "#/disk", atual: rota === "disk", icone: Headset, contador: pendentesDisk }]
+            : []),
+          ...(temAcessoAtende ? [{ rotulo: "Território", href: "#/territorio", atual: rota === "territorio", icone: MapPinned }] : []),
+        ],
+      },
+      {
+        titulo: "Equipe & Mandato",
+        itens: [
+          { rotulo: "Equipe", href: "#/equipe", atual: rota === "equipe", icone: Users },
+          { rotulo: "Chat da equipe", aoClicar: () => setChatAberto(true), icone: MessagesSquare },
+          { rotulo: "Redes", href: "#/redes", atual: rota === "redes", icone: TrendingUp },
+        ],
+      },
+      {
+        titulo: "Configurações",
+        itens: [
+          ...(podeGerirEtiquetas
+            ? [
+                {
+                  rotulo: "Etiquetas",
+                  icone: Tags,
+                  aoClicar: () => {
+                    window.location.hash = "#/mesa";
+                    setGerindo(true);
+                  },
+                },
+              ]
+            : []),
+          { rotulo: "Temas", icone: Palette, aoClicar: () => setTemasAberto(true) },
+        ],
+      },
+    ],
+    [rota, ehFlow, temAcessoAtende, pendentesDisk, podeGerirEtiquetas],
+  );
+  const atalhos = useMemo<AtalhoMenu[]>(
+    () => [
+      ...(podeCriarDemanda
+        ? [{ rotulo: "+ Nova demanda", aoClicar: () => { setAbrirNovaDemanda(true); irSemTransicao("#/mesa"); } }]
+        : []),
       ...(temAcessoAtende
-        ? [
-            { rotulo: "Disk30", href: "#/disk", atual: rota === "disk", marca: <MarcaDisk30 variante="compacta" className="size-5" /> },
-            { rotulo: "Território", href: "#/territorio", atual: rota === "territorio", icone: MapPinned },
-          ]
+        ? [{ rotulo: "+ Novo protocolo", aoClicar: () => { setAbrirNovoProtocolo(true); irSemTransicao("#/disk"); } }]
         : []),
     ],
-    [rota, ehFlow, temAcessoAtende],
+    [podeCriarDemanda, temAcessoAtende],
   );
+  const tituloDaPagina =
+    { inicio: "Central", mesa: "Flow30 · Quadro", tabela: "Flow30 · Tabela", cronograma: "Flow30 · Cronograma", fila: "Flow30 · Minha fila", disk: "Disk30", territorio: "Território", equipe: "Equipe", redes: "Redes" }[
+      rota as string
+    ] ?? "Base30";
 
   // Comandos de qualquer tela (Ctrl+K): ir para o Hub, Atende30, cada visão e trocar o tema. As áreas e os cards vêm do Quadro.
   const comandos = useMemo<Comando[]>(
@@ -250,7 +259,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
               ? [{ id: "ir-territorio", rotulo: "Ir para o Território (mapa do RJ)", grupo: "Ir para", icone: MapPinned, palavras: "mapa rio de janeiro rj municipio regiao orgao hospital demandas disk territorio bolhas", executar: () => { window.location.hash = "#/territorio"; } }]
               : []),
             { id: "ir-equipe", rotulo: "Ir para a Equipe (pessoas e atividade)", grupo: "Ir para", icone: Users, palavras: "equipe pessoas time quem esta online atividade heatmap perfil colegas", executar: () => { window.location.hash = "#/equipe"; } },
-            { id: "ir-mensagens", rotulo: "Abrir mensagens da equipe (mural e conversas)", grupo: "Ir para", icone: MessagesSquare, palavras: "mensagens chat conversa mural recado direta equipe", executar: () => { window.location.hash = "#/equipe/mensagens"; } },
+            { id: "ir-mensagens", rotulo: "Abrir o chat interno (mural e conversas)", grupo: "Ir para", icone: MessagesSquare, palavras: "mensagens chat conversa mural recado direta equipe whatsapp", executar: () => setChatAberto(true) },
             { id: "ir-redes", rotulo: "Ir para Redes (cockpit das redes sociais)", grupo: "Ir para", icone: TrendingUp, palavras: "redes sociais instagram tiktok youtube x twitter impressoes alcance seguidores engajamento cockpit comunicacao", executar: () => { window.location.hash = "#/redes"; } },
             { id: "ir-quadro", rotulo: "Ir para o Quadro", grupo: "Ir para", icone: Columns3, palavras: "mesa flow kanban", executar: () => { window.location.hash = "#/mesa"; } },
             { id: "ir-tabela", rotulo: "Ir para a Tabela", grupo: "Ir para", icone: Table2, palavras: "mesa flow lista", executar: () => { window.location.hash = "#/tabela"; } },
@@ -287,6 +296,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         clienteRedes={clienteRedes}
         areas={areas}
         aoAbrirAvisos={() => setSinalAbrirAvisos((n) => n + 1)}
+        aoAbrirChat={() => setChatAberto(true)}
         aoAbrirNovoProtocolo={() => {
           setAbrirNovoProtocolo(true);
           window.location.hash = "#/disk";
@@ -298,6 +308,9 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         cliente={clienteEquipe}
         usuarioId={usuario.id}
         areas={(areas ?? []).filter((a) => a.membro || podeVerTodas).map((a) => ({ id: a.id, nome: a.nome }))}
+        podeGerir={podeVerTodas}
+        ehDeputado={usuario.papeis.includes("deputado")}
+        somAtivo={somChat}
       />
     ) : rota === "redes" ? (
       <RedesTela cliente={clienteRedes} />
@@ -349,6 +362,8 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
           aoFecharCardDoLink={fecharCardDoLink}
           filtrosSalvos={filtrosFlow}
           aoMudarFiltros={setFiltrosFlow}
+          abrirNovoNaCarga={abrirNovaDemanda}
+          aoConsumirAbrirNovo={() => setAbrirNovaDemanda(false)}
         />
       )
     ) : (
@@ -361,35 +376,64 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
       aoAlternarTema={alternarTema}
       largura={ehMesa ? "larga" : "padrao"}
       comMenu
-      central={rota === "inicio"}
-      navegacao={navegacao}
-      inicio={itemInicio}
-      flow={itemFlow}
-      {...(itemAtende ? { atende: itemAtende } : {})}
-      visoes={itensVisoes}
-      configuracoes={configuracoes}
-      trilha={TRILHA[rota]}
-      acoes={
-        <>
-          <Sininho cliente={clienteNotificacoes} sinalAbrir={sinalAbrirAvisos} />
-          <MenuConta
-            nome={usuario.nome}
-            handle={usuario.handle}
-            usuarioId={usuario.id}
-            avatarVersao={usuario.avatar_versao}
-            areas={usuario.areas.map((a) => NOME_AREA[a] ?? a)}
-            papeis={usuario.papeis.map((p) => NOME_PAPEL[p] ?? p)}
-            aoSair={() => void aoSair()}
-            saindo={saindo}
-            aoAbrirTemas={() => setTemasAberto(true)}
-            aoAbrirPerfil={() => setPerfilAberto(true)}
-            escolhaTema={escolha}
-            aoMudarEscolhaTema={(e) => comTransicaoPaleta(() => definirEscolha(e))}
-          />
-        </>
+      titulo={tituloDaPagina}
+      grupos={grupos}
+      atalhos={atalhos}
+      perfil={(recolhido) => (
+        <button
+          type="button"
+          aria-label={`Abrir o perfil de ${usuario.nome}`}
+          data-rotulo={recolhido ? usuario.nome : undefined}
+          onClick={() => setPerfilAberto(true)}
+          className={
+            recolhido
+              ? "dica-menu inline-flex size-10 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 focus-visible:outline-acento"
+              : "flex w-full cursor-pointer items-center gap-2.5 rounded-campo border border-sobre-menu-fraco/25 bg-transparent p-2 text-left text-sobre-menu transicao focus-visible:outline-acento active:scale-[0.98] [@media(any-hover:hover)]:hover:bg-menu-ativo/70"
+          }
+        >
+          <Avatar nome={usuario.nome} tamanho="medio" usuarioId={usuario.id} versao={usuario.avatar_versao} decorativo />
+          {!recolhido && (
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm leading-tight font-semibold">{usuario.nome}</span>
+              <span className="block truncate text-xs leading-tight text-sobre-menu-fraco">
+                {usuario.papeis.map((p) => NOME_PAPEL[p] ?? p).join(" · ") || "Perfil"}
+              </span>
+            </span>
+          )}
+        </button>
+      )}
+      chat={<BotaoChat aberto={chatAberto} naoLidas={naoLidasChat} aoAlternar={() => setChatAberto((v) => !v)} idDaJanela={idChat} />}
+      sininho={<Sininho cliente={clienteNotificacoes} sinalAbrir={sinalAbrirAvisos} />}
+      conta={
+        <MenuConta
+          nome={usuario.nome}
+          handle={usuario.handle}
+          usuarioId={usuario.id}
+          avatarVersao={usuario.avatar_versao}
+          areas={usuario.areas.map((a) => NOME_AREA[a] ?? a)}
+          papeis={usuario.papeis.map((p) => NOME_PAPEL[p] ?? p)}
+          aoSair={() => void aoSair()}
+          saindo={saindo}
+          aoAbrirTemas={() => setTemasAberto(true)}
+          aoAbrirPerfil={() => setPerfilAberto(true)}
+          escolhaTema={escolha}
+          aoMudarEscolhaTema={(e) => comTransicaoPaleta(() => definirEscolha(e))}
+        />
       }
     >
       {conteudo}
+      <BotaoChatFlutuante aberto={chatAberto} naoLidas={naoLidasChat} aoAbrir={() => setChatAberto(true)} />
+      {chatAberto && (
+        <ChatFlutuante
+          id={idChat}
+          cliente={clienteEquipe}
+          usuarioId={usuario.id}
+          areas={(areas ?? []).filter((a) => a.membro || podeVerTodas).map((a) => ({ id: a.id, nome: a.nome }))}
+          somAtivo={somChat}
+          aoFechar={() => setChatAberto(false)}
+          aoMudarNaoLidas={definirNaoLidasChat}
+        />
+      )}
       <PaletaComandos />
       {perfilAberto && (
         <PainelPerfil

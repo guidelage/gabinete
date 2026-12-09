@@ -3,6 +3,19 @@
 // da resposta e o código de erro fixo.
 
 import { ehVersaoDeFotoOuNula, pedir, type Buscar } from "../mesa/api";
+import { ehEscolha, ehPaleta, type Escolha, type Paleta } from "../tema";
+
+/** A aparência guardada no banco (migration 0034): o modo e a paleta que a pessoa escolheu por último, em qualquer aparelho. */
+export interface Aparencia {
+  tema_preferido: Escolha | null;
+  paleta_preferida: Paleta | null;
+}
+
+export function ehAparencia(v: unknown): v is Aparencia {
+  if (typeof v !== "object" || v === null) return false;
+  const a = v as Record<string, unknown>;
+  return (a.tema_preferido === null || ehEscolha(a.tema_preferido)) && (a.paleta_preferida === null || ehPaleta(a.paleta_preferida));
+}
 
 /** O que `PATCH /perfil`, `PUT /perfil/avatar` e `DELETE /perfil/avatar` devolvem (e o que `/me` traz de nome e foto). */
 export interface Perfil {
@@ -139,6 +152,9 @@ export function criarClientePerfil(buscar: Buscar = fetch) {
     /** A chefia remove a foto de OUTRA pessoa, com o motivo da lista fechada. `removida` é false se a pessoa já não tinha foto. */
     moderarFoto: (usuarioId: string, motivo: MotivoDeModeracao) =>
       pedir(buscar, `/pessoas/${encodeURIComponent(usuarioId)}/avatar/moderar`, ehRemocao, { metodo: "POST", corpo: { motivo } }),
+    /** Guarda o modo e/ou a paleta (só valores das listas fechadas; o servidor recusa o resto). */
+    salvarAparencia: (corpo: { tema?: Escolha; paleta?: Paleta }) =>
+      pedir(buscar, "/perfil/aparencia", ehAparencia, { metodo: "PUT", corpo }),
     /** A matriz tipo x canal e o silêncio da própria pessoa (padrões do banco quando nada foi gravado). */
     preferencias: () => pedir(buscar, "/perfil/preferencias", ehPreferencias),
     salvarPreferencias: (novas: Preferencias) =>

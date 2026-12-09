@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   alternar,
@@ -37,13 +37,20 @@ export interface UsoTema {
   alternarTema: () => void;
   definirEscolha: (escolha: Escolha) => void;
   definirPaleta: (paleta: Paleta) => void;
+  /** Aplica o que o banco guardou (nulo = a pessoa nunca escolheu): vale neste aparelho, sem mandar de volta ao servidor. */
+  aplicarDoServidor: (tema: Escolha | null, paleta: Paleta | null) => void;
 }
+
+/** O que a troca de modo ou de paleta manda guardar no banco (a aparência volta igual em qualquer aparelho). */
+export type PersistirAparencia = (alteracao: { tema?: Escolha; paleta?: Paleta }) => void;
 
 /**
  * Tema e paleta da tela. Começa do que /assets/tema-inicial.js já aplicou: sem escolha salva, o tema segue o sistema
  * (e acompanha a mudança dele) e a paleta é a marinho. Só as duas chaves de src/tema.ts vão ao navegador.
  */
-export function useTema(): UsoTema {
+export function useTema(persistir?: PersistirAparencia): UsoTema {
+  const persistirRef = useRef(persistir);
+  persistirRef.current = persistir;
   const [escolha, setEscolha] = useState(() => lerEscolha(armazenamento()));
   const [paleta, setPaleta] = useState(() => lerPaleta(armazenamento()));
   const [escuroNoSistema, setEscuroNoSistema] = useState(sistemaPrefereEscuro);
@@ -74,14 +81,27 @@ export function useTema(): UsoTema {
   const definirEscolha = useCallback((nova: Escolha) => {
     gravarEscolha(armazenamento(), nova);
     setEscolha(nova);
+    persistirRef.current?.({ tema: nova });
   }, []);
 
   const definirPaleta = useCallback((nova: Paleta) => {
     gravarPaleta(armazenamento(), nova);
     setPaleta(nova);
+    persistirRef.current?.({ paleta: nova });
+  }, []);
+
+  const aplicarDoServidor = useCallback((tema: Escolha | null, nova: Paleta | null) => {
+    if (tema !== null) {
+      gravarEscolha(armazenamento(), tema);
+      setEscolha(tema);
+    }
+    if (nova !== null) {
+      gravarPaleta(armazenamento(), nova);
+      setPaleta(nova);
+    }
   }, []);
 
   const alternarTema = useCallback(() => definirEscolha(alternar(efetivo)), [definirEscolha, efetivo]);
 
-  return { efetivo, escolha, paleta, alternarTema, definirEscolha, definirPaleta };
+  return { efetivo, escolha, paleta, alternarTema, definirEscolha, definirPaleta, aplicarDoServidor };
 }

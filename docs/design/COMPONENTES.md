@@ -24,7 +24,7 @@ Regras para todos:
 | `ThemeToggle` | `theme-toggle.tsx` | — | Um `<button type="button">` só com ícone, discreto (borda neutra, sem fundo): Sol no tema escuro, Lua no claro. `aria-label` e `title` dizem a ação ("Alternar para tema claro" / "Alternar para tema escuro"); o ícone é `aria-hidden`. Tab chega nele; Enter e Espaço alternam; foco com o anel de `--foco` |
 | `MarcaBase30` | `marca-base30.tsx` | `completa` (ícone e nome), `compacta` (só o ícone); `sobreMarca` | SVG geométrico: monograma **B** de traço único (haste dourada, dois bojos brancos) sobre um bloco azul-marinho de canto firme. Lê como "B" também em 16px (`public/assets/favicon.svg`). Cores fixas da marca (`--marca-*`). A compacta é `role="img"` com `aria-label="Base30"`. O "30" vai em `JetBrains Mono`: ouro sobre o azul-marinho, verde sobre o claro |
 | `AppSwitcher` | `app-switcher.tsx` | `className`, `painelClassName`, `aoEscolher` | Botão de grade 3×3 ao lado do logotipo, padrão *disclosure* (`aria-expanded`, `aria-controls`). O painel (`surge-popover`) lista o **Flow30** (link, `aria-current`) e os módulos planejados Atende30, Fiscal30, Radar30 e Eixo30 como `<span aria-disabled="true">` com "Em breve": sem link e sem foco, nenhuma rota quebrada. Esc fecha e devolve o foco; clique fora fecha. No menu lateral o painel ocupa a largura do cabeçalho (o menu corta o que passa da borda) |
-| `Shell` | `shell.tsx` | `inicio?` (`ItemAcao`), `areas`, `configuracoes` (`ItemAcao`), `trilha`, `acoes`, `largura`, `temaEfetivo`, `aoAlternarTema` | Menu lateral `<aside>` com `<nav aria-label="Principal">`: logotipo clicável (`<a href="#/inicio">`) ao lado do `AppSwitcher`, item **Início** no topo, seção **Áreas recolhível** (`aria-expanded` + `acordeao-grade`, exibindo selo da área ativa quando recolhida; botões com `aria-current="true"` e filete) e, no rodapé, **Configurações** (`aria-label="Configurações do quadro"`: Etiquetas, Temas) e botão recolher (`"Recolher"`, `Ctrl B`). Recolhido (64px), cada item mostra tooltip só de CSS (`dica-menu`). Abaixo de 1024px o menu é gaveta `<dialog>` (`gaveta-esquerda`). Barra superior de 52px com a trilha, `CommandButton`, `ThemeToggle` e `acoes`. `<main id="conteudo">` leva `visao-transicao` (`view-transition-name: flow-conteudo`) para cruzamento limpo entre visões |
+| `Shell` | `shell.tsx` | `grupos` (`GrupoMenu[]`: `titulo` + `itens` com `rotulo`, `icone`, `href` ou `aoClicar`, `atual`, `contador`), `atalhos` (`AtalhoMenu[]`), `perfil` (render-prop do cartão compacto), `titulo`, `chat`, `sininho`, `conta`, `largura`, `temaEfetivo`, `aoAlternarTema`, `comMenu` | **Sidebar única** em todas as telas com sessão (PR #57): `<aside>` fixa de 232px que recolhe para 64px por `Ctrl B` ou pelo botão `‹ / ›` na borda (o botão fica fora do `<aside>`, que corta o conteúdo). Topo: só a marca Base30 (recolhida, só o ícone quadrado "B" centrado, sem texto cortado nem logo de módulo). Corpo: `<nav aria-label="Menu principal">` com seções (Operação: Central, Flow30, Disk30 com selo de pendentes, Território; Equipe & Mandato: Equipe, Chat da equipe, Redes; Configurações: Etiquetas, Temas); item de navegação é `<a href>` com `aria-current="page"`, item de ação é `<button>`. Rodapé: atalhos `+ Nova demanda` e `+ Novo protocolo` (viram ícones quando recolhida, nome no `aria-label`) e o cartão do perfil (só o avatar quando recolhida). Recolhida, cada item mostra tooltip só de CSS (`dica-menu`). Abaixo de 1024px é gaveta `<dialog>` (`gaveta-esquerda`). **Topbar limpa** de 52px em 3 zonas (`1fr auto 1fr` no desktop): título/breadcrumb à esquerda; no centro só o `SeletorTema` (pílula segmentada Claro | Escuro, `radiogroup`; só ícones abaixo de `sm`); à direita `CommandButton`, chat, sininho e conta. O botão redondo flutuante do chat (`BotaoChatFlutuante`, canto inferior direito, com contador) abre o `ChatFlutuante` de qualquer tela e some com o chat aberto e na aba Mensagens. Os atalhos `+ Nova demanda` e `+ Novo protocolo` navegam por `irSemTransicao` (sem View Transition, cujo snapshot cobriria a janela `<dialog>` do top layer aberta em seguida) As sub-visões (Quadro, Tabela, Cronograma, Minha fila; Fila e Canais) ficam como abas no cabeçalho da própria página. `<main id="conteudo">` leva `visao-transicao` |
 | `HubInicio` | `hub/HubInicio.tsx` | `usuario`, `cliente`, `clienteNotificacoes`, `clienteAtende?`, `areas`, `aoAbrirAvisos`, `aoAbrirNovoProtocolo?`, `agora?` | Tela inicial autenticada do Base30 (`#/inicio`), alimentada apenas pelas APIs reais (`/me`, `/mesa/minha-fila`, `/mesa/notificacoes/contagem`, e `/atendimento/demandas` só para quem tem acesso ao Atende30): cabeçalho editorial, faixa de Pulso Real (4 KPIs clicáveis em `tabular-nums` com filete superior de 3px e `BarraSegmentada` no WIP `x/3`), grade dos 5 módulos (`01 Flow30` e `02 Atende30` ativos com atalhos diretos; `03`–`05` "Em breve" com `aria-disabled="true"`), e bloco "Sua fila agora" com até 5 cards prioritários linkados diretamente para `#/mesa/card/<uuid>`. Respeita `useReducedMotion()` e 100% dos tokens nas 4 paletas × 2 modos |
 | `HoldButton` | `hold-button.tsx` | `rotulo`, `rotuloSegurando?`, `rotuloConfirmado?`, `duracaoMs?` (1100ms), `disabled?`, `ocupado?`, `confirmado?`, `onConfirm` | Peça #1 do `CATALOGO-MOTION.md` (**Hold to Publish**): segurar (~1,1s) preenche a pílula L→R com inversão do rótulo via `clip-path`, recua em mola com micro-tremor se soltar antes, e confirma em verde (`sucesso`) com check desenhado via `pathLength`. Suporta ponteiro e teclado (`Space`/`Enter`) com confirmação direta acessível sob `useReducedMotion()`. Usado no portão `em_revisao` do `DetalheProtocolo` |
 | `StepProgress` | `step-progress.tsx` | `etapas`, `atual`, `className?` | Peça #3 do `CATALOGO-MOTION.md`: trilha multi-etapa com preenchimento em mola (`soft`), check desenhado via `pathLength` e micro-pulso (`pop`) na etapa ativa (`aria-current="step"`). Usada no `NovoProtocolo` e na trilha de status do `DetalheProtocolo` |
@@ -235,7 +235,7 @@ Regras para todos:
 
 ## Fintech (PR #50)
 
-- `Shell` tem dois modos: `central` (sem sidebar, `NavbarPilulas` com indicador `layoutId` em mola) e rail dos módulos (`inicio`, `flow`, `atende`, `visoes`, `configuracoes`; `ItemAcao.marca` aceita a logo do módulo).
+- `Shell` (histórico, substituído no PR #57): tinha dois modos (`central` sem sidebar e rail dos módulos). Hoje é uma sidebar única em todas as telas; ver a linha `Shell` da tabela de primitivas.
 - `MarcaFlow30`, `MarcaDisk30` e `MarcaBase30` em `marca-base30.tsx`.
 - `micro-graficos.tsx`: SVG puro (anel, pílulas da semana), sem `style=`.
 - `Sininho`: botão "Som de aviso" (`aria-pressed`) que grava em `PATCH /perfil/preferencias/som`.
@@ -254,23 +254,25 @@ rail do Disk30 ao lado de "Fila" e comando "Ir para o Território (mapa do RJ)" 
 | `TerritorioTela` | `territorio/TerritorioTela.tsx` | KPIs (o primeiro é o Card Escuro Invertido), mapa, lista de protocolos do território (links `#/disk/protocolo/<uuid>`, sem nome nem contato do cidadão), dois rankings. Estados de carregando (`role="status"`), vazio e erro (`role="alert"` com "Tentar de novo") |
 | `PainelCanais` | `atende/PainelCanais.tsx` | Aba "Canais" ao lado de "Fila" (`SegmentedControl`). Um cartão por canal (`<li data-canal>`) com `Badge` "Ativo" ou "Aguardando configuração", três contadores em `<dl>`, última entrada em data relativa (`tempoRelativo`) e as últimas entradas com o protocolo como link. "Testar entrada" (`aria-label="Testar entrada E-mail"`) só aparece com `ambiente_dev`; a mensagem de falha é curta (404, 403, 429, 503) e nunca ecoa o corpo |
 
-**Como o mapa não depende só da cor:** cada região tem tinta (`--mapa-regiao-a` a `-h`) **e** uma trama própria em
-`<pattern>` (sólido, duas diagonais, pontos, horizontal, vertical, xis, pontos esparsos), número no mapa e legenda com o
-mesmo `<pattern>`. O preenchimento sai por classe do `estilo.css` (`.mapa-municipio[data-r="a"] { fill: url(#mapa-trama-a) }`),
-nunca por `style=` nem por `<style>`. Foco, passagem do ponteiro e seleção são contornos por cima (`.mapa-realce`, em `--foco`),
-porque o traço de um município some sob o vizinho desenhado depois.
+**Palco azul-marinho (PR #57):** o SVG vive num canvas escuro (`[data-palco]`, `--palco-fundo`) igual nos dois modos, com os
+contornos do IBGE em linhas finas. Sem hachura nem trama: os três modos usam só preenchimento sólido, por classe do
+`estilo.css` (`data-nivel` de 0 a 4 → `--palco-n1` azul, `--palco-n2` azul-claro, `--palco-n3` azul-gelo, `--palco-n4` ouro nos
+picos e na seleção), nunca por `style=` nem por `<style>`. **Regiões:** coroplético sólido suave pela intensidade da região
+(o número, a legenda e o filtro clicável distinguem as 8; a cor nunca é a única informação). **Círculos:** bolhas azul-claro
+com o ouro nos picos e a contagem escrita. **Hexágonos:** malha fina de micro-hexágonos (raio 17); célula sem demanda quase
+some, a acesa ganha o nível e o número só nas mais quentes; o tooltip traz nome, contagem e região. Foco, passagem do
+ponteiro e seleção são contornos em ouro por cima (`.mapa-realce`).
 
 **Tokens novos** (nos três blocos do `estilo.css`: claro, escuro e escuro do sistema; as paletas não os sobrescrevem):
 
 | Token | Uso | Contraste conferido (`identidade.test.ts`, 4 paletas x 2 modos) |
 | --- | --- | --- |
-| `--mapa-regiao-a` a `--mapa-regiao-h` | tinta das 8 regiões | `--texto` 4,5:1; `--foco`, `--mapa-linha` e `--mapa-bolha` 3:1 sobre cada uma |
-| `--mapa-linha` | contorno dos municípios e traço da trama | 3:1 sobre o cartão e sobre cada tinta |
-| `--mapa-bolha` | bolha (contorno e miolo) | 3:1 sobre o cartão, o trilho e cada tinta |
+| `--palco-fundo`, `--palco-fundo-alto`, `--palco-base`, `--palco-contorno` | canvas, painel (tooltip, chip), silhueta e contorno do mapa | `--palco-n4` 3:1 sobre cada um |
+| `--palco-n1` a `--palco-n4` | rampa luminosa (azul, azul-claro, gelo, ouro) | 3:1 sobre `--palco-fundo` |
+| `--palco-texto`, `--palco-texto-fraco` | número, tooltip e escala | 4,5:1 sobre `--palco-fundo` e `--palco-fundo-alto` |
 | `--mapa-barra` | barra do ranking | 3:1 sobre o cartão e o trilho |
 
-O tooltip usa `--cartao-invertido` e `--sobre-cartao-invertido` (já cobertos), e o número da região usa `--texto` sobre
-`--cartao`. Classes utilitárias novas: `mapa-municipio`, `mapa-amostra`, `mapa-realce`, `mapa-bolha` e `mapa-botao-svg`.
+O tooltip, o chip de contagem e o número da região usam os tokens `--palco-*`. Classes utilitárias: `mapa-municipio`, `mapa-amostra`, `mapa-realce`, `mapa-bolha`, `mapa-celula` e `mapa-botao-svg`.
 
 **API usada** (cliente em `atende/api.ts`): `GET /atendimento/territorio` (filtros `status`, `canal`, `orgao_rj_id`, `dias`),
 `GET /atendimento/demandas` com `municipio_ibge`, `regiao`, `orgao_rj_id` e `dias`, `GET /atendimento/canais` e
@@ -310,3 +312,21 @@ ponto, e a variação tem ícone e texto.
 **Mensagens no sininho:** os tipos `mensagem` (direta) e `mencao_mural` aparecem no `Sininho` com o nome de quem mandou e o
 rótulo "Mensagem direta" ou "Mural da equipe" (nunca o texto); o link abre a conversa ou o mural. A notificação de mensagem
 não tem card: `tarefa_id` e `tarefa_titulo` vêm nulos.
+
+## Polimento geral (PR #57)
+
+- **`Shell`** (histórico do PR #56; no PR #57 virou a sidebar única com `grupos`, `atalhos`, `perfil` e `titulo`): uma topbar para todas as telas (`produtos`, `navegacao`, `chat`, `sininho`, `conta`); o rail (`visoes`, `configuracoes`,
+  `moduloDoRail`) só aparece quando há sub-visões. `AppSwitcher` ficou como componente avulso (o seletor de módulos do futuro).
+- **`Selo30`** (em `marca-base30.tsx`): o "30" da logo (selo ouro no claro, ouro puro no escuro).
+- **`ChatInterno`** (`equipe/`): lista compacta (mural, áreas, diretas, busca de pessoas) + conversa em bolhas; Enter envia,
+  Shift+Enter quebra a linha; reações só no hover/foco da bolha (barra de 4 ícones: Ok, Aplauso, Foco, De olho) e como chips
+  compactos; sons de envio e de recebimento (`notificacoes/som.ts`, só com o som ligado no banco). Dois layouts: `empilhado`
+  (janela flutuante) e `lado-a-lado` (aba Equipe › Mensagens). **`ChatFlutuante`** + **`BotaoChat`**: janela não modal à direita,
+  contador de não lidas no botão da topbar, Esc fecha.
+- **`GestaoEquipe`** (`equipe/`, aba "Gestão", só chefia e deputado): lista ativos e inativos, adiciona membro, edita papel e áreas,
+  ativa e desativa. Só o deputado concede papel global; ninguém altera o próprio papel nem se desativa; o gabinete nunca fica sem
+  chefia ativa (o banco recusa, a tela traduz o código).
+- **`MapaDeCalor`**: tooltip imediato no mouse e no foco ("Seg · 18h–20h · 5 ações"), um só ponto de Tab e setas entre as células;
+  o modo completo tem tamanho natural (células de 20, rótulos de 11px em mono, teto de 420px).
+- **`MapaRJ`**: barra de visualização (Regiões, Círculos, Hexágonos) e de zoom; contas em `territorio/vista.ts`.
+- **Fila do Disk30**: CSS Grid de 7 colunas fixas no desktop (as mesmas no cabeçalho e nas linhas) e pilha abaixo de 1280px.

@@ -2,6 +2,7 @@
 // nem guarda token nenhum, e nada vai para localStorage ou sessionStorage.
 
 import { ehVersaoDeFotoOuNula } from "./mesa/api";
+import { ehEscolha, ehPaleta, type Escolha, type Paleta } from "./tema";
 
 export interface Usuario {
   id: string;
@@ -17,6 +18,9 @@ export interface Usuario {
   papeis: string[];
   /** Página de conta no IdP (senha e passkey), de `GABINETE_IDP_URL_CONTA`; nulo no Dex local. Só https. */
   url_conta: string | null;
+  /** O modo e a paleta que a pessoa escolheu por último, guardados no banco (migration 0034); nulo = nunca escolheu. */
+  tema_preferido?: Escolha | null;
+  paleta_preferida?: Paleta | null;
 }
 
 export type Estado =
@@ -41,7 +45,9 @@ function ehUsuario(v: unknown): v is Usuario {
     ehVersaoDeFotoOuNula(u.avatar_versao) &&
     ehListaDeTexto(u.areas) &&
     ehListaDeTexto(u.papeis) &&
-    (u.url_conta === null || typeof u.url_conta === "string")
+    (u.url_conta === null || typeof u.url_conta === "string") &&
+    (u.tema_preferido === undefined || u.tema_preferido === null || ehEscolha(u.tema_preferido)) &&
+    (u.paleta_preferida === undefined || u.paleta_preferida === null || ehPaleta(u.paleta_preferida))
   );
 }
 

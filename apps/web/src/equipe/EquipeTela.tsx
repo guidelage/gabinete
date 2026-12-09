@@ -8,6 +8,8 @@ import type { Falha } from "../mesa/api";
 import { mensagemDeErro } from "../mesa/regras";
 import { useEquipeNoHash } from "../rota";
 import type { ClienteEquipe, ResumoEquipe } from "./api";
+import { GestaoEquipe } from "./GestaoEquipe";
+import { EVENTO_ABA_EQUIPE } from "./ChatFlutuante";
 import { Mensagens, type AreaDeRecado } from "./Mensagens";
 import { PerfilPessoa } from "./PerfilPessoa";
 import { PessoasAtividade } from "./PessoasAtividade";
@@ -17,24 +19,32 @@ export interface EquipeTelaProps {
   usuarioId: string;
   areas: readonly AreaDeRecado[];
   agora?: Date;
+  /** Chefia ou deputado: vê a aba Gestão (o banco confere de novo em cada chamada). */
+  podeGerir?: boolean;
+  /** Só o deputado concede ou retira papel global na Gestão. */
+  ehDeputado?: boolean;
+  /** O som de aviso da pessoa (preferência do banco), para o chat da aba Mensagens. */
+  somAtivo?: boolean;
 }
 
 const BASE = "equipe";
-type AbaDaEquipe = "pessoas" | "mensagens";
+type AbaDaEquipe = "pessoas" | "mensagens" | "gestao";
 
 /**
- * Equipe viva (`#/equipe`): "Pessoas & atividade" (presença, heatmap do gabinete e perfis em gaveta) e "Mensagens" (mural,
+ * Equipe viva (`#/equipe`): "Gestão" (só chefia e deputado), "Pessoas & atividade" (presença, heatmap do gabinete e perfis em gaveta) e "Mensagens" (mural,
  * recados por área e conversas diretas). O endereço guia a tela: `#/equipe/pessoa/<id>` abre o perfil e
  * `#/equipe/mensagens/<id>` abre a conversa (é para onde o sininho e o botão "Enviar mensagem" apontam).
  */
-export function EquipeTela({ cliente, usuarioId, areas, agora }: EquipeTelaProps) {
+export function EquipeTela({ cliente, usuarioId, areas, agora, podeGerir = false, ehDeputado = false, somAtivo = false }: EquipeTelaProps) {
   const pedido = useEquipeNoHash();
-  const [aba, setAba] = useState<AbaDaEquipe>(pedido.aba);
+  // Quem não gere a equipe nunca vê a aba Gestão: o endereço #/equipe/gestao cai em Pessoas.
+  const abaPermitida = useCallback((a: AbaDaEquipe): AbaDaEquipe => (a === "gestao" && !podeGerir ? "pessoas" : a), [podeGerir]);
+  const [aba, setAba] = useState<AbaDaEquipe>(() => abaPermitida(pedido.aba));
   const [resumo, setResumo] = useState<ResumoEquipe | null>(null);
   const [falha, setFalha] = useState<Falha | null>(null);
 
   // O endereço (sininho, perfil, Central) muda a aba; clicar na aba troca o endereço junto, para o F5 voltar aqui.
-  useEffect(() => setAba(pedido.aba), [pedido.aba]);
+  useEffect(() => setAba(abaPermitida(pedido.aba)), [pedido.aba, abaPermitida]);
 
   const carregar = useCallback(async () => {
     const r = await cliente.resumo();
@@ -49,9 +59,11 @@ export function EquipeTela({ cliente, usuarioId, areas, agora }: EquipeTelaProps
   }, [carregar]);
 
   function mudarAba(id: string) {
-    const nova: AbaDaEquipe = id === "mensagens" ? "mensagens" : "pessoas";
+    const nova: AbaDaEquipe = abaPermitida(id === "mensagens" ? "mensagens" : id === "gestao" ? "gestao" : "pessoas");
     setAba(nova);
-    window.history.replaceState(null, "", nova === "mensagens" ? "#/equipe/mensagens" : "#/equipe");
+    window.history.replaceState(null, "", nova === "mensagens" ? "#/equipe/mensagens" : nova === "gestao" ? "#/equipe/gestao" : "#/equipe");
+    // replaceState não gera evento: avisa quem precisa saber da aba (o botão flutuante do chat some na aba Mensagens).
+    window.dispatchEvent(new Event(EVENTO_ABA_EQUIPE));
   }
 
   function fecharPerfil() {
@@ -77,6 +89,7 @@ export function EquipeTela({ cliente, usuarioId, areas, agora }: EquipeTelaProps
         abas={[
           { id: "pessoas", rotulo: "Pessoas & atividade" },
           { id: "mensagens", rotulo: "Mensagens" },
+          ...(podeGerir ? [{ id: "gestao", rotulo: "Gestão" }] : []),
         ]}
         atual={aba}
         aoMudar={mudarAba}
@@ -113,9 +126,16 @@ export function EquipeTela({ cliente, usuarioId, areas, agora }: EquipeTelaProps
             membros={resumo?.membros ?? []}
             areas={areas}
             conversaCom={pedido.conversaCom}
+            somAtivo={somAtivo}
           />
         )}
       </PainelDeAba>
+
+      {podeGerir && (
+        <PainelDeAba base={BASE} id="gestao" atual={aba}>
+          {aba === "gestao" && <GestaoEquipe cliente={cliente} usuarioId={usuarioId} ehDeputado={ehDeputado} />}
+        </PainelDeAba>
+      )}
 
       {pedido.pessoaId !== null && aba === "pessoas" && (
         <PerfilPessoa cliente={cliente} pessoaId={pedido.pessoaId} aoFechar={fecharPerfil} />

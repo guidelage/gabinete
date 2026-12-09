@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { Palette } from "lucide-react";
-import { act, useMemo, useState } from "react";
+import { Columns3, Headset, Home, MessagesSquare, Palette } from "lucide-react";
+import { act, useMemo, useState, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -13,9 +13,10 @@ import { lerData, paraIso } from "../../lib/datas";
 import { DatePicker } from "./date-picker";
 import { Dialog } from "./dialog";
 import { Carregando, Esqueleto } from "./esqueleto";
+import { AppSwitcher } from "./app-switcher";
 import { MarcaBase30 } from "./marca-base30";
 import { filtrarComandos, normalizar, PaletaComandos, prepararComandos } from "./paleta-comandos";
-import { Shell } from "./shell";
+import { Shell, type AtalhoMenu, type GrupoMenu } from "./shell";
 import { DURACAO_AVISO_MS, ProvedorAvisos, useAvisos } from "./toast";
 
 let tela: ReturnType<typeof montar> | undefined;
@@ -58,11 +59,12 @@ describe("MarcaBase30", () => {
     expect(compacta).not.toContain(">30<");
   });
 
-  it("o 30 em ouro só aparece sobre o fundo azul-marinho; no claro vai em verde", () => {
+  it("o 30 é ouro puro sobre o fundo escuro do menu e um selo ouro (texto azul-marinho) sobre a página", () => {
     expect(renderToString(<MarcaBase30 sobreMarca />)).toContain("text-marca-ouro");
-    const claro = renderToString(<MarcaBase30 />);
-    expect(claro).toContain("text-sucesso");
-    expect(claro).not.toContain("text-marca-ouro");
+    const pagina = renderToString(<MarcaBase30 />);
+    expect(pagina).toContain("selo-30");
+    expect(pagina).not.toContain("text-sucesso");
+    expect(pagina).not.toContain("text-marca-ouro");
   });
 });
 
@@ -485,11 +487,26 @@ describe("Paleta de comandos (Ctrl+K)", () => {
   });
 });
 
-describe("Shell: menu lateral", () => {
-  // O rail lateral só traz as telas do módulo ativo; as áreas saíram dele (seletor no cabeçalho do Flow30).
-  const VISOES = [
-    { rotulo: "Quadro", atual: true, aoClicar: () => undefined },
-    { rotulo: "Tabela", aoClicar: () => undefined },
+describe("Shell: sidebar única", () => {
+  const cliques: string[] = [];
+  const GRUPOS: GrupoMenu[] = [
+    {
+      titulo: "Operação",
+      itens: [
+        { rotulo: "Central", href: "#/inicio", icone: Home },
+        { rotulo: "Flow30", href: "#/mesa", icone: Columns3, atual: true },
+        { rotulo: "Disk30", href: "#/disk", icone: Headset, contador: 7 },
+      ],
+    },
+    {
+      titulo: "Equipe & Mandato",
+      itens: [{ rotulo: "Chat da equipe", icone: MessagesSquare, aoClicar: () => cliques.push("chat") }],
+    },
+    { titulo: "Configurações", itens: [{ rotulo: "Temas", icone: Palette, aoClicar: () => cliques.push("temas") }] },
+  ];
+  const ATALHOS: AtalhoMenu[] = [
+    { rotulo: "+ Nova demanda", aoClicar: () => cliques.push("demanda") },
+    { rotulo: "+ Novo protocolo", aoClicar: () => cliques.push("protocolo") },
   ];
 
   function Pagina() {
@@ -497,28 +514,78 @@ describe("Shell: menu lateral", () => {
     return <p>conteúdo</p>;
   }
 
-  it("recolhe de 232px para 64px pelo botão e por Ctrl+B, sem perder os nomes para o leitor de tela", async () => {
-    tela = montar();
-    await tela.render(
+  function Casca({ filhos = <Pagina /> }: { filhos?: ReactNode }) {
+    return (
       <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu visoes={VISOES}>
-          <Pagina />
+        <Shell
+          temaEfetivo="claro"
+          aoAlternarTema={() => undefined}
+          comMenu
+          titulo="Flow30 · Quadro"
+          grupos={GRUPOS}
+          atalhos={ATALHOS}
+          perfil={(recolhido) => <button type="button">{recolhido ? "Av" : "Perfil de Ana"}</button>}
+          chat={<button type="button">Chat</button>}
+          sininho={<button type="button">Sino</button>}
+          conta={<button type="button">Conta</button>}
+        >
+          {filhos}
         </Shell>
-      </ProvedorShell>,
+      </ProvedorShell>
     );
+  }
+
+  it("a sidebar é uma só: marca Base30 no topo, seções agrupadas, atalhos e perfil no rodapé", async () => {
+    cliques.length = 0;
+    tela = montar();
+    await tela.render(<Casca />);
+    expect(document.querySelectorAll("aside")).toHaveLength(1);
+    const menu = document.querySelector("aside") as HTMLElement;
+    // Só a marca Base30 no topo (e nenhuma logo de módulo).
+    expect(menu.querySelector("a[href='#/inicio'][aria-label^='Ir para a Central']")).not.toBeNull();
+    expect(menu.querySelectorAll("svg[role='img']")).toHaveLength(0);
+    expect(menu.textContent).not.toContain("Flow30 |");
+    expect([...menu.querySelectorAll("ul[aria-label]")].map((u) => u.getAttribute("aria-label"))).toEqual([
+      "Operação",
+      "Equipe & Mandato",
+      "Configurações",
+      "Atalhos rápidos",
+    ]);
+    // Link de verdade com aria-current="page"; Disk30 com o selo de pendentes; os outros itens são botões.
+    expect(menu.querySelector("a[href='#/mesa']")?.getAttribute("aria-current")).toBe("page");
+    expect(menu.querySelector("a[href='#/disk'] [data-contador]")?.textContent).toBe("7");
+    await clicar([...menu.querySelectorAll("button")].find((b) => b.textContent?.includes("Chat da equipe")));
+    await clicar([...menu.querySelectorAll("button")].find((b) => b.textContent?.includes("Temas")));
+    await clicar(menu.querySelector("button[aria-label='+ Nova demanda']"));
+    await clicar(menu.querySelector("button[aria-label='+ Novo protocolo']"));
+    expect(cliques).toEqual(["chat", "temas", "demanda", "protocolo"]);
+    expect(menu.textContent).toContain("Perfil de Ana");
+    expect(menu.textContent).not.toContain("Em breve");
+  });
+
+  it("recolhe de 232px para 64px pelo botão da borda e por Ctrl+B: só o ícone B da marca, sem perder os nomes", async () => {
+    tela = montar();
+    await tela.render(<Casca />);
     const menu = document.querySelector("aside") as HTMLElement;
     expect(menu.className).toContain("largura-menu");
     expect(menu.className).not.toContain("largura-menu-curto");
-    const recolher = document.querySelector("aside [aria-label='Recolher o menu (Ctrl B)']");
+    expect(menu.textContent).toContain("Base");
+    const recolher = document.querySelector("[aria-label='Recolher o menu (Ctrl B)']");
     expect(recolher?.getAttribute("aria-expanded")).toBe("true");
+    expect(menu.contains(recolher)).toBe(false); // o botão fica na borda, fora do <aside> que corta o conteúdo
     await clicar(recolher);
     expect(menu.className).toContain("largura-menu-curto");
-    const item = [...menu.querySelectorAll("li > button")].find((b) => b.textContent?.includes("Tabela"));
-    expect(item?.querySelector(".sr-only")?.textContent).toBe("Tabela"); // o nome continua lá
-    expect(item?.getAttribute("data-rotulo")).toBe("Tabela"); // e a dica é CSS puro (data-rotulo), sem title
-    expect(item?.hasAttribute("title")).toBe(false);
-    // O botão de recolher mora no rodapé do menu, não sob o logotipo.
-    expect(menu.querySelector("nav")?.contains(menu.querySelector("[aria-label='Expandir o menu (Ctrl B)']"))).toBe(false);
+    // Recolhida: só o ícone quadrado "B" (svg com nome acessível), sem o texto "Base30" cortado nem repetido.
+    expect(menu.querySelectorAll("a[aria-label^='Ir para a Central'] svg[role='img'][aria-label='Base30']")).toHaveLength(1);
+    expect(menu.querySelector("a[aria-label^='Ir para a Central']")?.textContent).toBe("");
+    const item = menu.querySelector("a[href='#/mesa']") as HTMLElement;
+    expect(item.querySelector(".sr-only")?.textContent).toBe("Flow30"); // o nome continua lá
+    expect(item.getAttribute("data-rotulo")).toBe("Flow30"); // e a dica é CSS puro, sem title
+    expect(item.hasAttribute("title")).toBe(false);
+    expect(menu.textContent).not.toContain("Nova demanda"); // os atalhos viram só ícones (nome no aria-label)
+    expect(menu.querySelector("button[aria-label='+ Nova demanda']")).not.toBeNull();
+    expect(menu.textContent).toContain("Av"); // o perfil vira só o avatar
+    expect(document.querySelector("[aria-label='Expandir o menu (Ctrl B)']")).not.toBeNull();
 
     await tecla(document, "b", { ctrlKey: true });
     expect(menu.className).not.toContain("largura-menu-curto");
@@ -528,74 +595,73 @@ describe("Shell: menu lateral", () => {
 
   it("Ctrl+B não recolhe enquanto a pessoa digita num campo", async () => {
     tela = montar();
-    await tela.render(
-      <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu visoes={VISOES}>
-          <input id="campo" />
-        </Shell>
-      </ProvedorShell>,
-    );
+    await tela.render(<Casca filhos={<input id="campo" />} />);
     await tecla(document.getElementById("campo") as HTMLElement, "b", { ctrlKey: true });
     expect(document.querySelector("aside")?.className).not.toContain("largura-menu-curto");
   });
 
-  it("trilha com o módulo, o trecho da tela e o item atual; busca rápida abre a paleta", async () => {
+  it("topbar limpa: só o título da página à esquerda; busca, chat, sino, tema e conta à direita (sem logos nem pílulas)", async () => {
     function Gatilho() {
       const { paletaAberta } = useShell();
       return <output id="estado">{String(paletaAberta)}</output>;
     }
     tela = montar();
-    await tela.render(
-      <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu visoes={VISOES} trilha={["Flow30"]}>
-          <Pagina />
-          <Gatilho />
-        </Shell>
-      </ProvedorShell>,
-    );
-    const trilha = document.querySelector("nav[aria-label='Trilha']");
-    expect(trilha?.textContent).toContain("Flow30");
-    expect(trilha?.textContent).toContain("Chefia");
-    expect(trilha?.querySelector("[aria-current='page']")?.textContent).toBe("Chefia");
-    expect(document.querySelector("aside a[aria-current='page']")).toBeNull(); // sem Visões no menu
-    expect(document.querySelector("aside")?.textContent).not.toContain("Visões");
+    await tela.render(<Casca filhos={<Gatilho />} />);
+    const cabecalho = document.querySelector("header") as HTMLElement;
+    expect(cabecalho.querySelector("[data-titulo-pagina]")?.textContent).toBe("Flow30 · Quadro");
+    expect(cabecalho.querySelector("svg[role='img']")).toBeNull(); // nenhuma logo repetida na topbar
+    expect(cabecalho.querySelector("nav")).toBeNull(); // sem pílulas de produtos nem de visões
+    // Centro: só o seletor segmentado Claro | Escuro; direita: busca, chat, sino e conta (sem o tema).
+    const centro = cabecalho.querySelector("[data-zona='centro']") as HTMLElement;
+    expect([...centro.querySelectorAll("[role='radio']")].map((b) => b.getAttribute("aria-label"))).toEqual(["Escuro", "Claro"]); // lua à esquerda, sol à direita
+    expect(centro.querySelector("[role='radio'][aria-checked='true']")?.getAttribute("aria-label")).toBe("Claro");
+    const dir = cabecalho.querySelector("[data-zona='direita']") as HTMLElement;
+    expect(dir.querySelector("[role='radiogroup']")).toBeNull();
+    const direita = dir.textContent ?? "";
+    expect(direita.indexOf("Chat")).toBeLessThan(direita.indexOf("Sino"));
+    expect(direita.indexOf("Sino")).toBeLessThan(direita.indexOf("Conta"));
+    expect(cabecalho.className).toContain("lg:grid-cols-[1fr_auto_1fr]");
     expect(document.getElementById("estado")?.textContent).toBe("false");
-    expect(document.querySelector("header [aria-label='Abrir busca rápida de comandos']")).not.toBeNull();
+    expect(cabecalho.querySelector("[aria-label='Abrir busca rápida de comandos']")).not.toBeNull();
     await tecla(document, "k", { ctrlKey: true });
     expect(document.getElementById("estado")?.textContent).toBe("true");
   });
 
-  it("no celular o menu abre numa gaveta (dialog) e fecha ao navegar", async () => {
+  it("o seletor do centro só troca ao clicar no tema que não está em uso", async () => {
+    const trocas = vi.fn();
     tela = montar();
     await tela.render(
       <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu visoes={VISOES}>
+        <Shell temaEfetivo="claro" aoAlternarTema={trocas} comMenu>
           x
         </Shell>
       </ProvedorShell>,
     );
+    await clicar(document.querySelector("[role='radio'][aria-label='Claro']"));
+    expect(trocas).not.toHaveBeenCalled();
+    await clicar(document.querySelector("[role='radio'][aria-label='Escuro']"));
+    expect(trocas).toHaveBeenCalledTimes(1);
+  });
+
+  it("no celular o menu abre numa gaveta (dialog) e fecha ao navegar", async () => {
+    tela = montar();
+    await tela.render(<Casca filhos="x" />);
     const gaveta = document.querySelector("dialog") as HTMLDialogElement;
     expect(gaveta.className).toContain("gaveta-esquerda");
     expect(gaveta.open).toBe(false);
-    expect(gaveta.querySelector("nav button")).toBeNull(); // sem itens duplicados enquanto fechada
+    expect(gaveta.querySelector("nav a")).toBeNull(); // sem itens duplicados enquanto fechada
     await clicar(document.querySelector("[aria-label='Abrir o menu']"));
     expect(gaveta.open).toBe(true);
-    const botao = [...gaveta.querySelectorAll("nav button")].find((b) => b.textContent?.includes("Tabela"));
-    expect(botao).toBeDefined();
-    await clicar(botao);
+    const link = [...gaveta.querySelectorAll("nav a")].find((a) => a.textContent?.includes("Central"));
+    expect(link).toBeDefined();
+    await clicar(link);
     expect(gaveta.open).toBe(false);
   });
 
   it("o acento nunca vira texto fino: o item ativo usa filete e fundo escuro; o menu não tem item morto", async () => {
     tela = montar();
-    await tela.render(
-      <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu visoes={VISOES}>
-          x
-        </Shell>
-      </ProvedorShell>,
-    );
-    const ativo = document.querySelector("aside button[aria-current='true']") as HTMLElement;
+    await tela.render(<Casca filhos="x" />);
+    const ativo = document.querySelector("aside a[aria-current='page']") as HTMLElement;
     expect(ativo.className).toContain("border-acento");
     expect(ativo.className).toContain("bg-menu-ativo");
     expect(document.querySelectorAll("aside [aria-disabled='true']")).toHaveLength(0);
@@ -603,48 +669,23 @@ describe("Shell: menu lateral", () => {
     expect(document.querySelector("aside")?.textContent).not.toContain("Quem sou eu");
   });
 
-  it("telas do módulo: lista clicável no rail, a ativa leva aria-current, trocar de tela é um clique; configurações são botões", async () => {
-    const cliques: string[] = [];
+  it("sem sessão (sem menu) não há sidebar: só a marca e o tema na topbar", async () => {
     tela = montar();
     await tela.render(
       <ProvedorShell>
-        <Shell
-          temaEfetivo="claro"
-          aoAlternarTema={() => undefined}
-          comMenu
-          visoes={[
-            { rotulo: "Quadro", atual: true, aoClicar: () => cliques.push("quadro") },
-            { rotulo: "Tabela", aoClicar: () => cliques.push("tabela") },
-          ]}
-          configuracoes={[{ rotulo: "Temas", icone: Palette, aoClicar: () => cliques.push("temas") }]}
-        >
+        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined}>
           x
         </Shell>
       </ProvedorShell>,
     );
-    const lista = document.querySelector("aside ul[aria-label='Telas do módulo']");
-    expect(lista).not.toBeNull();
-    const botoes = [...document.querySelectorAll<HTMLButtonElement>("aside li > button")];
-    const chefia = botoes.find((b) => b.textContent?.includes("Quadro"));
-    const atend = botoes.find((b) => b.textContent?.includes("Tabela"));
-    expect(chefia?.getAttribute("aria-current")).toBe("true");
-    expect(chefia?.className).toContain("border-acento");
-    expect(atend?.getAttribute("aria-current")).toBeNull();
-    await clicar(atend);
-    await clicar(botoes.find((b) => b.textContent?.includes("Temas")));
-    expect(cliques).toEqual(["tabela", "temas"]);
+    expect(document.querySelector("aside")).toBeNull();
+    expect(document.querySelector("header a[href='#/inicio']")).not.toBeNull();
   });
 
-  it("seletor de módulos: grade 3×3 ao lado do logotipo lista o Flow30 ativo e os 4 módulos planejados, desativados", async () => {
+  it("seletor de módulos (AppSwitcher): lista o Flow30 e o Disk30 ativos e os 3 módulos planejados, desativados", async () => {
     tela = montar();
-    await tela.render(
-      <ProvedorShell>
-        <Shell temaEfetivo="claro" aoAlternarTema={() => undefined} comMenu visoes={VISOES}>
-          x
-        </Shell>
-      </ProvedorShell>,
-    );
-    const botao = document.querySelector("aside button[aria-label='Módulos do Base30']") as HTMLButtonElement;
+    await tela.render(<AppSwitcher />);
+    const botao = document.querySelector("button[aria-label='Módulos do Base30']") as HTMLButtonElement;
     expect(botao.getAttribute("aria-expanded")).toBe("false");
     await clicar(botao);
     expect(botao.getAttribute("aria-expanded")).toBe("true");

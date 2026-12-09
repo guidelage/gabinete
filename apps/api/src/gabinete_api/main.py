@@ -30,6 +30,7 @@ from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.auth.csrf import guarda_csrf
 from gabinete_api.auth.oidc import ClienteOIDC
 from gabinete_api.config import Settings, get_settings
+from gabinete_api.equipe import gestao as equipe_gestao
 from gabinete_api.equipe import rotas as equipe_rotas
 from gabinete_api.logs import MiddlewareDeRequisicao
 from gabinete_api.mesa import anexos as mesa_anexos
@@ -168,10 +169,13 @@ def criar_app(
         `nome` é o que a pessoa escolheu para aparecer (ou o institucional, sem escolha); `nome_institucional` é o de
         `core.usuario`, somente leitura. `avatar_versao` é nula sem foto. `url_conta` é a página da conta no IdP
         (GABINETE_IDP_URL_CONTA, https), nula quando não há. `handle` é o @handle da pessoa (migration 0024): quem ainda
-        não tem linha em `core.perfil` a recebe aqui, e o banco gera o handle automático (nome.sobrenome)."""
+        não tem linha em `core.perfil` a recebe aqui, e o banco gera o handle automático (nome.sobrenome).
+        `tema_preferido` ('claro', 'escuro', 'sistema') e `paleta_preferida` ('marinho', 'floresta', 'grafite', 'novo')
+        são a aparência escolhida (migration 0034); nulos quando a pessoa ainda não escolheu."""
         perfil_rotas.garantir_perfil(ctx.conn)
         linha = ctx.conn.execute(
             """SELECT p.id::text, p.nome, p.nome_institucional, f.nome_exibicao, p.avatar_versao, p.handle,
+                      f.tema_preferido, f.paleta_preferida,
                       coalesce((SELECT array_agg(a.codigo ORDER BY a.codigo) FROM core.area a
                                  WHERE a.id = ANY (app.minhas_areas())), '{}'),
                       coalesce((SELECT array_agg(g.papel ORDER BY g.papel) FROM core.papel_global g
@@ -188,8 +192,10 @@ def criar_app(
             "nome_exibicao": linha[3],
             "avatar_versao": linha[4],
             "handle": linha[5],
-            "areas": list(linha[6]),
-            "papeis": list(linha[7]),
+            "tema_preferido": linha[6],
+            "paleta_preferida": linha[7],
+            "areas": list(linha[8]),
+            "papeis": list(linha[9]),
             "url_conta": cfg.idp_url_conta,
         }
 
@@ -207,6 +213,7 @@ def criar_app(
     app.include_router(mesa_notificacoes.router)
     app.include_router(perfil_rotas.router)
     app.include_router(equipe_rotas.router)
+    app.include_router(equipe_gestao.router)
     app.include_router(redes_rotas.router)
 
     if cfg.oidc_habilitado:

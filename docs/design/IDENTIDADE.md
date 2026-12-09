@@ -368,5 +368,34 @@ da Onda 0 e só entra depois de a regra ser revisada por decisão explícita (AD
 - **Prioridades coloridas:** Urgente, Alta, Média e Baixa em pílula com fundo, texto AA (4,5:1) e ponto indicador (3:1); a cor nunca é a única pista (o rótulo vai escrito).
 - **Linguagem:** a interface não mostra a sigla SLA nem WIP; usa "prazo" e "em andamento".
 - **Central (`#/inicio`):** sem sidebar. Topbar em grade `1fr auto 1fr` (marca, navbar em pílulas, busca, tema e conta) e Bento Grid de KPIs.
-- **Módulos:** rail lateral enxuto (Central, Flow30, Disk30, telas do módulo, configurações). A troca de área do Flow30 é o seletor em pílula do cabeçalho. A marca do módulo de atendimento na interface é **Disk30** (`#/disk`, `#/disk/protocolo/<uuid>`; `#/atende` segue como alias); o banco e as rotas `/mesa/*` não mudam.
+- **Módulos:** sidebar única (Central, Flow30, Disk30, Território, Equipe, Chat, Redes, Etiquetas e Temas; PR #57). A troca de área do Flow30 é o seletor em pílula do cabeçalho. A marca do módulo de atendimento na interface é **Disk30** (`#/disk`, `#/disk/protocolo/<uuid>`; `#/atende` segue como alias); o banco e as rotas `/mesa/*` não mudam.
 - **Som de notificação:** aviso curto pela Web Audio API (`apps/web/src/notificacoes/som.ts`, sem arquivo de áudio). A preferência mora no Postgres (`core.preferencia_silencio.som_notificacao`, migration 0030), nunca em `localStorage`; toca só quando a contagem de não lidas sobe.
+
+## 11. Polimento geral (PR #57)
+
+- **Sidebar única e topbar limpa.** Uma sidebar fixa e recolhível (232px → 64px, `Ctrl B` ou botão `‹ / ›` na borda) em todas as
+  telas: topo só com a marca Base30 (recolhida, só o ícone "B"), seções Operação, Equipe & Mandato e Configurações, e no rodapé
+  os atalhos `+ Nova demanda` e `+ Novo protocolo` e o cartão do perfil. A topbar mostra só o título da página e, à direita,
+  Buscar, Chat, Sininho, tema e conta; as sub-visões ficam como abas dentro de cada página. Detalhes em `COMPONENTES.md` (`Shell`).
+- **Palco do mapa do Território.** Canvas azul-marinho profundo (`--palco-*`, `#0D1626` e `#132035`) igual nos dois modos, rampa
+  luminosa azul → azul-claro → azul-gelo → ouro (`#FFD000` só nos picos e na seleção) e preenchimento sólido (sem hachura).
+
+- **Escuro azul-marinho chapado do Costenaro Marinho.** O modo escuro do tema `marinho` é um azul-marinho bem escuro, fosco e
+  sóbrio (sem degradê nem neon), ancorado no `#0C2645` da paleta: canvas `#0B121D` < superfície do card `#111A29` < superfície
+  elevada/hover `#172234`, borda `#23324A`, texto `#F1F3F6` e `#A8ADB6` (texto quase neutro; `identidade.test.ts` confere que as
+  superfícies são azuladas com espalhamento de canais baixo). O azul-marinho
+  (`#133A68` e derivados acessíveis) e o ouro (`#FFD000`) ficam só em botão ativo, badge, foco, link e acento. As outras três
+  paletas (floresta, grafite e novo) não mudam. A tabela de contraste de cada par segue no teste, nas 4 paletas × 2 modos.
+- **"30" da logo.** No claro, selo `#FFD000` com texto `#133A68` em negrito (8:1); no escuro, `#FFD000` puro sobre o fundo; sobre o
+  menu azul-marinho, ouro puro. A troca é da classe `.selo-30` (CSS por tema), sem JavaScript e sem hex no JSX.
+- **Persistência da aparência.** Modo e paleta continuam em `gabinete.tema` e `gabinete.paleta` (para não piscar) e agora também
+  em `core.perfil` (`tema_preferido`, `paleta_preferida`, migration 0034). Ao entrar, o que o banco guarda vale no aparelho; se o
+  banco ainda não tem e o aparelho já escolheu, a escolha sobe uma vez. O logout apaga o `localStorage` (Clear-Site-Data) e o banco
+  traz a aparência de volta.
+- **Topbar única (histórico do PR #56; substituída pela sidebar única e a topbar limpa do PR #57, abaixo).** Uma barra em todas as telas, em 3 zonas: logo (leva à Central) + divisor + cápsula dos Produtos com logo
+  (Flow30, Disk30); no centro as Visões do Gabinete (Central, Território, Equipe, Redes); à direita Buscar (Ctrl K), Chat, Sininho,
+  tema e conta. O rail lateral (232px, 64px recolhido, Ctrl B) só existe dentro do Flow30 e do Disk30, com as sub-visões do módulo.
+  A árvore é a mesma com ou sem rail: o sininho e o chat não remontam ao trocar de tela.
+- **Mapa do Território.** Zoom (`+`, `−`, Resetar, Região Metropolitana, roda do mouse e arraste) por troca do `viewBox`, em SVG
+  puro. Três leituras: Regiões (coroplético com contornos do IBGE), Círculos (bolhas com a contagem escrita) e Hexágonos (hexbin).
+  Rótulos, tooltip e números das regiões têm tamanho constante na tela (multiplicam pelo inverso do zoom).

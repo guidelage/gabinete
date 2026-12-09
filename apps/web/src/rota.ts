@@ -46,13 +46,32 @@ export function useLinkDoPerfil(rota: Rota, aoAbrir: () => void): void {
   }, []);
 }
 
+let semTransicaoNaProxima = false;
+
+/**
+ * Navega já, sem View Transition. Os atalhos "+ Nova demanda" e "+ Novo protocolo" abrem uma janela (`<dialog>` no top
+ * layer) logo depois da troca de tela; o snapshot da View Transition fica acima do top layer e cobriria a janela com a
+ * tela antiga ou nova piscando. Sem o snapshot, a troca é síncrona e a janela abre limpa.
+ */
+export function irSemTransicao(hash: string): void {
+  if (window.location.hash === hash) return; // sem hashchange, a marca ficaria pendurada para a próxima navegação
+  semTransicaoNaProxima = true;
+  window.location.hash = hash;
+}
+
 export function useRota(): Rota {
   const [rota, setRota] = useState<Rota>(() => rotaDoHash(window.location.hash) ?? ROTA_PADRAO);
   useEffect(() => {
     const mudou = () => {
       const nova = rotaDoHash(window.location.hash);
       // "#conteudo" (pular para o conteúdo) mantém a rota atual. Trocar de visão passa pela View Transition (quando há).
-      if (nova !== null) comTransicao(() => setRota(nova));
+      if (nova === null) return;
+      if (semTransicaoNaProxima) {
+        semTransicaoNaProxima = false;
+        setRota(nova);
+      } else {
+        comTransicao(() => setRota(nova));
+      }
     };
     window.addEventListener("hashchange", mudou);
     return () => window.removeEventListener("hashchange", mudou);
@@ -126,18 +145,19 @@ export function useProtocoloNoHash(): { protocoloId: string | null; fechar: () =
 
 /** O que o endereço da Equipe pede: a aba, a pessoa cujo perfil abre e/ou a conversa direta (outra pessoa). */
 export interface EquipeNoHash {
-  aba: "pessoas" | "mensagens";
+  aba: "pessoas" | "mensagens" | "gestao";
   pessoaId: string | null;
   conversaCom: string | null;
 }
 
 /**
  * "#/equipe" (pessoas), "#/equipe/pessoa/<uuid>" (perfil aberto), "#/equipe/mensagens" (mural) e
- * "#/equipe/mensagens/<uuid>" (conversa direta). Qualquer outra coisa (inclusive id que não seja UUID) devolve null.
+ * "#/equipe/mensagens/<uuid>" (conversa direta) e "#/equipe/gestao" (gestão da equipe: só chefia e deputado). Qualquer outra coisa (inclusive id que não seja UUID) devolve null.
  */
 export function equipeDoHash(hash: string): EquipeNoHash | null {
   if (hash === "#/equipe") return { aba: "pessoas", pessoaId: null, conversaCom: null };
   if (hash === "#/equipe/mensagens") return { aba: "mensagens", pessoaId: null, conversaCom: null };
+  if (hash === "#/equipe/gestao") return { aba: "gestao", pessoaId: null, conversaCom: null };
   const p = /^#\/equipe\/pessoa\/([^/?#]+)$/.exec(hash);
   if (p?.[1] !== undefined && UUID.test(p[1])) return { aba: "pessoas", pessoaId: p[1].toLowerCase(), conversaCom: null };
   const m = /^#\/equipe\/mensagens\/([^/?#]+)$/.exec(hash);

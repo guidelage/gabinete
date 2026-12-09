@@ -78,7 +78,7 @@ describe("TerritorioTela", () => {
     expect(document.querySelectorAll("path[data-municipio]")).toHaveLength(92);
     expect(texto).toContain("10 demandas sem município informado não aparecem");
     expect(grupo("Top municípios do RJ").textContent).toContain("Niterói");
-    expect(grupo("Top órgãos e hospitais do RJ").textContent).toContain("SES-RJ");
+    expect(grupo("Top órgãos").textContent).toContain("SES-RJ");
     // O card escuro invertido existe.
     expect(document.querySelector('[data-cartao="invertido"]')).not.toBeNull();
   });
@@ -149,7 +149,7 @@ describe("TerritorioTela", () => {
     const c = cliente();
     tela = montar();
     await tela.render(<TerritorioTela cliente={c} />);
-    await clicar(grupo("Top órgãos e hospitais do RJ").querySelector(`button[data-item="${ORGAO_ID}"]`));
+    await clicar(grupo("Top órgãos").querySelector(`button[data-item="${ORGAO_ID}"]`));
     expect(ultima(c.territorio)).toMatchObject({ orgao_rj_id: ORGAO_ID });
     expect(ultima(c.listar)).toMatchObject({ orgao_rj_id: ORGAO_ID });
     expect(tela.caixa.querySelector('button[aria-label="Remover filtro do órgão SES-RJ"]')).not.toBeNull();

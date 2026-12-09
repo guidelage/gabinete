@@ -35,3 +35,25 @@ export const horaCompleta = (iso: string): string => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? "" : `${dois(d.getDate())}/${dois(d.getMonth() + 1)} ${hora(d)}`;
 };
+
+/** Só a hora de uma mensagem ("14:32"), no fuso do navegador. */
+export const horaCurta = (iso: string): string => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : hora(d);
+};
+
+/** "Hoje", "Ontem" ou "08/12": o rótulo do divisor de dia da conversa. */
+export function rotuloDoDia(iso: string, agora: Date = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  if (mesmoDia(d, agora)) return "Hoje";
+  const ontem = new Date(agora);
+  ontem.setDate(agora.getDate() - 1);
+  return mesmoDia(d, ontem) ? "Ontem" : `${dois(d.getDate())}/${dois(d.getMonth() + 1)}`;
+}
+
+/** A chave do dia (AAAA-MM-DD, no fuso do navegador) para agrupar as mensagens. */
+export const chaveDoDia = (iso: string): string => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : `${d.getFullYear()}-${dois(d.getMonth() + 1)}-${dois(d.getDate())}`;
+};

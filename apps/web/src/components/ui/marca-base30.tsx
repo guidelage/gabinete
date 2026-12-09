@@ -4,7 +4,7 @@ interface MarcaBase30Props {
   /** "completa": ícone + nome (menu aberto, entrada). "compacta": só o ícone (menu recolhido). */
   variante?: "completa" | "compacta";
   /** Sobre o fundo azul-marinho do menu ou da entrada: nome em branco e o "30" em ouro. Fora dele, nome na cor do
-   *  texto e o "30" em verde (ouro fino sobre fundo claro reprova no contraste). */
+   *  texto e o "30" num selo ouro (claro) ou em ouro puro (escuro). */
   sobreMarca?: boolean;
   className?: string;
 }
@@ -24,6 +24,16 @@ interface MarcaModuloProps {
   className?: string;
 }
 
+/** O "30" da marca: sobre o fundo escuro do menu, ouro puro; sobre a página, um selo ouro com texto azul-marinho no
+ *  claro (contraste AA) e ouro puro no escuro (a regra .selo-30 do estilo.css troca pelo tema, sem JavaScript). */
+export function Selo30({ sobreMarca = false }: { sobreMarca?: boolean }) {
+  return sobreMarca ? (
+    <span className="font-mono tracking-normal text-marca-ouro">30</span>
+  ) : (
+    <span className="selo-30 font-mono tracking-normal">30</span>
+  );
+}
+
 function NomeDaMarca({ base, sobreMarca }: { base: string; sobreMarca: boolean }) {
   return (
     <span
@@ -33,7 +43,7 @@ function NomeDaMarca({ base, sobreMarca }: { base: string; sobreMarca: boolean }
       )}
     >
       {base}
-      <span className={cn("font-mono tracking-normal", sobreMarca ? "text-marca-ouro" : "text-sucesso")}>30</span>
+      <Selo30 sobreMarca={sobreMarca} />
     </span>
   );
 }
@@ -123,7 +133,7 @@ export function MarcaBase30({ variante = "completa", sobreMarca = false, classNa
           width="31"
           height="31"
           rx="4"
-          className={cn("fill-marca-azul", sobreMarca ? "stroke-sobre-menu/30" : "stroke-borda")}
+          className={cn(sobreMarca ? "fill-logo-bloco stroke-sobre-menu/30" : "fill-marca-azul stroke-borda")}
         />
         <path d="M9.75 6V26" fill="none" strokeWidth="3.5" className="stroke-marca-ouro" />
         <path
@@ -141,7 +151,7 @@ export function MarcaBase30({ variante = "completa", sobreMarca = false, classNa
           )}
         >
           Base
-          <span className={cn("font-mono tracking-normal", sobreMarca ? "text-marca-ouro" : "text-sucesso")}>30</span>
+          <Selo30 sobreMarca={sobreMarca} />
         </span>
       )}
     </span>

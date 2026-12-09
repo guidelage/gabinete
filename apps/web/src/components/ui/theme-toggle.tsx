@@ -34,3 +34,52 @@ export function ThemeToggle({ efetivo, aoAlternar, className }: ThemeToggleProps
     </button>
   );
 }
+
+/**
+ * Seletor Claro | Escuro da topbar: pílula só com ícones (lua à esquerda, sol à direita) e uma bolinha que desliza até o
+ * tema em uso (`translate` por classe, sem `style=`). A bolinha é `bg-texto` com ícone `text-fundo`: branca com lua
+ * escura no escuro, preta com sol claro no claro. `radiogroup` com dois botões; clicar no que já está marcado não faz nada.
+ */
+export function SeletorTema({ efetivo, aoAlternar, className }: ThemeToggleProps) {
+  const itens = [
+    { valor: "escuro", rotulo: "Escuro", Icone: Moon },
+    { valor: "claro", rotulo: "Claro", Icone: Sun },
+  ] as const;
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Tema"
+      className={cn("relative inline-grid grid-cols-2 items-center rounded-pilula border border-borda-cartao bg-trilho p-0.5", className)}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute top-0.5 left-0.5 size-8 rounded-full bg-texto shadow-cartao transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
+          efetivo === "claro" && "translate-x-8",
+        )}
+      />
+      {itens.map(({ valor, rotulo, Icone }) => {
+        const marcado = efetivo === valor;
+        return (
+          <button
+            key={valor}
+            type="button"
+            role="radio"
+            aria-checked={marcado}
+            aria-label={rotulo}
+            title={rotulo}
+            onClick={() => {
+              if (!marcado) aoAlternar();
+            }}
+            className={cn(
+              "relative z-10 inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent transition-colors duration-200 active:scale-95 motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-foco",
+              marcado ? "text-fundo" : "text-texto-fraco [@media(any-hover:hover)]:hover:text-texto",
+            )}
+          >
+            <Icone aria-hidden="true" focusable="false" size={16} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}

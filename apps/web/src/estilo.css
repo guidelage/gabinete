@@ -125,17 +125,18 @@
   --sobre-etiqueta-roxo: #4c2a9e;
   /* Seleção: linha selecionada, hover ativo e item de comando ativo (texto, texto fraco e link legíveis sobre ela). */
   --selecao: #e6eef7;
-  /* Mapa do Território (SVG local): 8 regiões (tinta + trama), traço, bolha e barra de ranking; AA+ no identidade.test.ts. */
-  --mapa-regiao-a: #dbe7f7;
-  --mapa-regiao-b: #f6ddc4;
-  --mapa-regiao-c: #d3ecd9;
-  --mapa-regiao-d: #f2d4e4;
-  --mapa-regiao-e: #e6dcf5;
-  --mapa-regiao-f: #f5ecb8;
-  --mapa-regiao-g: #cdeaea;
-  --mapa-regiao-h: #e5dfd3;
-  --mapa-linha: #64748b;
-  --mapa-bolha: #9a3412;
+  /* Palco do mapa do Território (PR #57): canvas azul-marinho profundo igual nos dois modos; rampa luminosa azul → azul-claro → gelo → ouro. */
+  --logo-bloco: #0b2545;
+  --palco-fundo: #0d1626;
+  --palco-fundo-alto: #132035;
+  --palco-base: #16253d;
+  --palco-contorno: #35507a;
+  --palco-texto: #eaf1fb;
+  --palco-texto-fraco: #a9bbd4;
+  --palco-n1: #3f6aa6;
+  --palco-n2: #6ea8fe;
+  --palco-n3: #cfe6ff;
+  --palco-n4: #ffd000;
   --mapa-barra: #2c5088;
   /* Gráficos da Equipe e das Redes (PR #56): rampa do heatmap (0 = vazio, 4 = mais ação) e uma cor por rede. Elementos
      gráficos (3:1 no cartão e no trilho): o número SEMPRE vai escrito junto, a cor nunca é a única informação. */
@@ -153,12 +154,12 @@
 }
 
 :root[data-tema="escuro"] {
-  --fundo: #081122;
-  --superficie: #0c2645;
-  --texto: #f8fafc;
-  --texto-fraco: #b6c2d6;
-  --borda: #1f3a63;
-  --borda-campo: #7c8daa;
+  --fundo: #0b121d;
+  --superficie: #111a29;
+  --texto: #f1f3f6;
+  --texto-fraco: #a8adb6;
+  --borda: #23324a;
+  --borda-campo: #7b8390;
   --primaria: #ffd000;
   --sobre-primaria: #133a68;
   --destaque: #ffd000;
@@ -168,16 +169,16 @@
   --link: #9dbfff;
   --foco: #ffd000;
   --veu: #000000;
-  /* Três camadas nítidas: canvas (#081122) < trilho (#0c2645) < cartão (#133a68, o azul-marinho da marca). */
-  --canvas: #081122;
-  --trilho: #0c2645;
-  --cartao: #133a68;
-  --borda-cartao: #2c5088;
-  --cartao-invertido: #194780;
+  /* Superfícies em azul-marinho chapado (PR #57): canvas #0b121d < card #111a29 < elevada #172234; o azul-marinho e o ouro só em acentos. */
+  --canvas: #0b121d;
+  --trilho: #111a29;
+  --cartao: #172234;
+  --borda-cartao: #23324a;
+  --cartao-invertido: #1d2b42;
   --sobre-cartao-invertido: #ffffff;
-  --sobre-cartao-invertido-fraco: #d2e0f5;
-  --borda-cartao-invertido: #4f7ec2;
-  --estagio-backlog: #7c8daa;
+  --sobre-cartao-invertido-fraco: #d3d8e0;
+  --borda-cartao-invertido: #34465f;
+  --estagio-backlog: #8a919d;
   --estagio-a-fazer: #6ea8fe;
   --estagio-andamento: #ffd000;
   --estagio-aguardando: #f59e0b;
@@ -197,10 +198,10 @@
   --ponto-prioridade-baixa: #34d399;
   --perigo-suave: #3a1418;
   --sucesso-suave: #0e2a1d;
-  --menu: #0c2645;
-  --menu-ativo: #081122;
+  --menu: #111a29;
+  --menu-ativo: #0b121d;
   --sobre-menu: #ffffff;
-  --sobre-menu-fraco: #b6c2d6;
+  --sobre-menu-fraco: #a8adb6;
   --marca-azul: #133a68;
   --marca-ouro: #ffd000;
   --marca-verde: #0a6230;
@@ -218,8 +219,8 @@
   --marca-sup-grafite: #e4e4e7;
   --marca-sup-novo: #fff1e8;
   /* Etiquetas (0015): 8 pares fundo + texto. O nome sempre vai escrito: a cor só reforça. */
-  --etiqueta-cinza: #2a3550;
-  --sobre-etiqueta-cinza: #d5dce8;
+  --etiqueta-cinza: #2b3038;
+  --sobre-etiqueta-cinza: #d8dce3;
   --etiqueta-azul: #173a73;
   --sobre-etiqueta-azul: #c9dcff;
   --etiqueta-ciano: #0e4744;
@@ -235,17 +236,18 @@
   --etiqueta-roxo: #33245f;
   --sobre-etiqueta-roxo: #dccfff;
   --selecao: #173a73;
-  /* Mapa do Território (SVG local): 8 regiões (tinta + trama), traço, bolha e barra de ranking; AA+ no identidade.test.ts. */
-  --mapa-regiao-a: #2a5a94;
-  --mapa-regiao-b: #7a4a22;
-  --mapa-regiao-c: #1f6b45;
-  --mapa-regiao-d: #7d3a63;
-  --mapa-regiao-e: #5b4796;
-  --mapa-regiao-f: #6b5a10;
-  --mapa-regiao-g: #1b6c6e;
-  --mapa-regiao-h: #5d5a52;
-  --mapa-linha: #cbd5e1;
-  --mapa-bolha: #fbbf24;
+  /* Palco do mapa do Território (PR #57): canvas azul-marinho profundo igual nos dois modos; rampa luminosa azul → azul-claro → gelo → ouro. */
+  --logo-bloco: #133a68;
+  --palco-fundo: #0d1626;
+  --palco-fundo-alto: #132035;
+  --palco-base: #16253d;
+  --palco-contorno: #35507a;
+  --palco-texto: #eaf1fb;
+  --palco-texto-fraco: #a9bbd4;
+  --palco-n1: #3f6aa6;
+  --palco-n2: #6ea8fe;
+  --palco-n3: #cfe6ff;
+  --palco-n4: #ffd000;
   --mapa-barra: #9dbfff;
   --calor-fraco: #2d5a8f;
   --calor-medio: #4a78b8;
@@ -263,12 +265,12 @@
 @media (prefers-color-scheme: dark) {
   /* Mesmo bloco de cima (um teste confere que os dois são iguais). */
   :root:not([data-tema]) {
-    --fundo: #081122;
-    --superficie: #0c2645;
-    --texto: #f8fafc;
-    --texto-fraco: #b6c2d6;
-    --borda: #1f3a63;
-    --borda-campo: #7c8daa;
+    --fundo: #0b121d;
+    --superficie: #111a29;
+    --texto: #f1f3f6;
+    --texto-fraco: #a8adb6;
+    --borda: #23324a;
+    --borda-campo: #7b8390;
     --primaria: #ffd000;
     --sobre-primaria: #133a68;
     --destaque: #ffd000;
@@ -278,16 +280,16 @@
     --link: #9dbfff;
     --foco: #ffd000;
     --veu: #000000;
-    /* Três camadas nítidas: canvas (#081122) < trilho (#0c2645) < cartão (#133a68, o azul-marinho da marca). */
-    --canvas: #081122;
-    --trilho: #0c2645;
-    --cartao: #133a68;
-    --borda-cartao: #2c5088;
-    --cartao-invertido: #194780;
+    /* Superfícies em azul-marinho chapado (PR #57): canvas #0b121d < card #111a29 < elevada #172234; o azul-marinho e o ouro só em acentos. */
+    --canvas: #0b121d;
+    --trilho: #111a29;
+    --cartao: #172234;
+    --borda-cartao: #23324a;
+    --cartao-invertido: #1d2b42;
     --sobre-cartao-invertido: #ffffff;
-    --sobre-cartao-invertido-fraco: #d2e0f5;
-    --borda-cartao-invertido: #4f7ec2;
-    --estagio-backlog: #7c8daa;
+    --sobre-cartao-invertido-fraco: #d3d8e0;
+    --borda-cartao-invertido: #34465f;
+    --estagio-backlog: #8a919d;
     --estagio-a-fazer: #6ea8fe;
     --estagio-andamento: #ffd000;
     --estagio-aguardando: #f59e0b;
@@ -307,10 +309,10 @@
     --ponto-prioridade-baixa: #34d399;
     --perigo-suave: #3a1418;
     --sucesso-suave: #0e2a1d;
-    --menu: #0c2645;
-    --menu-ativo: #081122;
+    --menu: #111a29;
+    --menu-ativo: #0b121d;
     --sobre-menu: #ffffff;
-    --sobre-menu-fraco: #b6c2d6;
+    --sobre-menu-fraco: #a8adb6;
     --marca-azul: #133a68;
     --marca-ouro: #ffd000;
     --marca-verde: #0a6230;
@@ -328,8 +330,8 @@
     --marca-sup-grafite: #e4e4e7;
     --marca-sup-novo: #fff1e8;
     /* Etiquetas (0015): 8 pares fundo + texto. O nome sempre vai escrito: a cor só reforça. */
-    --etiqueta-cinza: #2a3550;
-    --sobre-etiqueta-cinza: #d5dce8;
+    --etiqueta-cinza: #2b3038;
+    --sobre-etiqueta-cinza: #d8dce3;
     --etiqueta-azul: #173a73;
     --sobre-etiqueta-azul: #c9dcff;
     --etiqueta-ciano: #0e4744;
@@ -345,17 +347,18 @@
     --etiqueta-roxo: #33245f;
     --sobre-etiqueta-roxo: #dccfff;
     --selecao: #173a73;
-    /* Mapa do Território (SVG local): 8 regiões (tinta + trama), traço, bolha e barra de ranking; AA+ no identidade.test.ts. */
-    --mapa-regiao-a: #2a5a94;
-    --mapa-regiao-b: #7a4a22;
-    --mapa-regiao-c: #1f6b45;
-    --mapa-regiao-d: #7d3a63;
-    --mapa-regiao-e: #5b4796;
-    --mapa-regiao-f: #6b5a10;
-    --mapa-regiao-g: #1b6c6e;
-    --mapa-regiao-h: #5d5a52;
-    --mapa-linha: #cbd5e1;
-    --mapa-bolha: #fbbf24;
+    /* Palco do mapa do Território (PR #57): canvas azul-marinho profundo igual nos dois modos; rampa luminosa azul → azul-claro → gelo → ouro. */
+    --logo-bloco: #133a68;
+    --palco-fundo: #0d1626;
+    --palco-fundo-alto: #132035;
+    --palco-base: #16253d;
+    --palco-contorno: #35507a;
+    --palco-texto: #eaf1fb;
+    --palco-texto-fraco: #a9bbd4;
+    --palco-n1: #3f6aa6;
+    --palco-n2: #6ea8fe;
+    --palco-n3: #cfe6ff;
+    --palco-n4: #ffd000;
     --mapa-barra: #9dbfff;
     --calor-fraco: #2d5a8f;
     --calor-medio: #4a78b8;
@@ -598,17 +601,18 @@
   --color-marca-sup-grafite: var(--marca-sup-grafite);
   --color-marca-sup-novo: var(--marca-sup-novo);
   --color-selecao: var(--selecao);
-  --color-mapa-regiao-a: var(--mapa-regiao-a);
-  --color-mapa-regiao-b: var(--mapa-regiao-b);
-  --color-mapa-regiao-c: var(--mapa-regiao-c);
-  --color-mapa-regiao-d: var(--mapa-regiao-d);
-  --color-mapa-regiao-e: var(--mapa-regiao-e);
-  --color-mapa-regiao-f: var(--mapa-regiao-f);
-  --color-mapa-regiao-g: var(--mapa-regiao-g);
-  --color-mapa-regiao-h: var(--mapa-regiao-h);
-  --color-mapa-linha: var(--mapa-linha);
-  --color-mapa-bolha: var(--mapa-bolha);
   --color-mapa-barra: var(--mapa-barra);
+  --color-logo-bloco: var(--logo-bloco);
+  --color-palco-fundo: var(--palco-fundo);
+  --color-palco-fundo-alto: var(--palco-fundo-alto);
+  --color-palco-base: var(--palco-base);
+  --color-palco-contorno: var(--palco-contorno);
+  --color-palco-texto: var(--palco-texto);
+  --color-palco-texto-fraco: var(--palco-texto-fraco);
+  --color-palco-n1: var(--palco-n1);
+  --color-palco-n2: var(--palco-n2);
+  --color-palco-n3: var(--palco-n3);
+  --color-palco-n4: var(--palco-n4);
   --color-calor-fraco: var(--calor-fraco);
   --color-calor-medio: var(--calor-medio);
   --color-calor-forte: var(--calor-forte);
@@ -670,6 +674,28 @@
      tátil (assentamento orgânico para switches, checkboxes e avisos). */
   --ease-mola-suave: linear(0, 0.006, 0.025 2.8%, 0.101 6.1%, 0.539 18.9%, 0.721 25.3%, 0.849 31.5%, 0.937 38.1%, 0.968 41.8%, 0.991 45.7%, 1 56%, 1);
   --ease-mola-tatil: linear(0, 0.011, 0.044 2.4%, 0.172 5.2%, 0.542 11.4%, 0.841 18.2%, 0.966 23.6%, 1.012 30.8%, 1.011 38.4%, 1.002 52.8%, 1 100%);
+}
+
+/* O "30" da marca (Selo30): selo ouro com texto azul-marinho no claro (contraste 8:1); ouro puro sobre o escuro. */
+.selo-30 {
+  display: inline-block;
+  margin-left: 0.125rem;
+  padding: 0.0625rem 0.3125rem;
+  border-radius: 4px;
+  background: var(--marca-ouro);
+  color: var(--marca-azul);
+  font-weight: 800;
+  line-height: 1.15;
+}
+:root[data-tema="escuro"] .selo-30 {
+  background: transparent;
+  color: var(--marca-ouro);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema]) .selo-30 {
+    background: transparent;
+    color: var(--marca-ouro);
+  }
 }
 
 @layer base {
@@ -1571,8 +1597,9 @@ html.transicao-paleta ::after {
   }
 }
 
-/* Mapa do Território (apps/web/src/territorio). Tudo por classe e variável: zero <style> injetado e zero style=. Cada
-   região tem tinta E trama (<pattern> em <defs>), então as 8 se distinguem sem depender só da cor. */
+/* Mapa do Território (apps/web/src/territorio). Tudo por classe e variável: zero <style> injetado e zero style=. O palco é
+   um canvas azul-marinho profundo (--palco-*), igual nos dois modos; o dado acende numa rampa luminosa por nível (1 a 4):
+   azul → azul-claro → azul-gelo → ouro (pico). Sem trama nem hachura: só preenchimento sólido. */
 @keyframes mapa-bolha-entra {
   from {
     opacity: 0;
@@ -1585,24 +1612,23 @@ html.transicao-paleta ::after {
 }
 
 @utility mapa-municipio {
-  stroke: var(--mapa-linha);
-  stroke-width: 0.6;
+  fill: var(--palco-base);
+  stroke: var(--palco-contorno);
+  stroke-width: 0.5;
+  vector-effect: non-scaling-stroke;
   stroke-linejoin: round;
   cursor: pointer;
   outline: none;
   transition: fill-opacity var(--dur-toque) var(--ease-suave);
 
-  &[data-r="a"] { fill: url(#mapa-trama-a); }
-  &[data-r="b"] { fill: url(#mapa-trama-b); }
-  &[data-r="c"] { fill: url(#mapa-trama-c); }
-  &[data-r="d"] { fill: url(#mapa-trama-d); }
-  &[data-r="e"] { fill: url(#mapa-trama-e); }
-  &[data-r="f"] { fill: url(#mapa-trama-f); }
-  &[data-r="g"] { fill: url(#mapa-trama-g); }
-  &[data-r="h"] { fill: url(#mapa-trama-h); }
+  /* Regiões: coroplético sólido e suave pela intensidade da região. Círculos e Hexágonos: silhueta neutra. */
+  &[data-nivel="1"] { fill: var(--palco-n1); fill-opacity: 0.55; }
+  &[data-nivel="2"] { fill: var(--palco-n2); fill-opacity: 0.5; }
+  &[data-nivel="3"] { fill: var(--palco-n3); fill-opacity: 0.5; }
+  &[data-nivel="4"] { fill: var(--palco-n4); fill-opacity: 0.6; }
 
   &[data-esmaecido="true"] {
-    fill-opacity: 0.4;
+    fill-opacity: 0.22;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -1610,42 +1636,69 @@ html.transicao-paleta ::after {
   }
 }
 
-/* Amostra de região na legenda: o mesmo <pattern> do mapa. */
+/* Amostra de região na legenda: o mesmo nível do mapa. */
 @utility mapa-amostra {
-  &[data-r="a"] { fill: url(#mapa-trama-a); }
-  &[data-r="b"] { fill: url(#mapa-trama-b); }
-  &[data-r="c"] { fill: url(#mapa-trama-c); }
-  &[data-r="d"] { fill: url(#mapa-trama-d); }
-  &[data-r="e"] { fill: url(#mapa-trama-e); }
-  &[data-r="f"] { fill: url(#mapa-trama-f); }
-  &[data-r="g"] { fill: url(#mapa-trama-g); }
-  &[data-r="h"] { fill: url(#mapa-trama-h); }
+  fill: var(--palco-base);
+  &[data-nivel="1"] { fill: var(--palco-n1); }
+  &[data-nivel="2"] { fill: var(--palco-n2); }
+  &[data-nivel="3"] { fill: var(--palco-n3); }
+  &[data-nivel="4"] { fill: var(--palco-n4); }
 }
 
 /* Contorno por cima do vizinho (foco, passagem do ponteiro e seleção): o traço não some sob o município desenhado depois. */
 @utility mapa-realce {
   fill: none;
-  stroke: var(--foco);
-  stroke-width: 2.5;
+  stroke: var(--palco-n4);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
   stroke-linejoin: round;
   pointer-events: none;
 
   &[data-forte="true"] {
-    stroke-width: 4.5;
+    stroke-width: 3;
   }
 }
 
+/* Bolha proporcional: azul-claro, e ouro nos picos. */
 @utility mapa-bolha {
-  fill: var(--mapa-bolha);
-  stroke: var(--mapa-bolha);
-  stroke-width: 1.5;
+  fill: var(--palco-n2);
+  stroke: var(--palco-n3);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
   pointer-events: none;
   transform-box: fill-box;
   transform-origin: center;
   animation: mapa-bolha-entra var(--dur-gaveta) var(--ease-mola-suave) both;
 
+  &[data-pico="true"] {
+    fill: var(--palco-n4);
+    stroke: var(--palco-n4);
+  }
+
   @media (prefers-reduced-motion: reduce) {
     animation: none;
+  }
+}
+
+/* Micro-hexágono: sem demanda quase some (só sugere a malha); com demanda acende pelo nível; o pico e a seleção vão a ouro. */
+@utility mapa-celula {
+  fill: var(--palco-base);
+  fill-opacity: 0.35;
+  stroke: var(--palco-contorno);
+  stroke-opacity: 0.35;
+  stroke-width: 0.6;
+  vector-effect: non-scaling-stroke;
+  transition: fill-opacity var(--dur-toque) var(--ease-suave);
+
+  &[data-nivel="1"] { fill: var(--palco-n1); fill-opacity: 0.9; stroke-opacity: 0.8; }
+  &[data-nivel="2"] { fill: var(--palco-n2); fill-opacity: 0.9; stroke-opacity: 0.8; }
+  &[data-nivel="3"] { fill: var(--palco-n3); fill-opacity: 0.95; stroke-opacity: 0.8; }
+  &[data-nivel="4"],
+  &[data-selecionado="true"] { fill: var(--palco-n4); fill-opacity: 1; stroke: var(--palco-n4); stroke-opacity: 1; }
+  &[data-selecionado="true"] { stroke-width: 1.5; }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
   }
 }
 
@@ -1655,7 +1708,7 @@ html.transicao-paleta ::after {
   outline: none;
 
   &:focus-visible > circle {
-    stroke: var(--foco);
+    stroke: var(--palco-n4);
     stroke-width: 3.5;
   }
 }

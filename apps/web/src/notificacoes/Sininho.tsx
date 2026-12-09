@@ -148,8 +148,14 @@ export function Sininho({ cliente, aleatorio, sinalAbrir = 0 }: SininhoProps) {
     }
   }
 
+  // Só abre quando o sinal MUDA depois de montar: um sinal antigo (o painel já foi aberto pelo atalho da Central) não
+  // reabre o painel quando o sininho remonta ao trocar de tela.
+  const sinalVisto = useRef(sinalAbrir);
   useEffect(() => {
-    if (sinalAbrir > 0) setAberto(true);
+    if (sinalAbrir !== sinalVisto.current) {
+      sinalVisto.current = sinalAbrir;
+      if (sinalAbrir > 0) setAberto(true);
+    }
   }, [sinalAbrir]);
 
   useEffect(() => {

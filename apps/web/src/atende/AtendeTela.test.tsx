@@ -317,6 +317,28 @@ describe("AtendeTela — fila, triagem, LGPD e motion", () => {
     expect(document.querySelectorAll("style")).toHaveLength(0);
   });
 
+  it("fila em CSS Grid fixo: o cabeçalho e as linhas usam as mesmas 7 colunas (alinhadas na vertical) e empilham abaixo de 1280px", async () => {
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={clienteAtendeFalso()} protocoloDoLink={null} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+    const cabecalho = document.querySelector("[data-fila='cabecalho']") as HTMLElement;
+    expect([...cabecalho.children].map((c) => c.textContent)).toEqual(["Denunciante", "Protocolo, tema e local", "Espera", "Status", "Prioridade", "Flow30", "Ação"]);
+    const modelo = cabecalho.className.match(/xl:grid-cols-\[[^\s]+\]/)?.[0];
+    expect(modelo).toBeDefined();
+    const linha = document.querySelector("section[aria-label='Protocolos'] li") as HTMLElement;
+    expect(linha.className).toContain("grid");
+    expect(linha.className).toContain(modelo!); // a mesma definição de colunas
+    expect(modelo!.split("_")).toHaveLength(7);
+    // Cada coluna do meio tem o seu marcador; no celular a linha vira uma pilha (grid-cols-1).
+    for (const coluna of ["espera", "status", "prioridade", "flow"]) expect(linha.querySelector(`[data-coluna='${coluna}']`)).not.toBeNull();
+    expect(linha.className).toContain("grid-cols-1");
+    expect(linha.querySelector("button[aria-label^='Abrir protocolo'], button[aria-label^='Responder protocolo']")).not.toBeNull();
+  });
+
   it("para o estagiário, telefone e e-mail chegam parciais e a gaveta avisa em uma frase, sem pedir justificativa", async () => {
     const mascarado = { nome: "Maria da Silva", telefone: "+55 21 *****-4321", email: "ma***@exemplo.invalid", mascarado: true };
     const cliente = clienteAtendeFalso({

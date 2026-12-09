@@ -2,7 +2,7 @@ import { MessagesSquare, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Avatar } from "../components/ui/avatar";
-import { ButtonLink } from "../components/ui/button";
+import { Button, ButtonLink } from "../components/ui/button";
 import { Esqueleto } from "../components/ui/esqueleto";
 import { MapaDeCalor } from "../components/ui/mapa-de-calor";
 import { PilulasDaSemana } from "../components/ui/micro-graficos";
@@ -18,7 +18,7 @@ const LIMITE_PESSOAS = 6;
  * heatmap compacto do gabinete e atalhos para o chat interno e para a equipe inteira. Dados reais de `/equipe/resumo`;
  * falha ou carregamento nunca viram número inventado.
  */
-export function PulsoDaEquipe({ cliente, agora }: { cliente: ClienteEquipe; agora: Date }) {
+export function PulsoDaEquipe({ cliente, agora, aoAbrirChat }: { cliente: ClienteEquipe; agora: Date; aoAbrirChat?: (() => void) | undefined }) {
   const [resumo, setResumo] = useState<ResumoEquipe | null>(null);
   const [falhou, setFalhou] = useState(false);
 
@@ -88,10 +88,17 @@ export function PulsoDaEquipe({ cliente, agora }: { cliente: ClienteEquipe; agor
         </div>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-borda pt-3">
-        <ButtonLink variante="secundaria" tamanho="compacto" href={hashDoMural()}>
-          <MessagesSquare aria-hidden="true" focusable="false" size={14} />
-          Abrir o chat interno
-        </ButtonLink>
+        {aoAbrirChat ? (
+          <Button variante="secundaria" tamanho="compacto" onClick={aoAbrirChat}>
+            <MessagesSquare aria-hidden="true" focusable="false" size={14} />
+            Abrir o chat interno
+          </Button>
+        ) : (
+          <ButtonLink variante="secundaria" tamanho="compacto" href={hashDoMural()}>
+            <MessagesSquare aria-hidden="true" focusable="false" size={14} />
+            Abrir o chat interno
+          </ButtonLink>
+        )}
         <ButtonLink variante="fantasma" tamanho="compacto" href="#/equipe">
           <Users aria-hidden="true" focusable="false" size={14} />
           Ver toda a equipe

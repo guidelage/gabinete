@@ -15,7 +15,7 @@ function bloco(seletor: string): Record<string, string> {
   const inicio = css.indexOf(`${seletor} {`);
   expect(inicio, `bloco ${seletor} no estilo.css`).toBeGreaterThanOrEqual(0);
   const corpo = css.slice(inicio, css.indexOf("}", inicio));
-  return Object.fromEntries([...corpo.matchAll(/(--[a-z-]+):\s*(#[0-9a-f]{6});/g)].map((m) => [m[1], m[2]]));
+  return Object.fromEntries([...corpo.matchAll(/(--[a-z0-9-]+):\s*(#[0-9a-f]{6});/g)].map((m) => [m[1], m[2]]));
 }
 
 const claro = bloco(":root");
@@ -51,7 +51,6 @@ function contraste(a: string, b: string): number {
 }
 
 const REDES_SERIES = ["instagram", "tiktok", "youtube", "x"] as const;
-const REGIOES_MAPA = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
 
 // [texto ou elemento, fundo, mínimo]: 4,5 para texto; 3 para borda de campo e anel de foco (WCAG 1.4.11).
 const PARES: [string, string, number][] = [
@@ -118,13 +117,21 @@ const PARES: [string, string, number][] = [
   ["--sobre-etiqueta-laranja", "--etiqueta-laranja", 4.5],
   ["--sobre-etiqueta-vermelho", "--etiqueta-vermelho", 4.5],
   ["--sobre-etiqueta-roxo", "--etiqueta-roxo", 4.5],
-  // Mapa do Território: barra e bolha (elementos gráficos, 3:1) sobre o cartão e o trilho; traço, bolha e foco (anel/contorno)
-  // sobre a tinta de cada uma das 8 regiões. O texto do mapa (número da região, tooltip) usa pares que já estão acima.
+  // Mapa do Território: barra do ranking (elemento gráfico, 3:1) no cartão e no trilho.
   ["--mapa-barra", "--cartao", 3],
   ["--mapa-barra", "--trilho", 3],
-  ["--mapa-bolha", "--cartao", 3],
-  ["--mapa-bolha", "--trilho", 3],
-  ["--mapa-linha", "--cartao", 3],
+  // Palco do mapa (PR #57): canvas azul-marinho igual nos dois modos. A rampa (azul, azul-claro, gelo, ouro) e o contorno são
+  // elementos gráficos (3:1) sobre o palco; o texto do tooltip, dos números e da escala é 4,5:1 sobre o painel do palco.
+  ["--palco-n1", "--palco-fundo", 3],
+  ["--palco-n2", "--palco-fundo", 3],
+  ["--palco-n3", "--palco-fundo", 3],
+  ["--palco-n4", "--palco-fundo", 3],
+  ["--palco-n4", "--palco-fundo-alto", 3],
+  ["--palco-n4", "--palco-base", 3],
+  ["--palco-texto", "--palco-fundo-alto", 4.5],
+  ["--palco-texto", "--palco-fundo", 4.5],
+  ["--palco-texto-fraco", "--palco-fundo-alto", 4.5],
+  ["--palco-texto-fraco", "--palco-fundo", 4.5],
   // Equipe e Redes (PR #56): a cor mais forte do heatmap e as 4 cores de rede são elementos gráficos (3:1) no cartão e no
   // trilho; as faixas intermediárias do heatmap são gradação e o número vai sempre escrito (tooltip e tabela acessível).
   ["--calor-maximo", "--cartao", 3],
@@ -133,12 +140,6 @@ const PARES: [string, string, number][] = [
   ...REDES_SERIES.flatMap((r): [string, string, number][] => [
     [`--serie-${r}`, "--cartao", 3],
     [`--serie-${r}`, "--trilho", 3],
-  ]),
-  ...REGIOES_MAPA.flatMap((r): [string, string, number][] => [
-    ["--mapa-linha", `--mapa-regiao-${r}`, 3],
-    ["--mapa-bolha", `--mapa-regiao-${r}`, 3],
-    ["--foco", `--mapa-regiao-${r}`, 3],
-    ["--texto", `--mapa-regiao-${r}`, 4.5],
   ]),
 ];
 
@@ -325,5 +326,67 @@ describe("faixa das abas (trilho-abas)", () => {
       expect(fonte).toContain("trilho-abas");
       expect(fonte).not.toMatch(/overflow-x-auto[^"]*border-b/);
     }
+  });
+});
+
+// --- PR #57: escuro neutro do Costenaro Marinho e o "30" da logo ------------------------------------------------------------
+describe("PR #57: modo escuro do marinho em azul-marinho chapado", () => {
+  const canal = (hex: string): [number, number, number] => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+  const espalhamento = (hex: string): number => {
+    const c = canal(hex);
+    return Math.max(...c) - Math.min(...c);
+  };
+
+  it("canvas, card, superfície elevada e bordas são os do azul-marinho chapado (azul bem escuro e sóbrio, sem neon)", () => {
+    expect(escuro["--fundo"]).toBe("#0b121d");
+    expect(escuro["--canvas"]).toBe("#0b121d");
+    expect(escuro["--superficie"]).toBe("#111a29");
+    expect(escuro["--cartao"]).toBe("#172234");
+    expect(escuro["--borda"]).toBe("#23324a");
+    // Fosco e sóbrio: o azul domina (B > G > R), mas o espalhamento de canais fica baixo (sem azul saturado/neon).
+    for (const t of ["--fundo", "--canvas", "--superficie", "--trilho", "--cartao", "--borda", "--menu", "--menu-ativo"]) {
+      const hex = escuro[t];
+      expect(hex, t).toBeDefined();
+      const [r, g, b] = canal(hex!);
+      expect(b, `${t} ${hex} deve ser azulado`).toBeGreaterThan(g!);
+      expect(g, `${t} ${hex}`).toBeGreaterThanOrEqual(r!);
+      expect(espalhamento(hex!), `${t} ${hex} deve ser sóbrio`).toBeLessThanOrEqual(40);
+    }
+    for (const t of ["--texto", "--texto-fraco"]) {
+      expect(espalhamento(escuro[t]!), t).toBeLessThanOrEqual(16);
+    }
+  });
+
+  it("a escada de superfícies sobe do canvas ao card e à superfície elevada", () => {
+    const lum = (t: string) => luminancia(escuro[t]!);
+    expect(lum("--canvas")).toBeLessThan(lum("--superficie"));
+    expect(lum("--superficie")).toBeLessThan(lum("--cartao"));
+  });
+
+  it("o bloco do escuro do sistema é igual ao escuro escolhido (nenhum dos dois ficou para trás)", () => {
+    for (const t of ["--fundo", "--superficie", "--cartao", "--borda", "--texto", "--menu"]) expect(escuroDoSistema[t]).toBe(escuro[t]);
+  });
+
+  it("o amarelo ouro e o azul-marinho seguem só como acento", () => {
+    expect(escuro["--marca-ouro"]).toBe("#ffd000");
+    expect(escuro["--marca-azul"]).toBe("#133a68");
+    expect(escuro["--primaria"]).toBe("#ffd000");
+    expect(escuro["--foco"]).toBe("#ffd000");
+  });
+});
+
+describe("PR #57: o 30 da logo Base30", () => {
+  it("claro: selo #FFD000 com texto #133A68 (AA+); escuro: ouro puro com contraste AA+ em todas as paletas", () => {
+    expect(contraste("#133a68", "#ffd000")).toBeGreaterThanOrEqual(7);
+    for (const p of PALETAS) {
+      const t = tokensDaPaleta(p, "escuro");
+      expect(contraste(escuro["--marca-ouro"]!, t["--fundo"]!), `${p}: ouro sobre o fundo`).toBeGreaterThanOrEqual(4.5);
+      expect(contraste(escuro["--marca-ouro"]!, t["--superficie"]!), `${p}: ouro sobre a superfície`).toBeGreaterThanOrEqual(4.5);
+    }
+    const regra = css.slice(css.indexOf(".selo-30 {"), css.indexOf("@layer base"));
+    expect(regra).toMatch(/background:\s*var\(--marca-ouro\)/);
+    expect(regra).toMatch(/color:\s*var\(--marca-azul\)/);
+    expect(regra).toMatch(/:root\[data-tema="escuro"\] \.selo-30/);
+    expect(regra).toMatch(/:root:not\(\[data-tema\]\) \.selo-30/);
   });
 });

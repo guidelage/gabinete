@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Palette } from "lucide-react";
 import { act } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -170,8 +171,8 @@ describe("PR #45: Gerenciar Etiquetas com pré-visualização ao vivo", () => {
   });
 });
 
-describe("PR #45: rail lateral enxuto e atalhos rápidos", () => {
-  it("o rail traz as telas do módulo (sem lista fixa de áreas), o rodapé Recolher e 0 style=", async () => {
+describe("PR #45 (revisto no PR #57): sidebar enxuta e atalhos rápidos", () => {
+  it("a sidebar traz as seções, o botão de recolher na borda e 0 style=", async () => {
     tela = montar();
     await tela.render(
       <ProvedorShell>
@@ -179,11 +180,10 @@ describe("PR #45: rail lateral enxuto e atalhos rápidos", () => {
           temaEfetivo="claro"
           aoAlternarTema={() => undefined}
           comMenu
-          visoes={[
-            { rotulo: "Quadro", atual: true, aoClicar: () => undefined },
-            { rotulo: "Tabela", atual: false, aoClicar: () => undefined },
+          grupos={[
+            { titulo: "Operação", itens: [{ rotulo: "Flow30", href: "#/mesa", icone: Palette, atual: true }] },
+            { titulo: "Configurações", itens: [{ rotulo: "Temas", icone: Palette, aoClicar: () => undefined }] },
           ]}
-          configuracoes={[{ rotulo: "Temas", aoClicar: () => undefined }]}
         >
           <p>Conteúdo</p>
         </Shell>
@@ -192,10 +192,10 @@ describe("PR #45: rail lateral enxuto e atalhos rápidos", () => {
 
     const aside = tela.caixa.querySelector("aside");
     expect(aside?.textContent).not.toContain("Áreas");
-    expect(aside?.querySelector("[aria-current='true']")?.textContent).toContain("Quadro");
-    // A busca rápida vive no CommandButton da barra superior (sem duplicação no rail); rodapé usa "Recolher"
+    expect(aside?.querySelector("[aria-current='page']")?.textContent).toContain("Flow30");
+    // A busca rápida vive no CommandButton da barra superior (sem duplicação na sidebar); o recolher é o botão `‹ / ›` da borda.
     expect(aside?.textContent).not.toContain("Ir para…");
-    expect(aside?.textContent).toContain("Recolher");
+    expect(tela.caixa.querySelector("[aria-label='Recolher o menu (Ctrl B)']")).not.toBeNull();
     expect(tela.caixa.querySelector("style")).toBeNull();
   });
 });
@@ -212,6 +212,17 @@ describe("PR #45: Kanban padding de topo e tela inicial com canvas", () => {
     const colBacklog = tela.caixa.querySelector("#coluna-backlog .overflow-y-auto");
     expect(colBacklog?.className).toContain("pt-1");
     expect(tela.caixa.querySelector("style")).toBeNull();
+  });
+
+  it("\"+ Nova demanda\" da sidebar abre o Novo card no Quadro e consome o pedido", async () => {
+    const a = area({ id: AREA_ATEND, codigo: "atendimento", nome: "Atendimento", membro: true, pode_escrever: true });
+    const c = clienteFalso({ areas: async () => ok([a]), cards: async () => pagina([]) });
+    const consumido = vi.fn();
+    tela = montar();
+    await tela.render(<Quadro cliente={c} usuarioId={EU} abrirNovoNaCarga aoConsumirAbrirNovo={consumido} />);
+    await esperar();
+    expect(consumido).toHaveBeenCalled();
+    expect(document.querySelector("[role='dialog'], dialog[open]")?.textContent).toContain("Novo card");
   });
 
   it("tela inicial renderiza apenas MalhaCanvas (sem grade CSS duplicada), rotador sem CLS e entrada horizontal sem style=", () => {

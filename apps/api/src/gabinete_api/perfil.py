@@ -26,6 +26,10 @@ Regras desta camada (as de verdade são do banco: unicidade sem caixa e sem acen
   30 dias e reserva de 30 dias do handle largado. Respostas sem oráculo: handle em uso e handle reservado por troca
   recente de outra pessoa dão o MESMO 409 `handle_indisponivel`; formato, 422 `handle_invalido`; reservado do sistema,
   422 `handle_reservado`; limite, 429 `handle_limite_de_trocas`. O corpo leva `nome_exibicao`, `handle` ou os dois.
+- APARÊNCIA (`PUT /perfil/aparencia`, migration 0034): `tema` ('claro', 'escuro', 'sistema') e/ou `paleta` ('marinho',
+  'floresta', 'grafite', 'novo'), nunca nulos, pelo menos um; o que falta não muda. Só a própria linha (o `usuario_id`
+  sai da sessão), com sessão e CSRF, `Cache-Control: no-store`; responde com os dois valores atuais, também em `/me`.
+  A auditoria (`perfil.aparencia_alterar`) leva só o id e os nomes dos campos.
 - Log e auditoria nunca levam o nome de exibição nem a foto (auditoria só com ids e a versão, gatilho da 0017).
 - PREFERÊNCIAS DE NOTIFICAÇÃO (`GET` e `PUT /perfil/preferencias`, migration 0020, ADR 0010): a matriz tipo x canal
   (sininho, e-mail), o silêncio (faixa em horário de São Paulo e "furar se urgente") e o resumo matinal (hora e só dias
@@ -476,3 +480,42 @@ def salvar_preferencias(novas: PreferenciasNovas, sessao: Sessao) -> dict[str, A
         except psycopg.errors.CheckViolation, psycopg.errors.NotNullViolation:
             raise HTTPException(status_code=422, detail="preferencias_invalidas") from None
         return _preferencias(ctx.conn)
+
+
+# --- aparência (tema e paleta) ----------------------------------------------------------------------------------------
+class AparenciaNova(BaseModel):
+    """Corpo do `PUT /perfil/aparencia`: `tema` e/ou `paleta` (nunca nulos), pelo menos um. O que falta não muda."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tema: Literal["claro", "escuro", "sistema"] | None = None
+    paleta: Literal["marinho", "floresta", "grafite", "novo"] | None = None
+
+    @model_validator(mode="after")
+    def _pelo_menos_um_campo(self) -> Self:
+        if not self.model_fields_set & {"tema", "paleta"}:
+            raise ValueError("corpo vazio")
+        if any(getattr(self, campo) is None for campo in self.model_fields_set):
+            raise ValueError("tema e paleta não podem ser nulos")
+        return self
+
+
+@router.put("/perfil/aparencia")
+def salvar_aparencia(nova: AparenciaNova, sessao: Sessao, response: Response) -> dict[str, str | None]:
+    """Grava o tema e/ou a paleta da PRÓPRIA pessoa (o `usuario_id` sai da sessão; a RLS da 0017 só deixa a própria
+    linha). Responde com os dois valores atuais. Auditoria (`perfil.aparencia_alterar`): só ids e nomes de campo."""
+    response.headers["Cache-Control"] = "no-store"
+    with sessao.transacao() as ctx:
+        with _erros_do_perfil():
+            garantir_perfil(ctx.conn)
+            ctx.conn.execute(
+                "UPDATE core.perfil SET tema_preferido = coalesce(%s, tema_preferido),"
+                " paleta_preferida = coalesce(%s, paleta_preferida) WHERE usuario_id = %s",
+                (nova.tema, nova.paleta, ctx.usuario_id),
+            )
+        linha = ctx.conn.execute(
+            "SELECT tema_preferido, paleta_preferida FROM core.perfil WHERE usuario_id = %s", (ctx.usuario_id,)
+        ).fetchone()
+    if linha is None:  # a linha acabou de ser garantida; sem ela, falha fechado
+        raise HTTPException(status_code=404, detail="não encontrado")
+    return {"tema_preferido": linha[0], "paleta_preferida": linha[1]}

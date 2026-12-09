@@ -113,10 +113,13 @@ describe("MapaRJ", () => {
     expect(municipio("3304557")?.getAttribute("tabindex")).toBe("0");
   });
 
-  it("distingue as 8 regiões sem depender só da cor: trama, número e legenda", async () => {
+  it("distingue as 8 regiões sem depender só da cor: número, legenda e nível; sem trama nem hachura", async () => {
     tela = montar();
     await tela.render(<Hospedeiro />);
-    expect(document.querySelectorAll("pattern[id^='mapa-trama-']")).toHaveLength(8);
+    expect(document.querySelectorAll("pattern")).toHaveLength(0);
+    // Coroplético sólido: o município herda o nível (0 a 4) da sua região; a Metropolitana (a mais atingida) é o nível 4.
+    expect(municipio("3304557")?.getAttribute("data-nivel")).toBe("4");
+    expect(document.querySelector("[data-palco]")).not.toBeNull();
     const regioesDosPaths = new Set([...document.querySelectorAll("path[data-municipio]")].map((p) => p.getAttribute("data-r")));
     expect(regioesDosPaths.size).toBe(8);
     expect(document.querySelectorAll("g[data-regiao-botao]")).toHaveLength(8);
@@ -201,5 +204,139 @@ describe("MapaRJ", () => {
     await tela.render(<MapaRJ porMunicipio={[]} porRegiao={[]} selecao={null} aoSelecionar={() => {}} />);
     expect(document.querySelectorAll("path[data-municipio]")).toHaveLength(92);
     expect(document.querySelectorAll("circle[data-bolha]")).toHaveLength(0);
+  });
+});
+
+describe("zoom, pan e visualizações", () => {
+  const svg = () => document.querySelector<SVGSVGElement>("svg[data-modo]") as SVGSVGElement;
+  const botao = (rotulo: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${rotulo}"]`) as HTMLButtonElement;
+  const zoom = () => Number(svg().getAttribute("data-zoom"));
+  const caixa = (el: Element) => {
+    vi.spyOn(el, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: 800, bottom: 572, width: 800, height: 572, toJSON: () => ({}) });
+  };
+
+  it("abre em Regiões, no estado inteiro, com os controles +, −, Resetar e Região Metropolitana", async () => {
+    tela = montar();
+    await tela.render(<Hospedeiro />);
+    expect(svg().getAttribute("data-modo")).toBe("regioes");
+    expect(zoom()).toBe(1);
+    expect(svg().getAttribute("viewBox")).toBe("0.00 0.00 1000.00 715.00");
+    for (const r of ["Aproximar", "Afastar", "Resetar", "Região Metropolitana"]) expect(botao(r)).not.toBeNull();
+    expect(botao("Afastar").disabled).toBe(true);
+    expect(botao("Resetar").disabled).toBe(true);
+  });
+
+  it("+ aproxima, − afasta, Resetar volta ao estado inteiro", async () => {
+    vi.stubGlobal("requestAnimationFrame", undefined); // sem animação: a vista muda na hora
+    tela = montar();
+    await tela.render(<Hospedeiro />);
+    await clicar(botao("Aproximar"));
+    expect(zoom()).toBeCloseTo(1.5, 2);
+    await clicar(botao("Aproximar"));
+    expect(zoom()).toBeCloseTo(2.25, 2);
+    await clicar(botao("Afastar"));
+    expect(zoom()).toBeCloseTo(1.5, 2);
+    await clicar(botao("Resetar"));
+    expect(zoom()).toBe(1);
+    vi.unstubAllGlobals();
+  });
+
+  it("o atalho Região Metropolitana aproxima sobre o Rio e a região continua selecionável", async () => {
+    vi.stubGlobal("requestAnimationFrame", undefined);
+    tela = montar();
+    await tela.render(<Hospedeiro />);
+    await clicar(botao("Região Metropolitana"));
+    expect(zoom()).toBeGreaterThan(1.5);
+    expect(botao("Resetar").disabled).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("a roda do mouse aproxima (para cima) e afasta (para baixo), sem rolar a página", async () => {
+    tela = montar();
+    await tela.render(<Hospedeiro />);
+    caixa(svg());
+    const roda = (deltaY: number) => {
+      const e = new WheelEvent("wheel", { deltaY, clientX: 400, clientY: 286, bubbles: true, cancelable: true });
+      svg().dispatchEvent(e);
+      return e;
+    };
+    let e!: WheelEvent;
+    await act(async () => {
+      e = roda(-300);
+    });
+    expect(e.defaultPrevented).toBe(true);
+    expect(zoom()).toBeGreaterThan(1.3);
+    await act(async () => {
+      roda(2000);
+    });
+    expect(zoom()).toBe(1);
+  });
+
+  it("arrastar desloca o mapa (pan) e o clique que termina o arrasto não seleciona município", async () => {
+    vi.useFakeTimers();
+    const mudou: SelecaoTerritorio[] = [];
+    tela = montar();
+    await tela.render(<Hospedeiro aoMudar={(s) => mudou.push(s)} />);
+    caixa(svg());
+    vi.stubGlobal("requestAnimationFrame", undefined);
+    await clicar(botao("Aproximar"));
+    await clicar(botao("Aproximar"));
+    const antes = svg().getAttribute("viewBox");
+    const ponteiro = (tipo: string, x: number, y: number) =>
+      act(async () => {
+        svg().dispatchEvent(Object.assign(new MouseEvent(tipo, { clientX: x, clientY: y, button: 0, bubbles: true }), { pointerId: 1, pointerType: "mouse" }));
+      });
+    await ponteiro("pointerdown", 400, 300);
+    await ponteiro("pointermove", 460, 330);
+    await ponteiro("pointerup", 460, 330);
+    expect(svg().getAttribute("viewBox")).not.toBe(antes);
+    await clicar(municipio("3304557")); // o clique logo após o arrasto é ignorado
+    expect(mudou).toHaveLength(0);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5);
+    });
+    await clicar(municipio("3304557")); // depois, o clique volta a selecionar
+    expect(mudou).toHaveLength(1);
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("Círculos: silhueta neutra, bolhas com a contagem escrita e sem os números das regiões", async () => {
+    tela = montar();
+    await tela.render(<Hospedeiro />);
+    await clicar([...document.querySelectorAll("[role='tab']")].find((t) => t.textContent === "Círculos"));
+    expect(svg().getAttribute("data-modo")).toBe("circulos");
+    expect(municipio("3304557")?.getAttribute("data-neutro")).toBe("true");
+    expect(municipio("3304557")?.hasAttribute("data-r")).toBe(false);
+    const contagens = [...document.querySelectorAll("[data-contagem] text")].map((t) => t.textContent);
+    expect(contagens.sort()).toEqual(["1", "10", "40"]);
+    expect(document.querySelector("g[data-camada='regioes']")?.getAttribute("display")).toBe("none");
+    expect(document.querySelector("[data-camada='hexagonos']")).toBeNull();
+  });
+
+  it("Hexágonos: grade hexbin sobre a silhueta, com a soma por célula e tooltip no hover", async () => {
+    tela = montar();
+    await tela.render(<Hospedeiro />);
+    await clicar([...document.querySelectorAll("[role='tab']")].find((t) => t.textContent === "Hexágonos"));
+    expect(svg().getAttribute("data-modo")).toBe("hexagonos");
+    expect(document.querySelector("[data-camada='bolhas']")).toBeNull();
+    const celulas = [...document.querySelectorAll("[data-hexagono]")];
+    expect(celulas.length).toBeGreaterThan(10);
+    expect(celulas.reduce((s, c) => s + Number(c.getAttribute("data-total")), 0)).toBe(51);
+    expect(document.querySelectorAll("[data-hexagono] polygon")).toHaveLength(celulas.length);
+    const comDemanda = celulas.find((c) => Number(c.getAttribute("data-total")) > 0) as Element;
+    await act(async () => {
+      comDemanda.dispatchEvent(Object.assign(new MouseEvent("pointerover", { bubbles: true }), { pointerType: "mouse" }));
+    });
+    expect(document.querySelector("[data-tooltip]")?.textContent).toMatch(/demanda/);
+  });
+
+  it("sem style= nem hex no SVG, nos três modos", async () => {
+    tela = montar();
+    await tela.render(<Hospedeiro />);
+    for (const modo of ["Círculos", "Hexágonos", "Regiões"]) {
+      await clicar([...document.querySelectorAll("[role='tab']")].find((t) => t.textContent === modo));
+      expect(svg().outerHTML).not.toMatch(/style=|#[0-9a-f]{6}/i);
+    }
   });
 });

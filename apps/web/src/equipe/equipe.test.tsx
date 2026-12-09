@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ProvedorAvisos } from "../components/ui/toast";
@@ -19,6 +20,9 @@ import { Mensagens } from "./Mensagens";
 import { PerfilPessoa } from "./PerfilPessoa";
 import { PessoasAtividade } from "./PessoasAtividade";
 import { rotuloDePresenca } from "./tempo";
+import { tocarAviso, tocarEnvio } from "../notificacoes/som";
+
+vi.mock("../notificacoes/som", () => ({ tocarAviso: vi.fn(() => true), tocarEnvio: vi.fn(() => true) }));
 
 let tela: ReturnType<typeof montar> | undefined;
 afterEach(() => {
@@ -248,6 +252,18 @@ describe("Equipe (tela)", () => {
 
 describe("Mensagens", () => {
   const props = { usuarioId: EU, membros: RESUMO.membros, areas: [{ id: AREA_ATEND, nome: "Atendimento" }], conversaCom: null };
+  const enviarBtn = () => tela!.caixa.querySelector("button[aria-label='Enviar mensagem']") as HTMLButtonElement;
+  const teclar = (el: Element | null, key: string, extra: KeyboardEventInit = {}) =>
+    act(async () => {
+      el?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra }));
+    });
+  const porTexto = (rotulo: string) =>
+    [...tela!.caixa.querySelectorAll("section[aria-label='Conversas'] button")].find((b) => b.textContent?.includes(rotulo));
+
+  beforeEach(() => {
+    vi.mocked(tocarEnvio).mockClear();
+    vi.mocked(tocarAviso).mockClear();
+  });
 
   it("carrega o mural em ordem cronológica e escapa o texto (nada de HTML)", async () => {
     tela = montar();
@@ -264,15 +280,40 @@ describe("Mensagens", () => {
     expect(c.mensagens).toHaveBeenCalledWith({ tipo: "mural" });
   });
 
-  it("envia para o mural, limpa o campo e acrescenta a mensagem", async () => {
+  it("a lista é compacta (mural, conversas e áreas), sem seletores de \"Escolha uma área\" nem de pessoa", async () => {
+    tela = montar();
+    await tela.render(<Mensagens cliente={cliente()} {...props} />);
+    expect(tela.caixa.querySelector("select")).toBeNull();
+    expect(tela.caixa.textContent).not.toContain("Escolha uma");
+    expect(porTexto("Mural do gabinete")).toBeDefined();
+    expect(porTexto("Atendimento")).toBeDefined();
+    expect(tela.caixa.querySelector("input[type='search']")).not.toBeNull();
+  });
+
+  it("Enter envia, limpa o campo, acrescenta a bolha com a hora e toca o som de envio", async () => {
     tela = montar();
     const c = cliente();
-    await tela.render(<Mensagens cliente={c} {...props} />);
+    await tela.render(<Mensagens cliente={c} {...props} somAtivo />);
     await digitar(tela.caixa.querySelector("textarea"), "  Reunião às 15h  ");
-    await clicar([...tela.caixa.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Enviar"));
+    await teclar(tela.caixa.querySelector("textarea"), "Enter");
+    await esperar();
     expect(c.enviar).toHaveBeenCalledWith({ texto: "Reunião às 15h" });
     expect(tela.caixa.querySelector("textarea")?.value).toBe("");
     expect(tela.caixa.textContent).toContain("Reunião às 15h");
+    expect(tela.caixa.querySelector("article time")?.textContent).toMatch(/^\d{2}:\d{2}$/);
+    expect(tocarEnvio).toHaveBeenCalledTimes(1);
+  });
+
+  it("Shift+Enter quebra a linha (não envia) e, com o som desligado, o envio é silencioso", async () => {
+    tela = montar();
+    const c = cliente();
+    await tela.render(<Mensagens cliente={c} {...props} />);
+    await digitar(tela.caixa.querySelector("textarea"), "linha 1");
+    await teclar(tela.caixa.querySelector("textarea"), "Enter", { shiftKey: true });
+    expect(c.enviar).not.toHaveBeenCalled();
+    await clicar(enviarBtn());
+    expect(c.enviar).toHaveBeenCalledTimes(1);
+    expect(tocarEnvio).not.toHaveBeenCalled();
   });
 
   it("a conversa direta do endereço envia com destinatário e marca as notificações como lidas", async () => {
@@ -281,10 +322,10 @@ describe("Mensagens", () => {
     await tela.render(<Mensagens cliente={c} {...props} conversaCom={ANA} />);
     expect(c.mensagens).toHaveBeenCalledWith({ tipo: "direta", com: ANA });
     expect(c.marcarConversaLida).toHaveBeenCalledWith(ANA);
-    expect(tela.caixa.querySelector("h2")?.textContent).toBe("Conversa com Assessor Fiscalização");
-    expect(tela.caixa.textContent).toContain("Só você e a outra pessoa veem esta conversa.");
+    expect(tela.caixa.querySelector("section[aria-label^='Conversa:'] h2")?.textContent).toBe("Assessor Fiscalização");
+    expect(tela.caixa.textContent).toContain("Só você e a outra pessoa veem esta conversa");
     await digitar(tela.caixa.querySelector("textarea"), "Pode revisar o ofício?");
-    await clicar([...tela.caixa.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Enviar"));
+    await clicar(enviarBtn());
     expect(c.enviar).toHaveBeenCalledWith({ texto: "Pode revisar o ofício?", destinatario_id: ANA });
   });
 
@@ -292,10 +333,10 @@ describe("Mensagens", () => {
     tela = montar();
     const c = cliente();
     await tela.render(<Mensagens cliente={c} {...props} />);
-    await digitar(tela.caixa.querySelector("select"), AREA_ATEND);
+    await clicar(porTexto("Atendimento"));
     expect(c.mensagens).toHaveBeenCalledWith({ tipo: "area", areaId: AREA_ATEND });
     await digitar(tela.caixa.querySelector("textarea"), "Recado");
-    await clicar([...tela.caixa.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Enviar"));
+    await clicar(enviarBtn());
     expect(c.enviar).toHaveBeenCalledWith({ texto: "Recado", area_id: AREA_ATEND });
   });
 
@@ -303,13 +344,12 @@ describe("Mensagens", () => {
     tela = montar();
     const c = cliente();
     await tela.render(<Mensagens cliente={c} {...props} />);
-    const enviar = () => [...tela!.caixa.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Enviar") as HTMLButtonElement;
-    expect(enviar().disabled).toBe(true);
+    expect(enviarBtn().disabled).toBe(true);
     await digitar(tela.caixa.querySelector("textarea"), "x".repeat(1001));
-    expect(enviar().disabled).toBe(true);
+    expect(enviarBtn().disabled).toBe(true);
     expect(tela.caixa.textContent).toContain("1001/1000");
     await digitar(tela.caixa.querySelector("textarea"), "x".repeat(1000));
-    expect(enviar().disabled).toBe(false);
+    expect(enviarBtn().disabled).toBe(false);
   });
 
   it("falha no envio mantém o texto no campo e explica", async () => {
@@ -317,33 +357,56 @@ describe("Mensagens", () => {
     const c = cliente({ enviar: vi.fn(async () => falha(422, "muitas_mensagens")) });
     await tela.render(<Mensagens cliente={c} {...props} />);
     await digitar(tela.caixa.querySelector("textarea"), "Importante");
-    await clicar([...tela.caixa.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Enviar"));
+    await clicar(enviarBtn());
     expect(tela.caixa.querySelector("textarea")?.value).toBe("Importante");
     expect(tela.caixa.querySelector("p[role='alert']")?.textContent).toContain("Muitas mensagens em pouco tempo");
   });
 
-  it("reação em pílula: aria-pressed, contagem e chamada ao cliente", async () => {
+  it("sem os 4 botões fixos: só o micro-botão de reagir abre a barra de reações; a reação vira chip compacto", async () => {
     tela = montar();
     const c = cliente();
     await tela.render(<Mensagens cliente={c} {...props} />);
-    const pilula = () => tela!.caixa.querySelector("article button[aria-label^='Aplauso']") as HTMLButtonElement;
-    expect(pilula().getAttribute("aria-pressed")).toBe("false");
-    await clicar(pilula());
+    expect(tela.caixa.querySelectorAll("article ul[aria-label='Reações'] button")).toHaveLength(0);
+    expect(tela.caixa.querySelector("article button[aria-label='Aplauso']")).toBeNull();
+    await clicar(tela.caixa.querySelector("article button[aria-label='Reagir a esta mensagem']"));
+    const barra = tela.caixa.querySelectorAll("article ul[aria-label='Escolha uma reação'] button");
+    expect([...barra].map((b) => b.getAttribute("aria-label"))).toEqual(["Ok", "Aplauso", "Foco", "De olho"]);
+    await clicar(tela.caixa.querySelector("article button[aria-label='Aplauso']"));
     expect(c.reagir).toHaveBeenCalledWith("m0000000-0000-4000-8000-000000000001", "aplauso");
-    expect(pilula().getAttribute("aria-pressed")).toBe("true");
-    expect(pilula().getAttribute("aria-label")).toBe("Aplauso: 1 reação");
-    expect(tela.caixa.querySelectorAll("article ul[aria-label='Reações'] button")).toHaveLength(4);
+    const chip = tela.caixa.querySelector("article ul[aria-label='Reações'] button") as HTMLButtonElement;
+    expect(chip.getAttribute("aria-label")).toBe("Aplauso: 1 reação");
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
+    expect(tela.caixa.querySelector("ul[aria-label='Escolha uma reação']")).toBeNull(); // a barra fecha ao reagir
   });
 
-  it("lista conversas com não lidas e oferece iniciar uma nova", async () => {
+  it("lista conversas com não lidas e a busca de pessoas inicia uma conversa nova", async () => {
     tela = montar();
     const c = cliente({ conversas: vi.fn(async () => ok<Conversa[]>([{ id: ANA, nome: "Assessor Fiscalização", avatar_versao: null, handle: "assessor.fisc", ultima_em: "2026-12-08T11:00:00Z", nao_lidas: 2 }])) });
     await tela.render(<Mensagens cliente={c} {...props} />);
-    const link = tela.caixa.querySelector(`nav a[href='#/equipe/mensagens/${ANA}']`);
-    expect(link?.textContent).toContain("Assessor Fiscalização");
-    expect(link?.textContent).toContain("2 não lidas");
-    await digitar(tela.caixa.querySelectorAll("select")[1], BIA);
+    const item = porTexto("Assessor Fiscalização");
+    expect(item?.textContent).toContain("2 não lidas");
+    expect(porTexto("Estagiária Atend.")).toBeUndefined(); // só aparece na busca
+    await digitar(tela.caixa.querySelector("input[type='search']"), "estagiaria");
+    await clicar(porTexto("Estagiária Atend."));
+    expect(c.mensagens).toHaveBeenLastCalledWith({ tipo: "direta", com: BIA });
     expect(window.location.hash).toBe(`#/equipe/mensagens/${BIA}`);
+  });
+
+  it("toca o som de aviso quando chega mensagem de outra pessoa (e só com o som ligado)", async () => {
+    vi.useFakeTimers();
+    tela = montar();
+    const nova = mensagem({ id: "m0000000-0000-4000-8000-000000000009", texto: "Chegou agora" });
+    const mensagens = vi
+      .fn()
+      .mockResolvedValueOnce(ok({ itens: [mensagem()], proximo_cursor: null }))
+      .mockResolvedValue(ok({ itens: [nova, mensagem()], proximo_cursor: null }));
+    const c = cliente({ mensagens });
+    await tela.render(<Mensagens cliente={c} {...props} somAtivo />);
+    expect(tocarAviso).not.toHaveBeenCalled(); // a primeira carga é muda
+    await vi.advanceTimersByTimeAsync(20_000);
+    await esperar();
+    expect(tocarAviso).toHaveBeenCalledTimes(1);
+    expect(tela.caixa.textContent).toContain("Chegou agora");
   });
 
   it("atualiza a conversa aberta sozinha, de 20 em 20 segundos", async () => {

@@ -43,6 +43,7 @@ function notificacao(parcial: Partial<Notificacao> = {}): Notificacao {
     tipo: "comentario",
     contagem: 1,
     tarefa_id: CARD_A,
+    mensagem_id: null,
     autor_id: "00000000-0000-4000-8000-000000000003",
     autor_nome: "Coordenadora Atend.",
     autor_avatar_versao: null,

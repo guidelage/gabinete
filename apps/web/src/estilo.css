@@ -137,6 +137,16 @@
   --mapa-linha: #64748b;
   --mapa-bolha: #9a3412;
   --mapa-barra: #2c5088;
+  /* Gráficos da Equipe e das Redes (PR #56): rampa do heatmap (0 = vazio, 4 = mais ação) e uma cor por rede. Elementos
+     gráficos (3:1 no cartão e no trilho): o número SEMPRE vai escrito junto, a cor nunca é a única informação. */
+  --calor-fraco: #d3e1f4;
+  --calor-medio: #9fbde6;
+  --calor-forte: #5d8bcb;
+  --calor-maximo: #2c5088;
+  --serie-instagram: #a21caf;
+  --serie-tiktok: #0e7490;
+  --serie-youtube: #b91c1c;
+  --serie-x: #475569;
   --sombra-cartao: 0 1px 2px rgb(15 23 42 / 0.03), 0 4px 16px rgb(15 23 42 / 0.03);
   --sombra-cartao-alta: 0 8px 24px rgb(15 23 42 / 0.08), 0 2px 6px rgb(15 23 42 / 0.04);
   color-scheme: light;
@@ -237,6 +247,14 @@
   --mapa-linha: #cbd5e1;
   --mapa-bolha: #fbbf24;
   --mapa-barra: #9dbfff;
+  --calor-fraco: #2d5a8f;
+  --calor-medio: #4a78b8;
+  --calor-forte: #6f9be0;
+  --calor-maximo: #9dbfff;
+  --serie-instagram: #f0abfc;
+  --serie-tiktok: #67e8f9;
+  --serie-youtube: #fca5a5;
+  --serie-x: #cbd5e1;
   --sombra-cartao: 0 1px 2px rgb(0 0 0 / 0.45);
   --sombra-cartao-alta: 0 4px 12px rgb(0 0 0 / 0.55);
   color-scheme: dark;
@@ -339,6 +357,14 @@
     --mapa-linha: #cbd5e1;
     --mapa-bolha: #fbbf24;
     --mapa-barra: #9dbfff;
+    --calor-fraco: #2d5a8f;
+    --calor-medio: #4a78b8;
+    --calor-forte: #6f9be0;
+    --calor-maximo: #9dbfff;
+    --serie-instagram: #f0abfc;
+    --serie-tiktok: #67e8f9;
+    --serie-youtube: #fca5a5;
+    --serie-x: #cbd5e1;
     --sombra-cartao: 0 1px 2px rgb(0 0 0 / 0.45);
     --sombra-cartao-alta: 0 4px 12px rgb(0 0 0 / 0.55);
     color-scheme: dark;
@@ -583,6 +609,14 @@
   --color-mapa-linha: var(--mapa-linha);
   --color-mapa-bolha: var(--mapa-bolha);
   --color-mapa-barra: var(--mapa-barra);
+  --color-calor-fraco: var(--calor-fraco);
+  --color-calor-medio: var(--calor-medio);
+  --color-calor-forte: var(--calor-forte);
+  --color-calor-maximo: var(--calor-maximo);
+  --color-serie-instagram: var(--serie-instagram);
+  --color-serie-tiktok: var(--serie-tiktok);
+  --color-serie-youtube: var(--serie-youtube);
+  --color-serie-x: var(--serie-x);
   --color-acento: var(--acento);
   --color-sobre-acento: var(--sobre-acento);
   --color-avatar: var(--avatar);

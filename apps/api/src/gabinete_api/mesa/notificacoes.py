@@ -40,15 +40,16 @@ LIMITE_MAXIMO = 50
 _SEM_CACHE = {"Cache-Control": "no-store"}
 
 # Só o que o sino mostra. O título e o nome de quem agiu saem de um join ao vivo (RLS de quem lê); a notificação em si
-# nunca guarda texto. `lida` é booleano: o instante da leitura fica no banco. `relogio` ("primeira_acao" ou "conclusao")
-# só vem preenchido nos alertas de SLA (`sla_atencao` e `sla_estourado`, gerados pelo worker, ADR 0009); nos demais
-# é nulo.
+# nunca guarda texto. Os tipos `mensagem` e `mencao_mural` (equipe, migration 0033) não têm card: `tarefa_id` e
+# `tarefa_titulo` vêm nulos e `mensagem_id` aponta a mensagem (o texto nunca vem aqui). `lida` é booleano: o instante
+# da leitura fica no banco. `relogio` ("primeira_acao" ou "conclusao") só vem preenchido nos alertas de SLA
+# (`sla_atencao` e `sla_estourado`, gerados pelo worker, ADR 0009); nos demais é nulo.
 _NOTIFICACAO = sql.SQL(
     """SELECT n.id, n.tipo, n.contagem, n.tarefa_id, n.autor_id, a.nome AS autor_nome,
               a.avatar_versao AS autor_avatar_versao, n.comentario_id, n.criada_em, n.atualizada_em,
-              n.relogio, (n.lida_em IS NOT NULL) AS lida, t.titulo AS tarefa_titulo
+              n.relogio, n.mensagem_id, (n.lida_em IS NOT NULL) AS lida, t.titulo AS tarefa_titulo
          FROM mesa.notificacao n
-         JOIN mesa.tarefa t ON t.id = n.tarefa_id
+         LEFT JOIN mesa.tarefa t ON t.id = n.tarefa_id
          LEFT JOIN core.pessoa a ON a.id = n.autor_id"""
 )
 

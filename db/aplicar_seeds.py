@@ -3,7 +3,7 @@
 Uso:
     DATABASE_URL_MIGRATOR=postgresql://app_migrator:...@localhost:5432/gabinete python db/aplicar_seeds.py [--sintetico]
 
---sintetico carrega dados 100% fictícios (0001_sintetico.sql e 0002_mesa_sintetico.sql). Só em desenvolvimento e
+--sintetico carrega dados 100% fictícios (0001, 0002 e 0005_redes_sintetico.sql). Só em desenvolvimento e
 teste; recusa rodar fora de dev.
 """
 
@@ -29,7 +29,7 @@ def main(argv: list[str]) -> int:
         if os.environ.get("GABINETE_ENVIRONMENT", "dev") != "dev":
             print("Seed sintético só roda com GABINETE_ENVIRONMENT=dev.", file=sys.stderr)
             return 2
-        arquivos += ["0001_sintetico.sql", "0002_mesa_sintetico.sql"]
+        arquivos += ["0001_sintetico.sql", "0002_mesa_sintetico.sql", "0005_redes_sintetico.sql"]
     with psycopg.connect(url, autocommit=True) as conn:
         for nome in arquivos:
             conn.execute((SEEDS / nome).read_text(encoding="utf-8"))

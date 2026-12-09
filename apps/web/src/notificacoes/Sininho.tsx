@@ -10,8 +10,8 @@ import { useAvisos } from "../components/ui/toast";
 import { cn } from "../lib/cn";
 import type { Falha } from "../mesa/api";
 import { CLASSE_SITUACAO_SLA, dataHora, mensagemDeErro } from "../mesa/regras";
-import { hashDoCard } from "../rota";
-import { ehTipoDeSla, type ClienteDoSininho, type EstadoLista, type Notificacao } from "./api";
+import { hashDaConversa, hashDoCard, hashDoMural } from "../rota";
+import { ehTipoDeMensagem, ehTipoDeSla, type ClienteDoSininho, type EstadoLista, type Notificacao } from "./api";
 import { tocarAviso } from "./som";
 import { contadorCurto, rotuloDoSininho, textoDaNotificacao } from "./texto";
 import { useContagemDeNotificacoes } from "./useContagem";
@@ -21,6 +21,13 @@ const ABAS: { estado: EstadoLista; rotulo: string }[] = [
   { estado: "todas", rotulo: "Todas" },
 ];
 const POR_PAGINA = 20;
+
+/** Para onde a notificação leva: o card (Flow30) ou a Equipe (conversa direta, mural). */
+function hrefDaNotificacao(n: Notificacao): string {
+  if (n.tipo === "mensagem" && n.autor_id !== null) return hashDaConversa(n.autor_id);
+  if (ehTipoDeMensagem(n.tipo) || n.tarefa_id === null) return hashDoMural();
+  return hashDoCard(n.tarefa_id);
+}
 
 type Grupo = "hoje" | "ontem" | "anteriores";
 const GRUPOS: { id: Grupo; titulo: string }[] = [
@@ -323,7 +330,7 @@ export function Sininho({ cliente, aleatorio, sinalAbrir = 0 }: SininhoProps) {
                       {doGrupo.map((n) => (
                         <li key={n.id}>
                           <a
-                            href={hashDoCard(n.tarefa_id)}
+                            href={hrefDaNotificacao(n)}
                             onClick={() => aoAbrirItem(n)}
                             className={cn(
                               "flex items-start gap-3 border-b border-l-2 border-borda px-3 py-2.5 text-texto no-underline transicao hover:bg-selecao",
@@ -347,7 +354,9 @@ export function Sininho({ cliente, aleatorio, sinalAbrir = 0 }: SininhoProps) {
                                 {!n.lida && <span className="sr-only">Não lida. </span>}
                                 {textoDaNotificacao(n)}
                               </span>
-                              <span className="block truncate text-sm text-texto-fraco">{n.tarefa_titulo}</span>
+                              <span className="block truncate text-sm text-texto-fraco">
+                                {n.tarefa_titulo ?? (n.tipo === "mensagem" ? "Mensagem direta" : "Mural da equipe")}
+                              </span>
                               <time dateTime={n.atualizada_em} className="block text-xs text-texto-fraco tabular-nums">
                                 {dataHora(n.atualizada_em)}
                               </time>

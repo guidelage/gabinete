@@ -30,6 +30,7 @@ from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.auth.csrf import guarda_csrf
 from gabinete_api.auth.oidc import ClienteOIDC
 from gabinete_api.config import Settings, get_settings
+from gabinete_api.equipe import rotas as equipe_rotas
 from gabinete_api.logs import MiddlewareDeRequisicao
 from gabinete_api.mesa import anexos as mesa_anexos
 from gabinete_api.mesa import checklists as mesa_checklists
@@ -40,6 +41,7 @@ from gabinete_api.mesa import etiquetas as mesa_etiquetas
 from gabinete_api.mesa import notificacoes as mesa_notificacoes
 from gabinete_api.mesa import rotas as mesa_rotas
 from gabinete_api.mesa.anexos import ServicoDeAnexos
+from gabinete_api.redes import rotas as redes_rotas
 from gabinete_api.seguranca.chaves import ProvedorDeChaves, ProvedorLocal
 from gabinete_api.webhooks import rotas as webhooks_rotas
 
@@ -204,6 +206,8 @@ def criar_app(
     app.include_router(mesa_anexos.router)
     app.include_router(mesa_notificacoes.router)
     app.include_router(perfil_rotas.router)
+    app.include_router(equipe_rotas.router)
+    app.include_router(redes_rotas.router)
 
     if cfg.oidc_habilitado:
         # Sem seguir redirect: discovery, token e JWKS respondem direto; um redirect do IdP é tratado como falha.

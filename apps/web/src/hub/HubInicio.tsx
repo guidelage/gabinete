@@ -41,7 +41,12 @@ import {
   sinalDePrazo,
 } from "../mesa/regras";
 import type { ClienteDoSininho } from "../notificacoes/api";
+import type { ClienteEquipe } from "../equipe/api";
+import type { ClienteRedes } from "../redes/api";
 import { hashDoCard } from "../rota";
+import { CartaoRedes } from "./CartaoRedes";
+import { FaixaDeRotina } from "./FaixaDeRotina";
+import { PulsoDaEquipe } from "./PulsoDaEquipe";
 
 const LIMITE_EM_ANDAMENTO = 3;
 const MAX_FILA_DESTAQUE = 5;
@@ -173,6 +178,9 @@ export interface HubInicioProps {
   cliente: ClienteMesa;
   clienteNotificacoes: ClienteDoSininho;
   clienteAtende?: ClienteAtende | undefined;
+  /** Equipe viva e redes (PR #56): sem o cliente, o bloco correspondente não aparece. */
+  clienteEquipe?: ClienteEquipe | undefined;
+  clienteRedes?: ClienteRedes | undefined;
   areas: Area[] | null;
   aoAbrirAvisos: () => void;
   aoAbrirNovoProtocolo?: (() => void) | undefined;
@@ -195,6 +203,8 @@ export function HubInicio({
   cliente,
   clienteNotificacoes,
   clienteAtende,
+  clienteEquipe,
+  clienteRedes,
   areas,
   aoAbrirAvisos,
   aoAbrirNovoProtocolo,
@@ -354,6 +364,14 @@ export function HubInicio({
         </Alert>
       )}
 
+      <FaixaDeRotina
+        hoje={dataRef}
+        prazosHoje={itensFila !== null ? semana[0] ?? 0 : null}
+        emAndamento={itensFila !== null ? emAndamento : null}
+        avisos={naoLidas}
+        semana={semana}
+      />
+
       {/* Topo do Bento: 4 KPIs. O primeiro é o card escuro invertido (atenção imediata). */}
       <section aria-label="Pulso real">
         <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-4">
@@ -453,7 +471,8 @@ export function HubInicio({
       </section>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.7fr_1fr]">
-        {/* Esquerda: Fila prioritária agora */}
+        {/* Esquerda: Fila prioritária agora e Pulso da equipe */}
+        <div className="flex min-w-0 flex-col gap-5">
         <section
           aria-labelledby="hub-fila-titulo"
           className="min-w-0 rounded-painel border border-borda-cartao bg-cartao p-4 shadow-cartao"
@@ -587,7 +606,12 @@ export function HubInicio({
           )}
         </section>
 
-        {/* Direita: Ecossistema Base30 */}
+        {clienteEquipe && <PulsoDaEquipe cliente={clienteEquipe} agora={dataRef} />}
+        </div>
+
+        {/* Direita: Redes do mandato e Ecossistema Base30 */}
+        <div className="flex min-w-0 flex-col gap-5">
+        {clienteRedes && <CartaoRedes cliente={clienteRedes} />}
         <section aria-labelledby="hub-modulos-titulo" className="min-w-0">
           <div className="mb-3 flex items-baseline justify-between gap-2">
             <h2 id="hub-modulos-titulo" className="m-0 font-display text-base font-bold tracking-tight text-texto">
@@ -698,6 +722,7 @@ export function HubInicio({
             })}
           </div>
         </section>
+        </div>
       </div>
 
       {criando && podeCriar && (

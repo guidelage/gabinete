@@ -5,8 +5,20 @@
 import { ehVersaoDeFotoOuNula, pedir, type Buscar, type RelogioSla } from "../mesa/api";
 
 // Os dois últimos são os alertas de SLA (80% do prazo e prazo vencido), gerados pelo worker, sem autor (PR #36, ADR 0009).
-export const TIPOS_NOTIFICACAO = ["atribuicao", "mencao", "comentario", "status", "sla_atencao", "sla_estourado"] as const;
+// `mensagem` (direta) e `mencao_mural` (equipe, PR #56) não têm card: apontam para a mensagem e abrem a Equipe.
+export const TIPOS_NOTIFICACAO = [
+  "atribuicao",
+  "mencao",
+  "comentario",
+  "status",
+  "sla_atencao",
+  "sla_estourado",
+  "mensagem",
+  "mencao_mural",
+] as const;
 export type TipoNotificacao = (typeof TIPOS_NOTIFICACAO)[number];
+export const ehTipoDeMensagem = (t: TipoNotificacao): t is "mensagem" | "mencao_mural" =>
+  t === "mensagem" || t === "mencao_mural";
 export const ehTipoDeSla = (t: TipoNotificacao): t is "sla_atencao" | "sla_estourado" => t === "sla_atencao" || t === "sla_estourado";
 
 export interface Notificacao {
@@ -14,7 +26,10 @@ export interface Notificacao {
   tipo: TipoNotificacao;
   /** Quantos eventos esta notificação junta (comentário e status não lidos se fundem; 1 = só um). */
   contagem: number;
-  tarefa_id: string;
+  /** Nulo nos tipos de mensagem da equipe (não têm card). */
+  tarefa_id: string | null;
+  /** Âncora da mensagem (só nos tipos de mensagem). Nunca o texto. */
+  mensagem_id: string | null;
   /** Quem fez o evento mais recente (nulo: o sistema, ou a pessoa foi removida). */
   autor_id: string | null;
   autor_nome: string | null;
@@ -26,8 +41,8 @@ export interface Notificacao {
   /** O evento mais recente: é ele que ordena a lista (uma notificação fundida volta ao topo). */
   atualizada_em: string;
   lida: boolean;
-  /** O título de HOJE do card, lido sob a RLS de quem lê. */
-  tarefa_titulo: string;
+  /** O título de HOJE do card, lido sob a RLS de quem lê. Nulo nos tipos de mensagem. */
+  tarefa_titulo: string | null;
 }
 
 export interface PaginaNotificacoes {
@@ -55,7 +70,12 @@ export function ehNotificacao(v: unknown): v is Notificacao {
     typeof v.contagem === "number" &&
     Number.isInteger(v.contagem) &&
     v.contagem >= 1 &&
-    ehTexto(v.tarefa_id) &&
+    ehTextoOuNulo(v.tarefa_id) &&
+    ehTextoOuNulo(v.mensagem_id) &&
+    // Coerência do banco (CHECK): mensagem da equipe aponta para a mensagem e não para um card; todo outro tipo, o inverso.
+    ((v.tipo === "mensagem" || v.tipo === "mencao_mural")
+      ? v.tarefa_id === null && v.mensagem_id !== null && v.autor_id !== null
+      : v.tarefa_id !== null && v.mensagem_id === null && ehTexto(v.tarefa_titulo)) &&
     ehTextoOuNulo(v.autor_id) &&
     ehTextoOuNulo(v.autor_nome) &&
     ehVersaoDeFotoOuNula(v.autor_avatar_versao) &&
@@ -63,7 +83,7 @@ export function ehNotificacao(v: unknown): v is Notificacao {
     ehTexto(v.criada_em) &&
     ehTexto(v.atualizada_em) &&
     typeof v.lida === "boolean" &&
-    ehTexto(v.tarefa_titulo)
+    ehTextoOuNulo(v.tarefa_titulo)
   );
 }
 

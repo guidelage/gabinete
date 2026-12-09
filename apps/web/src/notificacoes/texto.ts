@@ -18,6 +18,10 @@ export function textoDaNotificacao(
       return `${prazo} em atenção`;
     case "sla_estourado":
       return `${prazo} estourado`;
+    case "mensagem":
+      return n.contagem <= 1 ? `${quem} enviou uma mensagem para você` : `${n.contagem} novas mensagens (a última de ${quem})`;
+    case "mencao_mural":
+      return `${quem} mencionou você no mural da equipe`;
     case "atribuicao":
       return `${quem} atribuiu um card a você`;
     case "mencao":

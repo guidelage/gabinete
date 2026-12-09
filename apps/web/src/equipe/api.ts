@@ -1,0 +1,265 @@
+// Cliente de /equipe (PR #56, migration 0033), na mesma origem. A tela só mostra o que o banco devolveu sob a RLS:
+// contagens de atividade, presença, e (no feed) título de card apenas quando quem pergunta o enxerga. Nunca há e-mail.
+
+import { ehVersaoDeFotoOuNula, pedir, type Buscar } from "../mesa/api";
+
+export const EMOJIS = ["ok", "aplauso", "foco", "olho"] as const;
+export type Emoji = (typeof EMOJIS)[number];
+export const ROTULO_EMOJI: Record<Emoji, string> = { ok: "Ok", aplauso: "Aplauso", foco: "Foco", olho: "De olho" };
+export const LIMITE_TEXTO_MENSAGEM = 1000;
+
+export interface AreaDaPessoa {
+  codigo: string;
+  nome: string;
+}
+
+export interface Membro {
+  id: string;
+  nome: string;
+  handle: string | null;
+  avatar_versao: number | null;
+  ultimo_acesso_em: string | null;
+  online: boolean;
+  ativo_hoje: boolean;
+  entregas_semana: number;
+  /** As ações dos últimos 7 dias, do mais antigo para hoje. */
+  atividade_7d: number[];
+  areas: AreaDaPessoa[];
+  papeis: string[];
+}
+
+export interface CelulaCalor {
+  dia_semana: number;
+  faixa: number;
+  total: number;
+}
+
+export interface Heatmap {
+  dias: number;
+  celulas: CelulaCalor[];
+  maximo: number;
+  total: number;
+}
+
+export interface ResumoEquipe {
+  membros: Membro[];
+  online: number;
+  ativos_hoje: number;
+  heatmap: Heatmap;
+}
+
+export interface ItemDoFeed {
+  quando: string;
+  tipo: "card_criado" | "card_movido" | "card_concluido" | "card_atualizado" | "nota";
+  /** Nulo quando a pessoa que pergunta não vê o card: então o título é o rótulo genérico. */
+  tarefa_id: string | null;
+  titulo: string;
+  visivel: boolean;
+}
+
+export interface DiaDeAtividade {
+  dia: string;
+  criados: number;
+  movidos: number;
+  concluidos: number;
+  notas: number;
+  mensagens: number;
+  total: number;
+}
+
+export interface PerfilEquipe extends Membro {
+  funcional: { codigo: string; nome: string; papel_na_area: string }[];
+  heatmap: Heatmap;
+  diario: DiaDeAtividade[];
+  totais_28d: Omit<DiaDeAtividade, "dia">;
+  feed: ItemDoFeed[];
+  eu: boolean;
+}
+
+export interface Reacao {
+  emoji: Emoji;
+  total: number;
+  minha: boolean;
+}
+
+export interface Mensagem {
+  id: string;
+  autor_id: string;
+  autor_nome: string;
+  autor_avatar_versao: number | null;
+  autor_handle: string | null;
+  destinatario_id: string | null;
+  area_id: string | null;
+  texto: string;
+  criado_em: string;
+  reacoes: Reacao[];
+}
+
+export interface PaginaMensagens {
+  itens: Mensagem[];
+  proximo_cursor: string | null;
+}
+
+export interface Conversa {
+  id: string;
+  nome: string;
+  avatar_versao: number | null;
+  handle: string | null;
+  ultima_em: string;
+  nao_lidas: number;
+}
+
+export type EscopoMensagens = { tipo: "mural" } | { tipo: "area"; areaId: string } | { tipo: "direta"; com: string };
+
+const ehObjeto = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+const ehTexto = (v: unknown): v is string => typeof v === "string";
+const ehTextoOuNulo = (v: unknown): v is string | null => v === null || typeof v === "string";
+const ehInteiro = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+const listaDe =
+  <T,>(eh: (v: unknown) => v is T) =>
+  (v: unknown): v is T[] =>
+    Array.isArray(v) && v.every(eh);
+
+const ehArea = (v: unknown): v is AreaDaPessoa => ehObjeto(v) && ehTexto(v.codigo) && ehTexto(v.nome);
+
+export function ehMembro(v: unknown): v is Membro {
+  return (
+    ehObjeto(v) &&
+    ehTexto(v.id) &&
+    ehTexto(v.nome) &&
+    ehTextoOuNulo(v.handle) &&
+    ehVersaoDeFotoOuNula(v.avatar_versao) &&
+    ehTextoOuNulo(v.ultimo_acesso_em) &&
+    typeof v.online === "boolean" &&
+    typeof v.ativo_hoje === "boolean" &&
+    ehInteiro(v.entregas_semana) &&
+    Array.isArray(v.atividade_7d) &&
+    v.atividade_7d.length === 7 &&
+    v.atividade_7d.every(ehInteiro) &&
+    Array.isArray(v.areas) &&
+    v.areas.every(ehArea) &&
+    Array.isArray(v.papeis) &&
+    v.papeis.every(ehTexto)
+  );
+}
+
+const ehCelula = (v: unknown): v is CelulaCalor =>
+  ehObjeto(v) &&
+  ehInteiro(v.dia_semana) &&
+  v.dia_semana <= 6 &&
+  ehInteiro(v.faixa) &&
+  v.faixa <= 11 &&
+  ehInteiro(v.total);
+
+export function ehHeatmap(v: unknown): v is Heatmap {
+  return (
+    ehObjeto(v) &&
+    ehInteiro(v.dias) &&
+    Array.isArray(v.celulas) &&
+    v.celulas.every(ehCelula) &&
+    ehInteiro(v.maximo) &&
+    ehInteiro(v.total)
+  );
+}
+
+export const ehResumoEquipe = (v: unknown): v is ResumoEquipe =>
+  ehObjeto(v) &&
+  Array.isArray(v.membros) &&
+  v.membros.every(ehMembro) &&
+  ehInteiro(v.online) &&
+  ehInteiro(v.ativos_hoje) &&
+  ehHeatmap(v.heatmap);
+
+const TIPOS_FEED = ["card_criado", "card_movido", "card_concluido", "card_atualizado", "nota"];
+const ehItemDoFeed = (v: unknown): v is ItemDoFeed =>
+  ehObjeto(v) &&
+  ehTexto(v.quando) &&
+  ehTexto(v.tipo) &&
+  TIPOS_FEED.includes(v.tipo) &&
+  ehTextoOuNulo(v.tarefa_id) &&
+  ehTexto(v.titulo) &&
+  typeof v.visivel === "boolean" &&
+  // Coerência que o banco garante: card invisível nunca traz id.
+  (v.visivel || v.tarefa_id === null);
+
+const ehDia = (v: unknown): v is DiaDeAtividade =>
+  ehObjeto(v) &&
+  ehTexto(v.dia) &&
+  ["criados", "movidos", "concluidos", "notas", "mensagens", "total"].every((k) => ehInteiro(v[k]));
+
+export const ehPerfilEquipe = (v: unknown): v is PerfilEquipe =>
+  ehMembro(v) &&
+  ehObjeto(v) &&
+  Array.isArray(v.funcional) &&
+  v.funcional.every((f) => ehObjeto(f) && ehTexto(f.codigo) && ehTexto(f.nome) && ehTexto(f.papel_na_area)) &&
+  ehHeatmap(v.heatmap) &&
+  Array.isArray(v.diario) &&
+  v.diario.every(ehDia) &&
+  ehObjeto(v.totais_28d) &&
+  ["criados", "movidos", "concluidos", "notas", "mensagens", "total"].every((k) => ehInteiro((v.totais_28d as Record<string, unknown>)[k])) &&
+  Array.isArray(v.feed) &&
+  v.feed.every(ehItemDoFeed) &&
+  typeof v.eu === "boolean";
+
+const ehReacao = (v: unknown): v is Reacao =>
+  ehObjeto(v) &&
+  ehTexto(v.emoji) &&
+  (EMOJIS as readonly string[]).includes(v.emoji) &&
+  ehInteiro(v.total) &&
+  typeof v.minha === "boolean";
+
+export const ehMensagem = (v: unknown): v is Mensagem =>
+  ehObjeto(v) &&
+  ehTexto(v.id) &&
+  ehTexto(v.autor_id) &&
+  ehTexto(v.autor_nome) &&
+  ehVersaoDeFotoOuNula(v.autor_avatar_versao) &&
+  ehTextoOuNulo(v.autor_handle) &&
+  ehTextoOuNulo(v.destinatario_id) &&
+  ehTextoOuNulo(v.area_id) &&
+  ehTexto(v.texto) &&
+  ehTexto(v.criado_em) &&
+  Array.isArray(v.reacoes) &&
+  v.reacoes.every(ehReacao);
+
+const ehPagina = (v: unknown): v is PaginaMensagens =>
+  ehObjeto(v) && Array.isArray(v.itens) && v.itens.every(ehMensagem) && ehTextoOuNulo(v.proximo_cursor);
+
+const ehConversa = (v: unknown): v is Conversa =>
+  ehObjeto(v) &&
+  ehTexto(v.id) &&
+  ehTexto(v.nome) &&
+  ehVersaoDeFotoOuNula(v.avatar_versao) &&
+  ehTextoOuNulo(v.handle) &&
+  ehTexto(v.ultima_em) &&
+  ehInteiro(v.nao_lidas);
+
+const ehResultadoReacao = (v: unknown): v is { ativa: boolean; reacoes: Reacao[] } =>
+  ehObjeto(v) && typeof v.ativa === "boolean" && Array.isArray(v.reacoes) && v.reacoes.every(ehReacao);
+
+const ehMarcadas = (v: unknown): v is { marcadas: number } => ehObjeto(v) && ehInteiro(v.marcadas);
+
+const seg = encodeURIComponent;
+
+export function criarClienteEquipe(buscar: Buscar = fetch) {
+  return {
+    resumo: () => pedir(buscar, "/equipe/resumo", ehResumoEquipe),
+    pessoa: (id: string) => pedir(buscar, `/equipe/pessoas/${seg(id)}`, ehPerfilEquipe),
+    mensagens: (escopo: EscopoMensagens, opcoes: { cursor?: string | null; limite?: number } = {}) => {
+      const q = new URLSearchParams({ escopo: escopo.tipo, limite: String(opcoes.limite ?? 30) });
+      if (escopo.tipo === "area") q.set("area_id", escopo.areaId);
+      if (escopo.tipo === "direta") q.set("com", escopo.com);
+      if (opcoes.cursor) q.set("cursor", opcoes.cursor);
+      return pedir(buscar, `/equipe/mensagens?${q.toString()}`, ehPagina);
+    },
+    conversas: () => pedir(buscar, "/equipe/conversas", listaDe(ehConversa)),
+    enviar: (corpo: { texto: string; destinatario_id?: string; area_id?: string }) =>
+      pedir(buscar, "/equipe/mensagens", ehMensagem, { metodo: "POST", corpo }),
+    reagir: (mensagemId: string, emoji: Emoji) =>
+      pedir(buscar, `/equipe/mensagens/${seg(mensagemId)}/reacao`, ehResultadoReacao, { metodo: "POST", corpo: { emoji } }),
+    marcarConversaLida: (com: string) =>
+      pedir(buscar, "/equipe/mensagens/lidas", ehMarcadas, { metodo: "POST", corpo: { com } }),
+  };
+}
+
+export type ClienteEquipe = ReturnType<typeof criarClienteEquipe>;

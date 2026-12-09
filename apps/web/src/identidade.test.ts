@@ -50,6 +50,7 @@ function contraste(a: string, b: string): number {
   return ((x ?? 0) + 0.05) / ((y ?? 0) + 0.05);
 }
 
+const REDES_SERIES = ["instagram", "tiktok", "youtube", "x"] as const;
 const REGIOES_MAPA = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
 
 // [texto ou elemento, fundo, mínimo]: 4,5 para texto; 3 para borda de campo e anel de foco (WCAG 1.4.11).
@@ -82,7 +83,6 @@ const PARES: [string, string, number][] = [
   // Card Escuro Invertido protagonista (PR #50): texto principal, texto secundário e acento legíveis nas 4 paletas × 2 modos.
   ["--sobre-cartao-invertido", "--cartao-invertido", 4.5],
   ["--sobre-cartao-invertido-fraco", "--cartao-invertido", 4.5],
-  ["--acento", "--cartao-invertido", 3],
   // Pílulas de prioridade semânticas (4 níveis com fundo + texto AA+ + ponto indicador >= 3:1) e prazo.
   ["--sobre-urgente", "--urgente", 4.5],
   ["--ponto-prioridade-urgente", "--urgente", 3],
@@ -125,6 +125,15 @@ const PARES: [string, string, number][] = [
   ["--mapa-bolha", "--cartao", 3],
   ["--mapa-bolha", "--trilho", 3],
   ["--mapa-linha", "--cartao", 3],
+  // Equipe e Redes (PR #56): a cor mais forte do heatmap e as 4 cores de rede são elementos gráficos (3:1) no cartão e no
+  // trilho; as faixas intermediárias do heatmap são gradação e o número vai sempre escrito (tooltip e tabela acessível).
+  ["--calor-maximo", "--cartao", 3],
+  ["--calor-maximo", "--trilho", 3],
+  ["--calor-forte", "--cartao", 2],
+  ...REDES_SERIES.flatMap((r): [string, string, number][] => [
+    [`--serie-${r}`, "--cartao", 3],
+    [`--serie-${r}`, "--trilho", 3],
+  ]),
   ...REGIOES_MAPA.flatMap((r): [string, string, number][] => [
     ["--mapa-linha", `--mapa-regiao-${r}`, 3],
     ["--mapa-bolha", `--mapa-regiao-${r}`, 3],

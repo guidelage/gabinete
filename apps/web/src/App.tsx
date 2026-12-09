@@ -1,4 +1,4 @@
-import { CalendarRange, Columns3, Headset, Home, ListTodo, MapPinned, Moon, Palette, Sun, Table2, Tags, UserRound } from "lucide-react";
+import { CalendarRange, Columns3, Headset, Home, ListTodo, MapPinned, MessagesSquare, Moon, Palette, Sun, Table2, Tags, TrendingUp, UserRound, Users } from "lucide-react";
 import { MotionConfig } from "motion/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -18,6 +18,8 @@ import { criarCliente, type Area, type Falha, type FiltrosQuadro } from "./mesa/
 import { Alert } from "./components/ui/alert";
 import { AtendeTela } from "./atende/AtendeTela";
 import { criarClienteAtende, usuarioTemAcessoAtende } from "./atende/api";
+import { criarClienteEquipe } from "./equipe/api";
+import { EquipeTela } from "./equipe/EquipeTela";
 import { HubInicio } from "./hub/HubInicio";
 import { TerritorioTela } from "./territorio/TerritorioTela";
 import { mensagemDeErro } from "./mesa/regras";
@@ -27,6 +29,8 @@ import { criarClienteNotificacoes } from "./notificacoes/api";
 import { Sininho } from "./notificacoes/Sininho";
 import { criarClientePerfil, type Perfil } from "./perfil/api";
 import { PainelPerfil } from "./perfil/PainelPerfil";
+import { criarClienteRedes } from "./redes/api";
+import { RedesTela } from "./redes/RedesTela";
 import { useCardNoHash, useLinkDoPerfil, useProtocoloNoHash, useRota, type Rota } from "./rota";
 import { NOME_AREA, NOME_PAPEL } from "./rotulos";
 import { Tela } from "./Tela";
@@ -35,6 +39,8 @@ import { useTema } from "./useTema";
 /** Trilha de cada tela: o módulo e, dentro dele, onde a pessoa está (a área entra por conta da tela). */
 const TRILHA: Record<Rota, string[]> = {
   inicio: ["Base30", "Central"],
+  equipe: ["Base30", "Equipe"],
+  redes: ["Base30", "Redes"],
   disk: ["Disk30"],
   territorio: ["Disk30", "Território"],
   mesa: ["Flow30"],
@@ -78,6 +84,8 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const clienteAtende = useMemo(() => criarClienteAtende(), []);
   const clienteNotificacoes = useMemo(() => criarClienteNotificacoes(), []);
   const clientePerfil = useMemo(() => criarClientePerfil(), []);
+  const clienteEquipe = useMemo(() => criarClienteEquipe(), []);
+  const clienteRedes = useMemo(() => criarClienteRedes(), []);
 
   // O servidor aceitou uma mudança de nome ou foto: a pessoa passa a aparecer assim em todo lugar, já na mesma tela.
   const aoMudarPerfil = useCallback((p: Perfil) => {
@@ -216,6 +224,8 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const navegacao = useMemo<ItemNavegacao[]>(
     () => [
       { rotulo: "Central", href: "#/inicio", atual: rota === "inicio", icone: Home },
+      { rotulo: "Equipe", href: "#/equipe", atual: rota === "equipe", icone: Users },
+      { rotulo: "Redes", href: "#/redes", atual: rota === "redes", icone: TrendingUp },
       { rotulo: "Flow30", href: "#/mesa", atual: ehFlow, marca: <MarcaFlow30 variante="compacta" className="size-5" /> },
       ...(temAcessoAtende
         ? [
@@ -239,6 +249,9 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
             ...(temAcessoAtende
               ? [{ id: "ir-territorio", rotulo: "Ir para o Território (mapa do RJ)", grupo: "Ir para", icone: MapPinned, palavras: "mapa rio de janeiro rj municipio regiao orgao hospital demandas disk territorio bolhas", executar: () => { window.location.hash = "#/territorio"; } }]
               : []),
+            { id: "ir-equipe", rotulo: "Ir para a Equipe (pessoas e atividade)", grupo: "Ir para", icone: Users, palavras: "equipe pessoas time quem esta online atividade heatmap perfil colegas", executar: () => { window.location.hash = "#/equipe"; } },
+            { id: "ir-mensagens", rotulo: "Abrir mensagens da equipe (mural e conversas)", grupo: "Ir para", icone: MessagesSquare, palavras: "mensagens chat conversa mural recado direta equipe", executar: () => { window.location.hash = "#/equipe/mensagens"; } },
+            { id: "ir-redes", rotulo: "Ir para Redes (cockpit das redes sociais)", grupo: "Ir para", icone: TrendingUp, palavras: "redes sociais instagram tiktok youtube x twitter impressoes alcance seguidores engajamento cockpit comunicacao", executar: () => { window.location.hash = "#/redes"; } },
             { id: "ir-quadro", rotulo: "Ir para o Quadro", grupo: "Ir para", icone: Columns3, palavras: "mesa flow kanban", executar: () => { window.location.hash = "#/mesa"; } },
             { id: "ir-tabela", rotulo: "Ir para a Tabela", grupo: "Ir para", icone: Table2, palavras: "mesa flow lista", executar: () => { window.location.hash = "#/tabela"; } },
             { id: "ir-cronograma", rotulo: "Ir para o Cronograma", grupo: "Ir para", icone: CalendarRange, palavras: "calendário prazos mês semana agenda flow", executar: () => { window.location.hash = "#/cronograma"; } },
@@ -270,6 +283,8 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         cliente={cliente}
         clienteNotificacoes={clienteNotificacoes}
         clienteAtende={clienteAtende}
+        clienteEquipe={clienteEquipe}
+        clienteRedes={clienteRedes}
         areas={areas}
         aoAbrirAvisos={() => setSinalAbrirAvisos((n) => n + 1)}
         aoAbrirNovoProtocolo={() => {
@@ -277,6 +292,15 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
           window.location.hash = "#/disk";
         }}
       />
+    ) : rota === "equipe" ? (
+      <EquipeTela
+        key={chavePerfil}
+        cliente={clienteEquipe}
+        usuarioId={usuario.id}
+        areas={(areas ?? []).filter((a) => a.membro || podeVerTodas).map((a) => ({ id: a.id, nome: a.nome }))}
+      />
+    ) : rota === "redes" ? (
+      <RedesTela cliente={clienteRedes} />
     ) : rota === "disk" ? (
       temAcessoAtende ? (
         <AtendeTela

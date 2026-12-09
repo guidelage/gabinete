@@ -1,0 +1,193 @@
+// Cliente de /redes (PR #56, migration 0033), na mesma origem: o consolidado das 4 redes do mandato, o registro rápido
+// de métrica e de publicação. Só números que a equipe registrou: sem métrica, a tela mostra vazio (nada é inventado).
+
+import { pedir, type Buscar } from "../mesa/api";
+
+export const REDES = ["instagram", "tiktok", "youtube", "x"] as const;
+export type Rede = (typeof REDES)[number];
+export const NOME_REDE: Record<Rede, string> = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube", x: "X" };
+
+export const FORMATOS = ["reels", "carrossel", "video", "short", "post", "thread"] as const;
+export type Formato = (typeof FORMATOS)[number];
+export const NOME_FORMATO: Record<Formato, string> = {
+  reels: "Reels",
+  carrossel: "Carrossel",
+  video: "Vídeo",
+  short: "Short",
+  post: "Post",
+  thread: "Thread",
+};
+
+export const PERIODOS = [7, 30, 90] as const;
+export type Periodo = (typeof PERIODOS)[number];
+
+export const SOMAVEIS = ["impressoes", "alcance", "visualizacoes", "interacoes", "cliques"] as const;
+export type Somavel = (typeof SOMAVEIS)[number];
+export type Somas = Record<Somavel, number>;
+/** Variação percentual sobre o período anterior; nula quando não há base de comparação. */
+export type Variacoes = Record<Somavel, number | null>;
+
+export interface Seguidores {
+  atual: number | null;
+  inicio: number | null;
+  variacao: number | null;
+  variacao_pct: number | null;
+}
+
+export interface PontoDaSerie extends Somas {
+  data: string;
+  seguidores: number;
+}
+
+export interface BlocoDeMetricas {
+  atual: Somas;
+  anterior: Somas;
+  variacao: Variacoes;
+  /** Interações sobre alcance, em %. Nulo sem alcance. */
+  engajamento: number | null;
+  engajamento_anterior: number | null;
+}
+
+export interface CanalDoCockpit extends BlocoDeMetricas {
+  id: string;
+  rede: Rede;
+  nome: string;
+  handle: string | null;
+  url: string | null;
+  ativo: boolean;
+  ultimo_dia: string | null;
+  seguidores: Seguidores;
+  serie: PontoDaSerie[];
+}
+
+export interface PublicacaoDoRanking {
+  id: string;
+  rede: Rede;
+  titulo: string;
+  formato: Formato;
+  publicado_em: string;
+  impressoes: number;
+  alcance: number;
+  curtidas: number;
+  comentarios: number;
+  compartilhamentos: number;
+  salvamentos: number;
+  url_externa: string | null;
+  /** Curtidas + comentários + compartilhamentos + salvamentos. */
+  interacoes: number;
+  engajamento: number | null;
+}
+
+export interface Cockpit {
+  dias: Periodo;
+  periodo: { inicio: string; fim: string; anterior_inicio: string };
+  atualizado_em: string | null;
+  canais: CanalDoCockpit[];
+  total: BlocoDeMetricas & { seguidores: Seguidores; serie: PontoDaSerie[] };
+  ranking: PublicacaoDoRanking[];
+  pode_escrever: boolean;
+}
+
+export interface MetricaNova {
+  rede: Rede;
+  data: string;
+  seguidores: number;
+  impressoes?: number;
+  alcance?: number;
+  visualizacoes?: number;
+  interacoes?: number;
+  cliques?: number;
+}
+
+export interface PublicacaoNova {
+  rede: Rede;
+  titulo: string;
+  formato: Formato;
+  /** ISO 8601 COM fuso. */
+  publicado_em: string;
+  impressoes?: number;
+  alcance?: number;
+  curtidas?: number;
+  comentarios?: number;
+  compartilhamentos?: number;
+  salvamentos?: number;
+  url_externa?: string | null;
+}
+
+const ehObjeto = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+const ehTexto = (v: unknown): v is string => typeof v === "string";
+const ehTextoOuNulo = (v: unknown): v is string | null => v === null || typeof v === "string";
+const ehNumero = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const ehNumeroOuNulo = (v: unknown): v is number | null => v === null || ehNumero(v);
+const ehRede = (v: unknown): v is Rede => typeof v === "string" && (REDES as readonly string[]).includes(v);
+const ehFormato = (v: unknown): v is Formato => typeof v === "string" && (FORMATOS as readonly string[]).includes(v);
+
+const ehSomas = (v: unknown): v is Somas => ehObjeto(v) && SOMAVEIS.every((k) => ehNumero(v[k]));
+const ehVariacoes = (v: unknown): v is Variacoes => ehObjeto(v) && SOMAVEIS.every((k) => ehNumeroOuNulo(v[k]));
+const ehSeguidores = (v: unknown): v is Seguidores =>
+  ehObjeto(v) && ehNumeroOuNulo(v.atual) && ehNumeroOuNulo(v.inicio) && ehNumeroOuNulo(v.variacao) && ehNumeroOuNulo(v.variacao_pct);
+const ehPonto = (v: unknown): v is PontoDaSerie => ehObjeto(v) && ehTexto(v.data) && ehNumero(v.seguidores) && ehSomas(v);
+const ehBloco = (v: unknown): v is BlocoDeMetricas =>
+  ehObjeto(v) &&
+  ehSomas(v.atual) &&
+  ehSomas(v.anterior) &&
+  ehVariacoes(v.variacao) &&
+  ehNumeroOuNulo(v.engajamento) &&
+  ehNumeroOuNulo(v.engajamento_anterior);
+
+const ehCanal = (v: unknown): v is CanalDoCockpit =>
+  ehBloco(v) &&
+  ehObjeto(v) &&
+  ehTexto(v.id) &&
+  ehRede(v.rede) &&
+  ehTexto(v.nome) &&
+  ehTextoOuNulo(v.handle) &&
+  ehTextoOuNulo(v.url) &&
+  typeof v.ativo === "boolean" &&
+  ehTextoOuNulo(v.ultimo_dia) &&
+  ehSeguidores(v.seguidores) &&
+  Array.isArray(v.serie) &&
+  v.serie.every(ehPonto);
+
+const ehPublicacao = (v: unknown): v is PublicacaoDoRanking =>
+  ehObjeto(v) &&
+  ehTexto(v.id) &&
+  ehRede(v.rede) &&
+  ehTexto(v.titulo) &&
+  ehFormato(v.formato) &&
+  ehTexto(v.publicado_em) &&
+  ["impressoes", "alcance", "curtidas", "comentarios", "compartilhamentos", "salvamentos", "interacoes"].every((k) => ehNumero(v[k])) &&
+  ehTextoOuNulo(v.url_externa) &&
+  ehNumeroOuNulo(v.engajamento);
+
+const ehTotal = (v: unknown): v is Cockpit["total"] =>
+  ehBloco(v) && ehObjeto(v) && ehSeguidores(v.seguidores) && Array.isArray(v.serie) && v.serie.every(ehPonto);
+
+export const ehCockpit = (v: unknown): v is Cockpit =>
+  ehObjeto(v) &&
+  (PERIODOS as readonly number[]).includes(v.dias as number) &&
+  ehObjeto(v.periodo) &&
+  ehTexto(v.periodo.inicio) &&
+  ehTexto(v.periodo.fim) &&
+  ehTexto(v.periodo.anterior_inicio) &&
+  ehTextoOuNulo(v.atualizado_em) &&
+  Array.isArray(v.canais) &&
+  v.canais.every(ehCanal) &&
+  ehTotal(v.total) &&
+  Array.isArray(v.ranking) &&
+  v.ranking.every(ehPublicacao) &&
+  typeof v.pode_escrever === "boolean";
+
+const ehRegistro = (v: unknown): v is Record<string, unknown> => ehObjeto(v) && ehRede(v.rede);
+
+export function criarClienteRedes(buscar: Buscar = fetch) {
+  return {
+    cockpit: (dias: Periodo, signal?: AbortSignal) =>
+      pedir(buscar, `/redes/cockpit?dias=${dias}`, ehCockpit, signal !== undefined ? { signal } : {}),
+    registrarMetrica: (corpo: MetricaNova) => pedir(buscar, "/redes/metricas", ehRegistro, { metodo: "POST", corpo }),
+    registrarPublicacao: (corpo: PublicacaoNova) =>
+      pedir(buscar, "/redes/publicacoes", ehRegistro, { metodo: "POST", corpo }),
+  };
+}
+
+export type ClienteRedes = ReturnType<typeof criarClienteRedes>;

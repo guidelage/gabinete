@@ -327,7 +327,7 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
     expect(document.querySelector("aside")).toBeNull(); // Central: sem sidebar
     const navbar = document.querySelector("nav[aria-label='Principal']");
     expect(navbar?.querySelector("[aria-current='page']")?.textContent).toContain("Central");
-    expect([...(navbar?.querySelectorAll("a") ?? [])].map((a) => a.textContent)).toEqual(["Central", "Flow30", "Disk30", "Território"]);
+    expect([...(navbar?.querySelectorAll("a") ?? [])].map((a) => a.textContent)).toEqual(["Central", "Equipe", "Redes", "Flow30", "Disk30", "Território"]);
     expect(document.querySelector("header[class*='grid-cols']")).not.toBeNull();
     expect(document.querySelector("a[href='#/inicio'][aria-label='Ir para Início (Base30)']")).not.toBeNull();
 
@@ -338,6 +338,10 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
     expect(document.body.textContent).toContain("Ir para a Central (Base30)");
     expect(document.body.textContent).toContain("Ir para Disk30");
     expect(document.body.textContent).toContain("Ir para o Território (mapa do RJ)");
+    // PR #56: Equipe e Redes (e as mensagens) também estão no Ctrl+K.
+    expect(document.body.textContent).toContain("Ir para a Equipe (pessoas e atividade)");
+    expect(document.body.textContent).toContain("Abrir mensagens da equipe (mural e conversas)");
+    expect(document.body.textContent).toContain("Ir para Redes (cockpit das redes sociais)");
   });
 
   it("#/territorio abre o mapa do Disk30: pílula ativa na navbar, trilha e rail com Fila e Território", async () => {

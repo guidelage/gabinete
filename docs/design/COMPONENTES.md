@@ -275,3 +275,38 @@ O tooltip usa `--cartao-invertido` e `--sobre-cartao-invertido` (já cobertos), 
 **API usada** (cliente em `atende/api.ts`): `GET /atendimento/territorio` (filtros `status`, `canal`, `orgao_rj_id`, `dias`),
 `GET /atendimento/demandas` com `municipio_ibge`, `regiao`, `orgao_rj_id` e `dias`, `GET /atendimento/canais` e
 `POST /atendimento/canais/simular` (404 fora de dev). Nenhum filtro é dado pessoal e nada disso vai para a URL da página.
+
+## Equipe viva e Redes (PR #56)
+
+Rotas `#/equipe` (com `#/equipe/pessoa/<uuid>` e `#/equipe/mensagens[/<uuid>]`) e `#/redes`, pílulas "Equipe" e "Redes" na
+navbar da Central e três comandos no `Ctrl+K` ("Ir para a Equipe", "Abrir mensagens da equipe" e "Ir para Redes"). Zero
+dependência nova: todo gráfico é SVG puro em React, pintado só por classes de token (`fill-calor-*`, `fill-/stroke-/bg-serie-*`),
+sem `style=`, sem `<style>` e sem hex no TSX. O tempo real da Onda 0 é um polling leve (a conversa aberta atualiza a cada
+20 s, só com a aba visível); o som do aviso é o do Sininho (Web Audio), que já acende com a contagem.
+
+**Tokens novos** (`estilo.css`, nos dois modos e na preferência do sistema; conferidos nas 4 paletas × 2 modos no
+`identidade.test.ts`): rampa do heatmap `--calor-fraco`, `-medio`, `-forte` e `-maximo` (a mais forte passa 3:1 no cartão e no
+trilho; as outras são gradação e o número vai escrito) e uma cor por rede, `--serie-instagram`, `-tiktok`, `-youtube` e `-x`
+(3:1 no cartão e no trilho). A cor nunca é a única informação: cada célula tem `<title>` com o número, cada rede tem nome e
+ponto, e a variação tem ícone e texto.
+
+| Componente | Arquivo | Contrato de teclado e leitor de tela |
+| --- | --- | --- |
+| `MapaDeCalor` | `components/ui/mapa-de-calor.tsx` | `<figure>` com `<svg role="img" aria-label="… : N ações">` de 7 dias (segunda a domingo) × 12 faixas de 2 h; 5 níveis (0 = `fill-trilho`) proporcionais ao maior valor; `<title>` em cada célula ("Segunda, 08h-10h: 6 ações"); tabela só para leitor de tela com o total por dia. `compacto` tira eixos e legenda (Central). Não é interativo |
+| `Sparkline` | `components/ui/sparkline.tsx` | `<svg role="img" aria-label>` com linha e área (tom por rede ou `invertido` sobre o Card Escuro). Menos de 2 pontos desenha só a linha de base: nunca inventa valor. Não é interativo |
+| `FaixaDeRotina` | `hub/FaixaDeRotina.tsx` | Lista `<ol>` de 7 dias ao redor de hoje (`aria-current="date"` no de hoje, prazos da fila só de hoje em diante) e a frase "Você tem [N prazos hoje] [M em andamento] e [K avisos]" com pílulas `etiqueta-vermelho`, `-azul` e `-amarelo` (texto e fundo AA). Traço (`—`) enquanto carrega |
+| `PulsoDaEquipe` | `hub/PulsoDaEquipe.tsx` | Cartão da Central: quem esteve ativo hoje (links `#/equipe/pessoa/<id>`, "Online agora" ou "Último acesso 08:15"), mini-barra de 7 dias, `MapaDeCalor` compacto e dois links: "Abrir o chat interno" e "Ver toda a equipe" |
+| `CartaoRedes` | `hub/CartaoRedes.tsx` | Cartão "Redes do mandato" na grade direita da Central: impressões de 30 dias (valor exato no `title`), variação com ícone e texto, `Sparkline` e as 4 redes; link "Abrir o cockpit de redes". Sem métrica registrada diz isso |
+| `EquipeTela` | `equipe/EquipeTela.tsx` | `Abas` "Pessoas & atividade" e "Mensagens" (setas, Home e End); o endereço guia a aba, e `#/equipe/pessoa/<id>` abre a gaveta de perfil |
+| `PessoasAtividade` | `equipe/PessoasAtividade.tsx` | Diretório em lista de links (Tab e Enter nativos): avatar, nome, `@handle`, presença **escrita** (o ponto só reforça), áreas, entregas da semana e `PilulasDaSemana`; ao lado, o `MapaDeCalor` do gabinete de 28 dias |
+| `PerfilPessoa` | `equipe/PerfilPessoa.tsx` | `Dialog` em gaveta (Esc fecha, foco volta a quem abriu): presença, papéis e áreas, totais de 28 dias, heatmap pessoal e linha do tempo. Card que o observador não vê aparece como "Atividade em demanda restrita" (`data-restrito`), sem título e sem link. "Enviar mensagem" leva à conversa (some no próprio perfil) |
+| `Mensagens` | `equipe/Mensagens.tsx` | Menu de conversas (`<nav>`: Mural, recados por área, conversas diretas com não lidas e "Nova conversa"), fio de mensagens com `aria-live="polite"` e formulário com contador (1.000) e Ctrl+Enter. O texto é renderizado como texto, nunca HTML. Reações em pílula: `<button aria-pressed aria-label="Aplauso: 1 reação">`, ícone lucide e rótulo (sem emoji) |
+| `RedesTela` | `redes/RedesTela.tsx` | Cabeçalho com período (`SegmentedControl` 7, 30 e 90 dias), filtro por rede e "+ Registrar métricas / post" (só com permissão); KPIs com o Card Escuro Invertido de Impressões, tabela comparativa com barra segmentada e sparkline por rede, ranking de publicações com filtro de formato e `RegistrarDialogo` |
+| `KpisRedes` e `Variacao` | `redes/KpisRedes.tsx` | Não interativos. A direção da variação é ícone mais texto, com `sr-only` "alta", "queda" ou "estável"; números em `tabular-nums` e compactos em pt-BR, com o valor exato no `title` |
+| `BarraDeParticipacao` e `TabelaRedes` | `redes/TabelaRedes.tsx` | Barra em SVG (`role="img"` com a participação por rede, segmentos nas cores `serie-*`). Tabela semântica (`th scope`), rolagem horizontal dentro do cartão, rodapé agregador; link de perfil só `https://`, em nova aba com `rel="noopener noreferrer"` |
+| `RankingPublicacoes` | `redes/RankingPublicacoes.tsx` | `SegmentedControl` de formato (←/→/Home/End) e `<ol>` com barras SVG proporcionais às interações, número escrito e engajamento; "Ver mais" depois de 10 |
+| `RegistrarDialogo` | `redes/RegistrarDialogo.tsx` | `<dialog>` modal (Esc fecha, foco volta a quem abriu), duas abas (Métricas do dia e Publicação), rótulo em todo campo, validação com mensagens em pt-BR, Enter envia |
+
+**Mensagens no sininho:** os tipos `mensagem` (direta) e `mencao_mural` aparecem no `Sininho` com o nome de quem mandou e o
+rótulo "Mensagem direta" ou "Mural da equipe" (nunca o texto); o link abre a conversa ou o mural. A notificação de mensagem
+não tem card: `tarefa_id` e `tarefa_titulo` vêm nulos.

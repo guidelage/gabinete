@@ -3,15 +3,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { comTransicao } from "./lib/transicao";
 
 // Rotas da tela por hash (#/inicio é a Central Base30; #/disk é o Disk30 e #/atende segue como alias compatível; #/territorio é o
-// mapa do RJ do Disk30; #/mesa é o
+// mapa do RJ do Disk30; #/equipe é a Equipe viva (pessoas, atividade e mensagens); #/redes é o cockpit de redes sociais; #/mesa é o
 // Quadro, #/tabela, #/cronograma, #/fila): o BFF só serve "/", e o hash nunca vai ao servidor. Sem biblioteca.
 // "#/eu" e "#/perfil" abrem o Perfil sobre a rota atual (useLinkDoPerfil).
-export const ROTAS = ["inicio", "disk", "territorio", "mesa", "tabela", "cronograma", "fila"] as const;
+export const ROTAS = ["inicio", "equipe", "redes", "disk", "territorio", "mesa", "tabela", "cronograma", "fila"] as const;
 export type Rota = (typeof ROTAS)[number];
 export const ROTA_PADRAO: Rota = "inicio";
 
 /** "#/fila" -> "fila"; "#/minha-fila" -> "fila". Outro hash (ex.: "#conteudo", do link de pular) não é rota: devolve null. */
 export function rotaDoHash(hash: string): Rota | null {
+  if (equipeDoHash(hash) !== null) return "equipe"; // pessoas, perfil e mensagens da Equipe
   if (cardDoHash(hash) !== null) return "mesa"; // o link de um card é a Mesa, com o card aberto
   if (protocoloDoHash(hash) !== null) return "disk"; // o link de um protocolo é o Disk30, com o detalhe aberto
   if (hash === "#/minha-fila") return "fila";
@@ -121,4 +122,45 @@ export function useProtocoloNoHash(): { protocoloId: string | null; fechar: () =
     setProtocoloId(null);
   }, []);
   return { protocoloId, fechar };
+}
+
+/** O que o endereço da Equipe pede: a aba, a pessoa cujo perfil abre e/ou a conversa direta (outra pessoa). */
+export interface EquipeNoHash {
+  aba: "pessoas" | "mensagens";
+  pessoaId: string | null;
+  conversaCom: string | null;
+}
+
+/**
+ * "#/equipe" (pessoas), "#/equipe/pessoa/<uuid>" (perfil aberto), "#/equipe/mensagens" (mural) e
+ * "#/equipe/mensagens/<uuid>" (conversa direta). Qualquer outra coisa (inclusive id que não seja UUID) devolve null.
+ */
+export function equipeDoHash(hash: string): EquipeNoHash | null {
+  if (hash === "#/equipe") return { aba: "pessoas", pessoaId: null, conversaCom: null };
+  if (hash === "#/equipe/mensagens") return { aba: "mensagens", pessoaId: null, conversaCom: null };
+  const p = /^#\/equipe\/pessoa\/([^/?#]+)$/.exec(hash);
+  if (p?.[1] !== undefined && UUID.test(p[1])) return { aba: "pessoas", pessoaId: p[1].toLowerCase(), conversaCom: null };
+  const m = /^#\/equipe\/mensagens\/([^/?#]+)$/.exec(hash);
+  if (m?.[1] !== undefined && UUID.test(m[1])) return { aba: "mensagens", pessoaId: null, conversaCom: m[1].toLowerCase() };
+  return null;
+}
+
+export const hashDaPessoa = (id: string): string => `#/equipe/pessoa/${id}`;
+export const hashDaConversa = (id: string): string => `#/equipe/mensagens/${id}`;
+export const hashDoMural = (): string => "#/equipe/mensagens";
+
+/** O que o endereço pede para a tela da Equipe, atualizado quando o hash muda (as notificações e a Central apontam para ele). */
+export function useEquipeNoHash(): EquipeNoHash {
+  const [pedido, setPedido] = useState<EquipeNoHash>(
+    () => equipeDoHash(window.location.hash) ?? { aba: "pessoas", pessoaId: null, conversaCom: null },
+  );
+  useEffect(() => {
+    const mudou = () => {
+      const novo = equipeDoHash(window.location.hash);
+      if (novo !== null) setPedido(novo);
+    };
+    window.addEventListener("hashchange", mudou);
+    return () => window.removeEventListener("hashchange", mudou);
+  }, []);
+  return pedido;
 }

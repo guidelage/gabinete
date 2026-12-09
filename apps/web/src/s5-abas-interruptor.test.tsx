@@ -223,6 +223,7 @@ function notif(id: string, atualizada: string, lida = false): Notificacao {
     tipo: "comentario",
     contagem: 1,
     tarefa_id: "c0000000-0000-4000-8000-00000000000a",
+    mensagem_id: null,
     autor_id: null,
     autor_nome: "Alguém",
     autor_avatar_versao: null,

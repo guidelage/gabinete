@@ -1,0 +1,124 @@
+import { Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { Alert } from "../components/ui/alert";
+import { Button } from "../components/ui/button";
+import { Esqueleto } from "../components/ui/esqueleto";
+import { SegmentedControl } from "../components/ui/segmented-control";
+import type { Falha } from "../mesa/api";
+import { mensagemDeErro } from "../mesa/regras";
+import { NOME_REDE, PERIODOS, REDES, type ClienteRedes, type Cockpit, type Periodo, type Rede } from "./api";
+import { dataHoraBr } from "./formato";
+import { KpisRedes, type VisaoDoCockpit } from "./KpisRedes";
+import { RankingPublicacoes } from "./RankingPublicacoes";
+import { RegistrarDialogo } from "./RegistrarDialogo";
+import { TabelaRedes } from "./TabelaRedes";
+
+type FiltroRede = Rede | "todas";
+
+/** A visão dos KPIs: o consolidado ("Todas") ou os números de uma rede só, todos vindos da API (nada recalculado). */
+export function visaoDoCockpit(cockpit: Cockpit, rede: FiltroRede): VisaoDoCockpit {
+  if (rede === "todas") return { ...cockpit.total, comDados: cockpit.atualizado_em !== null };
+  const canal = cockpit.canais.find((c) => c.rede === rede);
+  if (canal === undefined) return { ...cockpit.total, comDados: false };
+  return { ...canal, comDados: canal.ultimo_dia !== null };
+}
+
+export function RedesTela({ cliente }: { cliente: ClienteRedes }) {
+  const [dias, setDias] = useState<Periodo>(30);
+  const [rede, setRede] = useState<FiltroRede>("todas");
+  const [cockpit, setCockpit] = useState<Cockpit | null>(null);
+  const [falha, setFalha] = useState<Pick<Falha, "status" | "codigo"> | null>(null);
+  const [carregando, setCarregando] = useState(true);
+  const [registrando, setRegistrando] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
+  const sequencia = useRef(0);
+
+  useEffect(() => {
+    const controle = new AbortController();
+    const minha = ++sequencia.current;
+    setCarregando(true);
+    void cliente.cockpit(dias, controle.signal).then((r) => {
+      // Resposta de um período que já foi trocado nunca sobrescreve o atual (corrida).
+      if (controle.signal.aborted || minha !== sequencia.current) return;
+      setCarregando(false);
+      if (r.ok) {
+        setCockpit(r.dados);
+        setFalha(null);
+      } else setFalha(r);
+    });
+    return () => controle.abort();
+  }, [cliente, dias, tentativa]);
+
+  const recarregar = useCallback(() => setTentativa((n) => n + 1), []);
+  const visao = useMemo(() => (cockpit === null ? null : visaoDoCockpit(cockpit, rede)), [cockpit, rede]);
+  const semNada = cockpit !== null && cockpit.atualizado_em === null && cockpit.ranking.length === 0;
+
+  return (
+    <div className="space-y-5 pb-4">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <p className="etiqueta m-0 text-texto-fraco">Base30 · Comunicação</p>
+          <h1 className="m-0 mt-1.5 font-display text-2xl font-extrabold tracking-tight text-texto sm:text-3xl">Redes do mandato</h1>
+          <p className="m-0 mt-1 text-sm text-texto-fraco">
+            {cockpit?.atualizado_em ? `Atualizado em ${dataHoraBr(cockpit.atualizado_em)}` : "Instagram, TikTok, YouTube e X, com os números que a equipe registrou."}
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <SegmentedControl<`${Periodo}`>
+            rotulo="Período"
+            valor={`${dias}`}
+            aoMudar={(v) => setDias(Number(v) as Periodo)}
+            opcoes={PERIODOS.map((p) => ({ valor: `${p}` as `${Periodo}`, rotulo: `${p} dias` }))}
+          />
+          {cockpit?.pode_escrever === true && (
+            <Button variante="primaria" onClick={() => setRegistrando(true)}>
+              <Plus aria-hidden="true" focusable="false" size={16} />
+              Registrar métricas / post
+            </Button>
+          )}
+        </div>
+      </header>
+
+      <SegmentedControl<FiltroRede>
+        rotulo="Filtrar por rede"
+        valor={rede}
+        aoMudar={setRede}
+        opcoes={[{ valor: "todas", rotulo: "Todas" }, ...REDES.map((r) => ({ valor: r, rotulo: NOME_REDE[r] }))]}
+      />
+
+      {falha !== null && (
+        <Alert variante="perigo" acoes={<Button variante="secundaria" tamanho="compacto" onClick={recarregar}>Tentar de novo</Button>}>
+          {mensagemDeErro(falha)}
+        </Alert>
+      )}
+
+      {cockpit === null || visao === null ? (
+        falha === null && (
+          <div aria-busy="true" className="space-y-3">
+            <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-4">
+              {[0, 1, 2, 3].map((i) => (
+                <Esqueleto key={i} className="h-32 w-full" />
+              ))}
+            </div>
+            <Esqueleto className="h-64 w-full" />
+          </div>
+        )
+      ) : (
+        <div aria-busy={carregando} data-carregando={carregando} className="space-y-5">
+          {semNada && (
+            <Alert variante="neutro">
+              Nenhuma métrica registrada ainda. Nada aparece aqui até a equipe de Comunicação lançar os números das redes
+              {cockpit.pode_escrever ? ": use “Registrar métricas / post”." : "."}
+            </Alert>
+          )}
+          <KpisRedes visao={visao} />
+          <TabelaRedes cockpit={cockpit} />
+          <RankingPublicacoes itens={cockpit.ranking} rede={rede} />
+        </div>
+      )}
+
+      <RegistrarDialogo aberto={registrando} aoFechar={() => setRegistrando(false)} cliente={cliente} aoRegistrar={recarregar} />
+    </div>
+  );
+}

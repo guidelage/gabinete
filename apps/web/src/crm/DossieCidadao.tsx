@@ -24,6 +24,7 @@ import {
   type ClienteCrm,
   type Dossie,
   type PessoaParaProtocolo,
+  type ProtocoloDoDossie,
   type Situacao,
 } from "./api";
 
@@ -32,6 +33,8 @@ export interface DossieCidadaoProps {
   pessoaId: string;
   aoFechar: () => void;
   aoNovoProtocolo: (pessoa: PessoaParaProtocolo) => void;
+  /** false: o protocolo aparece só como informação (sem link para o Disk30, que a pessoa não acessa). */
+  podeAbrirProtocolo?: boolean;
   /** Etiqueta, categoria ou situação mudou: a lista e os números atrás da gaveta recarregam. */
   aoAtualizar?: () => void;
 }
@@ -54,7 +57,7 @@ function Secao({ titulo, children, id }: { titulo: string; children: React.React
  * cards do Flow30 ligados a ele. O servidor só devolve os cards que a sessão enxerga (nunca um card restrito) e grava um
  * evento `crm.ver` ao abrir. Quem vê o contato mascarado (estagiário) continua vendo mascarado aqui.
  */
-export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, aoAtualizar }: DossieCidadaoProps) {
+export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, podeAbrirProtocolo = true, aoAtualizar }: DossieCidadaoProps) {
   const { avisar } = useAvisos();
   const idBase = useId();
   const [dossie, setDossie] = useState<Dossie | null>(null);
@@ -303,19 +306,15 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, ao
               <ol aria-label="Linha do tempo dos protocolos" className="m-0 list-none space-y-2 p-0">
                 {dossie.protocolos.map((p) => (
                   <li key={p.id}>
-                    <a
-                      href={hashDoProtocolo(p.id)}
-                      data-protocolo={p.id}
-                      className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-campo border border-borda-cartao bg-superficie px-3 py-2 text-texto no-underline transicao [@media(any-hover:hover)]:hover:bg-selecao"
-                    >
-                      <span className="font-mono text-sm font-bold tabular-nums">{p.protocolo}</span>
-                      <span className="min-w-0 flex-1 truncate text-sm">{p.tema ?? "Sem tema"}</span>
-                      <Badge>{ROTULO_STATUS_ATENDE[p.status_publico as StatusPublico] ?? p.status_publico}</Badge>
-                      <span className="w-full text-xs text-texto-fraco tabular-nums">
-                        {dataCurta(p.criada_em)} · {ROTULO_CANAL[p.canal as CanalTodos] ?? p.canal}
-                        {nomeMunicipioRj(p.municipio_ibge) ? ` · ${nomeMunicipioRj(p.municipio_ibge)}` : ""}
-                      </span>
-                    </a>
+                    {podeAbrirProtocolo ? (
+                      <a href={hashDoProtocolo(p.id)} data-protocolo={p.id} className={CLASSE_PROTOCOLO + " no-underline transicao [@media(any-hover:hover)]:hover:bg-selecao"}>
+                        <CorpoDoProtocolo p={p} />
+                      </a>
+                    ) : (
+                      <div data-protocolo={p.id} data-estatico="true" className={CLASSE_PROTOCOLO}>
+                        <CorpoDoProtocolo p={p} />
+                      </div>
+                    )}
                   </li>
                 ))}
               </ol>
@@ -348,5 +347,21 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, ao
         </div>
       )}
     </Dialog>
+  );
+}
+
+const CLASSE_PROTOCOLO = "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-campo border border-borda-cartao bg-superficie px-3 py-2 text-texto";
+
+function CorpoDoProtocolo({ p }: { p: ProtocoloDoDossie }) {
+  return (
+    <>
+      <span className="font-mono text-sm font-bold tabular-nums">{p.protocolo}</span>
+      <span className="min-w-0 flex-1 truncate text-sm">{p.tema ?? "Sem tema"}</span>
+      <Badge>{ROTULO_STATUS_ATENDE[p.status_publico as StatusPublico] ?? p.status_publico}</Badge>
+      <span className="w-full text-xs text-texto-fraco tabular-nums">
+        {dataCurta(p.criada_em)} · {ROTULO_CANAL[p.canal as CanalTodos] ?? p.canal}
+        {nomeMunicipioRj(p.municipio_ibge) ? ` · ${nomeMunicipioRj(p.municipio_ibge)}` : ""}
+      </span>
+    </>
   );
 }

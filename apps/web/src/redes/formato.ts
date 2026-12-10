@@ -61,3 +61,50 @@ export const BG_REDE: Record<Rede, string> = {
 };
 
 export const FORMATOS_DO_FILTRO: readonly Formato[] = ["reels", "video", "post", "short", "carrossel", "thread"];
+
+/** 510 -> "8:30"; 3725 -> "1:02:05". */
+export function duracao(segundos: number): string {
+  const h = Math.floor(segundos / 3600);
+  const m = Math.floor((segundos % 3600) / 60);
+  const s = segundos % 60;
+  const dois = (n: number) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${dois(m)}:${dois(s)}` : `${m}:${dois(s)}`;
+}
+
+export interface PedacoDeTexto {
+  texto: string;
+  destaque: boolean;
+}
+
+/** Parte o trecho da busca nas marcas ⟦ ⟧ do servidor. A tela monta `<mark>` com isso: nunca HTML. */
+export function partirMarcas(texto: string, inicio = "\u27e6", fim = "\u27e7"): PedacoDeTexto[] {
+  const saida: PedacoDeTexto[] = [];
+  let resto = texto;
+  while (resto !== "") {
+    const i = resto.indexOf(inicio);
+    if (i < 0) {
+      saida.push({ texto: resto, destaque: false });
+      break;
+    }
+    if (i > 0) saida.push({ texto: resto.slice(0, i), destaque: false });
+    const j = resto.indexOf(fim, i + inicio.length);
+    if (j < 0) {
+      saida.push({ texto: resto.slice(i + inicio.length), destaque: false });
+      break;
+    }
+    const miolo = resto.slice(i + inicio.length, j);
+    if (miolo !== "") saida.push({ texto: miolo, destaque: true });
+    resto = resto.slice(j + fim.length);
+  }
+  return saida;
+}
+
+/** Resumo de erro de /redes/* para a pessoa (sem jargão). */
+export function mensagemInteligencia(f: { status: number; codigo: string }): string {
+  if (f.status === 403) return "Sem permissão para esta ação (Comunicação, Chefia e Deputado editam).";
+  if (f.status === 0) return "Sem conexão com o servidor. Tente de novo.";
+  if (f.codigo === "ja_virou_card") return "Esta pauta já virou demanda.";
+  if (f.status === 409) return "Já existe um registro igual a este.";
+  if (f.status === 404) return "Não encontrado.";
+  return "Não foi possível concluir. Confira os campos e tente de novo.";
+}

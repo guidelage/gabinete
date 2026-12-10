@@ -274,6 +274,19 @@ describe("CrmTela — dossiê 360°", () => {
     expect(card.textContent).toContain("Fiscalização");
   });
 
+  it("sem acesso ao Disk30 (podeAbrirProtocolo=false), o protocolo aparece como texto estático, sem link", async () => {
+    const c = cliente();
+    tela = montar();
+    await renderizar(c, { podeAbrirProtocolo: false });
+    await clicar(document.querySelector("li[data-pessoa='" + ID_MARIA + "'] button"));
+    const gaveta = document.querySelector("dialog")!;
+    expect(gaveta.querySelector("a[data-protocolo]")).toBeNull();
+    const estatico = gaveta.querySelector("[data-protocolo][data-estatico='true']")!;
+    expect(estatico.tagName).not.toBe("A");
+    expect(estatico.textContent).toContain("2026-000123");
+    expect(gaveta.querySelector(`a[href='#/disk/protocolo/${ID_PROTO}']`)).toBeNull();
+  });
+
   it("etiquetas editáveis: adicionar e remover mandam a lista completa de nomes", async () => {
     const c = cliente();
     tela = montar();
@@ -350,10 +363,11 @@ describe("Novo contato", () => {
 
 
 describe("acesso ao CRM30", () => {
-  it("inclui a área articulacao, sem abrir o Disk30 para ela; comunicação segue de fora", () => {
+  it("a área articulacao entra no Disk30 e no CRM30; comunicação segue de fora", () => {
     const u = (areas: string[], papeis: string[] = []) => ({ areas, papeis }) as Parameters<typeof usuarioTemAcessoCrm>[0];
     expect(usuarioTemAcessoCrm(u(["articulacao"]))).toBe(true);
-    expect(usuarioTemAcessoAtende(u(["articulacao"]))).toBe(false);
+    expect(usuarioTemAcessoAtende(u(["articulacao"]))).toBe(true);
+    expect(usuarioTemAcessoAtende(u(["comunicacao"]))).toBe(false);
     expect(usuarioTemAcessoCrm(u(["atendimento"]))).toBe(true);
     expect(usuarioTemAcessoCrm(u([], ["chefia"]))).toBe(true);
     expect(usuarioTemAcessoCrm(u(["comunicacao"]))).toBe(false);

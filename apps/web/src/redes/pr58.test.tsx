@@ -13,6 +13,7 @@ import {
 import { clicar, esperar, montar, ok, falha } from "../mesa/teste-apoio";
 import { ehCockpit, type ClienteRedes, type Cockpit, type Somas } from "./api";
 import { conferirCsv, ehPrevia, mensagemDaImportacao, type ClienteImportacao, type PreviaImportacao } from "./importar";
+import { clienteInteligenciaFalso } from "./teste-inteligencia";
 import { RedesTela } from "./RedesTela";
 
 let tela: ReturnType<typeof montar> | undefined;
@@ -117,7 +118,7 @@ describe("Redes — Todo o histórico e Exportar", () => {
   it("o seletor ganha 'Todo o histórico' e pede dias=todos", async () => {
     const c = clienteRedes();
     tela = montar();
-    await tela.render(<RedesTela cliente={c} importacao={importacaoFalsa()} />);
+    await tela.render(<RedesTela inteligencia={clienteInteligenciaFalso()} cliente={c} importacao={importacaoFalsa()} />);
     const abas = [...document.querySelectorAll("[role='tablist'][aria-label='Período'] [role='tab']")];
     expect(abas.map((a) => a.textContent)).toEqual(["7 dias", "30 dias", "90 dias", "Todo o histórico"]);
     await clicar(abas[3]);
@@ -132,7 +133,7 @@ describe("Redes — Todo o histórico e Exportar", () => {
 
   it("menu Exportar tem CSV, PDF e PPTX com período e rede filtrada, como download", async () => {
     tela = montar();
-    await tela.render(<RedesTela cliente={clienteRedes()} importacao={importacaoFalsa()} />);
+    await tela.render(<RedesTela inteligencia={clienteInteligenciaFalso()} cliente={clienteRedes()} importacao={importacaoFalsa()} />);
     await clicar(botao(document, "Exportar"));
     const links = [...document.querySelectorAll("ul[aria-label='Formatos de exportação'] a")] as HTMLAnchorElement[];
     expect(links.map((a) => a.textContent)).toEqual(["CSV", "Relatório PDF", "Apresentação PPTX"]);
@@ -150,7 +151,7 @@ describe("Redes — Todo o histórico e Exportar", () => {
 
   it("os handles dos canais são links https seguros", async () => {
     tela = montar();
-    await tela.render(<RedesTela cliente={clienteRedes()} importacao={importacaoFalsa()} />);
+    await tela.render(<RedesTela inteligencia={clienteInteligenciaFalso()} cliente={clienteRedes()} importacao={importacaoFalsa()} />);
     const a = document.querySelector('a[href="https://exemplo.invalid/instagram"]');
     expect(a?.getAttribute("rel")).toBe("noopener noreferrer");
     expect(a?.getAttribute("target")).toBe("_blank");
@@ -163,7 +164,7 @@ describe("Redes — importador de CSV do Instagram", () => {
     tela = montar();
     await tela.render(
       <ProvedorAvisos>
-        <RedesTela cliente={clienteRedes()} importacao={imp} />
+        <RedesTela inteligencia={clienteInteligenciaFalso()} cliente={clienteRedes()} importacao={imp} />
       </ProvedorAvisos>,
     );
     await clicar(botao(document, "Importar CSV (Instagram)"));
@@ -178,7 +179,7 @@ describe("Redes — importador de CSV do Instagram", () => {
 
   it("só quem pode escrever vê o botão", async () => {
     tela = montar();
-    await tela.render(<RedesTela cliente={clienteRedes(false)} importacao={importacaoFalsa()} />);
+    await tela.render(<RedesTela inteligencia={clienteInteligenciaFalso()} cliente={clienteRedes(false)} importacao={importacaoFalsa()} />);
     expect(botao(document, "Importar CSV (Instagram)")).toBeUndefined();
   });
 

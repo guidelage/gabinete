@@ -330,3 +330,11 @@ não tem card: `tarefa_id` e `tarefa_titulo` vêm nulos.
   o modo completo tem tamanho natural (células de 20, rótulos de 11px em mono, teto de 420px).
 - **`MapaRJ`**: barra de visualização (Regiões, Círculos, Hexágonos) e de zoom; contas em `territorio/vista.ts`.
 - **Fila do Disk30**: CSS Grid de 7 colunas fixas no desktop (as mesmas no cabeçalho e nas linhas) e pilha abaixo de 1280px.
+
+## Exportar, importar e entregar (PR #58)
+
+- **`MenuExportar`** (`components/ui/menu-exportar.tsx`): disclosure com `aria-expanded` e `aria-controls`; cada item (CSV, Relatório PDF, Apresentação PPTX) é um `<a download>` na mesma origem, e Esc ou clique fora fecham e devolvem o foco. Usado em Redes e Território. Onde há um formato só (Flow30, Disk30, Equipe), o botão é um `ButtonLink` "Exportar CSV". Os endereços saem de `lib/exportar.ts` (uma função por módulo); texto livre (a busca) nunca entra na URL.
+- **Disk30, checkbox "Incluir contato e endereço"**: nasce desmarcado; marcado, mostra o aviso de que o arquivo sai do sistema com dado pessoal e a URL passa a levar `incluir_contato=true`.
+- **`ImportarInstagram`** (`redes/ImportarInstagram.tsx` + `redes/importar.ts`): diálogo em três passos (escolher o `.csv`, prévia com tipo, período, novas x atualizações, colunas lidas e ignoradas, avisos e amostra, confirmar) mais a lista das últimas importações. A prévia não grava. Quando a API pede (`precisa_seguidores_total`), aparece o campo "Total de seguidores no último dia do arquivo". Só monta quando aberto e só aparece para quem escreve em Redes.
+- **Cartão de entrega** (aba Resposta do protocolo): com a resposta aprovada, "Copiar resposta aprovada" (rótulo vira "Copiado!") e "Registrar entrega ao cidadão" (grupo de botões com `aria-pressed` para WhatsApp, E-mail, Telefone e Presencial, mais "Confirmar entrega"); depois do registro, o selo "Entregue via ... em DD/MM HH:MM" (fuso de São Paulo) e o controle some.
+

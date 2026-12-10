@@ -395,7 +395,7 @@ class _Conexao:
             if self.falhar_no_upsert is not None:
                 raise self.falhar_no_upsert
             return _Cursor(None)
-        return _Cursor(("Nome", "Nome", None, 2, "nome.teste"))
+        return _Cursor(("Nome", "Nome", None, 2, "nome.teste", None))
 
 
 class _Sessao:

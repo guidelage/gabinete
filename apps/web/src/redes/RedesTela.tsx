@@ -1,14 +1,18 @@
-import { Plus } from "lucide-react";
+import { FileUp, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Esqueleto } from "../components/ui/esqueleto";
+import { MenuExportar } from "../components/ui/menu-exportar";
 import { SegmentedControl } from "../components/ui/segmented-control";
+import { urlExportarRedes } from "../lib/exportar";
 import type { Falha } from "../mesa/api";
 import { mensagemDeErro } from "../mesa/regras";
 import { NOME_REDE, PERIODOS, REDES, type ClienteRedes, type Cockpit, type Periodo, type Rede } from "./api";
 import { dataHoraBr } from "./formato";
+import { ImportarInstagram } from "./ImportarInstagram";
+import { criarClienteImportacao, type ClienteImportacao } from "./importar";
 import { KpisRedes, type VisaoDoCockpit } from "./KpisRedes";
 import { RankingPublicacoes } from "./RankingPublicacoes";
 import { RegistrarDialogo } from "./RegistrarDialogo";
@@ -24,7 +28,14 @@ export function visaoDoCockpit(cockpit: Cockpit, rede: FiltroRede): VisaoDoCockp
   return { ...canal, comDados: canal.ultimo_dia !== null };
 }
 
-export function RedesTela({ cliente }: { cliente: ClienteRedes }) {
+/** Estado vazio honesto: sem dado real nenhum número é mostrado (nada é inventado nem de exemplo). */
+export const TEXTO_SEM_DADOS_REAIS = "Sem dados reais ainda — importe um CSV ou registre uma coleta";
+
+const ROTULO_PERIODO = (p: Periodo): string => (p === "todos" ? "Todo o histórico" : `${p} dias`);
+
+export function RedesTela({ cliente, importacao }: { cliente: ClienteRedes; importacao?: ClienteImportacao }) {
+  const clienteImportacao = useMemo(() => importacao ?? criarClienteImportacao(), [importacao]);
+  const [importando, setImportando] = useState(false);
   const [dias, setDias] = useState<Periodo>(30);
   const [rede, setRede] = useState<FiltroRede>("todas");
   const [cockpit, setCockpit] = useState<Cockpit | null>(null);
@@ -68,9 +79,22 @@ export function RedesTela({ cliente }: { cliente: ClienteRedes }) {
           <SegmentedControl<`${Periodo}`>
             rotulo="Período"
             valor={`${dias}`}
-            aoMudar={(v) => setDias(Number(v) as Periodo)}
-            opcoes={PERIODOS.map((p) => ({ valor: `${p}` as `${Periodo}`, rotulo: `${p} dias` }))}
+            aoMudar={(v) => setDias(v === "todos" ? "todos" : (Number(v) as Periodo))}
+            opcoes={PERIODOS.map((p) => ({ valor: `${p}` as `${Periodo}`, rotulo: ROTULO_PERIODO(p) }))}
           />
+          <MenuExportar
+            urls={{
+              csv: urlExportarRedes("csv", dias, rede === "todas" ? null : rede),
+              pdf: urlExportarRedes("pdf", dias, rede === "todas" ? null : rede),
+              pptx: urlExportarRedes("pptx", dias, rede === "todas" ? null : rede),
+            }}
+          />
+          {cockpit?.pode_escrever === true && (
+            <Button variante="secundaria" onClick={() => setImportando(true)}>
+              <FileUp aria-hidden="true" focusable="false" size={16} />
+              Importar CSV (Instagram)
+            </Button>
+          )}
           {cockpit?.pode_escrever === true && (
             <Button variante="primaria" onClick={() => setRegistrando(true)}>
               <Plus aria-hidden="true" focusable="false" size={16} />
@@ -106,10 +130,13 @@ export function RedesTela({ cliente }: { cliente: ClienteRedes }) {
         )
       ) : (
         <div aria-busy={carregando} data-carregando={carregando} className="space-y-5">
-          {semNada && (
+          {(semNada || !visao.comDados) && (
             <Alert variante="neutro">
-              Nenhuma métrica registrada ainda. Nada aparece aqui até a equipe de Comunicação lançar os números das redes
-              {cockpit.pode_escrever ? ": use “Registrar métricas / post”." : "."}
+              <span data-vazio-redes>
+                {rede === "todas" || semNada ? "" : `${NOME_REDE[rede]}: `}
+                {TEXTO_SEM_DADOS_REAIS}
+                {cockpit.pode_escrever ? "." : ". Peça à equipe de Comunicação."}
+              </span>
             </Alert>
           )}
           <KpisRedes visao={visao} />
@@ -118,6 +145,9 @@ export function RedesTela({ cliente }: { cliente: ClienteRedes }) {
         </div>
       )}
 
+      {importando && (
+        <ImportarInstagram aberto aoFechar={() => setImportando(false)} cliente={clienteImportacao} aoImportar={recarregar} />
+      )}
       <RegistrarDialogo aberto={registrando} aoFechar={() => setRegistrando(false)} cliente={cliente} aoRegistrar={recarregar} />
     </div>
   );

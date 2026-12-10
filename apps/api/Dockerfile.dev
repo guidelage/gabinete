@@ -14,7 +14,7 @@ RUN pnpm install --frozen-lockfile
 COPY --chown=node apps/web/ ./
 RUN pnpm build
 
-FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+FROM python:3.14-slim@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58
 
 # Endurecimento da base (Trivy, 28/11/2026):
 # - Sem pip: quem instala é o uv, e o pip da base traz embutidos msgpack, setuptools e urllib3 com CVEs HIGH.

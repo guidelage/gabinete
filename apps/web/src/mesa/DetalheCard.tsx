@@ -1,5 +1,5 @@
 import { MessageSquarePlus } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Avatar } from "../components/ui/avatar";
@@ -12,13 +12,16 @@ import { Carregando, Esqueleto, EsqueletoTexto } from "../components/ui/esquelet
 import { useAvisos } from "../components/ui/toast";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
+import { TextoComMencoes } from "../components/ui/mencao";
+import { CampoMencoes } from "../atende/CampoMencoes";
 import { Separator } from "../components/ui/separator";
 import { cn } from "../lib/cn";
-import type { Area, Card, ClienteMesa, Evento, Falha, Membro, Prioridade, Status } from "./api";
+import type { Area, Card, ClienteMesa, Evento, Falha, Membro, Mencionavel, Prioridade, Status } from "./api";
 import { AnexosCard } from "./AnexosCard";
 import { ChecklistCard } from "./ChecklistCard";
 import { ComentariosCard } from "./ComentariosCard";
 import { ConvitesCard } from "./ConvitesCard";
+import { MarcarPessoas, convidarMarcadas, marcarPessoa, membroComoMencionavel } from "./MarcarPessoas";
 import { EtiquetasCard } from "./EtiquetasCard";
 import { LinksCard } from "./LinksCard";
 import { PrazosCard } from "./PrazosCard";
@@ -113,6 +116,9 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
   const [card, setCard] = useState<Card | null>(null);
   const [falhaCarga, setFalhaCarga] = useState<Falha | null>(null);
   const [membros, setMembros] = useState<Membro[]>([]);
+  // Quem foi marcado digitando "@" na descrição (ou no seletor): ao salvar, ganha acesso ao card e aviso no Sininho.
+  const [marcadas, setMarcadas] = useState<Mencionavel[]>([]);
+  const pessoasMarcaveis = useMemo(() => membros.map(membroComoMencionavel), [membros]);
   const [rascunho, setRascunho] = useState<Rascunho | null>(null);
   const [erro, setErro] = useState<Erro | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -263,11 +269,23 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
     }
     setErroTitulo(undefined);
     const dados = alteracoes(card, rascunho);
-    if (Object.keys(dados).length === 0) {
+    if (Object.keys(dados).length === 0 && marcadas.length === 0) {
       setAviso("Nenhuma alteração para salvar.");
       return;
     }
-    void salvar(dados);
+    void salvarEConvidar(dados);
+  }
+
+  async function salvarEConvidar(dados: Record<string, unknown>) {
+    if (!card) return;
+    const ok = Object.keys(dados).length === 0 ? true : await salvar(dados);
+    if (!ok || marcadas.length === 0) return;
+    const alvo = card.confidencialidade === "interno" ? marcadas.filter((p) => p.id !== usuarioId) : [];
+    setMarcadas([]);
+    if (alvo.length === 0) return;
+    const { feitos, falhas } = await convidarMarcadas(cliente.convidar, card.id, alvo);
+    if (feitos > 0) avisar(`${feitos} pessoa(s) marcada(s) receberam acesso e aviso`);
+    if (falhas > 0) avisar(`${falhas} pessoa(s) marcada(s) não puderam ser avisadas. Use “Dar acesso” ao lado.`, "erro");
   }
 
   function repetirComExcecao() {
@@ -411,19 +429,37 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                     )}
                   </div>
                   <Campo id="ed-descricao" rotulo="Descrição">
-                    <Textarea
+                    <CampoMencoes
                       id="ed-descricao"
                       rows={5}
-                      value={rascunho.descricao}
                       maxLength={10000}
-                      onChange={(e) => setRascunho({ ...rascunho, descricao: e.target.value })}
+                      valor={rascunho.descricao}
+                      aoMudar={(d) => setRascunho({ ...rascunho, descricao: d })}
+                      pessoas={pessoasMarcaveis}
+                      aoMarcar={(p) => setMarcadas((atual) => marcarPessoa(atual, p))}
+                      dica="Digite @ e o nome ou o @handle para marcar mais gente; ao salvar, cada pessoa marcada ganha acesso e recebe aviso no Sininho."
                     />
                   </Campo>
+                  {card.confidencialidade === "interno" && (
+                    <Campo id="ed-marcadas" rotulo="Marcar mais pessoas">
+                      <MarcarPessoas
+                        id="ed-marcadas"
+                        pessoas={pessoasMarcaveis}
+                        marcadas={marcadas}
+                        aoMudar={setMarcadas}
+                        excluir={usuarioId ? [usuarioId] : []}
+                      />
+                    </Campo>
+                  )}
                 </>
               ) : (
                 <div className="mb-4">
                   <p className="etiqueta m-0 mb-1 text-texto-fraco">Descrição</p>
-                  <p className="m-0 whitespace-pre-wrap">{card.descricao || "Sem descrição."}</p>
+                  {card.descricao ? (
+                    <TextoComMencoes texto={card.descricao} pessoas={pessoasMarcaveis} className="text-base" />
+                  ) : (
+                    <p className="m-0">Sem descrição.</p>
+                  )}
                 </div>
               )}
 

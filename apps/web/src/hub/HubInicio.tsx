@@ -28,6 +28,7 @@ import { MarcaDisk30, MarcaFlow30 } from "../components/ui/marca-base30";
 import { AnelDeProgresso, PilulasDaSemana } from "../components/ui/micro-graficos";
 import { NomeModulo } from "../components/ui/shell";
 import { useAvisos } from "../components/ui/toast";
+import { comoChamar } from "../perfil/regras";
 import { cn } from "../lib/cn";
 import type { Area, CardLista, ClienteMesa, Falha, Membro, Prioridade } from "../mesa/api";
 import { NovoCard } from "../mesa/NovoCard";
@@ -137,10 +138,6 @@ export function dataEditorialHoje(agora = new Date()): string {
     year: "numeric",
   }).format(agora);
   return texto.charAt(0).toUpperCase() + texto.slice(1);
-}
-
-function primeiroNome(nome: string): string {
-  return nome.trim().split(/\s+/)[0] || nome;
 }
 
 /** Dias entre hoje (local) e uma data "AAAA-MM-DD" (negativo se já passou). */
@@ -334,7 +331,7 @@ export function HubInicio({
         <div className="min-w-0">
           <p className="etiqueta m-0 text-texto-fraco">Plataforma Base30 · Gabinete Gabriel Costenaro</p>
           <h1 className="m-0 mt-1.5 font-display text-2xl font-extrabold tracking-tight text-texto sm:text-3xl">
-            {saudacaoDoHorario(dataRef)}, {primeiroNome(usuario.nome)}
+            {saudacaoDoHorario(dataRef)}, {comoChamar(usuario)}
           </h1>
           <p className="m-0 mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-texto-fraco">
             {usuario.handle && (

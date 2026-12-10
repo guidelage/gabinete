@@ -19,8 +19,10 @@ import { FotosDaEquipe } from "./FotosDaEquipe";
 import { PreferenciasNotificacao } from "./PreferenciasNotificacao";
 import {
   ACEITA_FOTO,
+  CHAMADO_MAXIMO,
   HANDLE_MAXIMO,
   NOME_MAXIMO,
+  conferirChamado,
   conferirFoto,
   conferirHandle,
   conferirNome,
@@ -67,6 +69,9 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
   const [rascunhoHandle, setRascunhoHandle] = useState(usuario.handle);
   const [erroHandle, setErroHandle] = useState<string | undefined>(undefined);
   const [salvandoHandle, setSalvandoHandle] = useState(false);
+  const [rascunhoChamado, setRascunhoChamado] = useState(usuario.chamado_como ?? "");
+  const [erroChamado, setErroChamado] = useState<string | undefined>(undefined);
+  const [salvandoChamado, setSalvandoChamado] = useState(false);
   const [erroFoto, setErroFoto] = useState<string | null>(null);
   const [fotoOcupada, setFotoOcupada] = useState<"enviando" | "removendo" | null>(null);
   const [aba, setAba] = useState<"conta" | "notificacoes" | "equipe">("conta");
@@ -99,6 +104,32 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
     setRascunho(r.dados.nome_exibicao ?? "");
     aoMudar(r.dados);
     avisar(r.dados.nome_exibicao === null ? "Nome de exibição removido" : "Nome de exibição salvo");
+  }
+
+  const chamadoAtual = usuario.chamado_como ?? "";
+  const chamadoNovo = normalizarNome(rascunhoChamado);
+  const chamadoInvalido = conferirChamado(rascunhoChamado) !== null;
+  const chamadoMudou = chamadoNovo !== chamadoAtual;
+
+  async function salvarChamado(e: FormEvent) {
+    e.preventDefault();
+    const codigo = conferirChamado(rascunhoChamado);
+    if (codigo !== null) {
+      setErroChamado(mensagemDoPerfil({ status: 422, codigo }));
+      return;
+    }
+    if (!chamadoMudou) return;
+    setSalvandoChamado(true);
+    setErroChamado(undefined);
+    const r = await cliente.alterarChamadoComo(chamadoNovo === "" ? null : chamadoNovo);
+    setSalvandoChamado(false);
+    if (!r.ok) {
+      setErroChamado(mensagemDoPerfil(r));
+      return;
+    }
+    setRascunhoChamado(r.dados.chamado_como ?? "");
+    aoMudar(r.dados);
+    avisar(r.dados.chamado_como == null ? "Voltamos a te chamar pelo primeiro nome" : "Salvo: vamos te chamar assim");
   }
 
   const handleNovo = normalizarHandle(rascunhoHandle);
@@ -164,13 +195,16 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
   const idNome = `${base}-nome`;
   const erroVisivel = erroNome ?? (formatoInvalido ? mensagemDoPerfil({ status: 422, codigo: "nome_invalido" }) : undefined);
   const idHandle = `${base}-handle`;
+  const idChamado = `${base}-chamado`;
+  const erroChamadoVisivel =
+    erroChamado ?? (chamadoInvalido ? mensagemDoPerfil({ status: 422, codigo: "chamado_como_invalido" }) : undefined);
   // Formato: dica viva no campo (aria-describedby). Resposta do servidor (em uso, reservado, limite): alerta anunciado.
   const erroFormatoHandle =
     handleInvalido && rascunhoHandle !== "" ? mensagemDoPerfil({ status: 422, codigo: "handle_invalido" }) : undefined;
 
   const ehChefia = usuario.papeis.includes("chefia");
   const abas = [
-    { id: "conta", rotulo: "Conta", naoSalvo: (mudou && !salvando) || (handleMudou && !salvandoHandle) },
+    { id: "conta", rotulo: "Conta", naoSalvo: (mudou && !salvando) || (handleMudou && !salvandoHandle) || (chamadoMudou && !salvandoChamado) },
     { id: "notificacoes", rotulo: "Notificações", naoSalvo: estadoNotif.mudou },
     ...(ehChefia ? [{ id: "equipe", rotulo: "Equipe" }] : []),
   ];
@@ -282,6 +316,37 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
           </Campo>
           <Button type="submit" variante="primaria" tamanho="compacto" disabled={salvando || !mudou || formatoInvalido}>
             {salvando ? "Salvando…" : "Salvar nome"}
+          </Button>
+        </form>
+        <form onSubmit={(e) => void salvarChamado(e)} noValidate className="mt-5">
+          <Campo
+            id={idChamado}
+            rotulo="Ser chamado como:"
+            dica="Como você prefere ser chamado(a): vale na saudação, nas menções e nas listas. Não precisa ser único (o @handle é que te identifica). Deixe em branco para usar o primeiro nome."
+            erro={erroChamadoVisivel}
+          >
+            <Input
+              id={idChamado}
+              value={rascunhoChamado}
+              maxLength={CHAMADO_MAXIMO + 10}
+              autoComplete="off"
+              placeholder="Ex.: Mari"
+              aria-invalid={erroChamadoVisivel !== undefined}
+              aria-describedby={descritoPor(idChamado, erroChamadoVisivel, "dica")}
+              disabled={salvandoChamado}
+              onChange={(e) => {
+                setRascunhoChamado(e.target.value);
+                setErroChamado(undefined);
+              }}
+            />
+          </Campo>
+          <Button
+            type="submit"
+            variante="primaria"
+            tamanho="compacto"
+            disabled={salvandoChamado || !chamadoMudou || chamadoInvalido}
+          >
+            {salvandoChamado ? "Salvando…" : "Salvar como chamar"}
           </Button>
         </form>
       </section>

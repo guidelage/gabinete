@@ -55,7 +55,7 @@ export function filtrarMencionaveis(lista: Mencionavel[], consulta: string, excl
   const inicio = normalizar(consulta).trimStart();
   return lista
     .filter((p) => p.id !== excluir)
-    .map((p) => ({ p, alvo: normalizar(p.nome), handle: normalizar(p.handle ?? "") }))
+    .map((p) => ({ p, alvo: normalizar(`${p.nome} ${p.chamado_como ?? ""}`), handle: normalizar(p.handle ?? "") }))
     .filter(({ alvo, handle }) => termos.every((t) => alvo.includes(t) || handle.includes(t)))
     .sort((a, b) => {
       const ai = inicio !== "" && (a.alvo.startsWith(inicio) || a.handle.startsWith(inicio)) ? 0 : 1;

@@ -1,5 +1,5 @@
 import type { Usuario } from "../api";
-import { pedir, type Buscar } from "../mesa/api";
+import { pedir, type Buscar, type Mencionavel } from "../mesa/api";
 import type { RegiaoId } from "../territorio/geometria-rj";
 
 export const CANAIS_ABERTURA = ["presencial", "telefone", "email", "formulario"] as const;
@@ -26,7 +26,8 @@ export type TipoAndamento =
   | "flow_movido"
   | "flow_reatribuido"
   | "flow_concluido"
-  | "flow_vinculo";
+  | "flow_vinculo"
+  | "resposta_entregue";
 
 export type StatusResposta = "rascunho" | "em_revisao" | "aprovada" | "devolvida";
 export type PrioridadeEncaminhamento = "baixa" | "media" | "alta" | "urgente";
@@ -61,6 +62,17 @@ export const ROTULO_ANDAMENTO: Record<TipoAndamento, string> = {
   flow_reatribuido: "Reatribuição no Flow30",
   flow_concluido: "Concluído no Flow30",
   flow_vinculo: "Equipe do Flow30 ampliada",
+  resposta_entregue: "Resposta entregue",
+};
+
+export const CANAIS_ENTREGA = ["whatsapp", "email", "telefone", "presencial", "outro"] as const;
+export type CanalEntrega = (typeof CANAIS_ENTREGA)[number];
+export const ROTULO_CANAL_ENTREGA: Record<CanalEntrega, string> = {
+  whatsapp: "WhatsApp",
+  email: "E-mail",
+  telefone: "Telefone",
+  presencial: "Presencial",
+  outro: "Outro canal",
 };
 
 export const ROTULO_STATUS_RESPOSTA: Record<StatusResposta, string> = {
@@ -136,6 +148,23 @@ export interface PessoaEncaminhamento {
   id: string;
   nome: string;
   pode_responsavel: boolean;
+  /** O @handle da pessoa (nulo para quem nunca entrou). */
+  handle?: string | null;
+  /** Como a pessoa quer ser chamada (migration 0037). */
+  chamado_como?: string | null;
+  /** Versão da foto (nulo = sem foto). */
+  avatar_versao?: number | null;
+}
+
+/** A pessoa do encaminhamento no formato da lista do "@" (autocomplete). */
+export function comoMencionavel(p: PessoaEncaminhamento): Mencionavel {
+  return {
+    id: p.id,
+    nome: p.nome,
+    avatar_versao: p.avatar_versao ?? null,
+    handle: p.handle ?? null,
+    chamado_como: p.chamado_como ?? null,
+  };
 }
 
 export interface ContatoVisivel {
@@ -208,6 +237,10 @@ export interface DemandaDetalhe {
   andamentos: AndamentoItem[];
   respostas: RespostaItem[];
   pode_aprovar: boolean;
+  /** Fechamento (PR #58): quando e por qual canal a resposta aprovada foi entregue ao cidadão. */
+  resposta_entregue_em?: string | null;
+  resposta_entregue_canal?: CanalEntrega | null;
+  resposta_entregue_por_nome?: string | null;
 }
 
 export interface DemandaCriada extends DemandaDetalhe {
@@ -508,7 +541,10 @@ function ehDemandaDetalhe(v: unknown): v is DemandaDetalhe {
     (v.card_vinculado === null || ehCardVinculado(v.card_vinculado)) &&
     ehLista(v.andamentos, ehAndamentoItem) &&
     ehLista(v.respostas, ehRespostaItem) &&
-    typeof v.pode_aprovar === "boolean"
+    typeof v.pode_aprovar === "boolean" &&
+    (v.resposta_entregue_em === undefined || ehStrOuNull(v.resposta_entregue_em)) &&
+    (v.resposta_entregue_canal === undefined || v.resposta_entregue_canal === null || (CANAIS_ENTREGA as readonly string[]).includes(v.resposta_entregue_canal as string)) &&
+    (v.resposta_entregue_por_nome === undefined || ehStrOuNull(v.resposta_entregue_por_nome))
   );
 }
 
@@ -672,6 +708,12 @@ export function criarClienteAtende(buscar: Buscar = fetch) {
         metodo: "POST",
         corpo: {},
       }),
+    /** Registra a entrega da resposta aprovada ao cidadão (uma vez só; o banco confere). */
+    entregarResposta: (id: string, canal: CanalEntrega) =>
+      pedir(buscar, `/atendimento/demandas/${seg(id)}/entregar-resposta`, ehDemandaDetalhe, {
+        metodo: "POST",
+        corpo: { canal },
+      }),
     revisarResposta: (id: string, respostaId: string, corpo: RevisarRespostaEntrada) =>
       pedir(buscar, `/atendimento/demandas/${seg(id)}/respostas/${seg(respostaId)}/revisar`, ehRespostaItem, {
         metodo: "POST",
@@ -698,6 +740,8 @@ const ERROS_ATENDE: Record<string, string> = {
   vinculo_invalido: "Não foi possível incluir essas pessoas ou áreas no card.",
   card_ja_existe: "Este protocolo já tem card no Flow30. Inclua áreas ou pessoas no card existente.",
   resposta_ja_aprovada: "Esta demanda já possui resposta aprovada.",
+  resposta_ja_entregue: "A entrega desta resposta já foi registrada.",
+  resposta_nao_aprovada: "A entrega só pode ser registrada depois da resposta aprovada.",
   resposta_em_revisao: "Há uma resposta aguardando revisão. Aguarde a decisão ou peça devolução.",
   resposta_nao_rascunho: "Esta versão não está mais em rascunho.",
   revisao_invalida: "Não foi possível registrar a revisão desta resposta.",

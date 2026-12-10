@@ -12,6 +12,7 @@ import {
 } from "react";
 
 import { Avatar } from "../components/ui/avatar";
+import { OpcaoDePessoa, TextoComMencoes, type PessoaMencao } from "../components/ui/mencao";
 import { Button } from "../components/ui/button";
 import { Textarea } from "../components/ui/campos";
 import { Carregando, EsqueletoTexto } from "../components/ui/esqueleto";
@@ -25,7 +26,6 @@ import {
   gatilhoDeMencao,
   idsMencionados,
   inserirMencao,
-  partirPorMencoes,
   totalMencionado,
 } from "./mencoes";
 import { dataHora, mensagemDeErro } from "./regras";
@@ -99,12 +99,11 @@ export function ComentariosCard({ cliente, cardId, usuarioId, usuarioNome, usuar
 
   // O que o destaque conhece: nomes (comentários antigos, "@Nome") e handles (os novos) de quem pode ser mencionado, de
   // quem comentou e da própria pessoa (a lista de @ não a traz).
-  const alvos = useMemo(
+  const pessoasConhecidas = useMemo<PessoaMencao[]>(
     () => [
-      ...mencionaveis.flatMap((p) => (p.handle !== null ? [p.nome, p.handle] : [p.nome])),
-      ...(lista ?? []).map((c) => c.autor_nome),
-      ...(usuarioNome ? [usuarioNome] : []),
-      ...(usuarioHandle ? [usuarioHandle] : []),
+      ...mencionaveis,
+      ...(lista ?? []).map((c) => ({ nome: c.autor_nome, handle: null })),
+      ...(usuarioNome ? [{ nome: usuarioNome, handle: usuarioHandle ?? null }] : []),
     ],
     [mencionaveis, lista, usuarioNome, usuarioHandle],
   );
@@ -231,17 +230,7 @@ export function ComentariosCard({ cliente, cardId, usuarioId, usuarioNome, usuar
                   <strong className="font-semibold">{c.autor_nome}</strong>{" "}
                   <span className="text-xs text-texto-fraco tabular-nums">{dataHora(c.criado_em)}</span>
                 </p>
-                <p className="m-0 text-sm break-words whitespace-pre-wrap">
-                  {partirPorMencoes(c.texto, alvos).map((t, i) =>
-                    t.mencao ? (
-                      <span key={i} data-mencao className="rounded-campo bg-trilho px-0.5 font-semibold">
-                        {t.texto}
-                      </span>
-                    ) : (
-                      <span key={i}>{t.texto}</span>
-                    ),
-                  )}
-                </p>
+                <TextoComMencoes texto={c.texto} pessoas={pessoasConhecidas} />
               </div>
             </li>
           ))}
@@ -293,9 +282,7 @@ export function ComentariosCard({ cliente, cardId, usuarioId, usuarioNome, usuar
                 i === indice && "border-borda-campo bg-trilho",
               )}
             >
-              <Avatar nome={p.nome} usuarioId={p.id} versao={p.avatar_versao} decorativo />
-              <span className="min-w-0 flex-1 truncate">{p.nome}</span>
-              {p.handle !== null && <span className="shrink-0 font-mono text-xs text-texto-fraco">@{p.handle}</span>}
+              <OpcaoDePessoa pessoa={p} />
             </li>
           ))}
         </ul>

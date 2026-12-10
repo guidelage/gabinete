@@ -40,6 +40,22 @@ export function conferirNome(bruto: string): string | null {
   return nome === "" || NOME_VALIDO.test(nome) ? null : "nome_invalido";
 }
 
+// Espelho do CHECK `perfil_chamado_como_valido` (0037): o mesmo alfabeto do nome de exibição, de 2 a 30 caracteres.
+export const CHAMADO_MAXIMO = 30;
+const CHAMADO_VALIDO = new RegExp(`^[${LETRA}][${LETRA} .'\u2019-]{1,${CHAMADO_MAXIMO - 1}}$`);
+
+/** Vazio é válido (volta ao primeiro nome). Devolve o código fixo da API ou null. */
+export function conferirChamado(bruto: string): string | null {
+  const texto = normalizarNome(bruto);
+  return texto === "" || CHAMADO_VALIDO.test(texto) ? null : "chamado_como_invalido";
+}
+
+/** Como chamar a pessoa na saudação e nas listas: o que ela escolheu, ou o primeiro nome do nome de exibição. */
+export function comoChamar(p: { nome: string; chamado_como?: string | null | undefined }): string {
+  const escolhido = p.chamado_como?.trim();
+  return escolhido ? escolhido : (p.nome.trim().split(/\s+/)[0] ?? p.nome);
+}
+
 // Espelho do CHECK do @handle (0024): 3 a 30 caracteres, só a-z, 0-9, ponto, hífen e sublinhado, começando e terminando em
 // letra ou dígito, sem dois separadores juntos. Os reservados (`chefia`, `todos`, `here`...) são do servidor: a tela
 // só avisa depois da resposta, sem repetir a lista aqui.
@@ -85,6 +101,9 @@ const MENSAGEM_PERFIL: Record<string, string> = {
     "Use de 2 a 60 caracteres: só letras, espaços, ponto, apóstrofo e hífen, começando por uma letra. Sem números nem emojis.",
   nome_em_uso: "Esse nome já está em uso por outra pessoa (maiúsculas e acentos contam como iguais). Escolha outro.",
   nome_reservado: "Esse nome é reservado. Escolha outro.",
+  chamado_como_invalido:
+    "Use de 2 a 30 caracteres: só letras, espaços, ponto, apóstrofo e hífen, começando por uma letra. Sem números nem emojis.",
+  chamado_como_reservado: "Esse nome é reservado. Escolha outro.",
   handle_invalido:
     "Use de 3 a 30 caracteres: letras minúsculas sem acento, números, ponto, hífen e sublinhado. Comece e termine por letra ou número, e não junte dois símbolos.",
   handle_reservado: "Esse @handle é reservado. Escolha outro.",

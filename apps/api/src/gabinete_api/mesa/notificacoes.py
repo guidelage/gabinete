@@ -154,5 +154,5 @@ def mencionaveis(card_id: UUID, ctx: Ctx) -> list[dict[str, Any]]:
     de card inexistente. O servidor não filtra por texto: a tela filtra a lista enquanto a pessoa digita."""
     _exigir_card_visivel(ctx, card_id)
     with ctx.conn.cursor(row_factory=dict_row) as cur:
-        cur.execute("SELECT id, nome, avatar_versao, handle FROM mesa.mencionaveis(%s)", (card_id,))
+        cur.execute("SELECT id, nome, avatar_versao, handle, chamado_como FROM mesa.mencionaveis(%s)", (card_id,))
         return [_card(linha) for linha in cur.fetchall()]

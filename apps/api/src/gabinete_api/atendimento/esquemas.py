@@ -34,8 +34,10 @@ TipoAndamento = Literal[
     "flow_reatribuido",
     "flow_concluido",
     "flow_vinculo",
+    "resposta_entregue",
 ]
 
+CanalEntrega = Literal["whatsapp", "email", "telefone", "presencial", "outro"]
 StatusResposta = Literal["rascunho", "em_revisao", "aprovada", "devolvida"]
 PrioridadeEncaminhamento = Literal["baixa", "media", "alta", "urgente"]
 DecisaoRevisao = Literal["aprovar", "devolver"]
@@ -337,6 +339,9 @@ class PessoaEncaminhamento(BaseModel):
     id: UUID
     nome: str
     pode_responsavel: bool
+    handle: str | None = None
+    chamado_como: str | None = None
+    avatar_versao: int | None = None
 
 
 class ContatoVisivel(BaseModel):
@@ -420,6 +425,16 @@ class DemandaDetalhe(BaseModel):
     andamentos: list[AndamentoItem] = Field(default_factory=list)
     respostas: list[RespostaItem] = Field(default_factory=list)
     pode_aprovar: bool = False
+    #: Entrega da resposta aprovada ao cidadão (PR #58): quando, por qual canal e quem registrou.
+    resposta_entregue_em: datetime | None = None
+    resposta_entregue_canal: CanalEntrega | None = None
+    resposta_entregue_por_nome: str | None = None
+
+
+class EntregaRespostaEntrada(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    canal: CanalEntrega
 
 
 class DemandaCriada(DemandaDetalhe):

@@ -51,6 +51,7 @@ from gabinete_api.atendimento.esquemas import (
     EncaminhamentoResposta,
     EncaminharEntrada,
     EnderecoVisivel,
+    EntregaRespostaEntrada,
     JanelaDias,
     NotaInternaEntrada,
     OrgaoResumo,
@@ -70,7 +71,13 @@ from gabinete_api.atendimento.filtros import clausulas_demanda
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.seguranca import cifra
 from gabinete_api.seguranca.chaves import ProvedorDeChaves
-from gabinete_api.seguranca.contato import ContatoClaro, ContatoInvalido, cifrar_contato, ler_contato
+from gabinete_api.seguranca.contato import (
+    ContatoClaro,
+    ContatoInvalido,
+    cifrar_contato,
+    ler_contato,
+    ler_contatos_lote,
+)
 from gabinete_api.seguranca.indice import (
     ValorInvalido,
     indice_cego,
@@ -218,6 +225,18 @@ def _orgao_resumo(row: dict[str, Any]) -> OrgaoResumo | None:
     return OrgaoResumo(id=row["orgao_id"], sigla=row["orgao_sigla"], nome=row["orgao_nome"])
 
 
+def _contato_para_acesso(claro: ContatoClaro, acesso: _AcessoAtende) -> ContatoVisivel:
+    """O que o usuário pode ver do contato: estagiário só com telefone e e-mail mascarados."""
+    if acesso.estagiario_apenas:
+        return ContatoVisivel(
+            nome=claro.nome,
+            telefone=mascarar_telefone(claro.telefone),
+            email=mascarar_email(claro.email),
+            mascarado=True,
+        )
+    return ContatoVisivel(nome=claro.nome, telefone=claro.telefone, email=claro.email, mascarado=False)
+
+
 def _contato_visivel(
     conn: psycopg.Connection,
     provedor: ProvedorDeChaves | None,
@@ -226,7 +245,7 @@ def _contato_visivel(
     *,
     estrito: bool,
 ) -> tuple[ContatoVisivel | None, ContatoClaro | None]:
-    """Lê (e audita) o contato pela `ver_contato()`. Na lista, falha de cifra vira ausência; no detalhe, erro 500."""
+    """Lê (e audita `contato.ver`) o contato de UM protocolo pela `ver_contato()`; falha de cifra vira erro 500."""
     if provedor is None:
         return None, None
     try:
@@ -237,27 +256,25 @@ def _contato_visivel(
         return None, None
     if claro is None:
         return None, None
-    if acesso.estagiario_apenas:
-        visivel = ContatoVisivel(
-            nome=claro.nome,
-            telefone=mascarar_telefone(claro.telefone),
-            email=mascarar_email(claro.email),
-            mascarado=True,
-        )
-    else:
-        visivel = ContatoVisivel(nome=claro.nome, telefone=claro.telefone, email=claro.email, mascarado=False)
-    return visivel, claro
+    return _contato_para_acesso(claro, acesso), claro
 
 
-def _para_resumo(
-    row: dict[str, Any],
-    conn: psycopg.Connection | None = None,
-    provedor: ProvedorDeChaves | None = None,
-    acesso: _AcessoAtende | None = None,
-) -> DemandaResumo:
-    contato = None
-    if conn is not None and acesso is not None:
-        contato, _ = _contato_visivel(conn, provedor, row["id"], acesso, estrito=False)
+def _resumos(
+    conn: psycopg.Connection,
+    provedor: ProvedorDeChaves | None,
+    acesso: _AcessoAtende,
+    linhas: list[dict[str, Any]],
+) -> list[DemandaResumo]:
+    """Resumos de uma página. O contato vem em LOTE: um único evento `contato.listar` com a contagem (E16)."""
+    claros: dict[UUID, ContatoClaro] = {}
+    if provedor is not None and linhas:
+        claros = ler_contatos_lote(conn, provedor, [r["id"] for r in linhas])
+    return [
+        _para_resumo(r, _contato_para_acesso(claros[r["id"]], acesso) if r["id"] in claros else None) for r in linhas
+    ]
+
+
+def _para_resumo(row: dict[str, Any], contato: ContatoVisivel | None = None) -> DemandaResumo:
     card = None
     if row.get("card_id") is not None:
         card = CardResumo(
@@ -344,9 +361,11 @@ def _carregar_detalhe(
                       d.status_publico, d.criada_em, d.atualizada_em,
                       CASE WHEN d.status_publico IN ('respondida', 'arquivada') THEN NULL
                            ELSE greatest(0, current_date - d.criada_em::date) END AS aguardando_dias,
-                      o.id AS orgao_id, o.sigla AS orgao_sigla, o.nome AS orgao_nome
+                      o.id AS orgao_id, o.sigla AS orgao_sigla, o.nome AS orgao_nome,
+                      d.resposta_entregue_em, d.resposta_entregue_canal, pe.nome AS resposta_entregue_por_nome
                  FROM atendimento.demanda d
                  LEFT JOIN core.orgao_rj o ON o.id = d.orgao_rj_id
+                 LEFT JOIN core.pessoa pe ON pe.id = d.resposta_entregue_por
                 WHERE d.id = %s""",
             (demanda_id,),
         ).fetchone()
@@ -410,6 +429,9 @@ def _carregar_detalhe(
         andamentos=[_para_andamento(a) for a in andamentos],
         respostas=[_para_resposta(r) for r in respostas],
         pode_aprovar=acesso.pode_aprovar,
+        resposta_entregue_em=linha["resposta_entregue_em"],
+        resposta_entregue_canal=linha["resposta_entregue_canal"],
+        resposta_entregue_por_nome=linha["resposta_entregue_por_nome"],
     )
 
 
@@ -494,7 +516,7 @@ def listar_demandas(
 
     provedor = _provedor_opcional(request)
     return PaginaDemandas(
-        itens=[_para_resumo(r, ctx.conn, provedor, acesso) for r in pagina],
+        itens=_resumos(ctx.conn, provedor, acesso, pagina),
         proximo_cursor=proximo,
         por_status=por_status,
         pode_escrever=acesso.pode_escrever,
@@ -915,6 +937,32 @@ def revisar_resposta(
     return _carregar_resposta_item(ctx.conn, resposta_id)
 
 
+@router.post("/demandas/{demanda_id}/entregar-resposta", response_model=DemandaDetalhe)
+def entregar_resposta(
+    demanda_id: UUID,
+    corpo: EntregaRespostaEntrada,
+    request: Request,
+    response: Response,
+    ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
+) -> DemandaDetalhe:
+    """Registra a entrega da resposta JÁ APROVADA ao cidadão (canal escolhido). Uma vez só: a regra mora no banco
+    (`atendimento.registrar_entrega_resposta()` + gatilho) e grava o andamento imutável na linha do tempo."""
+    acesso = _exigir_escrita(ctx.conn)
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        ctx.conn.execute("SELECT atendimento.registrar_entrega_resposta(%s, %s)", (demanda_id, corpo.canal))
+    except psycopg.errors.NoDataFound as erro:
+        raise HTTPException(status_code=404, detail="não encontrado") from erro
+    except psycopg.errors.CheckViolation as erro:
+        restricao = erro.diag.constraint_name
+        if restricao == "resposta_ja_entregue":
+            raise HTTPException(status_code=409, detail="resposta_ja_entregue") from erro
+        if restricao == "entrega_exige_resposta_aprovada":
+            raise HTTPException(status_code=409, detail="resposta_nao_aprovada") from erro
+        raise HTTPException(status_code=422, detail="entrega_invalida") from erro
+    return _carregar_detalhe(ctx.conn, demanda_id, acesso=acesso, provedor=_provedor_opcional(request))
+
+
 @router.post("/demandas/consultar", response_model=ResultadoConsulta)
 def consultar_demandas(
     corpo: ConsultaEntrada,
@@ -966,7 +1014,7 @@ def consultar_demandas(
     ).format(base=sql.SQL(_SELECT_RESUMO), where=where)
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         linhas = cur.execute(query, (protocolo if protocolo is not None else ids,)).fetchall()
-    return ResultadoConsulta(itens=[_para_resumo(r, ctx.conn, provedor, acesso) for r in linhas])
+    return ResultadoConsulta(itens=_resumos(ctx.conn, provedor, acesso, linhas))
 
 
 @router.get("/orgaos-rj", response_model=list[OrgaoRj])
@@ -990,6 +1038,8 @@ def listar_pessoas(
     _exigir_leitura(ctx.conn)
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         linhas = cur.execute(
-            "SELECT id, nome, pode_responsavel FROM atendimento.pessoas_para_encaminhar(%s)", (area_id,)
+            "SELECT id, nome, pode_responsavel, handle, chamado_como, avatar_versao"
+            " FROM atendimento.pessoas_para_encaminhar(%s)",
+            (area_id,),
         ).fetchall()
     return [PessoaEncaminhamento(**r) for r in linhas]

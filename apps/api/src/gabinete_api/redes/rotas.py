@@ -16,7 +16,7 @@ Definições (as mesmas na tela):
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -33,6 +33,7 @@ Ctx = Annotated[Contexto, Depends(contexto_do_usuario)]
 
 FUSO = ZoneInfo("America/Sao_Paulo")
 PERIODOS = (7, 30, 90)
+Periodo = Literal["7", "30", "90", "todos"]
 SOMAVEIS = ("impressoes", "alcance", "visualizacoes", "interacoes", "cliques")
 LIMITE_RANKING = 50
 _SEM_CACHE = {"Cache-Control": "no-store"}
@@ -96,25 +97,50 @@ def _seguidores_totais(por_canal: list[dict[str, Any]]) -> dict[str, Any]:
     return {"atual": atual, "inicio": inicio, "variacao": atual - inicio, "variacao_pct": variacao(atual, inicio)}
 
 
+def periodo_do_cockpit(dias: str) -> int | None:
+    """`7|30|90` vira o número de dias; `todos` vira None (toda a série salva). Outro valor é 422."""
+    if dias == "todos":
+        return None
+    if dias.isdigit() and int(dias) in PERIODOS:
+        return int(dias)
+    raise HTTPException(status_code=422, detail="periodo_invalido")
+
+
 @router.get("/cockpit")
-def cockpit(ctx: Ctx, response: Response, dias: Annotated[int, Query()] = 30) -> dict[str, Any]:
-    """Consolidado das redes no período, com sparklines, comparação com o período anterior e o ranking de posts."""
-    if dias not in PERIODOS:
-        raise HTTPException(status_code=422, detail="periodo_invalido")
+def cockpit(ctx: Ctx, response: Response, dias: Annotated[str, Query()] = "30") -> dict[str, Any]:
+    """Consolidado das redes no período, com sparklines, comparação com o período anterior e o ranking de posts.
+
+    `dias=todos` devolve TODA a série histórica salva (o histórico é permanente), sem janela de comparação.
+    """
+    periodo = periodo_do_cockpit(dias)
     response.headers.update(_SEM_CACHE)
+    return montar_cockpit(ctx, periodo)
+
+
+def montar_cockpit(ctx: Contexto, dias: int | None, rede: Rede | None = None) -> dict[str, Any]:
+    """Dados do cockpit (e dos relatórios e do CSV). `dias=None` = todo o histórico; `rede` filtra uma só rede."""
     hoje = datetime.now(FUSO).date()
-    inicio = hoje - timedelta(days=dias - 1)
-    inicio_anterior = inicio - timedelta(days=dias)
-    inicio_ts = datetime.combine(inicio, datetime.min.time(), tzinfo=FUSO)
     with ctx.conn.cursor(row_factory=dict_row) as cur:
+        if dias is None:
+            cur.execute("SELECT min(data) FROM social.metrica_diaria")
+            primeiro = cur.fetchone()
+            cur.execute("SELECT min(publicado_em AT TIME ZONE 'America/Sao_Paulo')::date AS d FROM social.publicacao")
+            primeira_pub = cur.fetchone()
+            candidatos = [d for d in ((primeiro or {}).get("min"), (primeira_pub or {}).get("d")) if d is not None]
+            inicio = min(candidatos) if candidatos else hoje
+            inicio_anterior = inicio  # sem janela anterior: todo o histórico é "o período"
+        else:
+            inicio = hoje - timedelta(days=dias - 1)
+            inicio_anterior = inicio - timedelta(days=dias)
+        inicio_ts = datetime.combine(inicio, datetime.min.time(), tzinfo=FUSO)
         cur.execute("SELECT id, rede, nome, handle, url, ativo, atualizado_em FROM social.canal ORDER BY rede")
-        canais = cur.fetchall()
+        canais = [c for c in cur.fetchall() if rede is None or c["rede"] == rede]
         cur.execute(
             """SELECT canal_id, data, seguidores, impressoes, alcance, visualizacoes, interacoes, cliques, atualizado_em
                  FROM social.metrica_diaria WHERE data >= %s AND data <= %s ORDER BY data""",
             (inicio_anterior, hoje),
         )
-        metricas = cur.fetchall()
+        metricas = [m for m in cur.fetchall() if m["canal_id"] in {c["id"] for c in canais}]
         # Último snapshot ANTES da janela de comparação, para a base de seguidores quando o período anterior é vazio.
         cur.execute(
             """SELECT DISTINCT ON (canal_id) canal_id, data, seguidores, 0 AS impressoes, 0 AS alcance,
@@ -128,10 +154,10 @@ def cockpit(ctx: Ctx, response: Response, dias: Annotated[int, Query()] = 30) ->
                       p.comentarios, p.compartilhamentos, p.salvamentos, p.url_externa,
                       (p.curtidas + p.comentarios + p.compartilhamentos + p.salvamentos) AS interacoes
                  FROM social.publicacao p JOIN social.canal c ON c.id = p.canal_id
-                WHERE p.publicado_em >= %s
+                WHERE p.publicado_em >= %s AND (%s::text IS NULL OR c.rede = %s)
                 ORDER BY (p.curtidas + p.comentarios + p.compartilhamentos + p.salvamentos) DESC, p.publicado_em DESC
                 LIMIT %s""",
-            (inicio_ts, LIMITE_RANKING),
+            (inicio_ts, rede, rede, LIMITE_RANKING),
         )
         ranking = cur.fetchall()
         pode_escrever = ctx.conn.execute("SELECT social.pode_escrever()").fetchone()
@@ -163,7 +189,7 @@ def cockpit(ctx: Ctx, response: Response, dias: Annotated[int, Query()] = 30) ->
     todas_atuais = [m for m in metricas if m["data"] >= inicio]
     todas_anteriores = [m for m in metricas if m["data"] < inicio]
     return {
-        "dias": dias,
+        "dias": dias if dias is not None else "todos",
         "periodo": {"inicio": inicio, "fim": hoje, "anterior_inicio": inicio_anterior},
         "atualizado_em": atualizado_em,
         "canais": por_canal,

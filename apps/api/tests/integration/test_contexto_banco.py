@@ -148,6 +148,7 @@ def test_me_devolve_o_usuario_da_sessao_com_areas_e_papeis_do_banco(
         "nome_exibicao": None,
         "avatar_versao": None,
         "url_conta": None,
+        "chamado_como": None,
         "tema_preferido": None,  # aparência (0034): nula até a pessoa escolher
         "paleta_preferida": None,
     }

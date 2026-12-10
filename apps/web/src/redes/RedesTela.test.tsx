@@ -178,7 +178,7 @@ describe("RedesTela", () => {
     expect(kpis.textContent).toContain("9,4%");
     expect(kpis.textContent).toContain("+4,4 p.p.");
     expect(tela.caixa.textContent).toContain("Atualizado em");
-    expect(tela.caixa.textContent).not.toContain("Nenhuma métrica registrada ainda");
+    expect(tela.caixa.textContent).not.toContain("Sem dados reais ainda");
   });
 
   it("tabela comparativa com rede, @handle, barra segmentada, sparkline e rodapé agregador", async () => {
@@ -258,7 +258,7 @@ describe("RedesTela", () => {
     tela = montar();
     await tela.render(<RedesTela cliente={cliente(VAZIO)} />);
     const texto = tela.caixa.textContent ?? "";
-    expect(texto).toContain("Nenhuma métrica registrada ainda");
+    expect(texto).toContain("Sem dados reais ainda — importe um CSV ou registre uma coleta");
     expect(grupo("Indicadores das redes").textContent).toContain("—");
     expect(document.querySelector("[data-variacao]")).toBeNull();
     expect(botaoDe(document.body, "Registrar métricas / post")).toBeUndefined();
@@ -360,5 +360,17 @@ describe("RegistrarDialogo", () => {
     expect(document.querySelector("dialog [role='alert']")?.textContent).toContain("não pode ser futura");
     expect(document.querySelector("dialog")?.hasAttribute("open")).toBe(true);
     expect(c.cockpit).toHaveBeenCalledTimes(1);
+  });
+
+  it("canal sem dado real mostra o estado vazio próprio, mesmo com outras redes preenchidas", async () => {
+    tela = montar();
+    const semTiktok = {
+      ...COCKPIT,
+      canais: COCKPIT.canais.map((c) => (c.rede === "tiktok" ? { ...c, ultimo_dia: null } : c)),
+    };
+    await tela.render(<RedesTela cliente={cliente(semTiktok)} />);
+    expect(document.querySelector("[data-vazio-redes]")).toBeNull();
+    await clicar(botaoDe(document.body, "TikTok"));
+    expect(document.querySelector("[data-vazio-redes]")?.textContent).toContain("Sem dados reais ainda — importe um CSV ou registre uma coleta");
   });
 });

@@ -279,7 +279,15 @@ def test_mencao_nunca_concede_acesso_e_funciona_depois_do_convite(db: psycopg.Co
         (t, COORD_ATEND, [ASSESSOR_FISC]),
     )
     como(db, "app_api", ASSESSOR_FISC)
-    assert um(db, "SELECT count(*) FROM mesa.notificacao WHERE lida_em IS NULL AND tarefa_id = %s", (t,)) == 1
+    assert (
+        um(
+            db,
+            "SELECT count(*) FROM mesa.notificacao"
+            " WHERE lida_em IS NULL AND tarefa_id = %s AND comentario_id IS NOT NULL",
+            (t,),
+        )
+        == 1
+    )
 
 
 def test_virar_restrito_ou_revogar_esconde_notificacao_na_hora(db: psycopg.Connection) -> None:
@@ -292,23 +300,23 @@ def test_virar_restrito_ou_revogar_esconde_notificacao_na_hora(db: psycopg.Conne
         (t, COORD_ATEND, [ASSESSOR_FISC]),
     )
     como(db, "app_api", ASSESSOR_FISC)
-    assert um(db, "SELECT count(*) FROM mesa.notificacao WHERE tarefa_id = %s", (t,)) == 1
+    assert um(db, "SELECT count(*) FROM mesa.notificacao WHERE tarefa_id = %s AND comentario_id IS NOT NULL", (t,)) == 1
 
     # Card vira restrito: notificação e linha de convite somem para o convidado na hora, mas a linha permanece no banco.
     como(db, "app_api", COORD_ATEND)
     db.execute("UPDATE mesa.tarefa SET confidencialidade = 'restrito' WHERE id = %s", (t,))
     como(db, "app_api", ASSESSOR_FISC)
-    assert um(db, "SELECT count(*) FROM mesa.notificacao WHERE tarefa_id = %s", (t,)) == 0
+    assert um(db, "SELECT count(*) FROM mesa.notificacao WHERE tarefa_id = %s AND comentario_id IS NOT NULL", (t,)) == 0
     assert um(db, "SELECT count(*) FROM mesa.convite_card WHERE tarefa_id = %s", (t,)) == 0
 
     # Volta a interno e depois revoga: ao revogar, some de novo.
     como(db, "app_api", COORD_ATEND)
     db.execute("UPDATE mesa.tarefa SET confidencialidade = 'interno' WHERE id = %s", (t,))
     como(db, "app_api", ASSESSOR_FISC)
-    assert um(db, "SELECT count(*) FROM mesa.notificacao WHERE tarefa_id = %s", (t,)) == 1
+    assert um(db, "SELECT count(*) FROM mesa.notificacao WHERE tarefa_id = %s AND comentario_id IS NOT NULL", (t,)) == 1
     assert _revogar(db, t, COORD_ATEND, ASSESSOR_FISC) == 1
     como(db, "app_api", ASSESSOR_FISC)
-    assert um(db, "SELECT count(*) FROM mesa.notificacao WHERE tarefa_id = %s", (t,)) == 0
+    assert um(db, "SELECT count(*) FROM mesa.notificacao WHERE tarefa_id = %s AND comentario_id IS NOT NULL", (t,)) == 0
     assert um(db, "SELECT count(*) FROM mesa.tarefa WHERE id = %s", (t,)) == 0
 
 

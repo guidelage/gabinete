@@ -22,9 +22,9 @@ from pathlib import Path
 
 import resvg_py  # type: ignore[import-not-found]
 import uharfbuzz as hb  # type: ignore[import-not-found]
-from fontTools.pens.svgPathPen import SVGPathPen  # type: ignore[import-not-found]
-from fontTools.pens.transformPen import TransformPen  # type: ignore[import-not-found]
-from fontTools.ttLib import TTFont  # type: ignore[import-not-found]
+from fontTools.pens.svgPathPen import SVGPathPen  # type: ignore[import-untyped, import-not-found, unused-ignore]
+from fontTools.pens.transformPen import TransformPen  # type: ignore[import-untyped, import-not-found, unused-ignore]
+from fontTools.ttLib import TTFont  # type: ignore[import-untyped, import-not-found, unused-ignore]
 
 RAIZ = Path(__file__).resolve().parents[3]
 FONTES = RAIZ / "apps/web/node_modules/@fontsource-variable"

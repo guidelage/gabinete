@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { Campo, Select, Textarea } from "../components/ui/campos";
+import { Campo, Select } from "../components/ui/campos";
 import { Combobox } from "../components/ui/combobox";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
@@ -17,9 +17,15 @@ import {
   type ClienteAtende,
   type DemandaCriada,
   type OrgaoRj,
+  comoMencionavel,
+  type PessoaEncaminhamento,
 } from "./api";
+import type { Mencionavel } from "../mesa/api";
+import { CampoMencoes } from "./CampoMencoes";
 import { FLOW_VAZIO, FormularioFlow, flowParaApi, type EstadoFlow } from "./FormularioFlow";
 import { MUNICIPIOS_RJ } from "./municipios-rj";
+
+const MAX_ENVOLVIDOS = 20;
 
 export interface NovoProtocoloProps {
   cliente: ClienteAtende;
@@ -60,6 +66,7 @@ export function NovoProtocolo({ cliente, areasDestino, aoFechar, aoCriar }: Novo
   const [estadoEnvio, setEstadoEnvio] = useState<EstadoAcao>("ocioso");
   const [criada, setCriada] = useState<DemandaCriada | null>(null);
   const [copiado, setCopiado] = useState(false);
+  const [pessoas, setPessoas] = useState<PessoaEncaminhamento[]>([]);
 
   useEffect(() => {
     let vivo = true;
@@ -70,6 +77,29 @@ export function NovoProtocolo({ cliente, areasDestino, aoFechar, aoCriar }: Novo
       vivo = false;
     };
   }, [cliente]);
+
+  // Membros ativos para o "@" do relato (só id, nome e @handle).
+  useEffect(() => {
+    let vivo = true;
+    void cliente.pessoas(null).then((r) => {
+      if (vivo && r.ok) setPessoas(r.dados);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [cliente]);
+
+  const mencionaveis = useMemo<Mencionavel[]>(
+    () => pessoas.map(comoMencionavel),
+    [pessoas],
+  );
+
+  // Cada pessoa marcada com "@" entra nos envolvidos do card (sem repetir, até 20, como a API aceita).
+  function marcar(p: Mencionavel) {
+    setFlow((f) =>
+      f.envolvidos.includes(p.id) || f.envolvidos.length >= MAX_ENVOLVIDOS ? f : { ...f, envolvidos: [...f.envolvidos, p.id] },
+    );
+  }
 
   // Só aparecem os órgãos do município escolhido, mais os que valem para o estado todo (estado, União, concessionárias).
   const orgaosDoMunicipio = useMemo(
@@ -305,12 +335,14 @@ export function NovoProtocolo({ cliente, areasDestino, aoFechar, aoCriar }: Novo
               </Campo>
             </div>
             <Campo id="disk-relato" rotulo="Relato">
-              <Textarea
+              <CampoMencoes
                 id="disk-relato"
                 rows={4}
                 maxLength={4000}
-                value={relato}
-                onChange={(e) => setRelato(e.target.value)}
+                valor={relato}
+                aoMudar={setRelato}
+                pessoas={mencionaveis}
+                aoMarcar={marcar}
                 placeholder="O que a pessoa pede ou relata"
               />
             </Campo>

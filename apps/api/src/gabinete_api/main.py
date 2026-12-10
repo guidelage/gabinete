@@ -32,6 +32,7 @@ from gabinete_api.auth.oidc import ClienteOIDC
 from gabinete_api.config import Settings, get_settings
 from gabinete_api.equipe import gestao as equipe_gestao
 from gabinete_api.equipe import rotas as equipe_rotas
+from gabinete_api.exportacao import rotas as exportacao_rotas
 from gabinete_api.logs import MiddlewareDeRequisicao
 from gabinete_api.mesa import anexos as mesa_anexos
 from gabinete_api.mesa import checklists as mesa_checklists
@@ -42,7 +43,9 @@ from gabinete_api.mesa import etiquetas as mesa_etiquetas
 from gabinete_api.mesa import notificacoes as mesa_notificacoes
 from gabinete_api.mesa import rotas as mesa_rotas
 from gabinete_api.mesa.anexos import ServicoDeAnexos
+from gabinete_api.redes import importar_rotas as redes_importar_rotas
 from gabinete_api.redes import rotas as redes_rotas
+from gabinete_api.relatorios import rotas as relatorios_rotas
 from gabinete_api.seguranca.chaves import ProvedorDeChaves, ProvedorLocal
 from gabinete_api.webhooks import rotas as webhooks_rotas
 
@@ -175,7 +178,7 @@ def criar_app(
         perfil_rotas.garantir_perfil(ctx.conn)
         linha = ctx.conn.execute(
             """SELECT p.id::text, p.nome, p.nome_institucional, f.nome_exibicao, p.avatar_versao, p.handle,
-                      f.tema_preferido, f.paleta_preferida,
+                      p.chamado_como, f.tema_preferido, f.paleta_preferida,
                       coalesce((SELECT array_agg(a.codigo ORDER BY a.codigo) FROM core.area a
                                  WHERE a.id = ANY (app.minhas_areas())), '{}'),
                       coalesce((SELECT array_agg(g.papel ORDER BY g.papel) FROM core.papel_global g
@@ -192,10 +195,11 @@ def criar_app(
             "nome_exibicao": linha[3],
             "avatar_versao": linha[4],
             "handle": linha[5],
-            "tema_preferido": linha[6],
-            "paleta_preferida": linha[7],
-            "areas": list(linha[8]),
-            "papeis": list(linha[9]),
+            "chamado_como": linha[6],
+            "tema_preferido": linha[7],
+            "paleta_preferida": linha[8],
+            "areas": list(linha[9]),
+            "papeis": list(linha[10]),
             "url_conta": cfg.idp_url_conta,
         }
 
@@ -215,6 +219,9 @@ def criar_app(
     app.include_router(equipe_rotas.router)
     app.include_router(equipe_gestao.router)
     app.include_router(redes_rotas.router)
+    app.include_router(relatorios_rotas.router)
+    app.include_router(redes_importar_rotas.router)
+    app.include_router(exportacao_rotas.router)
 
     if cfg.oidc_habilitado:
         # Sem seguir redirect: discovery, token e JWKS respondem direto; um redirect do IdP é tratado como falha.

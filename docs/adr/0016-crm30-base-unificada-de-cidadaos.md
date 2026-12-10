@@ -1,0 +1,61 @@
+# ADR 0016: CRM30, base unificada de cidadãos, e cargos com organograma
+
+Data: 10/12/2026. Status: aceita. PR #59, migration `0038`. Mantém a cifra do contato
+([ADR 0005](0005-politica-de-chaves-e-cifra-do-contato.md)), papéis sem superpoderes
+([ADR 0003](0003-rls-e-papeis-sem-superpoderes.md)) e a trilha única de auditoria
+([ADR 0004](0004-trilha-de-auditoria-imutavel.md)). **Interage com a regra 6 do `CLAUDE.md`** ("sem CRM na Onda 0"): o CRM30 é
+a base de pessoas que o Disk30 já formava (um contato por protocolo), agora reunida e consultável; não há canal novo, upload
+novo nem IA.
+
+## Decisão
+
+1. **`crm.pessoa` é a mesma cifra do contato, com envelope próprio.** Nome, telefone, e-mail, endereço e observação ficam
+   só cifrados (AES-256-GCM, DEK por pessoa embrulhada em RSA-OAEP-256). O AAD é `gabinete:crm.pessoa:v1` + id da pessoa +
+   coluna, então um blob do CRM nunca decifra como contato do Disk30 e vice-versa. Metadados que não identificam sozinhos
+   (categoria, situação, município, bairro, origem, etiquetas) ficam em claro.
+2. **Busca por índice cego.** `telefone_hmac`, `email_hmac` e `crm.pessoa_termo_idx` (HMAC de cada palavra do nome; casa
+   palavra inteira) usam a mesma chave de índice do ADR 0005, com versão. O texto da busca vai só no corpo de um `POST`
+   (`/crm/pessoas/buscar` e `/crm/pessoas/sugerir`); nunca em URL, log ou auditoria.
+3. **Só por funções.** As tabelas do schema `crm` são `FORCE ROW LEVEL SECURITY`, sem política para papel de aplicação. O
+   `app_api` executa funções `SECURITY DEFINER` com `search_path` fixo; cada uma abre com o portão de leitura (chefia,
+   deputado ou membro de `atendimento` ou `articulacao`) ou de escrita (sem o deputado) e grava um evento: `crm.listar` (um por listagem,
+   com contagem), `crm.ver`, `crm.sugerir`, `crm.criar`, `crm.editar` (só nomes de campo), `crm.vincular`, `crm.sincronizar`,
+   `crm.hidratar` e `crm.exportar`. `app_worker`, `app_intake`, `app_auditor` e `app_notificador` não têm acesso ao schema.
+   A regra do Semgrep `gabinete-crm-so-por-funcoes` barra SQL direto.
+4. **Vínculo preguiçoso com o Disk30.** `atendimento.demanda.pessoa_id` aponta para a pessoa. A abertura de protocolo reusa
+   a pessoa escolhida (ou a que casa por telefone ou e-mail) e conta os protocolos dela. Para o que já existia, a migration
+   cria **cascas** (`cifra_pendente`) a partir dos índices do contato de cada protocolo, sem decifrar nada no banco; a API
+   **hidrata** a casca quando alguém a abre: lê o contato pelo caminho auditado do Disk30, recifra no envelope do CRM e o
+   banco só aceita se os índices da casca conferirem com os do contato do protocolo ligado. Mudar só `pessoa_id` não mexe em
+   `atualizada_em` (não reabre fila).
+5. **Mascaramento como no Disk30.** Chefia, deputado e quem conclui em `atendimento` ou `articulacao` veem telefone e e-mail inteiros; o
+   estagiário vê mascarado. A exportação CSV traz contato só para quem vê inteiro e só com `incluir_contato=true`; sem
+   busca textual (só filtros que não são dado pessoal), com `no-store`, BOM e proteção contra injeção de fórmula.
+6. **Cargos e organograma são rótulos.** `core.usuario` ganha `titulo_cargo` e `gestor_id`, com `CHECK` de formato, de não
+   ser o próprio gestor e um gatilho contra ciclo e hierarquia acima de 32 níveis. Só chefia e deputado alteram, por
+   `equipe.gestao_hierarquia()`. A tela Cargos mostra a matriz de capacidades N1 a N4 mais Auditoria e Admin Identidade,
+   **derivada das regras que o banco já aplica** (`apps/api/src/gabinete_api/equipe/cargos.py`; um teste de banco confere os
+   pilares). Nada na RLS, nas funções ou nas rotas lê cargo ou gestor para decidir acesso.
+
+## Ajuste de acesso e de rótulos (antes do merge do PR #59)
+
+- **Quem entra no CRM30:** chefia, deputado e membro ativo de `atendimento` ou de `articulacao` (função interna
+  `crm._area_com_acesso`). Escrever exige chefia ou poder de escrita na área (estagiário não escreve); contato inteiro e
+  exportação com contato só para chefia, deputado e quem conclui na área (estagiário mascarado). Comunicação, administrativo,
+  legislativo, fiscalização e as demais áreas continuam bloqueadas. Os portões são os mesmos; só o conjunto de áreas cresceu.
+- **Efeito a ter em mente:** o dossiê lista os protocolos da pessoa (tema, status, data) por função `SECURITY DEFINER`, então
+  um membro de `articulacao` enxerga essa linha do tempo sem abrir o Disk30 (que segue só para `atendimento`, chefia e
+  deputado, pela RLS de `atendimento.demanda`). Os cards do Flow30 continuam sob a RLS de quem lê, nunca o restrito.
+- **Rótulos (o `slug` não muda):** a área `atendimento` passa a se chamar "Mobilização" e `articulacao` passa a
+  "Articulação Política". A área `mobilizacao`, que nasceu vazia na 0001, fica inativa (`ativa = false`, sem apagar linha)
+  para não haver dois nomes iguais. "Atendimento ao cidadão" continua descrevendo a ação do Disk30, não uma área.
+
+## Consequências
+
+- A matriz de privilégios mudou só no `app_api`: as funções `crm.*`, quatro de `equipe.*` e `USAGE` em `crm`.
+- Rotação de chave: a base do CRM entra no mesmo ritual do contato (versão de chave e de índice por linha); a rotina de
+  recifra ainda é do ADR 0005 e precisa cobrir `crm.pessoa` quando for escrita.
+- Um backup do banco sem as chaves não revela pessoa alguma; com a chave de índice e o banco, confirma-se se uma palavra
+  de nome existe (risco residual do ADR 0005).
+- A taxa de recorrência do resumo é recorrentes dividido por pessoas com ao menos um protocolo, em percentual.
+- Pendentes: rate limit por usuário em busca e exportação (borda, S4); prazo de guarda da base de cidadãos (jurídico).

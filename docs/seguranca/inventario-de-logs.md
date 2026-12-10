@@ -62,6 +62,8 @@ Todo valor de texto é cortado em 200 caracteres. O JSON escapa a quebra de linh
 | `auth.sessao_criacao_falhou` | error | Não deu para criar a sessão | `erro` | Diagnóstico |
 | `auth.logout_revogacao_falhou` | error | Não deu para revogar a sessão no logout (o cookie é apagado mesmo assim) | `erro` | Diagnóstico |
 | `contato.decifrar_falhou` | error | A API não conseguiu decifrar um contato (chave errada, blob adulterado); `ler_contato()` levanta `CifraInvalida` | `tipo_erro` | Integridade da cifra (ADR 0005), sem o contato nem a chave |
+| `crm.decifrar_falhou` | error | A API não conseguiu decifrar uma pessoa do CRM30 (chave errada, blob adulterado); o item sai vazio, o resto da lista segue | `tipo_erro` | Integridade da cifra (ADR 0005 e 0016), sem o valor nem a chave |
+| `crm.hidratar_falhou` | error | A hidratação de uma casca do backfill falhou (`motivo`: `campo_invalido` ou outro); a casca fica pendente e será tentada de novo | `motivo` | Saúde da migração lazy, sem id de pessoa nem dado |
 | `auditoria.registro_falhou` | error | O BFF não conseguiu gravar um evento de segurança | `acao`, `erro` | A trilha não pode falhar calada |
 | `anexo.storage_indisponivel` | error | O storage de objetos não respondeu ao colocar, ler, remover ou listar (tempo curto, uma nova tentativa) | `acao` (`colocar`, `ler`, `remover`, `listar`) | Saúde do storage (ADR 0006), sem chave de objeto, nome nem URL |
 | `anexo.storage_limpeza_falhou` | warning | Depois de um envio que falhou, ou de um `DELETE` já confirmado no banco, o objeto não pôde ser apagado: sobra um **órfão cifrado** | `acao` (`enviar`, `remover`) | Alimenta a conciliação manual de órfãos |

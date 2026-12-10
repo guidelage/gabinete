@@ -891,8 +891,8 @@ describe("Perfil: aba Conta com @handle, áreas e papéis", () => {
     const texto = document.querySelector("dialog")?.textContent ?? "";
     expect(campoHandle()?.value).toBe("ana.souza");
     expect(texto).toContain("Áreas e papéis");
-    expect(texto).toContain("Atendimento");
-    expect(texto).toContain("Articulação e agenda");
+    expect(texto).toContain("Mobilização");
+    expect(texto).toContain("Articulação Política");
     expect(texto).toContain("Chefia");
     expect(texto).toContain("3 vezes a cada 30 dias");
     expect(texto).not.toContain("Quem sou eu");

@@ -122,7 +122,7 @@ describe("#/eu (antigo 'Quem sou eu') abre o Perfil (PR #43)", () => {
     await assentar();
     expect(gaveta()?.textContent).toContain("Perfil");
     expect(gaveta()?.textContent).toContain("@handle");
-    expect(gaveta()?.textContent).toContain("Atendimento");
+    expect(gaveta()?.textContent).toContain("Mobilização");
     expect(window.location.hash).toBe("#/inicio");
   });
 

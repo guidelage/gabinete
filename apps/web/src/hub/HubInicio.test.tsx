@@ -171,9 +171,9 @@ describe("HubInicio — dados reais, módulos e interações", () => {
     expect(pulso.textContent).toContain("Avisos não lidos");
     expect(pulso.textContent).toContain("4");
 
-    // Grade dos 5 módulos (01..05)
+    // Grade dos 6 módulos (01..06): Flow30, Disk30 e CRM30 ativos; os outros três em breve
     const modulos = [...document.querySelectorAll("article[data-modulo]")];
-    expect(modulos).toHaveLength(5);
+    expect(modulos).toHaveLength(6);
     expect(modulos[0]?.textContent).toContain("01");
     expect(modulos[0]?.textContent).toContain("Flow30");
     expect(modulos[0]?.textContent).toContain("Ativo");
@@ -183,7 +183,12 @@ describe("HubInicio — dados reais, módulos e interações", () => {
     expect(modulos[1]?.textContent).toContain("Ativo");
     expect(modulos[1]?.getAttribute("aria-disabled")).toBeNull();
     expect(document.querySelector("nav[aria-label='Atalhos do Disk30'] a[href='#/disk']")).not.toBeNull();
-    for (const futuro of modulos.slice(2)) {
+    expect(modulos[2]?.textContent).toContain("03");
+    expect(modulos[2]?.textContent).toContain("CRM30");
+    expect(modulos[2]?.textContent).toContain("Ativo");
+    expect(modulos[2]?.getAttribute("aria-disabled")).toBeNull();
+    expect(document.querySelector("nav[aria-label='Atalhos do CRM30'] a[href='#/crm']")).not.toBeNull();
+    for (const futuro of modulos.slice(3)) {
       expect(futuro.textContent).toContain("Em breve");
       expect(futuro.getAttribute("aria-disabled")).toBe("true");
     }
@@ -337,6 +342,7 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
       "Central",
       "Flow30",
       "Disk30",
+      "CRM30",
       "Território",
     ]);
     expect(menu.querySelector("a[aria-current='page']")?.textContent).toContain("Central");
@@ -361,11 +367,60 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
     await assentar();
     expect(document.body.textContent).toContain("Ir para a Central (Base30)");
     expect(document.body.textContent).toContain("Ir para Disk30");
+    expect(document.body.textContent).toContain("Ir para o CRM30 (base de cidadãos)");
     expect(document.body.textContent).toContain("Ir para o Território (mapa do RJ)");
     // PR #56: Equipe e Redes (e as mensagens) também estão no Ctrl+K.
     expect(document.body.textContent).toContain("Ir para a Equipe (pessoas e atividade)");
     expect(document.body.textContent).toContain("Abrir o chat interno (mural e conversas)");
     expect(document.body.textContent).toContain("Ir para Redes (cockpit das redes sociais)");
+  });
+
+  it("#/crm abre o CRM30: item ativo na sidebar (logo abaixo do Disk30), título na topbar e a base carregada", async () => {
+    const base = globalThis.fetch;
+    const pessoa = {
+      id: "10000000-0000-4000-8000-000000000001",
+      nome: "Maria da Silva",
+      contato: { telefone: "+5521987654321", email: null, mascarado: false },
+      categoria: "cidadao",
+      situacao: "ativo",
+      municipio_ibge: "3304557",
+      bairro: "Tijuca",
+      origem_principal: "presencial",
+      etiquetas: [],
+      total_protocolos: 2,
+      ultima_interacao: null,
+      criado_em: "2026-10-01T12:00:00Z",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (entrada: string | URL | Request, init?: RequestInit) => {
+        const url = String(entrada);
+        if (url === "/crm/resumo") {
+          return json({
+            base_total: 1,
+            novos_30d: 0,
+            retorno_entregue: 0,
+            taxa_recorrencia: 0,
+            protocolos_vinculados: 2,
+            segmentos: { recorrentes: 1, novos_30d: 0, aguardando_retorno: 0, liderancas: 0, sem_interacao_60d: 0, canal_whatsapp_presencial: 1 },
+            amostras: {},
+          });
+        }
+        if (url.startsWith("/crm/pessoas")) return json({ itens: [pessoa], total: 1, pagina: 1, por_pagina: 20 });
+        return base(entrada, init);
+      }),
+    );
+    window.location.hash = "#/crm";
+    tela = montar();
+    await tela.render(<App />);
+    await assentar();
+
+    expect(document.querySelector("h1")?.textContent).toContain("CRM30");
+    const itens = [...document.querySelectorAll("aside ul[aria-label='Operação'] a")].map((a) => a.textContent?.trim());
+    expect(itens.indexOf("CRM30")).toBe(itens.indexOf("Disk30") + 1);
+    expect(document.querySelector("aside a[aria-current='page']")?.textContent).toContain("CRM30");
+    expect(document.querySelector("[data-titulo-pagina]")?.textContent).toBe("CRM30");
+    expect(document.body.textContent).toContain("Maria da Silva");
   });
 
   it("#/territorio abre o mapa: item ativo na sidebar e título na topbar", async () => {

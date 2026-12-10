@@ -23,6 +23,7 @@ import {
   type DemandaResumo,
   type StatusPublico,
 } from "./api";
+import type { ClienteCrm, PessoaParaProtocolo } from "../crm/api";
 import { DetalheProtocolo } from "./DetalheProtocolo";
 import { nomeMunicipioRj } from "./municipios-rj";
 import { NovoProtocolo } from "./NovoProtocolo";
@@ -42,6 +43,10 @@ export interface AtendeTelaProps {
   aoFecharProtocoloDoLink: () => void;
   abrirNovoNaCarga?: boolean;
   aoConsumirAbrirNovo?: () => void;
+  /** CRM30: sugestão de cidadão já cadastrado no "Novo protocolo". */
+  clienteCrm?: ClienteCrm;
+  /** O "Novo protocolo" abre já vinculado a esta pessoa (vem do dossiê do CRM30). */
+  pessoaInicial?: PessoaParaProtocolo | null;
 }
 
 const BADGE_STATUS: Record<StatusPublico, "neutro" | "destaque" | "sucesso" | "perigo"> = {
@@ -71,6 +76,8 @@ export function AtendeTela({
   aoFecharProtocoloDoLink,
   abrirNovoNaCarga = false,
   aoConsumirAbrirNovo,
+  clienteCrm,
+  pessoaInicial = null,
 }: AtendeTelaProps) {
   const { avisar } = useAvisos();
 
@@ -96,6 +103,7 @@ export function AtendeTela({
 
   const [aba, setAba] = useState<AbaDisk>("fila");
   const [criando, setCriando] = useState(false);
+  const [pessoaDoNovo, setPessoaDoNovo] = useState<PessoaParaProtocolo | null>(null);
   const [aberto, setAberto] = useState<{ id: string; aba: "resumo" | "resposta" } | null>(null);
   const pedido = useRef(0);
 
@@ -130,10 +138,11 @@ export function AtendeTela({
 
   useEffect(() => {
     if (abrirNovoNaCarga && podeEscrever) {
+      setPessoaDoNovo(pessoaInicial);
       setCriando(true);
       aoConsumirAbrirNovo?.();
     }
-  }, [abrirNovoNaCarga, podeEscrever, aoConsumirAbrirNovo]);
+  }, [abrirNovoNaCarga, podeEscrever, aoConsumirAbrirNovo, pessoaInicial]);
 
   const totalGeral = useMemo(() => Object.values(porStatus).reduce((acc, n) => acc + n, 0), [porStatus]);
   const aguardandoResposta = useMemo(() => ABERTAS.reduce((acc, s) => acc + (porStatus[s] ?? 0), 0), [porStatus]);
@@ -521,9 +530,15 @@ export function AtendeTela({
 
       {criando && podeEscrever && (
         <NovoProtocolo
+          key={pessoaDoNovo?.id ?? "novo"}
           cliente={cliente}
+          clienteCrm={clienteCrm}
+          pessoaInicial={pessoaDoNovo}
           areasDestino={areasDestino}
-          aoFechar={() => setCriando(false)}
+          aoFechar={() => {
+            setCriando(false);
+            setPessoaDoNovo(null);
+          }}
           aoCriar={() => {
             avisar("Protocolo aberto", "sucesso");
             void carregar(null);

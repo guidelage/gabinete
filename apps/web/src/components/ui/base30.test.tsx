@@ -682,7 +682,7 @@ describe("Shell: sidebar única", () => {
     expect(document.querySelector("header a[href='#/inicio']")).not.toBeNull();
   });
 
-  it("seletor de módulos (AppSwitcher): lista o Flow30 e o Disk30 ativos e os 3 módulos planejados, desativados", async () => {
+  it("seletor de módulos (AppSwitcher): lista o Flow30, o Disk30 e o CRM30 ativos e os 3 módulos planejados, desativados", async () => {
     tela = montar();
     await tela.render(<AppSwitcher />);
     const botao = document.querySelector("button[aria-label='Módulos do Base30']") as HTMLButtonElement;
@@ -692,9 +692,10 @@ describe("Shell: sidebar única", () => {
     const painel = document.getElementById(botao.getAttribute("aria-controls") ?? "") as HTMLElement;
     expect(painel.className).toContain("surge-popover");
     const ativos = [...painel.querySelectorAll("a")];
-    expect(ativos).toHaveLength(2);
+    expect(ativos).toHaveLength(3);
     expect(ativos[0]?.textContent).toContain("Flow30");
     expect(ativos[1]?.textContent).toContain("Disk30");
+    expect(ativos[2]?.textContent).toContain("CRM30");
     const futuros = [...painel.querySelectorAll("[aria-disabled='true']")];
     expect(futuros.map((f) => f.textContent)).toEqual([
       expect.stringContaining("Fiscal30"),

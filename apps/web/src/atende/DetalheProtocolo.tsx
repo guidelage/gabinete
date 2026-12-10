@@ -1,4 +1,4 @@
-import { Check, CheckCircle2, Clock, Copy, ExternalLink, RotateCcw, Send } from "lucide-react";
+import { Check, CheckCircle2, Clock, ContactRound, Copy, ExternalLink, RotateCcw, Send } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -17,6 +17,7 @@ import { SegmentedControl, type OpcaoSegmento } from "../components/ui/segmented
 import { StepProgress, type EtapaProgresso } from "../components/ui/step-progress";
 import { useAvisos } from "../components/ui/toast";
 import { cn } from "../lib/cn";
+import { hashDoDossie } from "../rota";
 import { CLASSE_PRIORIDADE, PONTO_PRIORIDADE, ROTULO_PRIORIDADE, ROTULO_STATUS, dataCurta, dataHora } from "../mesa/regras";
 import {
   ROTULO_ANDAMENTO,
@@ -597,6 +598,23 @@ export function DetalheProtocolo({
                 )}
                 {demanda.contato?.mascarado && (
                   <p className="m-0 mt-2.5 text-xs text-texto-fraco">Telefone e e-mail parciais para o seu perfil.</p>
+                )}
+                {demanda.pessoa_id && (
+                  <p className="m-0 mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-borda pt-3 text-sm text-texto">
+                    <ContactRound aria-hidden="true" focusable="false" size={15} className="shrink-0 text-texto-fraco" />
+                    <span className="tabular-nums">
+                      Vinculado ao CRM30
+                      {typeof demanda.total_protocolos_cidadao === "number"
+                        ? ` · ${demanda.total_protocolos_cidadao} ${demanda.total_protocolos_cidadao === 1 ? "protocolo" : "protocolos"} deste cidadão`
+                        : ""}
+                    </span>
+                    <a
+                      href={hashDoDossie(demanda.pessoa_id)}
+                      className="font-semibold text-link underline-offset-2 hover:underline"
+                    >
+                      Abrir o dossiê 360°
+                    </a>
+                  </p>
                 )}
               </section>
 

@@ -189,7 +189,7 @@ describe("aba Gestão na Equipe", () => {
         <EquipeTela cliente={cliente({ resumo })} {...props} />
       </ProvedorAvisos>,
     );
-    expect([...document.querySelectorAll("[role='tab']")].map((t) => t.textContent)).toEqual(["Pessoas & atividade", "Mensagens"]);
+    expect([...document.querySelectorAll("[role='tab']")].map((t) => t.textContent)).toEqual(["Pessoas & atividade", "Organograma", "Cargos", "Mensagens"]);
   });
 
   it("chefia e deputado veem a aba e o endereço #/equipe/gestao abre nela; os outros caem em Pessoas", async () => {
@@ -200,7 +200,7 @@ describe("aba Gestão na Equipe", () => {
         <EquipeTela cliente={cliente({ resumo })} {...props} podeGerir />
       </ProvedorAvisos>,
     );
-    expect([...document.querySelectorAll("[role='tab']")].map((t) => t.textContent)).toEqual(["Pessoas & atividade", "Mensagens", "Gestão"]);
+    expect([...document.querySelectorAll("[role='tab']")].map((t) => t.textContent)).toEqual(["Pessoas & atividade", "Organograma", "Cargos", "Mensagens", "Gestão"]);
     expect(document.querySelector("[role='tab'][aria-selected='true']")?.textContent).toBe("Gestão");
     expect(document.body.textContent).toContain("Gestão da equipe");
     tela.desmontar();

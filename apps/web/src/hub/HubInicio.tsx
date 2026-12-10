@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Columns3,
   Compass,
+  ContactRound,
   ListTodo,
   Lock,
   Plus,
@@ -18,7 +19,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Usuario } from "../api";
-import { usuarioTemAcessoAtende, type ClienteAtende } from "../atende/api";
+import { usuarioTemAcessoAtende, usuarioTemAcessoCrm, type ClienteAtende } from "../atende/api";
 import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { BarraSegmentada } from "../components/ui/barra-segmentada";
@@ -89,6 +90,14 @@ const MODULOS_ECOSSISTEMA: readonly ModuloEcossistema[] = [
   },
   {
     numero: "03",
+    base: "CRM",
+    descricao: "Base unificada de cidadãos e lideranças, com o histórico de todos os protocolos.",
+    icone: ContactRound,
+    estado: "ativo",
+    selo: "Ativo",
+  },
+  {
+    numero: "04",
     base: "Fiscal",
     descricao: "Fiscalização, vistorias em campo e contratos.",
     icone: ShieldCheck,
@@ -96,7 +105,7 @@ const MODULOS_ECOSSISTEMA: readonly ModuloEcossistema[] = [
     selo: "Em breve",
   },
   {
-    numero: "04",
+    numero: "05",
     base: "Radar",
     descricao: "Acompanhamento legislativo e pautas.",
     icone: Radar,
@@ -104,7 +113,7 @@ const MODULOS_ECOSSISTEMA: readonly ModuloEcossistema[] = [
     selo: "Em breve",
   },
   {
-    numero: "05",
+    numero: "06",
     base: "Eixo",
     descricao: "Iniciativas e projetos estratégicos do mandato.",
     icone: Compass,
@@ -214,6 +223,7 @@ export function HubInicio({
   const { avisar } = useAvisos();
   const dataRef = useMemo(() => agora ?? new Date(), [agora]);
   const temAcessoAtende = useMemo(() => usuarioTemAcessoAtende(usuario), [usuario]);
+  const temAcessoCrm = useMemo(() => usuarioTemAcessoCrm(usuario), [usuario]);
 
   const [itensFila, setItensFila] = useState<CardLista[] | null>(null);
   const [cursorFila, setCursorFila] = useState<string | null>(null);
@@ -617,7 +627,7 @@ export function HubInicio({
             <h2 id="hub-modulos-titulo" className="m-0 font-display text-base font-bold tracking-tight text-texto">
               Ecossistema Base30
             </h2>
-            <span className="font-mono text-xs tabular-nums text-texto-fraco">01 — 05</span>
+            <span className="font-mono text-xs tabular-nums text-texto-fraco">01 — 06</span>
           </div>
 
           <div className="flex flex-col gap-3">
@@ -625,8 +635,9 @@ export function HubInicio({
               const Icone = m.icone;
               const ehFlow = m.base === "Flow";
               const ehDisk = m.base === "Disk";
-              const ativo = ehFlow || (ehDisk && temAcessoAtende);
-              const selo = ehDisk && !temAcessoAtende ? "Restrito" : m.selo;
+              const ehCrm = m.base === "CRM";
+              const ativo = ehFlow || (ehDisk && temAcessoAtende) || (ehCrm && temAcessoCrm);
+              const selo = (ehDisk && !temAcessoAtende) || (ehCrm && !temAcessoCrm) ? "Restrito" : m.selo;
               const badgeVariante = ativo ? "sucesso" : "neutro";
 
               return (
@@ -676,9 +687,14 @@ export function HubInicio({
                     {ehDisk && temAcessoAtende && resumoDisk && (
                       <p className="m-0 mt-2 font-mono text-xs tabular-nums text-texto-fraco">{resumoDisk}</p>
                     )}
+                    {ehCrm && !temAcessoCrm && (
+                      <p className="m-0 mt-2 text-xs text-texto-fraco">
+                        Acesso restrito à equipe de Mobilização, Articulação Política, Chefia e Deputado.
+                      </p>
+                    )}
                     {ehDisk && !temAcessoAtende && (
                       <p className="m-0 mt-2 text-xs text-texto-fraco">
-                        Acesso restrito à equipe de Atendimento, Chefia e Deputado.
+                        Acesso restrito à equipe de Mobilização, Chefia e Deputado.
                       </p>
                     )}
                   </div>
@@ -697,6 +713,18 @@ export function HubInicio({
                           </a>
                         );
                       })}
+                    </nav>
+                  )}
+
+                  {ehCrm && temAcessoCrm && (
+                    <nav
+                      aria-label="Atalhos do CRM30"
+                      className="mt-4 flex flex-wrap items-center gap-2 border-t border-borda pt-3"
+                    >
+                      <a href="#/crm" className={BASE_ATALHO}>
+                        <ContactRound aria-hidden="true" focusable="false" size={14} className="text-texto-fraco" />
+                        Base de cidadãos
+                      </a>
                     </nav>
                   )}
 

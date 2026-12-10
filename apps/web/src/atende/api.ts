@@ -241,6 +241,10 @@ export interface DemandaDetalhe {
   resposta_entregue_em?: string | null;
   resposta_entregue_canal?: CanalEntrega | null;
   resposta_entregue_por_nome?: string | null;
+  /** CRM30 (PR #59): o cadastro do cidadão a que o protocolo está ligado (nulo = anônimo ou sem identificação). */
+  pessoa_id?: string | null;
+  /** Quantos protocolos esse cidadão tem no total (contando este). */
+  total_protocolos_cidadao?: number | null;
 }
 
 export interface DemandaCriada extends DemandaDetalhe {
@@ -287,6 +291,8 @@ export interface NovaDemandaEntrada {
     complemento?: string | null;
   } | null;
   orgao_rj_id?: string | null;
+  /** CRM30: reaproveita o cadastro de um cidadão que já está na base (o contato do corpo não é enviado nesse caso). */
+  pessoa_id?: string | null;
   /** Cria o card único no Flow30 na mesma chamada. */
   flow?: FlowEntrada | null;
 }
@@ -410,6 +416,13 @@ export function queryTerritorio(f: FiltrosTerritorio = {}): string {
 /** Verifica pelo `/me` se o usuário tem acesso ao módulo Disk30 (área atendimento, chefia ou deputado). */
 export function usuarioTemAcessoAtende(u: Pick<Usuario, "areas" | "papeis">): boolean {
   return u.areas.includes("atendimento") || u.papeis.includes("chefia") || u.papeis.includes("deputado");
+}
+
+/** CRM30: chefia, deputado e membro das áreas atendimento (rótulo "Mobilização") e articulacao ("Articulação Política"). */
+export function usuarioTemAcessoCrm(u: Pick<Usuario, "areas" | "papeis">): boolean {
+  return (
+    usuarioTemAcessoAtende(u) || u.areas.includes("articulacao")
+  );
 }
 
 const ehObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;

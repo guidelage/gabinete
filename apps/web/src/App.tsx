@@ -1,4 +1,4 @@
-import { CalendarRange, Columns3, Headset, Home, ListTodo, MapPinned, MessagesSquare, Moon, Palette, Sun, Table2, Tags, TrendingUp, UserRound, Users } from "lucide-react";
+import { CalendarRange, Columns3, ContactRound, Headset, Home, ListTodo, MapPinned, MessagesSquare, Moon, Palette, Sun, Table2, Tags, TrendingUp, UserRound, Users } from "lucide-react";
 import { MotionConfig } from "motion/react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
@@ -16,7 +16,9 @@ import { comTransicao, comTransicaoPaleta } from "./lib/transicao";
 import { criarCliente, type Area, type Falha, type FiltrosQuadro } from "./mesa/api";
 import { Alert } from "./components/ui/alert";
 import { AtendeTela } from "./atende/AtendeTela";
-import { criarClienteAtende, usuarioTemAcessoAtende } from "./atende/api";
+import { criarClienteAtende, usuarioTemAcessoAtende, usuarioTemAcessoCrm } from "./atende/api";
+import { criarClienteCrm, type PessoaParaProtocolo } from "./crm/api";
+import { CrmTela } from "./crm/CrmTela";
 import { criarClienteEquipe } from "./equipe/api";
 import { BotaoChat, BotaoChatFlutuante, ChatFlutuante, useNaoLidasDoChat } from "./equipe/ChatFlutuante";
 import { EquipeTela } from "./equipe/EquipeTela";
@@ -31,7 +33,7 @@ import { criarClientePerfil, type Perfil } from "./perfil/api";
 import { PainelPerfil } from "./perfil/PainelPerfil";
 import { criarClienteRedes } from "./redes/api";
 import { RedesTela } from "./redes/RedesTela";
-import { irSemTransicao, useCardNoHash, useLinkDoPerfil, useProtocoloNoHash, useRota, type Rota } from "./rota";
+import { irSemTransicao, useCardNoHash, useDossieNoHash, useLinkDoPerfil, useProtocoloNoHash, useRota, type Rota } from "./rota";
 import { NOME_AREA, NOME_PAPEL } from "./rotulos";
 import { Tela } from "./Tela";
 import { useTema, type PersistirAparencia } from "./useTema";
@@ -61,6 +63,8 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const [sinalAbrirAvisos, setSinalAbrirAvisos] = useState(0);
   const [abrirNovoProtocolo, setAbrirNovoProtocolo] = useState(false);
   const [abrirNovaDemanda, setAbrirNovaDemanda] = useState(false);
+  // CRM30 -> Disk30: o "Novo protocolo" abre já vinculado a esta pessoa (só em memória; some ao abrir).
+  const [pessoaParaProtocolo, setPessoaParaProtocolo] = useState<PessoaParaProtocolo | null>(null);
   const [pendentesDisk, setPendentesDisk] = useState(0);
   const [chatAberto, setChatAberto] = useState(false);
   const [somChat, setSomChat] = useState(false);
@@ -82,8 +86,10 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const [filtrosFlow, setFiltrosFlow] = useState<{ busca: string; painel: FiltrosQuadro } | undefined>(undefined);
   const { cardId: cardDoLink, fechar: fecharCardDoLink } = useCardNoHash();
   const { protocoloId: protocoloDoLink, fechar: fecharProtocoloDoLink } = useProtocoloNoHash();
+  const { pessoaId: dossieDoLink, fechar: fecharDossieDoLink } = useDossieNoHash();
   const cliente = useMemo(() => criarCliente(), []);
   const clienteAtende = useMemo(() => criarClienteAtende(), []);
+  const clienteCrm = useMemo(() => criarClienteCrm(), []);
   const clienteNotificacoes = useMemo(() => criarClienteNotificacoes(), []);
   const clienteEquipe = useMemo(() => criarClienteEquipe(), []);
   const clienteRedes = useMemo(() => criarClienteRedes(), []);
@@ -148,6 +154,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   // Chefia e deputado enxergam a visão "Todas as áreas" (o servidor confere o papel de novo e recusa o resto).
   const podeVerTodas = estado.tipo === "autenticado" && estado.usuario.papeis.some((p) => p === "chefia" || p === "deputado");
   const temAcessoAtende = estado.tipo === "autenticado" && usuarioTemAcessoAtende(estado.usuario);
+  const temAcessoCrm = estado.tipo === "autenticado" && usuarioTemAcessoCrm(estado.usuario);
 
   // As áreas que a pessoa vê alimentam o menu lateral (trocar de área em um clique) e o Quadro.
   useEffect(() => {
@@ -198,6 +205,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
           ...(temAcessoAtende
             ? [{ rotulo: "Disk30", href: "#/disk", atual: rota === "disk", icone: Headset, contador: pendentesDisk }]
             : []),
+          ...(temAcessoCrm ? [{ rotulo: "CRM30", href: "#/crm", atual: rota === "crm", icone: ContactRound }] : []),
           ...(temAcessoAtende ? [{ rotulo: "Território", href: "#/territorio", atual: rota === "territorio", icone: MapPinned }] : []),
         ],
       },
@@ -228,7 +236,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         ],
       },
     ],
-    [rota, ehFlow, temAcessoAtende, pendentesDisk, podeGerirEtiquetas],
+    [rota, ehFlow, temAcessoAtende, temAcessoCrm, pendentesDisk, podeGerirEtiquetas],
   );
   const atalhos = useMemo<AtalhoMenu[]>(
     () => [
@@ -242,7 +250,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     [podeCriarDemanda, temAcessoAtende],
   );
   const tituloDaPagina =
-    { inicio: "Central", mesa: "Flow30 · Quadro", tabela: "Flow30 · Tabela", cronograma: "Flow30 · Cronograma", fila: "Flow30 · Minha fila", disk: "Disk30", territorio: "Território", equipe: "Equipe", redes: "Redes" }[
+    { inicio: "Central", mesa: "Flow30 · Quadro", tabela: "Flow30 · Tabela", cronograma: "Flow30 · Cronograma", fila: "Flow30 · Minha fila", disk: "Disk30", crm: "CRM30", territorio: "Território", equipe: "Equipe", redes: "Redes" }[
       rota as string
     ] ?? "Base30";
 
@@ -254,6 +262,9 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
             { id: "ir-inicio", rotulo: "Ir para a Central (Base30)", grupo: "Ir para", icone: Home, palavras: "hub home base30 inicio central painel", executar: () => { window.location.hash = "#/inicio"; } },
             ...(temAcessoAtende
               ? [{ id: "ir-atende", rotulo: "Ir para Disk30", grupo: "Ir para", icone: Headset, palavras: "atendimento protocolo cidadao triagem disk disk30 atende30", executar: () => { window.location.hash = "#/disk"; } }]
+              : []),
+            ...(temAcessoCrm
+              ? [{ id: "ir-crm", rotulo: "Ir para o CRM30 (base de cidadãos)", grupo: "Ir para", icone: ContactRound, palavras: "crm crm30 cidadaos cidadao contatos liderancas segmentos dossie historico base pessoas", executar: () => { window.location.hash = "#/crm"; } }]
               : []),
             ...(temAcessoAtende
               ? [{ id: "ir-territorio", rotulo: "Ir para o Território (mapa do RJ)", grupo: "Ir para", icone: MapPinned, palavras: "mapa rio de janeiro rj municipio regiao orgao hospital demandas disk territorio bolhas", executar: () => { window.location.hash = "#/territorio"; } }]
@@ -270,7 +281,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
             { id: "tema", rotulo: efetivo === "escuro" ? "Alternar para o tema claro" : "Alternar para o tema escuro", grupo: "Tela", icone: efetivo === "escuro" ? Sun : Moon, palavras: "claro escuro tema aparência", executar: alternarTema },
           ]
         : [],
-    [autenticado, temAcessoAtende, efetivo, alternarTema],
+    [autenticado, temAcessoAtende, temAcessoCrm, efetivo, alternarTema],
   );
   useRegistrarComandos("app", comandos);
 
@@ -322,18 +333,39 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
           protocoloDoLink={protocoloDoLink}
           aoFecharProtocoloDoLink={fecharProtocoloDoLink}
           abrirNovoNaCarga={abrirNovoProtocolo}
-          aoConsumirAbrirNovo={() => setAbrirNovoProtocolo(false)}
+          aoConsumirAbrirNovo={() => {
+            setAbrirNovoProtocolo(false);
+            setPessoaParaProtocolo(null);
+          }}
+          clienteCrm={clienteCrm}
+          pessoaInicial={pessoaParaProtocolo}
         />
       ) : (
         <Alert variante="neutro">
-          O módulo Disk30 é restrito à equipe de Atendimento, Chefia e Deputado.
+          O módulo Disk30 é restrito à equipe de Mobilização, Chefia e Deputado.
         </Alert>
+      )
+    ) : rota === "crm" ? (
+      temAcessoCrm ? (
+        <CrmTela
+          key={chavePerfil}
+          cliente={clienteCrm}
+          dossieDoLink={dossieDoLink}
+          aoFecharDossieDoLink={fecharDossieDoLink}
+          aoNovoProtocolo={(p) => {
+            setPessoaParaProtocolo(p);
+            setAbrirNovoProtocolo(true);
+            irSemTransicao("#/disk");
+          }}
+        />
+      ) : (
+        <Alert variante="neutro">O CRM30 é restrito à equipe de Mobilização, Articulação Política, Chefia e Deputado.</Alert>
       )
     ) : rota === "territorio" ? (
       temAcessoAtende ? (
         <TerritorioTela cliente={clienteAtende} />
       ) : (
-        <Alert variante="neutro">O Território é restrito à equipe de Atendimento, Chefia e Deputado.</Alert>
+        <Alert variante="neutro">O Território é restrito à equipe de Mobilização, Chefia e Deputado.</Alert>
       )
     ) : ehMesa ? (
       falhaAreas ? (

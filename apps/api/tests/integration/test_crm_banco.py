@@ -338,15 +338,17 @@ def test_articulacao_com_protocolo_sem_vinculo_nao_recebe_403(cli: TestClient) -
         ligada = su.execute("SELECT pessoa_id FROM atendimento.demanda WHERE id = %s", (demanda_id,)).fetchone()
     assert ligada is not None and ligada[0] is not None
     # volta a ficar sem vínculo para cada rota que sincroniza
-    for rota, chamada in (
-        ("buscar", lambda h: cli.post("/crm/pessoas/buscar", json={"q": tel}, headers=h)),
-        ("sugerir", lambda h: cli.post("/crm/pessoas/sugerir", json={"q": "Margarida"}, headers=h)),
-        ("etiquetas", lambda h: cli.get("/crm/etiquetas", headers=h)),
-        ("exportar", lambda h: cli.get("/crm/exportar.csv", headers=h)),
-    ):
+    chamadas: tuple[tuple[str, str, str, dict[str, str] | None], ...] = (
+        ("buscar", "POST", "/crm/pessoas/buscar", {"q": tel}),
+        ("sugerir", "POST", "/crm/pessoas/sugerir", {"q": "Margarida"}),
+        ("etiquetas", "GET", "/crm/etiquetas", None),
+        ("exportar", "GET", "/crm/exportar.csv", None),
+    )
+    for rota, metodo, caminho, corpo in chamadas:
         with _su() as su:
             su.execute("UPDATE atendimento.demanda SET pessoa_id = NULL WHERE id = %s", (demanda_id,))
-        assert chamada(_h(coord)).status_code == 200, rota
+        resp = cli.request(metodo, caminho, json=corpo, headers=_h(coord))
+        assert resp.status_code == 200, rota
     # o dossiê (hidratação preguiçosa e protocolos) também funciona
     with _su() as su:
         su.execute("UPDATE atendimento.demanda SET pessoa_id = NULL WHERE id = %s", (demanda_id,))

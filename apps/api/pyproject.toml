@@ -27,6 +27,10 @@ dependencies = [
   # Worker (ADR 0009): fila de jobs e tarefas periódicas no próprio PostgreSQL, pelo psycopg que a API já usa. Versão
   # publicada em 19/11/2026 (mais de 7 dias, conferido em 04/12/2026).
   "procrastinate==3.12.0",
+  # Relatórios executivos (PR #58): PDF A4 (fpdf2, fontes core, sem binário externo) e PPTX 16:9 (python-pptx). Ambos
+  # publicados há mais de 7 dias (fpdf2 em 29/10/2026, python-pptx em 07/08/2024; conferido em 09/12/2026).
+  "fpdf2==2.9.0",
+  "python-pptx==1.0.2",
 ]
 
 [dependency-groups]
@@ -68,4 +72,10 @@ files = ["src", "tests"]
 # Authlib não publica tipos (py.typed). Só duas funções puras dele são usadas (auth/oidc.py), e o retorno passa por str().
 [[tool.mypy.overrides]]
 module = ["authlib.*"]
+ignore_missing_imports = true
+
+# python-pptx publica tipos incompletos (stubs parciais): tratado como Any, só o gerador de PPTX o importa.
+[[tool.mypy.overrides]]
+module = ["pptx", "pptx.*"]
+follow_imports = "skip"
 ignore_missing_imports = true

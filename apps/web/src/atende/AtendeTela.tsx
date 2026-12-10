@@ -1,15 +1,16 @@
-import { ChevronRight, Plus, Search, X } from "lucide-react";
+import { ChevronRight, Download, Plus, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
-import { Button } from "../components/ui/button";
+import { Button, ButtonLink } from "../components/ui/button";
 import { Select } from "../components/ui/campos";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { SegmentedControl, type OpcaoSegmento } from "../components/ui/segmented-control";
 import { NomeModulo } from "../components/ui/shell";
 import { useAvisos } from "../components/ui/toast";
 import { cn } from "../lib/cn";
+import { urlExportarAtendimento } from "../lib/exportar";
 import { CLASSE_PRIORIDADE, PONTO_PRIORIDADE, ROTULO_PRIORIDADE, ROTULO_STATUS } from "../mesa/regras";
 import {
   CANAIS_ABERTURA,
@@ -84,6 +85,7 @@ export function AtendeTela({
   // Filtros da fila (só em memória)
   const [statusFiltro, setStatusFiltro] = useState<FiltroStatus>("todas");
   const [canalFiltro, setCanalFiltro] = useState<CanalAbertura | "">("");
+  const [incluirContato, setIncluirContato] = useState(false);
 
   // Busca única (POST: o texto nunca vai para a URL)
   const [busca, setBusca] = useState("");
@@ -294,6 +296,35 @@ export function AtendeTela({
                 </option>
               ))}
             </Select>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <ButtonLink
+              href={urlExportarAtendimento(
+                { status_publico: statusFiltro === "todas" ? null : statusFiltro, canal: canalFiltro || null },
+                incluirContato,
+              )}
+              download
+              variante="secundaria"
+              tamanho="compacto"
+            >
+              <Download aria-hidden="true" focusable="false" size={14} />
+              Exportar CSV
+            </ButtonLink>
+            <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-texto">
+              <input
+                type="checkbox"
+                checked={incluirContato}
+                onChange={(e) => setIncluirContato(e.target.checked)}
+                className="size-4 accent-primaria"
+              />
+              Incluir contato e endereço
+            </label>
+            {incluirContato && (
+              <p role="note" className="m-0 text-xs text-texto-fraco">
+                O arquivo sai do sistema com dado pessoal do cidadão. A leitura fica registrada na auditoria.
+              </p>
+            )}
           </div>
 
           {resultados !== null && (

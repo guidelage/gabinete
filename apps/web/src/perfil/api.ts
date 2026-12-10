@@ -25,6 +25,8 @@ export interface Perfil {
   nome_exibicao: string | null;
   /** O @handle único da pessoa (migration 0024). */
   handle: string;
+  /** Como a pessoa quer ser chamada (migration 0037): saudação, menções e listas. Nulo = sem escolha. */
+  chamado_como?: string | null;
   /** Versão da foto (nulo = sem foto). Entra na URL: trocar ou remover nunca reaproveita o cache anterior. */
   avatar_versao: number | null;
 }
@@ -37,6 +39,7 @@ export function ehPerfil(v: unknown): v is Perfil {
     typeof p.nome_institucional === "string" &&
     (p.nome_exibicao === null || typeof p.nome_exibicao === "string") &&
     typeof p.handle === "string" &&
+    (p.chamado_como === undefined || p.chamado_como === null || typeof p.chamado_como === "string") &&
     ehVersaoDeFotoOuNula(p.avatar_versao)
   );
 }
@@ -141,6 +144,9 @@ export function criarClientePerfil(buscar: Buscar = fetch) {
     /** Nulo (ou vazio) limpa o nome de exibição e volta ao institucional. */
     alterarNome: (nomeExibicao: string | null) =>
       pedir(buscar, "/perfil", ehPerfil, { metodo: "PATCH", corpo: { nome_exibicao: nomeExibicao } }),
+    /** "Ser chamado como": nulo (ou vazio) limpa e a tela volta ao primeiro nome. */
+    alterarChamadoComo: (chamado: string | null) =>
+      pedir(buscar, "/perfil", ehPerfil, { metodo: "PATCH", corpo: { chamado_como: chamado } }),
     /** Troca o @handle (o servidor normaliza e confere formato, reservados, unicidade, 3 trocas em 30 dias e reserva). */
     alterarHandle: (handle: string) => pedir(buscar, "/perfil", ehPerfil, { metodo: "PATCH", corpo: { handle } }),
     /** O corpo é o próprio arquivo (PNG, JPEG ou WebP, até 2 MiB); a API recorta, recodifica e confere o conteúdo. */

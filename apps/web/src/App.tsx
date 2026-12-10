@@ -218,8 +218,8 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
                   rotulo: "Etiquetas",
                   icone: Tags,
                   aoClicar: () => {
-                    window.location.hash = "#/mesa";
                     setGerindo(true);
+                    irSemTransicao("#/mesa");
                   },
                 },
               ]
@@ -422,7 +422,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
       }
     >
       {conteudo}
-      <BotaoChatFlutuante aberto={chatAberto} naoLidas={naoLidasChat} aoAbrir={() => setChatAberto(true)} />
+      <BotaoChatFlutuante aberto={chatAberto} naoLidas={naoLidasChat} aoAbrir={() => setChatAberto((v) => !v)} />
       {chatAberto && (
         <ChatFlutuante
           id={idChat}

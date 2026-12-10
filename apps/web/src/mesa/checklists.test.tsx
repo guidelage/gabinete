@@ -456,3 +456,18 @@ describe("editar o texto de um item (#40, DT-03)", () => {
     expect(secao?.className).not.toContain("rounded-campo");
   });
 });
+
+describe("Flow30 — Exportar CSV (PR #58)", () => {
+  it("leva a área e os filtros ativos (sem a busca por texto) e é um download", async () => {
+    const cliente = clienteFalso({ areas: async () => ok([ATEND]), cards: async () => pagina([]) });
+    tela = montar();
+    await tela.render(<Quadro cliente={cliente} usuarioId={EU} />);
+    const link = () => [...tela.caixa.querySelectorAll("a")].find((a) => a.textContent?.includes("Exportar CSV")) as HTMLAnchorElement;
+    expect(link().getAttribute("href")).toBe(`/mesa/exportar.csv?area_id=${AREA_ATEND}`);
+    expect(link().hasAttribute("download")).toBe(true);
+    await clicar(botao(tela.caixa, "Filtrar"));
+    const rotulo = [...document.querySelectorAll("label")].find((l) => l.textContent === "Parados há mais de 14 dias");
+    await clicar(rotulo?.querySelector("input"));
+    expect(link().getAttribute("href")).toContain("atividade=parado_14d");
+  });
+});

@@ -7,8 +7,10 @@ import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
+import { MenuExportar } from "../components/ui/menu-exportar";
 import { NomeModulo } from "../components/ui/shell";
 import { cn } from "../lib/cn";
+import { urlExportarTerritorio, type FiltrosDisk30 } from "../lib/exportar";
 import { tempoRelativo } from "../mesa/regras";
 import { hashDoProtocolo } from "../rota";
 import { BarraFiltrosTerritorio, type FiltrosDaTela } from "./FiltrosTerritorio";
@@ -135,10 +137,22 @@ export function TerritorioTela({ cliente }: TerritorioTelaProps) {
   }
 
   const primeiraCarga = dados === null && erro === null;
+  const filtrosExportacao: FiltrosDisk30 = {
+    status_publico: filtros.status,
+    canal: filtros.canal,
+    orgao_rj_id: orgao?.id ?? null,
+    dias: filtros.dias,
+  };
+  const urlsExportacao = {
+    csv: urlExportarTerritorio("csv", filtrosExportacao),
+    pdf: urlExportarTerritorio("pdf", filtrosExportacao),
+    pptx: urlExportarTerritorio("pptx", filtrosExportacao),
+  };
 
   return (
     <div className="space-y-5 pb-4">
       <header className="flex flex-col gap-3 border-b border-borda pb-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="etiqueta m-0 text-texto-fraco">Módulo 02 · Atendimento ao cidadão</p>
           <h1 className="m-0 mt-1 font-display text-2xl font-extrabold tracking-tight text-texto">
@@ -147,6 +161,8 @@ export function TerritorioTela({ cliente }: TerritorioTelaProps) {
           <p className="m-0 mt-1 text-sm text-texto-fraco">
             De onde vêm as demandas do estado do Rio de Janeiro. Só totais por município, região e órgão: nenhum dado de cidadão.
           </p>
+        </div>
+        <MenuExportar urls={urlsExportacao} />
         </div>
         <BarraFiltrosTerritorio filtros={filtros} aoMudar={setFiltros} />
         {orgao && (

@@ -15,12 +15,12 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { CalendarRange, ChevronsLeft, ChevronsRight, Columns3, Plus, Search, Table2 } from "lucide-react";
+import { CalendarRange, ChevronsLeft, ChevronsRight, Columns3, Download, Plus, Search, Table2 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { Alert } from "../components/ui/alert";
-import { Button } from "../components/ui/button";
+import { Button, ButtonLink } from "../components/ui/button";
 import { useRegistrarComandos, useTrecho, type Comando } from "../components/ui/comandos";
 import { Combobox } from "../components/ui/combobox";
 import { Dialog } from "../components/ui/dialog";
@@ -29,6 +29,7 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { useAvisos } from "../components/ui/toast";
 import { cn } from "../lib/cn";
+import { urlExportarMesa } from "../lib/exportar";
 import { comTransicao } from "../lib/transicao";
 import type { Area, CardLista, ClienteMesa, Etiqueta, Falha, FiltrosQuadro, Membro, Resumo, Status } from "./api";
 import { STATUS, TODAS_AS_AREAS, contarFiltros } from "./api";
@@ -1134,6 +1135,12 @@ export function Quadro({
                     </button>
                   ))}
                 </div>
+              )}
+              {areaId && (
+                <ButtonLink href={urlExportarMesa(areaId, filtros)} download variante="secundaria" tamanho="compacto" className="h-9">
+                  <Download aria-hidden="true" focusable="false" size={14} />
+                  Exportar CSV
+                </ButtonLink>
               )}
               {botaoNovoCard}
             </div>

@@ -952,3 +952,37 @@ describe("Perfil: aba Conta com @handle, áreas e papéis", () => {
     expect(aba?.textContent).toContain("alterações não salvas");
   });
 });
+
+describe("Perfil: 'Ser chamado como:'", () => {
+  const campo = () => document.querySelector<HTMLInputElement>("input[placeholder='Ex.: Mari']");
+  const salvar = () => botao(document.body, "Salvar como chamar");
+
+  it("fica desligado até mudar, recusa formato inválido sem chamar o servidor e salva o apelido", async () => {
+    const cliente = perfilFalso({
+      alterarChamadoComo: async (c: string | null): Promise<Resultado<Perfil>> =>
+        ok({ nome: "Ana Maria Souza", nome_institucional: "Ana Maria Souza", nome_exibicao: null, handle: "ana.souza", chamado_como: c, avatar_versao: null }),
+    });
+    const { aoMudar } = await abrirPerfil(USUARIO, cliente);
+    expect(document.querySelector("dialog")?.textContent).toContain("Ser chamado como:");
+    expect(salvar()?.disabled).toBe(true);
+    await digitar(campo(), "Mari2");
+    expect(salvar()?.disabled).toBe(true);
+    expect(campo()?.getAttribute("aria-invalid")).toBe("true");
+    await digitar(campo(), "  Mari ");
+    expect(salvar()?.disabled).toBe(false);
+    await clicar(salvar());
+    expect((cliente as unknown as Record<string, ReturnType<typeof vi.fn>>).alterarChamadoComo).toHaveBeenCalledWith("Mari");
+    expect(aoMudar).toHaveBeenCalledWith(expect.objectContaining({ chamado_como: "Mari" }));
+  });
+
+  it("traz o apelido salvo e mostra a mensagem do servidor quando ele é reservado", async () => {
+    const cliente = perfilFalso({
+      alterarChamadoComo: async (): Promise<Resultado<Perfil>> => falha(422, "chamado_como_reservado"),
+    });
+    await abrirPerfil({ ...USUARIO, chamado_como: "Ana" }, cliente);
+    expect(campo()?.value).toBe("Ana");
+    await digitar(campo(), "Chefia");
+    await clicar(salvar());
+    expect(document.querySelector("dialog")?.textContent).toContain("Esse nome é reservado");
+  });
+});

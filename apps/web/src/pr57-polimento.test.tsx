@@ -155,9 +155,14 @@ describe("Botão flutuante do chat", () => {
     // Sem não lidas: sem contador.
     await tela.render(<BotaoChatFlutuante naoLidas={0} aoAbrir={abrir} aberto={false} />);
     expect(document.querySelector("[data-chat-flutuante] [data-contador]")).toBeNull();
-    // Chat aberto: some.
-    await tela.render(<BotaoChatFlutuante naoLidas={0} aoAbrir={abrir} aberto />);
-    expect(document.querySelector("[data-chat-flutuante]")).toBeNull();
+    // Chat aberto: o botão permanece, vira "fechar" (toggle) e esconde o contador.
+    await tela.render(<BotaoChatFlutuante naoLidas={4} aoAbrir={abrir} aberto />);
+    const aberto = document.querySelector("[data-chat-flutuante]") as HTMLButtonElement;
+    expect(aberto.getAttribute("aria-label")).toBe("Fechar o chat");
+    expect(aberto.getAttribute("aria-expanded")).toBe("true");
+    expect(aberto.querySelector("[data-contador]")).toBeNull();
+    await clicar(aberto);
+    expect(abrir).toHaveBeenCalledTimes(2);
     // Aba Mensagens (a troca de aba só avisa por evento): some; volta ao sair.
     await tela.render(<BotaoChatFlutuante naoLidas={0} aoAbrir={abrir} aberto={false} />);
     expect(document.querySelector("[data-chat-flutuante]")).not.toBeNull();

@@ -76,6 +76,18 @@ def territorio(
 ) -> TerritorioResposta:
     _exigir_leitura(ctx.conn)
     response.headers["Cache-Control"] = "no-store"
+    return montar_territorio(ctx, status=status, canal=canal, orgao_rj_id=orgao_rj_id, dias=dias)
+
+
+def montar_territorio(
+    ctx: Contexto,
+    *,
+    status: StatusPublico | None = None,
+    canal: CanalTodos | None = None,
+    orgao_rj_id: UUID | None = None,
+    dias: JanelaDias = "todos",
+) -> TerritorioResposta:
+    """Agregado territorial (a rota, o CSV e o relatório usam o mesmo). Quem chama já conferiu a leitura."""
     clausulas, params = clausulas_demanda(status_publico=status, canal=canal, orgao_rj_id=orgao_rj_id, dias=dias)
     where = onde(clausulas)
 

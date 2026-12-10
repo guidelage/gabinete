@@ -491,8 +491,15 @@ def test_retencao_apaga_lida_ha_30_dias_e_qualquer_uma_com_90_e_so_isso(db: psyc
     assert retencao(db) == (0, 0)  # idempotente
 
 
+def _limpar_avisos(db: psycopg.Connection, usuario: str) -> None:
+    """O convite do cartão (0036) já avisa a pessoa; o teste de retenção parte de um Sininho vazio."""
+    db.execute("RESET ROLE")
+    db.execute("DELETE FROM mesa.notificacao WHERE usuario_id = %s", (usuario,))
+
+
 def test_retencao_poe_o_teto_de_200_por_pessoa_em_lotes(db: psycopg.Connection) -> None:
     t = tarefa(db, "atendimento", COORD_ATEND)
+    _limpar_avisos(db, ESTAGIARIA_ATEND)
     _encher(db, ESTAGIARIA_ATEND, t, 230)
     _encher(db, COORD_ATEND, t, 10)
     como(db, "app_migrator")
@@ -541,6 +548,7 @@ def test_retencao_do_livro_de_alertas_so_de_card_encerrado_ha_mais_de_180_dias(d
 
 def test_retencao_em_lotes_de_um_apaga_um_por_chamada(db: psycopg.Connection) -> None:
     t = tarefa(db, "atendimento", COORD_ATEND)
+    _limpar_avisos(db, ESTAGIARIA_ATEND)
     como(db, "app_migrator")
     db.execute(
         "INSERT INTO mesa.notificacao (usuario_id, tipo, tarefa_id, atualizada_em)"

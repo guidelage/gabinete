@@ -1,9 +1,11 @@
+import { Download } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { Abas, PainelDeAba } from "../components/ui/abas";
 import { Alert } from "../components/ui/alert";
-import { Button } from "../components/ui/button";
+import { Button, ButtonLink } from "../components/ui/button";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
+import { urlExportarEquipe } from "../lib/exportar";
 import type { Falha } from "../mesa/api";
 import { mensagemDeErro } from "../mesa/regras";
 import { useEquipeNoHash } from "../rota";
@@ -74,13 +76,19 @@ export function EquipeTela({ cliente, usuarioId, areas, agora, podeGerir = false
 
   return (
     <div className="space-y-5 pb-4">
-      <header className="min-w-0">
-        <p className="etiqueta m-0 text-texto-fraco">Base30 · Gabinete Gabriel Costenaro</p>
-        <h1 className="m-0 mt-1.5 font-display text-2xl font-extrabold tracking-tight text-texto sm:text-3xl">Equipe</h1>
-        <p className="m-0 mt-1 text-sm text-texto-fraco">
-          Quem está ativo, o que o gabinete entregou e as conversas internas. Tudo calculado de ações reais; o que você não
-          pode ver nos cards aparece como atividade restrita.
-        </p>
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="etiqueta m-0 text-texto-fraco">Base30 · Gabinete Gabriel Costenaro</p>
+          <h1 className="m-0 mt-1.5 font-display text-2xl font-extrabold tracking-tight text-texto sm:text-3xl">Equipe</h1>
+          <p className="m-0 mt-1 text-sm text-texto-fraco">
+            Quem está ativo, o que o gabinete entregou e as conversas internas. Tudo calculado de ações reais; o que você não
+            pode ver nos cards aparece como atividade restrita.
+          </p>
+        </div>
+        <ButtonLink href={urlExportarEquipe()} download variante="secundaria" className="shrink-0">
+          <Download aria-hidden="true" focusable="false" size={16} />
+          Exportar CSV
+        </ButtonLink>
       </header>
 
       <Abas

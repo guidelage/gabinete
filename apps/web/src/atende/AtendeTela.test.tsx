@@ -115,6 +115,27 @@ const CRIADA_EX: DemandaCriada = {
   codigo_consulta: "ABCD-2345",
 };
 
+const DETALHE_APROVADO: DemandaDetalhe = {
+  ...DETALHE_EX,
+  status_publico: "respondida",
+  respostas: [
+    {
+      id: RESP_ID,
+      versao: 1,
+      texto: "Resposta institucional aprovada.",
+      status: "aprovada",
+      autor_id: "00000000-0000-4000-8000-000000000003",
+      autor_nome: "Coordenação Atendimento",
+      revisor_id: "00000000-0000-4000-8000-000000000002",
+      revisor_nome: "Chefia de Gabinete",
+      motivo_devolucao: null,
+      criada_em: "2026-12-06T14:00:00Z",
+      atualizada_em: "2026-12-06T14:10:00Z",
+      aprovada_em: "2026-12-06T14:10:00Z",
+    },
+  ],
+};
+
 function clienteAtendeFalso(
   sobrescrever: Partial<ClienteAtende> = {},
   opcoes: { pode_escrever?: boolean } = {},
@@ -205,6 +226,9 @@ function clienteAtendeFalso(
         aprovada_em: corpo.decisao === "aprovar" ? "2026-12-06T14:10:00Z" : null,
       }),
     ),
+    entregarResposta: vi.fn(async (_id, canal) =>
+      ok({ ...DETALHE_APROVADO, resposta_entregue_em: "2026-12-09T15:30:00Z", resposta_entregue_canal: canal, resposta_entregue_por_nome: "Coordenação Atendimento" }),
+    ),
     consultar: vi.fn(async () => ok({ itens: [RESUMO_EX] })),
     vincularFlow: vi.fn(async () => ok({ ...DETALHE_EX, status_publico: "encaminhada" as const, card_vinculado: CARD_EX })),
     orgaos: vi.fn(async () =>
@@ -216,8 +240,8 @@ function clienteAtendeFalso(
     ),
     pessoas: vi.fn(async () =>
       ok([
-        { id: "00000000-0000-4000-8000-000000000004", nome: "Assessor Fiscalização", pode_responsavel: true },
-        { id: "00000000-0000-4000-8000-000000000002", nome: "Chefia de Gabinete", pode_responsavel: true },
+        { id: "00000000-0000-4000-8000-000000000004", nome: "Assessor Fiscalização", pode_responsavel: true, handle: "assessor.fisc" },
+        { id: "00000000-0000-4000-8000-000000000002", nome: "Chefia de Gabinete", pode_responsavel: true, handle: "chefia.gab" },
         { id: "00000000-0000-4000-8000-000000000005", nome: "Estagiária Atendimento", pode_responsavel: false },
       ]),
     ),
@@ -729,5 +753,127 @@ describe("AtendeTela — abas Fila e Canais", () => {
 
     await clicar(abas[0]);
     expect(document.querySelector("section[aria-label='Protocolos']")).not.toBeNull();
+  });
+});
+
+describe("Disk30 — exportação e entrega da resposta (PR #58)", () => {
+  it("Exportar CSV leva os filtros da fila e só inclui contato quando o checkbox é marcado", async () => {
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={clienteAtendeFalso()} protocoloDoLink={null} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+    const link = () => [...document.querySelectorAll("a")].find((a) => a.textContent?.includes("Exportar CSV"))!;
+    expect(link().getAttribute("href")).toBe("/atendimento/exportar.csv?incluir_contato=false");
+    expect(link().hasAttribute("download")).toBe(true);
+    const caixa = [...document.querySelectorAll("label")].find((l) => l.textContent?.includes("Incluir contato e endereço"))!
+      .querySelector("input")!;
+    expect(caixa.checked).toBe(false);
+    await clicar(caixa);
+    expect(link().getAttribute("href")).toContain("incluir_contato=true");
+    expect(document.body.textContent).toContain("sai do sistema");
+  });
+
+  it("resposta aprovada: copia, registra a entrega por um canal e mostra o selo", async () => {
+    const escrever = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: escrever }, configurable: true });
+    const cliente = clienteAtendeFalso({ detalhar: vi.fn(async () => ok(DETALHE_APROVADO)) });
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={cliente} protocoloDoLink={DEMANDA_ID} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+    const gaveta = document.querySelector("dialog[open]")!;
+    await clicar([...gaveta.querySelectorAll("[role='tab']")].find((t) => t.textContent?.includes("Resposta")));
+    await assentar();
+    expect(gaveta.textContent).not.toContain("próximo marco");
+
+    const botao = (texto: string) => [...gaveta.querySelectorAll("button")].find((b) => b.textContent?.includes(texto));
+    await clicar(botao("Copiar resposta aprovada"));
+    await assentar();
+    expect(escrever).toHaveBeenCalledWith("Resposta institucional aprovada.");
+    expect(gaveta.textContent).toContain("Copiado!");
+
+    expect((botao("Confirmar entrega") as HTMLButtonElement).disabled).toBe(true);
+    await clicar(botao("WhatsApp"));
+    await clicar(botao("Confirmar entrega"));
+    await assentar();
+    expect(cliente.entregarResposta).toHaveBeenCalledWith(DEMANDA_ID, "whatsapp");
+    expect(gaveta.textContent).toContain("Entregue via WhatsApp em 09/12 12:30");
+    expect(botao("Confirmar entrega")).toBeUndefined();
+  });
+
+  it("quem não pode escrever vê o selo, mas não o controle de entrega", async () => {
+    const entregue: DemandaDetalhe = { ...DETALHE_APROVADO, resposta_entregue_em: "2026-12-09T15:30:00Z", resposta_entregue_canal: "email" };
+    const cliente = clienteAtendeFalso({ detalhar: vi.fn(async () => ok(entregue)) }, { pode_escrever: false });
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={cliente} protocoloDoLink={DEMANDA_ID} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+    const gaveta = document.querySelector("dialog[open]")!;
+    await clicar([...gaveta.querySelectorAll("[role='tab']")].find((t) => t.textContent?.includes("Resposta")));
+    await assentar();
+    expect(gaveta.textContent).toContain("Entregue via E-mail em 09/12 12:30");
+    expect(gaveta.textContent).not.toContain("Registrar entrega ao cidadão");
+  });
+  it("@ no relato: abre os membros, filtra por @handle ou nome, e cada pessoa marcada entra nos envolvidos", async () => {
+    const cliente = clienteAtendeFalso();
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={cliente} protocoloDoLink={null} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+    await clicar([...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Novo protocolo")));
+    await assentar();
+    const modal = document.querySelector("dialog[open]")!;
+    const relato = modal.querySelector("#disk-relato") as HTMLTextAreaElement;
+    expect(relato.getAttribute("role")).toBe("combobox");
+
+    await digitar(relato, "Ver com @chef");
+    const opcoes = () => [...document.querySelectorAll("[role='listbox'] [role='option']")].map((o) => o.textContent ?? "");
+    expect(opcoes()).toHaveLength(1);
+    expect(opcoes()[0]).toContain("Chefia de Gabinete");
+    expect(opcoes()[0]).toContain("@chefia.gab");
+    expect(relato.getAttribute("aria-expanded")).toBe("true");
+
+    // Enter escolhe: o "@handle " entra no texto e a pessoa vira chip de envolvida.
+    await act(async () => {
+      relato.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    await assentar();
+    expect(relato.value).toBe("Ver com @chefia.gab ");
+    expect(document.querySelector("[role='listbox']")).toBeNull();
+    expect(modal.querySelector("ul[aria-label='Mais pessoas envolvidas escolhidas']")?.textContent).toContain("Chefia de Gabinete");
+
+    // Uma segunda pessoa, pelo nome; Esc só fecha a lista.
+    await digitar(relato, "Ver com @chefia.gab e @estag");
+    expect(opcoes()).toHaveLength(1);
+    await act(async () => {
+      relato.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+      relato.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    await assentar();
+    expect(document.querySelector("[role='listbox']")).toBeNull();
+    expect(document.querySelector("dialog[open]")).not.toBeNull();
+    await digitar(relato, "Ver com @chefia.gab e @"); // um "@" novo reabre a lista
+    await digitar(relato, "Ver com @chefia.gab e @estag");
+    await clicar([...document.querySelectorAll("[role='option']")][0]);
+    await assentar();
+
+    await clicar([...modal.querySelectorAll("button")].find((b) => b.textContent?.includes("Abrir protocolo")));
+    await assentar();
+    const corpo = vi.mocked(cliente.criar).mock.calls[0]![0];
+    expect((corpo.flow?.envolvidos_ids ?? []).sort()).toEqual(
+      ["00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000005"].sort(),
+    );
   });
 });

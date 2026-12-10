@@ -420,3 +420,17 @@ describe("Mensagens", () => {
     expect(c.mensagens.mock.calls.length).toBe(antes + 1);
   });
 });
+
+describe("Equipe — exportação (PR #58)", () => {
+  it("botão Exportar CSV aponta para o resumo da equipe, como download", async () => {
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <EquipeTela cliente={cliente()} usuarioId={EU} areas={[]} agora={AGORA} />
+      </ProvedorAvisos>,
+    );
+    const link = [...document.querySelectorAll("a")].find((a) => a.textContent?.includes("Exportar CSV")) as HTMLAnchorElement;
+    expect(link.getAttribute("href")).toBe("/equipe/exportar.csv");
+    expect(link.hasAttribute("download")).toBe(true);
+  });
+});

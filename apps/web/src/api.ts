@@ -12,6 +12,8 @@ export interface Usuario {
   nome_exibicao: string | null;
   /** O @handle único da pessoa (menções): nasce automático (nome.sobrenome) e ela pode trocar. */
   handle: string;
+  /** Como a pessoa quer ser chamada (migration 0037); nulo = sem escolha (vale o primeiro nome). */
+  chamado_como?: string | null;
   /** Versão da foto (nulo = sem foto). Entra na URL da foto: foto nova é URL nova. */
   avatar_versao: number | null;
   areas: string[];
@@ -42,6 +44,7 @@ function ehUsuario(v: unknown): v is Usuario {
     typeof u.nome_institucional === "string" &&
     (u.nome_exibicao === null || typeof u.nome_exibicao === "string") &&
     typeof u.handle === "string" &&
+    (u.chamado_como === undefined || u.chamado_como === null || typeof u.chamado_como === "string") &&
     ehVersaoDeFotoOuNula(u.avatar_versao) &&
     ehListaDeTexto(u.areas) &&
     ehListaDeTexto(u.papeis) &&

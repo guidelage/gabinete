@@ -201,6 +201,8 @@ export interface Mencionavel {
   avatar_versao: number | null;
   /** O @handle que entra no texto do comentário. Nulo só para quem nunca entrou (ainda sem perfil): aí vale o "@Nome". */
   handle: string | null;
+  /** Como a pessoa quer ser chamada (migration 0037); aparece na lista do "@" quando preenchido. */
+  chamado_como?: string | null | undefined;
 }
 
 /** "Seguir" do card, para quem lê: se ela segue, e quantas pessoas seguem E ainda veem o card. */
@@ -406,7 +408,8 @@ export function ehMencionavel(v: unknown): v is Mencionavel {
     ehTexto(v.id) &&
     ehTexto(v.nome) &&
     ehVersaoDeFotoOuNula(v.avatar_versao) &&
-    (v.handle === null || ehTexto(v.handle))
+    (v.handle === null || ehTexto(v.handle)) &&
+    (v.chamado_como === undefined || v.chamado_como === null || ehTexto(v.chamado_como))
   );
 }
 

@@ -187,3 +187,25 @@ def ler_contato(
     except cifra.CifraInvalida as erro:
         log.error("contato.decifrar_falhou", extra={"tipo_erro": type(erro).__name__})
         raise
+
+
+def ler_contatos_lote(
+    conn: psycopg.Connection, provedor: ProvedorDeChaves, demanda_ids: list[UUID]
+) -> dict[UUID, ContatoClaro]:
+    """Lê o contato de VÁRIAS demandas por `atendimento.ver_contatos_lote()` (uma leitura, UM evento `contato.listar`
+    com só a contagem; E16). Demanda sem contato, ou com cifra inválida, fica fora do dicionário (a lista não cai por
+    causa de uma linha). O detalhe de um protocolo continua por `ler_contato()` (`contato.ver` por protocolo)."""
+    if not demanda_ids:
+        return {}
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT * FROM atendimento.ver_contatos_lote(%s)", (demanda_ids,))
+        linhas = cur.fetchall()
+    saida: dict[UUID, ContatoClaro] = {}
+    for linha in linhas:
+        if linha.get("id") is None:
+            continue
+        try:
+            saida[UUID(str(linha["demanda_id"]))] = decifrar_contato(provedor, linha)
+        except cifra.CifraInvalida:
+            log.error("contato.decifrar_falhou", extra={"tipo_erro": "CifraInvalida"})
+    return saida

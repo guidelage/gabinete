@@ -77,6 +77,7 @@ router = APIRouter(tags=["perfil"])
 _LETRA = "A-Za-zÀ-ÖØ-öø-\u017f"
 # Espelho do CHECK `perfil_nome_exibicao_valido` da 0017: a API responde cedo, com código fixo; o banco é quem vale.
 _NOME_VALIDO = re.compile(rf"^[{_LETRA}][{_LETRA} .'\u2019-]{{1,59}}$")
+_CHAMADO_VALIDO = re.compile(rf"^[{_LETRA}][{_LETRA} .'\u2019-]{{1,29}}$")
 _ESPACOS = re.compile(r"\s+")
 
 _CSP_AVATAR = "sandbox; default-src 'none'"
@@ -88,7 +89,7 @@ _CABECALHOS_AVATAR = {
     "Content-Disposition": 'inline; filename="avatar.webp"',
 }
 
-_LER_PERFIL = """SELECT p.nome, p.nome_institucional, f.nome_exibicao, p.avatar_versao, p.handle
+_LER_PERFIL = """SELECT p.nome, p.nome_institucional, f.nome_exibicao, p.avatar_versao, p.handle, p.chamado_como
                    FROM core.pessoa p LEFT JOIN core.perfil f ON f.usuario_id = p.id WHERE p.id = %s"""
 
 # Quem nunca pode ficar sem resposta clara: restrição nomeada do banco -> código fixo.
@@ -97,6 +98,8 @@ _POR_RESTRICAO = {
     "perfil_nome_nao_reservado": (422, "nome_reservado"),
     "perfil_nome_canonico_uq": (409, "nome_em_uso"),
     "perfil_nome_igual_a_institucional": (409, "nome_em_uso"),
+    "perfil_chamado_como_valido": (422, "chamado_como_invalido"),
+    "perfil_chamado_como_nao_reservado": (422, "chamado_como_reservado"),
     "perfil_avatar_teto": (429, "limite_de_fotos"),
     "perfil_handle_formato": (422, "handle_invalido"),
     "perfil_handle_nao_reservado": (422, "handle_reservado"),
@@ -117,10 +120,11 @@ class PerfilNovo(BaseModel):
 
     nome_exibicao: Annotated[str | None, Field(max_length=200)] = None
     handle: Annotated[str, Field(max_length=100)] | None = Field(default=None)
+    chamado_como: Annotated[str | None, Field(max_length=100)] = None
 
     @model_validator(mode="after")
     def _pelo_menos_um_campo(self) -> Self:
-        if not self.model_fields_set & {"nome_exibicao", "handle"}:
+        if not self.model_fields_set & {"nome_exibicao", "handle", "chamado_como"}:
             raise ValueError("corpo vazio")
         if "handle" in self.model_fields_set and self.handle is None:
             raise ValueError("o handle não pode ser nulo")
@@ -161,6 +165,18 @@ def _normalizar_nome(bruto: str | None) -> str | None:
     return texto
 
 
+def _normalizar_chamado(bruto: str | None) -> str | None:
+    """Como a pessoa quer ser chamada: mesma limpeza do nome de exibição, até 30 caracteres; vazio limpa."""
+    if bruto is None:
+        return None
+    texto = _ESPACOS.sub(" ", unicodedata.normalize("NFC", bruto)).strip()
+    if not texto:
+        return None
+    if not _CHAMADO_VALIDO.fullmatch(texto):
+        raise HTTPException(status_code=422, detail="chamado_como_invalido")
+    return texto
+
+
 @contextmanager
 def _erros_do_perfil() -> Iterator[None]:
     """Erro do banco -> resposta com código fixo. `InsufficientPrivilege` vai ao tratador global (403 auditado)."""
@@ -192,6 +208,7 @@ def _perfil(conn: psycopg.Connection, usuario_id: UUID) -> dict[str, Any]:
         "nome_exibicao": linha[2],
         "avatar_versao": linha[3],
         "handle": linha[4],
+        "chamado_como": linha[5],
     }
 
 
@@ -210,12 +227,18 @@ def alterar_nome(novo: PerfilNovo, sessao: Sessao) -> dict[str, Any]:
     editar_nome = "nome_exibicao" in novo.model_fields_set
     nome = _normalizar_nome(novo.nome_exibicao) if editar_nome else None
     handle = _normalizar_handle(novo.handle) if novo.handle is not None else None
+    editar_chamado = "chamado_como" in novo.model_fields_set
+    chamado = _normalizar_chamado(novo.chamado_como) if editar_chamado else None
     with sessao.transacao() as ctx:
         with _erros_do_perfil():
             garantir_perfil(ctx.conn)
             if editar_nome:
                 ctx.conn.execute(
                     "UPDATE core.perfil SET nome_exibicao = %s WHERE usuario_id = %s", (nome, ctx.usuario_id)
+                )
+            if editar_chamado:
+                ctx.conn.execute(
+                    "UPDATE core.perfil SET chamado_como = %s WHERE usuario_id = %s", (chamado, ctx.usuario_id)
                 )
             if handle is not None:
                 ctx.conn.execute("UPDATE core.perfil SET handle = %s WHERE usuario_id = %s", (handle, ctx.usuario_id))

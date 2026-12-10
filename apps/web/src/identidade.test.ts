@@ -99,6 +99,8 @@ const PARES: [string, string, number][] = [
   ["--sobre-menu-fraco", "--menu", 4.5],
   ["--sobre-menu", "--menu-ativo", 4.5],
   ["--sobre-menu-fraco", "--menu-ativo", 4.5],
+  // Pílula ativa do seletor Claro/Escuro (escuro: --texto; o claro usa --menu-ativo, checado à parte) visível sobre o trilho (3:1).
+  ["--texto", "--trilho", 3],
   ["--acento", "--menu", 3],
   ["--acento", "--menu-ativo", 3],
   ["--sobre-acento", "--acento", 4.5],
@@ -167,6 +169,14 @@ describe("tokens e contraste", () => {
       });
     }
   }
+
+  it("pílula ativa do seletor Claro/Escuro: no claro é o token mais escuro da paleta, visível sobre o trilho (3:1)", () => {
+    for (const paleta of PALETAS) {
+      const t = tokensDaPaleta(paleta, "claro");
+      expect(contraste(t["--menu-ativo"] ?? "", t["--trilho"] ?? ""), paleta).toBeGreaterThanOrEqual(3);
+      expect(contraste(t["--sobre-menu"] ?? "", t["--menu-ativo"] ?? ""), paleta).toBeGreaterThanOrEqual(4.5);
+    }
+  });
 
   it("cada paleta (menos a marinho, que é a base) tem bloco claro e escuro, só com tokens que existem", () => {
     for (const paleta of PALETAS) {

@@ -300,7 +300,7 @@ def test_mencionaveis_nao_lista_inativo_nem_expoe_email(db: psycopg.Connection) 
     db.execute("UPDATE core.usuario SET ativo = false, desativado_em = now() WHERE id = %s", (ESTAGIARIA_ATEND,))
     como(db, "app_api", COORD_ATEND)
     colunas = db.execute("SELECT * FROM mesa.mencionaveis(%s)", (t,))
-    assert [d.name for d in colunas.description or []] == ["id", "nome", "avatar_versao", "handle"]
+    assert [d.name for d in colunas.description or []] == ["id", "nome", "avatar_versao", "handle", "chamado_como"]
     assert ESTAGIARIA_ATEND not in {str(r[0]) for r in colunas.fetchall()}
 
 

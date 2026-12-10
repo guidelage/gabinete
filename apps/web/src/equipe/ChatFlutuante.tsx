@@ -100,18 +100,28 @@ interface BotaoChatFlutuanteProps {
  */
 export function BotaoChatFlutuante({ naoLidas, aoAbrir, aberto }: BotaoChatFlutuanteProps & { aberto: boolean }) {
   const naAba = useNaAbaMensagens();
-  if (aberto || naAba) return null;
+  if (naAba) return null;
   return (
     <button
       type="button"
       data-chat-flutuante
-      aria-label={naoLidas > 0 ? `Abrir o chat, ${naoLidas} ${naoLidas === 1 ? "mensagem não lida" : "mensagens não lidas"}` : "Abrir o chat"}
+      aria-expanded={aberto}
+      aria-label={
+        aberto
+          ? "Fechar o chat"
+          : naoLidas > 0
+            ? `Abrir o chat, ${naoLidas} ${naoLidas === 1 ? "mensagem não lida" : "mensagens não lidas"}`
+            : "Abrir o chat"
+      }
       title="Chat interno"
       onClick={aoAbrir}
-      className="fixed right-4 bottom-4 z-30 inline-flex size-12 cursor-pointer items-center justify-center rounded-full border border-borda-cartao bg-primaria text-sobre-primaria shadow-cartao-alta transicao focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco active:scale-[0.95] motion-reduce:active:scale-100 [@media(any-hover:hover)]:hover:scale-105"
+      className={cn(
+        "fixed right-4 bottom-4 z-40 inline-flex size-12 cursor-pointer items-center justify-center rounded-full border border-borda-cartao bg-primaria text-sobre-primaria shadow-cartao-alta transicao focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco active:scale-[0.95] motion-reduce:active:scale-100 [@media(any-hover:hover)]:hover:scale-105",
+        aberto && "max-sm:hidden",
+      )}
     >
-      <MessagesSquare aria-hidden="true" focusable="false" size={20} />
-      {naoLidas > 0 && (
+      {aberto ? <X aria-hidden="true" focusable="false" size={20} /> : <MessagesSquare aria-hidden="true" focusable="false" size={20} />}
+      {!aberto && naoLidas > 0 && (
         <span
           aria-hidden="true"
           data-contador
@@ -172,7 +182,7 @@ export function ChatFlutuante({ id, cliente, usuarioId, areas, somAtivo, aoFecha
       role="dialog"
       aria-label="Chat interno"
       onKeyDown={aoTeclar}
-      className="surge-popover fixed right-4 bottom-4 z-30 flex h-[min(36rem,calc(100dvh-5.5rem))] w-[min(24rem,calc(100vw-2rem))] origin-bottom-right flex-col overflow-hidden rounded-painel border border-borda-cartao bg-superficie text-texto shadow-cartao-alta max-sm:inset-0 max-sm:h-dvh max-sm:w-full max-sm:rounded-none max-sm:border-0"
+      className="surge-popover fixed right-4 bottom-20 z-30 flex h-[min(36rem,calc(100dvh-6.5rem))] w-[min(24rem,calc(100vw-2rem))] origin-bottom-right flex-col overflow-hidden rounded-painel border border-borda-cartao bg-superficie text-texto shadow-cartao-alta max-sm:inset-0 max-sm:h-dvh max-sm:w-full max-sm:rounded-none max-sm:border-0"
     >
       <header className="flex items-center justify-between gap-2 border-b border-borda px-3 py-2">
         <h2 className="m-0 font-display text-sm font-bold tracking-tight text-texto">Chat interno</h2>

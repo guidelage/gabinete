@@ -1,5 +1,16 @@
-import { ListChecks, Lock } from "lucide-react";
-import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronUp, GripVertical, ListChecks, Lock } from "lucide-react";
+import { useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Avatar } from "../components/ui/avatar";
@@ -22,6 +33,7 @@ import {
   tempoRelativo,
 } from "./regras";
 import { RotulosDeArea } from "./rotulo-area";
+import { ordenarCards, proximaOrdenacao, type ColunaOrdenavel, type Ordenacao } from "./tabela-ordenacao";
 
 export const POR_PAGINA_TABELA = 50;
 /** Sem os encerrados: a tabela abre no trabalho em curso. */
@@ -30,6 +42,145 @@ export const STATUS_ABERTOS: readonly Status[] = STATUS.filter((s) => s !== "con
 const ETIQUETAS_VISIVEIS = 3;
 const CABECALHO = "etiqueta sticky top-0 z-10 border-b border-borda-cartao bg-trilho px-3 py-2 text-left font-semibold text-texto-fraco";
 const CELULA = "border-b border-borda px-3 py-2 align-top";
+
+interface AlcasDaLinha {
+  titulo: string;
+  podeSubir: boolean;
+  podeDescer: boolean;
+  aoSubir: () => void;
+  aoDescer: () => void;
+}
+
+const ACESSIBILIDADE_DND = {
+  screenReaderInstructions: {
+    draggable: "Para reordenar, pressione Espaço, mova com as setas e pressione Espaço de novo para soltar. Esc cancela.",
+  },
+  announcements: {
+    onDragStart: () => "Card pego.",
+    onDragOver: () => undefined,
+    onDragEnd: () => "Card solto.",
+    onDragCancel: () => "Reordenação cancelada.",
+  },
+};
+
+const BOTAO_ORDEM =
+  "inline-flex size-6 cursor-pointer items-center justify-center rounded-campo border-0 bg-transparent p-0 text-texto-fraco transicao hover:text-texto disabled:cursor-default disabled:opacity-40";
+
+/**
+ * Linha da tabela. Na ordem manual ela é ordenável (@dnd-kit) e ganha a primeira célula com a alça de arraste (teclado:
+ * Espaço pega, setas movem, Espaço solta) e os botões Subir e Descer; fora dela é uma linha comum.
+ */
+function Linha({
+  id,
+  manual,
+  alcas,
+  aoAbrir,
+  children,
+}: {
+  id: string;
+  manual: boolean;
+  alcas: AlcasDaLinha;
+  aoAbrir: () => void;
+  children: ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+    id,
+    disabled: !manual,
+  });
+  return (
+    <tr
+      ref={setNodeRef}
+      style={manual ? { transform: CSS.Translate.toString(transform), transition } : undefined}
+      onClick={aoAbrir}
+      data-arrastando={isDragging ? "" : undefined}
+      className={cn(
+        "cursor-pointer transicao hover:bg-selecao [&:last-child>td]:border-b-0",
+        isDragging && "relative z-10 bg-selecao shadow-cartao-alta",
+      )}
+    >
+      {manual && (
+        <td className={cn(CELULA, "w-24 whitespace-nowrap")} onClick={(e) => e.stopPropagation()}>
+          <span className="inline-flex items-center gap-0.5">
+            <button
+              ref={setActivatorNodeRef}
+              type="button"
+              className={cn(BOTAO_ORDEM, "cursor-grab touch-none")}
+              {...attributes}
+              {...listeners}
+              aria-label={`Arrastar para reordenar: ${alcas.titulo}`}
+            >
+              <GripVertical aria-hidden="true" focusable="false" size={14} />
+            </button>
+            <button type="button" className={BOTAO_ORDEM} disabled={!alcas.podeSubir} onClick={alcas.aoSubir} aria-label={`Subir: ${alcas.titulo}`}>
+              <ChevronUp aria-hidden="true" focusable="false" size={14} />
+            </button>
+            <button type="button" className={BOTAO_ORDEM} disabled={!alcas.podeDescer} onClick={alcas.aoDescer} aria-label={`Descer: ${alcas.titulo}`}>
+              <ChevronDown aria-hidden="true" focusable="false" size={14} />
+            </button>
+          </span>
+        </td>
+      )}
+      {children}
+    </tr>
+  );
+}
+
+/** O contexto de arrasto só existe na ordem manual (fora dela a tabela não leva nada do @dnd-kit, nem `style`). */
+function ArrastoDaTabela({
+  ativo,
+  sensores,
+  aoSoltar,
+  children,
+}: {
+  ativo: boolean;
+  sensores: ReturnType<typeof useSensors>;
+  aoSoltar: (e: DragEndEvent) => void;
+  children: ReactNode;
+}) {
+  if (!ativo) return <>{children}</>;
+  return (
+    <DndContext sensors={sensores} collisionDetection={closestCenter} onDragEnd={aoSoltar} accessibility={ACESSIBILIDADE_DND}>
+      {children}
+    </DndContext>
+  );
+}
+
+/** Cabeçalho ordenável: um botão (teclado e leitor de tela) com a seta da ordem atual e `aria-sort` na célula. */
+function Cab({
+  coluna,
+  ordenacao,
+  aoOrdenar,
+  children,
+  className,
+}: {
+  coluna: ColunaOrdenavel;
+  ordenacao: Ordenacao | null;
+  aoOrdenar: (c: ColunaOrdenavel) => void;
+  children: string;
+  className?: string;
+}) {
+  const ativa = ordenacao?.coluna === coluna ? ordenacao.sentido : null;
+  const Seta = ativa === "asc" ? ArrowUp : ativa === "desc" ? ArrowDown : ArrowUpDown;
+  return (
+    <th scope="col" className={cn(CABECALHO, className)} aria-sort={ativa === "asc" ? "ascending" : ativa === "desc" ? "descending" : "none"}>
+      <button
+        type="button"
+        onClick={() => aoOrdenar(coluna)}
+        className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 font-[inherit] text-inherit hover:text-texto"
+        title={
+          ativa === "asc"
+            ? "Ordenado do menor ao maior; clique para inverter"
+            : ativa === "desc"
+              ? "Ordenado do maior ao menor; clique para limpar"
+              : "Clique para ordenar"
+        }
+      >
+        {children}
+        <Seta aria-hidden="true" focusable="false" size={12} className={cn(ativa === null && "opacity-40")} />
+      </button>
+    </th>
+  );
+}
 
 interface TabelaProps {
   cliente: ClienteMesa;
@@ -42,7 +193,9 @@ interface TabelaProps {
 
 /**
  * Visão em tabela da área (alternador "Quadro | Tabela"). Usa GET /mesa/cards com os MESMOS filtros do quadro, sob a
- * RLS, na ordem do servidor (mais novos primeiro; sem ordenação por coluna nesta versão) e "Carregar mais" pelo cursor.
+ * RLS, na ordem do servidor (mais novos primeiro) e "Carregar mais" pelo cursor. Clicar no cabeçalho ordena por aquela
+ * coluna, como numa planilha (crescente, decrescente, sem ordenação), sobre os cards já carregados; a "Ordem manual"
+ * (alça, Subir e Descer) é outro modo: ligá-la limpa a coluna ordenada, e ordenar por coluna a desliga.
  * Título fluido em até 2 linhas com as etiquetas em cinza logo abaixo; célula vazia é vazia (só o leitor de tela ouve
  * "Sem prazo"); prazo e atividade em palavras, com a data exata no title; cabeçalho preso ao rolar. Encerrados ficam
  * fora até ligar o interruptor. A linha inteira abre o detalhe; para o teclado, o título é um botão. Só o contêiner rola.
@@ -54,6 +207,16 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
   const [carregando, setCarregando] = useState(true);
   const [falha, setFalha] = useState<Falha | null>(null);
   const [encerrados, setEncerrados] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [ordenacao, setOrdenacao] = useState<Ordenacao | null>(null);
+  const [releitura, setReleitura] = useState(0);
+  const [avisoOrdem, setAvisoOrdem] = useState("");
+  const [falhaOrdem, setFalhaOrdem] = useState(false);
+  const reordenando = useRef(false);
+  const sensores = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
   const rotulosDeArea = useContext(RotulosDeArea); // só no modo "Todas as áreas"
 
   const status = encerrados ? STATUS : STATUS_ABERTOS;
@@ -80,7 +243,9 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
     setCarregando(true);
     setFalha(null);
     const lista = encerrados ? STATUS : STATUS_ABERTOS;
-    void cliente.cards({ areaId, status: lista, limite: POR_PAGINA_TABELA, cursor: null, filtros }).then((r) => {
+    void cliente
+      .cards({ areaId, status: lista, limite: POR_PAGINA_TABELA, cursor: null, filtros, ...(manual ? { ordenar: "posicao" as const } : {}) })
+      .then((r) => {
       if (!vivo) return;
       setCarregando(false);
       if (!r.ok) {
@@ -95,12 +260,19 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
     return () => {
       vivo = false;
     };
-  }, [cliente, areaId, filtros, encerrados, recarga]); // recarga: algo foi salvo, relê a primeira página
+  }, [cliente, areaId, filtros, encerrados, manual, releitura, recarga]); // recarga: algo foi salvo, relê a primeira página
 
   async function carregarMais() {
     if (!cursor) return;
     setCarregando(true);
-    const r = await cliente.cards({ areaId, status, limite: POR_PAGINA_TABELA, cursor, filtros });
+    const r = await cliente.cards({
+      areaId,
+      status,
+      limite: POR_PAGINA_TABELA,
+      cursor,
+      filtros,
+      ...(manual ? { ordenar: "posicao" as const } : {}),
+    });
     setCarregando(false);
     if (!r.ok) {
       setFalha(r);
@@ -110,60 +282,130 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
     setCursor(r.dados.proximo_cursor);
   }
 
+  /**
+   * Aplica a nova ordem na hora e confirma no servidor (`POST /mesa/cards/{id}/mover` com `posicao`, que chama
+   * `mesa.posicionar`). A posição é a do card entre os de MESMO status (a ordem manual é por coluna do quadro). Se o
+   * servidor recusar, a lista volta ao que era e o leitor de tela é avisado.
+   */
+  async function aplicarOrdem(nova: CardLista[], card: CardLista) {
+    if (reordenando.current) return;
+    const anterior = itens;
+    const posicao = nova.filter((c) => c.status === card.status).findIndex((c) => c.id === card.id);
+    reordenando.current = true;
+    setFalhaOrdem(false);
+    setItens(nova);
+    setAvisoOrdem(`"${card.titulo}" movido para a posição ${posicao + 1} em ${ROTULO_STATUS[card.status]}.`);
+    const r = await cliente.mover(card.id, { para: card.status, versao: card.versao, posicao });
+    reordenando.current = false;
+    if (r.ok) {
+      setItens((atual) => atual.map((c) => (c.id === card.id ? { ...c, versao: r.dados.versao, ordem: r.dados.ordem } : c)));
+      return;
+    }
+    setItens(anterior);
+    setFalhaOrdem(true);
+    setAvisoOrdem(`"${card.titulo}" voltou para a posição anterior: não foi possível reordenar.`);
+    if (r.codigo === "versao_desatualizada" || r.status === 404) setReleitura((n) => n + 1);
+  }
+
+  /** Sobe (-1) ou desce (+1) o card até o vizinho mais próximo de mesmo status. */
+  function passo(card: CardLista, sentido: -1 | 1) {
+    const i = itens.findIndex((c) => c.id === card.id);
+    let j = i + sentido;
+    while (j >= 0 && j < itens.length && itens[j]?.status !== card.status) j += sentido;
+    if (i < 0 || j < 0 || j >= itens.length) return;
+    void aplicarOrdem(arrayMove(itens, i, j), card);
+  }
+
+  function aoSoltar(e: DragEndEvent) {
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
+    const de = itens.findIndex((c) => c.id === active.id);
+    const para = itens.findIndex((c) => c.id === over.id);
+    const card = itens[de];
+    if (!card || para < 0) return;
+    if (itens[para]?.status !== card.status) {
+      setAvisoOrdem(`A ordem vale dentro do mesmo status: "${card.titulo}" ficou onde estava.`);
+      return;
+    }
+    void aplicarOrdem(arrayMove(itens, de, para), card);
+  }
+
+  const visiveis = useMemo(
+    () => ordenarCards(itens, ordenacao, (c) => rotulosDeArea?.get(c.area_id) ?? ""),
+    [itens, ordenacao, rotulosDeArea],
+  );
+  const idsOrdenaveis = useMemo(() => itens.map((c) => c.id), [itens]);
+
+  function ordenarPor(coluna: ColunaOrdenavel) {
+    setManual(false); // a coluna manda: a ordem manual só existe sem ordenação por coluna
+    setOrdenacao((atual) => proximaOrdenacao(atual, coluna));
+  }
+  function alternarManual(ligado: boolean) {
+    if (ligado) setOrdenacao(null); // ligar a ordem manual limpa a coluna ordenada
+    setManual(ligado);
+  }
+  const temAnterior = (c: CardLista, i: number, sentido: -1 | 1) => {
+    for (let j = i + sentido; j >= 0 && j < itens.length; j += sentido) if (itens[j]?.status === c.status) return true;
+    return false;
+  };
+
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {/* Barra de ações: um contador só, à esquerda; o interruptor à direita. */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="m-0 text-sm text-texto-fraco tabular-nums" aria-live="polite">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <p className="m-0 mr-auto text-sm text-texto-fraco tabular-nums" aria-live="polite">
           {carregando && itens.length === 0
             ? "Carregando…"
             : `${itens.length} ${itens.length === 1 ? "card" : "cards"}${cursor ? " carregados (há mais)" : ""}`}
         </p>
+        <Interruptor checked={manual} onChange={(e) => alternarManual(e.target.checked)}>
+          Ordem manual
+        </Interruptor>
         <Interruptor checked={encerrados} onChange={(e) => setEncerrados(e.target.checked)}>
           Mostrar encerrados
         </Interruptor>
       </div>
+      {ordenacao && (
+        <p className="m-0 text-xs text-texto-fraco" data-aviso-ordenacao="">
+          Ordenado por coluna{cursor ? " só entre os cards já carregados" : ""}. Ligar a "Ordem manual" limpa esta ordenação.
+        </p>
+      )}
+      <p role="status" className="sr-only">
+        {avisoOrdem}
+      </p>
+      {falhaOrdem && <Alert variante="perigo">Não foi possível reordenar o card. A ordem anterior foi restaurada.</Alert>}
 
       {falha && <Alert variante="perigo">Não foi possível carregar a tabela. Tente de novo.</Alert>}
 
       {/* Só este contêiner rola (na horizontal em tela estreita; na vertical, com o cabeçalho preso), nunca a página. */}
+      <ArrastoDaTabela ativo={manual} sensores={sensores} aoSoltar={aoSoltar}>
       <div className="relative max-h-[calc(100dvh-15rem)] min-h-40 min-w-0 overflow-x-auto overflow-y-auto rounded-painel border border-borda-cartao bg-cartao">
         <table aria-describedby={`${id}-desc`} className="w-full min-w-[56rem] border-separate border-spacing-0 text-left text-sm">
           <caption id={`${id}-desc`} className="sr-only">
-            {rotulosDeArea ? "Cards de todas as áreas" : "Cards da área"} em tabela, dos mais novos para os mais antigos. Ative a linha ou o título para abrir o card.
+            {rotulosDeArea ? "Cards de todas as áreas" : "Cards da área"} em tabela, {manual ? "na ordem manual (arraste a alça ou use Subir e Descer)" : ordenacao ? "ordenados pela coluna escolhida; use o botão do cabeçalho para mudar" : "dos mais novos para os mais antigos"}. Ative a linha ou o título para abrir o card.
           </caption>
           <thead>
             <tr>
-              <th scope="col" className={cn(CABECALHO, "min-w-[22rem]")}>
-                Título
-              </th>
-              {rotulosDeArea && (
-                <th scope="col" className={CABECALHO}>
-                  Área
+              {manual && (
+                <th scope="col" className={cn(CABECALHO, "w-24")}>
+                  Ordem
                 </th>
               )}
-              <th scope="col" className={CABECALHO}>
-                Status
-              </th>
-              <th scope="col" className={CABECALHO}>
-                Prioridade
-              </th>
-              <th scope="col" className={CABECALHO}>
-                Responsável
-              </th>
-              <th scope="col" className={CABECALHO}>
-                Prazo
-              </th>
-              <th scope="col" className={CABECALHO}>
-                Checklist
-              </th>
-              <th scope="col" className={CABECALHO}>
-                Atividade
-              </th>
+              <Cab coluna="titulo" ordenacao={ordenacao} aoOrdenar={ordenarPor} className="min-w-[22rem]">Título</Cab>
+              {rotulosDeArea && (
+                <Cab coluna="area" ordenacao={ordenacao} aoOrdenar={ordenarPor}>Área</Cab>
+              )}
+              <Cab coluna="status" ordenacao={ordenacao} aoOrdenar={ordenarPor}>Status</Cab>
+              <Cab coluna="prioridade" ordenacao={ordenacao} aoOrdenar={ordenarPor}>Prioridade</Cab>
+              <Cab coluna="responsavel" ordenacao={ordenacao} aoOrdenar={ordenarPor}>Responsável</Cab>
+              <Cab coluna="prazo" ordenacao={ordenacao} aoOrdenar={ordenarPor}>Prazo</Cab>
+              <Cab coluna="checklist" ordenacao={ordenacao} aoOrdenar={ordenarPor}>Checklist</Cab>
+              <Cab coluna="atividade" ordenacao={ordenacao} aoOrdenar={ordenarPor}>Atividade</Cab>
             </tr>
           </thead>
           <tbody>
-            {itens.map((c) => {
+            <SortableContext items={idsOrdenaveis} strategy={verticalListSortingStrategy} disabled={!manual}>
+            {visiveis.map((c, indice) => {
               const nome = c.responsavel_id === null ? null : (c.responsavel_nome ?? "Responsável definido");
               const sobra = c.etiquetas.length - ETIQUETAS_VISIVEIS;
               const encerrado = c.status === "concluido" || c.status === "cancelado";
@@ -171,10 +413,18 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
               const relativo = encerrado ? "" : prazoRelativo(c.prazo_interno);
               const completo = c.checklist_total > 0 && c.checklist_feitos === c.checklist_total;
               return (
-                <tr
+                <Linha
                   key={c.id}
-                  onClick={() => aoAbrir(c.id)}
-                  className="cursor-pointer transicao hover:bg-selecao [&:last-child>td]:border-b-0"
+                  id={c.id}
+                  manual={manual}
+                  aoAbrir={() => aoAbrir(c.id)}
+                  alcas={{
+                    titulo: c.titulo,
+                    podeSubir: !carregando && temAnterior(c, indice, -1),
+                    podeDescer: !carregando && temAnterior(c, indice, 1),
+                    aoSubir: () => passo(c, -1),
+                    aoDescer: () => passo(c, 1),
+                  }}
                 >
                   <td className={cn(CELULA, "min-w-[22rem] max-w-[34rem]")}>
                     <button
@@ -275,9 +525,10 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
                       {tempoRelativo(c.ultima_atividade_em)}
                     </time>
                   </td>
-                </tr>
+                </Linha>
               );
             })}
+            </SortableContext>
           </tbody>
         </table>
         {carregando && itens.length === 0 && !falha && (
@@ -291,6 +542,7 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
           <p className="m-0 px-3 py-6 text-center text-sm text-texto-fraco">Nenhum card com estes filtros.</p>
         )}
       </div>
+      </ArrastoDaTabela>
 
       {cursor && (
         <Button variante="secundaria" tamanho="compacto" className="self-center" disabled={carregando} onClick={() => void carregarMais()}>

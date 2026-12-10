@@ -445,11 +445,11 @@ def test_resumo_da_equipe_presenca_entregas_e_sem_email(db: psycopg.Connection) 
 
 
 # --- 6. redes sociais ----------------------------------------------------------------------------------------------
-def test_quatro_canais_nascem_na_migration_sem_handle_inventado(db: psycopg.Connection) -> None:
+def test_quatro_canais_oficiais_com_o_handle_real_do_mandato(db: psycopg.Connection) -> None:
     como(db, "app_api", ESTAGIARIA_ATEND)
     linhas = consulta(db, "SELECT rede, handle, url FROM social.canal ORDER BY rede")
     assert [r for r, _, _ in linhas] == ["instagram", "tiktok", "x", "youtube"]
-    assert all(h is None and u is None for _, h, u in linhas)
+    assert all(h == "costenarorj" and u is not None and "costenarorj" in u for _, h, u in linhas)
 
 
 def test_leitura_para_todo_membro_ativo_e_nao_para_sessao_vazia(db: psycopg.Connection) -> None:
@@ -535,7 +535,7 @@ def test_publicacao_valida_url_https_formato_e_titulo(db: psycopg.Connection) ->
     db.execute(ins, (canal, "Sem link", "thread", None, CHEFIA))
     como(db, "app_api", ESTAGIARIA_ATEND)
     recusa(db, ins, (canal, "Intruso", "post", None, ESTAGIARIA_ATEND), erro=IP)
-    assert db.execute("DELETE FROM social.publicacao").rowcount == 0
+    recusa(db, "DELETE FROM social.publicacao", erro=IP)  # histórico permanente (0035)
 
 
 def test_auditoria_das_redes_leva_so_ids(db: psycopg.Connection) -> None:
@@ -569,7 +569,7 @@ def test_seed_sintetico_das_redes_e_valido_e_idempotente(db: psycopg.Connection)
     db.execute(seed)  # idempotente
     assert um(db, "SELECT count(*) FROM social.metrica_diaria") == 480
     assert um(db, "SELECT count(*) FROM social.publicacao") == 40
-    assert um(db, "SELECT count(*) FROM social.canal WHERE handle ~ '^exemplo_'") == 4
+    assert um(db, "SELECT count(*) FROM social.canal WHERE handle ~ '^exemplo_'") == 0  # handle real preservado
     # Só dado fictício: título marcado e domínio .invalid.
     assert um(db, "SELECT count(*) FROM social.publicacao WHERE titulo NOT LIKE '[Sintético]%%'") == 0
     assert um(db, "SELECT count(*) FROM social.publicacao WHERE url_externa NOT LIKE 'https://exemplo.invalid/%%'") == 0

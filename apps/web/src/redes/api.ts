@@ -18,7 +18,8 @@ export const NOME_FORMATO: Record<Formato, string> = {
   thread: "Thread",
 };
 
-export const PERIODOS = [7, 30, 90] as const;
+/** `todos` = todo o histórico salvo (o histórico é permanente). */
+export const PERIODOS = [7, 30, 90, "todos"] as const;
 export type Periodo = (typeof PERIODOS)[number];
 
 export const SOMAVEIS = ["impressoes", "alcance", "visualizacoes", "interacoes", "cliques"] as const;
@@ -165,7 +166,7 @@ const ehTotal = (v: unknown): v is Cockpit["total"] =>
 
 export const ehCockpit = (v: unknown): v is Cockpit =>
   ehObjeto(v) &&
-  (PERIODOS as readonly number[]).includes(v.dias as number) &&
+  (PERIODOS as readonly unknown[]).includes(v.dias) &&
   ehObjeto(v.periodo) &&
   ehTexto(v.periodo.inicio) &&
   ehTexto(v.periodo.fim) &&

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -7,7 +7,10 @@ import { Combobox } from "../components/ui/combobox";
 import { DatePicker } from "../components/ui/date-picker";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
-import type { Area, Card, ClienteMesa, Falha, Membro, TipoCard } from "./api";
+import { useAvisos } from "../components/ui/toast";
+import { CampoMencoes } from "../atende/CampoMencoes";
+import type { Area, Card, ClienteMesa, Falha, Membro, Mencionavel, TipoCard } from "./api";
+import { MarcarPessoas, convidarMarcadas, marcarPessoa, membroComoMencionavel } from "./MarcarPessoas";
 import { mensagemDeErro } from "./regras";
 
 interface NovoCardProps {
@@ -42,8 +45,11 @@ export function NovoCard({
   const area = areaDaTela ?? areasDestino.find((a) => a.id === areaEscolhida);
   const [membrosEscolhidos, setMembrosEscolhidos] = useState<Membro[]>([]);
   const membros = escolhendo ? membrosEscolhidos : membrosDaTela;
+  const pessoasMarcaveis = useMemo(() => membros.map(membroComoMencionavel), [membros]);
   const [titulo, setTitulo] = useState("");
+  const { avisar } = useAvisos();
   const [descricao, setDescricao] = useState("");
+  const [marcadas, setMarcadas] = useState<Mencionavel[]>([]);
   const [origem, setOrigem] = useState<"rotina" | "iniciativa">("rotina");
   const [rotina, setRotina] = useState("");
   const [iniciativa, setIniciativa] = useState("");
@@ -151,6 +157,12 @@ export function NovoCard({
       setFalha(r);
       return;
     }
+    // Quem foi marcado (chips ou "@") recebe o acesso ao card e um aviso no Sininho. Card restrito não aceita convite.
+    const convidar = confidencialidade === "interno" ? marcadas.filter((p) => p.id !== responsavel) : [];
+    if (convidar.length > 0) {
+      const { falhas } = await convidarMarcadas(cliente.convidar, r.dados.id, convidar);
+      if (falhas > 0) avisar(`Card criado, mas ${falhas} pessoa(s) marcada(s) não puderam ser avisadas. Use “Dar acesso” no card.`, "erro");
+    }
     aoCriar(r.dados);
   }
 
@@ -189,7 +201,16 @@ export function NovoCard({
           />
         </Campo>
         <Campo id="nc-descricao" rotulo="Descrição">
-          <Textarea id="nc-descricao" value={descricao} maxLength={10000} onChange={(e) => setDescricao(e.target.value)} />
+          <CampoMencoes
+            id="nc-descricao"
+            rows={4}
+            maxLength={10000}
+            valor={descricao}
+            aoMudar={setDescricao}
+            pessoas={pessoasMarcaveis}
+            aoMarcar={(p) => setMarcadas((atual) => marcarPessoa(atual, p))}
+            dica="Digite @ e o nome ou o @handle para marcar mais gente neste card; cada pessoa marcada ganha acesso e recebe aviso no Sininho."
+          />
         </Campo>
         <div className="grid gap-x-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
@@ -247,6 +268,24 @@ export function NovoCard({
                 ...membros.map((m) => ({ valor: m.id, rotulo: m.nome, avatar: m.nome, avatarId: m.id, avatarVersao: m.avatar_versao })),
               ]}
               aoMudar={setResponsavel}
+            />
+          </Campo>
+          <Campo
+            id="nc-marcadas"
+            rotulo="Mais pessoas no card"
+            dica={
+              confidencialidade === "restrito"
+                ? "Card restrito não aceita convite: só quem a regra de restrito já alcança vê o card."
+                : "Quantas quiser (até 20). Elas ganham acesso ao card e recebem aviso no Sininho. Também vale digitar @ na descrição."
+            }
+          >
+            <MarcarPessoas
+              id="nc-marcadas"
+              pessoas={pessoasMarcaveis}
+              marcadas={marcadas}
+              aoMudar={setMarcadas}
+              excluir={responsavel ? [responsavel] : []}
+              desabilitado={confidencialidade === "restrito"}
             />
           </Campo>
           <Campo id="nc-prazo" rotulo="Prazo interno">

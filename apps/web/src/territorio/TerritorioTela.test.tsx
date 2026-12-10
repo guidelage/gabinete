@@ -202,3 +202,18 @@ describe("TerritorioTela", () => {
     expect(document.querySelectorAll("path[data-municipio]")).toHaveLength(92);
   });
 });
+
+describe("TerritorioTela — exportação (PR #58)", () => {
+  it("menu Exportar com CSV, Relatório PDF e Apresentação PPTX do Balanço Operacional", async () => {
+    tela = montar();
+    await tela.render(<TerritorioTela cliente={cliente()} />);
+    await clicar(botaoDe(tela.caixa, "Exportar"));
+    const links = [...document.querySelectorAll("ul[aria-label='Formatos de exportação'] a")] as HTMLAnchorElement[];
+    expect(links.map((a) => a.getAttribute("href"))).toEqual([
+      "/atendimento/territorio/exportar.csv?dias=todos",
+      "/atendimento/territorio/relatorio.pdf?dias=todos",
+      "/atendimento/territorio/relatorio.pptx?dias=todos",
+    ]);
+    expect(links.every((a) => a.hasAttribute("download"))).toBe(true);
+  });
+});

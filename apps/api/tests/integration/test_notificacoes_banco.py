@@ -448,7 +448,7 @@ def test_mencionaveis_so_quem_ve_o_card_e_404_para_quem_nao_ve(cliente: TestClie
     # Quem vê um card de Atendimento (o deputado, a chefia e a coordenação) pode ser mencionado; quem é só da
     # Fiscalização, não. Outros testes deixam mais gente no banco compartilhado, então não se compara o conjunto todo.
     assert {str(DEPUTADO), str(CHEFIA), str(COORD_ATEND)} <= ids and str(ASSESSOR_FISC) not in ids
-    assert all(set(p) == {"id", "nome", "avatar_versao", "handle"} for p in lista)  # sem e-mail
+    assert all(set(p) == {"id", "nome", "avatar_versao", "handle", "chamado_como"} for p in lista)  # sem e-mail
     invisivel = cliente.get(f"/mesa/cards/{card}/mencionaveis", headers=_h(ASSESSOR_FISC))
     inexistente = cliente.get(f"/mesa/cards/{uuid.uuid4()}/mencionaveis", headers=_h(ASSESSOR_FISC))
     assert invisivel.status_code == inexistente.status_code == 404 and invisivel.json() == inexistente.json()

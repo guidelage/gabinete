@@ -240,7 +240,23 @@ def test_nome_e_normalizado_e_pode_ser_limpo(cliente: TestClient) -> None:
             "nome_institucional": "Coordenadora Atend.",
             "nome_exibicao": None,
             "avatar_versao": None,
+            "chamado_como": None,
         }
+
+
+def test_ser_chamado_como_normaliza_limpa_e_nao_mexe_no_nome(cliente: TestClient) -> None:
+    def patch(valor: Any) -> Any:
+        return cliente.patch("/perfil", json={"chamado_como": valor}, headers=_h(COORD_ATEND))
+
+    r = patch("  Mari   ")
+    assert r.status_code == 200
+    assert r.json()["chamado_como"] == "Mari" and r.json()["nome"] == "Coordenadora Atend."
+    assert cliente.get("/me", headers=_h(COORD_ATEND)).json()["chamado_como"] == "Mari"
+    assert patch("Mari 2").json() == {"detail": "chamado_como_invalido"}
+    assert patch("Chefia").json() == {"detail": "chamado_como_reservado"}
+    assert patch("A" * 31).status_code == 422
+    assert patch("").json()["chamado_como"] is None
+    assert patch(None).json()["chamado_como"] is None
 
 
 def test_nome_em_uso_sem_caixa_e_sem_acento_e_409(cliente: TestClient) -> None:

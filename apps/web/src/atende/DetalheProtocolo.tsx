@@ -5,6 +5,9 @@ import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Campo, Select, Textarea } from "../components/ui/campos";
+import { TextoComMencoes } from "../components/ui/mencao";
+import type { Mencionavel } from "../mesa/api";
+import { CampoMencoes } from "./CampoMencoes";
 import { Dialog } from "../components/ui/dialog";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { HoldButton } from "../components/ui/hold-button";
@@ -17,14 +20,18 @@ import { cn } from "../lib/cn";
 import { CLASSE_PRIORIDADE, PONTO_PRIORIDADE, ROTULO_PRIORIDADE, ROTULO_STATUS, dataCurta, dataHora } from "../mesa/regras";
 import {
   ROTULO_ANDAMENTO,
+  CANAIS_ENTREGA,
   ROTULO_CANAL,
+  ROTULO_CANAL_ENTREGA,
   ROTULO_STATUS_ATENDE,
   ROTULO_STATUS_RESPOSTA,
   STATUS_TRIAGEM,
   mensagemErroAtende,
   type AreaDestino,
+  type CanalEntrega,
   type ClienteAtende,
   type DemandaDetalhe,
+  comoMencionavel,
   type PessoaEncaminhamento,
   type StatusPublico,
   type StatusTriagem,
@@ -33,6 +40,25 @@ import { EscolhaAreas, EscolhaPessoas, FLOW_VAZIO, FormularioFlow, flowParaApi, 
 import { MUNICIPIOS_RJ, nomeMunicipioRj } from "./municipios-rj";
 
 type AbaProtocolo = "resumo" | "tramitacao" | "resposta";
+
+/** Canais que a equipe escolhe no controle rápido ("outro" existe na API, mas não tem botão). */
+const CANAIS_BOTAO: readonly CanalEntrega[] = CANAIS_ENTREGA.filter((c) => c !== "outro");
+
+/** "DD/MM HH:MM" no fuso de São Paulo (o selo da entrega). */
+export function dataHoraEntrega(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const partes = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(d);
+  const p = (tipo: string) => partes.find((x) => x.type === tipo)?.value ?? "";
+  return `${p("day")}/${p("month")} ${p("hour")}:${p("minute")}`;
+}
 
 
 const ETAPAS_CICLO: readonly EtapaProgresso[] = [
@@ -94,6 +120,11 @@ export function DetalheProtocolo({
   const [maisAreas, setMaisAreas] = useState<string[]>([]);
   const [maisPessoas, setMaisPessoas] = useState<string[]>([]);
   const [pessoas, setPessoas] = useState<PessoaEncaminhamento[]>([]);
+  const [textoMarcar, setTextoMarcar] = useState("");
+  const mencionaveis = useMemo(() => pessoas.map(comoMencionavel), [pessoas]);
+  function marcarPessoa(p: Mencionavel) {
+    setMaisPessoas((atual) => (atual.includes(p.id) || atual.length >= 20 ? atual : [...atual, p.id]));
+  }
   const [estadoEncaminhar, setEstadoEncaminhar] = useState<EstadoAcao>("ocioso");
   const [estadoIncluir, setEstadoIncluir] = useState<EstadoAcao>("ocioso");
   const [erroEncaminhar, setErroEncaminhar] = useState<string | null>(null);
@@ -112,6 +143,8 @@ export function DetalheProtocolo({
   const [motivoDevolucao, setMotivoDevolucao] = useState("");
   const [devolvendo, setDevolvendo] = useState(false);
   const [erroResposta, setErroResposta] = useState<string | null>(null);
+  const [canalEntrega, setCanalEntrega] = useState<CanalEntrega | null>(null);
+  const [entregando, setEntregando] = useState(false);
 
   const sincronizarEstado = useCallback((d: DemandaDetalhe) => {
     setDemanda(d);
@@ -267,6 +300,7 @@ export function DetalheProtocolo({
     sincronizarEstado(r.dados);
     setMaisAreas([]);
     setMaisPessoas([]);
+    setTextoMarcar("");
     setEstadoIncluir("sucesso");
     avisar("Equipe do card atualizada", "sucesso");
     aoAtualizar();
@@ -360,6 +394,23 @@ export function DetalheProtocolo({
     }
     await recarregar();
     avisar("Resposta aprovada — demanda marcada como respondida", "sucesso");
+    aoAtualizar();
+  }
+
+  async function registrarEntrega() {
+    if (!demanda || canalEntrega === null) return;
+    setErroResposta(null);
+    setEntregando(true);
+    const r = await cliente.entregarResposta(demanda.id, canalEntrega);
+    setEntregando(false);
+    if (!r.ok) {
+      setErroResposta(mensagemErroAtende(r.codigo, r.status));
+      if (r.codigo === "resposta_ja_entregue") await recarregar();
+      return;
+    }
+    sincronizarEstado(r.dados);
+    setCanalEntrega(null);
+    avisar("Entrega da resposta registrada", "sucesso");
     aoAtualizar();
   }
 
@@ -471,9 +522,11 @@ export function DetalheProtocolo({
                 <h3 id="atende-det-relato" className="etiqueta m-0 mb-1.5 text-texto-fraco">
                   Relato
                 </h3>
-                <p className="m-0 rounded-painel border border-borda-cartao bg-superficie p-3.5 text-sm leading-relaxed whitespace-pre-wrap text-texto">
-                  {demanda.relato}
-                </p>
+                <TextoComMencoes
+                  texto={demanda.relato}
+                  pessoas={mencionaveis}
+                  className="rounded-painel border border-borda-cartao bg-superficie p-3.5 leading-relaxed text-texto"
+                />
               </section>
 
               {/* Quem pediu: tudo à vista e copiável */}
@@ -702,6 +755,21 @@ export function DetalheProtocolo({
                           marcadas={maisAreas}
                           aoMudar={setMaisAreas}
                         />
+                        <Campo id="atende-marcar-arroba" rotulo="Marcar pessoas com @">
+                          <CampoMencoes
+                            id="atende-marcar-arroba"
+                            rows={1}
+                            maxLength={200}
+                            valor={textoMarcar}
+                            aoMudar={setTextoMarcar}
+                            pessoas={mencionaveis.filter(
+                              (p) => !demanda.card_vinculado?.envolvidos.some((e) => e.id === p.id),
+                            )}
+                            aoMarcar={marcarPessoa}
+                            placeholder="Digite @ e o nome ou o @handle"
+                            dica="Cada pessoa marcada entra em “Incluir pessoas” abaixo; só depois de “Incluir no card” ela é adicionada e recebe aviso no Sininho."
+                          />
+                        </Campo>
                         <EscolhaPessoas
                           id="atende-incluir-pessoas"
                           rotulo="Incluir pessoas"
@@ -847,10 +915,59 @@ export function DetalheProtocolo({
                   <p className="m-0 rounded-campo border border-borda-cartao bg-superficie p-3 text-sm leading-relaxed whitespace-pre-wrap text-texto">
                     {respostaAprovada.texto}
                   </p>
-                  <p className="m-0 text-xs text-sucesso">
-                    Aprovada por {respostaAprovada.revisor_nome ?? "perfil aprovador"}.{" "}
-                    O envio ao cidadão é feito pela equipe.
-                  </p>
+                  <p className="m-0 text-xs text-sucesso">Aprovada por {respostaAprovada.revisor_nome ?? "perfil aprovador"}.</p>
+                  <div className="flex flex-wrap items-center gap-2 border-t border-borda pt-3">
+                    <Button
+                      variante="secundaria"
+                      tamanho="compacto"
+                      onClick={() => void copiar("resposta-aprovada", respostaAprovada.texto)}
+                    >
+                      {copiado === "resposta-aprovada" ? (
+                        <Check aria-hidden="true" focusable="false" size={14} />
+                      ) : (
+                        <Copy aria-hidden="true" focusable="false" size={14} />
+                      )}
+                      {copiado === "resposta-aprovada" ? "Copiado!" : "Copiar resposta aprovada"}
+                    </Button>
+                    {demanda.resposta_entregue_em ? (
+                      <Badge variante="sucesso">
+                        Entregue via{" "}
+                        {ROTULO_CANAL_ENTREGA[demanda.resposta_entregue_canal ?? "outro"]} em{" "}
+                        <span className="tabular-nums">{dataHoraEntrega(demanda.resposta_entregue_em)}</span>
+                      </Badge>
+                    ) : null}
+                  </div>
+                  {!demanda.resposta_entregue_em && podeEscrever && (
+                    <div role="group" aria-label="Registrar entrega ao cidadão" className="space-y-2 rounded-campo border border-borda-cartao bg-superficie p-3">
+                      <p className="m-0 text-sm font-semibold text-texto">Registrar entrega ao cidadão</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div role="group" aria-label="Canal da entrega" className="inline-flex flex-wrap gap-1">
+                          {CANAIS_BOTAO.map((c) => (
+                            <Button
+                              key={c}
+                              variante={canalEntrega === c ? "primaria" : "secundaria"}
+                              tamanho="compacto"
+                              aria-pressed={canalEntrega === c}
+                              onClick={() => setCanalEntrega(c)}
+                            >
+                              {ROTULO_CANAL_ENTREGA[c]}
+                            </Button>
+                          ))}
+                        </div>
+                        <Button
+                          variante="primaria"
+                          tamanho="compacto"
+                          disabled={canalEntrega === null || entregando}
+                          onClick={() => void registrarEntrega()}
+                        >
+                          {entregando ? "Registrando…" : "Confirmar entrega"}
+                        </Button>
+                      </div>
+                      <p className="m-0 text-xs text-texto-fraco">
+                        Copie a resposta, envie pelo canal escolhido e registre aqui. O sistema não envia a mensagem.
+                      </p>
+                    </div>
+                  )}
                 </section>
               )}
 

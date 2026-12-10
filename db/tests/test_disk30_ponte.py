@@ -267,6 +267,31 @@ def test_card_espelho_leva_responsavel_areas_de_apoio_e_envolvidos(db: psycopg.C
     assert ev[0][0]["areas_apoio"] == 2 and ev[0][0]["envolvidos"] == 2 and ev[0][0]["tem_responsavel"] is True
 
 
+def test_envolvidos_recebem_mencao_no_sininho_sem_texto_e_o_autor_nao(db: psycopg.Connection) -> None:
+    """Migration 0036: marcar pessoas no protocolo avisa cada uma (só ids); o autor não é avisado do que fez."""
+    did = _demanda(db)
+    fisc = _area(db, "fiscalizacao")
+    card = _encaminhar(db, did, fisc, env=[CHEFIA, ESTAGIARIA_ATEND, COORD_ATEND])
+    for uid in (CHEFIA, ESTAGIARIA_ATEND):
+        como(db, "app_api", uid)
+        linhas = consulta(
+            db,
+            "SELECT tipo, autor_id::text, comentario_id FROM mesa.notificacao WHERE tarefa_id = %s",
+            (card,),
+        )
+        assert linhas == [("mencao", COORD_ATEND, None)], uid
+    como(db, "app_api", COORD_ATEND)
+    assert consulta(db, "SELECT 1 FROM mesa.notificacao WHERE tarefa_id = %s", (card,)) == []
+
+
+def test_pessoas_para_encaminhar_devolve_o_handle(db: psycopg.Connection) -> None:
+    como(db, "app_api", COORD_ATEND)
+    linhas = consulta(db, "SELECT id::text, handle FROM atendimento.pessoas_para_encaminhar(NULL)")
+    por_id = dict(linhas)
+    assert CHEFIA in por_id  # a coluna existe; quem nunca entrou ainda não tem handle (None)
+    assert all(h is None or h == h.lower() for h in por_id.values())
+
+
 def test_encaminhar_valida_responsavel_areas_e_pessoas(db: psycopg.Connection) -> None:
     did = _demanda(db)
     fisc = _area(db, "fiscalizacao")

@@ -31,6 +31,16 @@ TAMANHO_NONCE = 12
 TAMANHO_TAG = 16
 TAMANHO_MINIMO = 1 + TAMANHO_NONCE + TAMANHO_TAG + 1  # 30: um byte de texto, no mínimo
 _PREFIXO_AAD = b"gabinete:atendimento.contato:v1"
+# CRM30 (migration 0038): envelope PRÓPRIO por pessoa. O prefixo muda, então um campo do contato do Disk30 nunca abre
+# como campo de pessoa do CRM (e vice-versa), mesmo que alguém copie os bytes de uma tabela para a outra.
+_PREFIXO_AAD_PESSOA = b"gabinete:crm.pessoa:v1"
+COLUNAS_PESSOA = (
+    "nome_cifrado",
+    "telefone_cifrado",
+    "email_cifrado",
+    "endereco_cifrado",
+    "observacao_cifrada",
+)
 COLUNAS = (
     "nome_cifrado",
     "telefone_cifrado",
@@ -53,6 +63,14 @@ def aad(contato_id: UUID, demanda_id: UUID, coluna: str) -> bytes:
         raise ValueError("coluna desconhecida")
     partes = (contato_id.bytes, demanda_id.bytes, coluna.encode())
     return _PREFIXO_AAD + b"".join(struct.pack(">I", len(p)) + p for p in partes)
+
+
+def aad_pessoa(pessoa_id: UUID, coluna: str) -> bytes:
+    """AAD do CRM30: `gabinete:crm.pessoa:v1` + `pessoa_id` + coluna, cada parte com o tamanho em 4 bytes na frente."""
+    if coluna not in COLUNAS_PESSOA:
+        raise ValueError("coluna desconhecida")
+    partes = (pessoa_id.bytes, coluna.encode())
+    return _PREFIXO_AAD_PESSOA + b"".join(struct.pack(">I", len(p)) + p for p in partes)
 
 
 def nova_dek() -> bytes:
@@ -88,6 +106,25 @@ def decifrar_campo(dek: bytes, blob: bytes, contato_id: UUID, demanda_id: UUID, 
     nonce, cifrado = blob[1 : 1 + TAMANHO_NONCE], blob[1 + TAMANHO_NONCE :]
     try:
         claro = AESGCM(dek).decrypt(nonce, cifrado, aad(contato_id, demanda_id, coluna))
+        return claro.decode("utf-8")
+    except InvalidTag, UnicodeDecodeError, ValueError:
+        raise CifraInvalida() from None
+
+
+def cifrar_campo_pessoa(dek: bytes, texto: str, pessoa_id: UUID, coluna: str) -> bytes:
+    if not texto or not texto.strip():
+        raise ValueError("campo vazio não é cifrado")
+    nonce = os.urandom(TAMANHO_NONCE)
+    cifrado = AESGCM(dek).encrypt(nonce, texto.encode("utf-8"), aad_pessoa(pessoa_id, coluna))
+    return bytes([VERSAO_FORMATO]) + nonce + cifrado
+
+
+def decifrar_campo_pessoa(dek: bytes, blob: bytes, pessoa_id: UUID, coluna: str) -> str:
+    if len(blob) < TAMANHO_MINIMO or blob[0] != VERSAO_FORMATO or len(dek) != TAMANHO_DEK:
+        raise CifraInvalida()
+    nonce, cifrado = blob[1 : 1 + TAMANHO_NONCE], blob[1 + TAMANHO_NONCE :]
+    try:
+        claro = AESGCM(dek).decrypt(nonce, cifrado, aad_pessoa(pessoa_id, coluna))
         return claro.decode("utf-8")
     except InvalidTag, UnicodeDecodeError, ValueError:
         raise CifraInvalida() from None

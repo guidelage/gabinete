@@ -69,6 +69,8 @@ from gabinete_api.atendimento.esquemas import (
 )
 from gabinete_api.atendimento.filtros import clausulas_demanda
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
+from gabinete_api.crm import servico as crm
+from gabinete_api.crm.mascara import mascarar_email, mascarar_telefone
 from gabinete_api.seguranca import cifra
 from gabinete_api.seguranca.chaves import ProvedorDeChaves
 from gabinete_api.seguranca.contato import (
@@ -85,6 +87,7 @@ from gabinete_api.seguranca.indice import (
     normalizar_telefone,
     palavras_do_nome,
 )
+from gabinete_api.seguranca.pessoa import PessoaClara
 
 router = APIRouter(prefix="/atendimento", tags=["atendimento"])
 
@@ -163,29 +166,6 @@ def _gerar_codigo_consulta() -> tuple[str, bytes]:
     bruto = "".join(secrets.choice(_ALFABETO_CODIGO) for _ in range(8))
     formatado = f"{bruto[:4]}-{bruto[4:]}"
     return formatado, hashlib.sha256(formatado.encode("utf-8")).digest()
-
-
-def mascarar_telefone(telefone: str | None) -> str | None:
-    """Mascaramento determinístico para perfil estagiário (ADR 0005): exibe DDI/DDD e últimos 4 dígitos."""
-    if telefone is None:
-        return None
-    digitos = "".join(c for c in telefone if c.isdigit())
-    if len(digitos) < 8:
-        return "****"
-    ddd = digitos[2:4] if digitos.startswith("55") and len(digitos) >= 12 else digitos[:2]
-    ultimos = digitos[-4:]
-    return f"+55 {ddd} *****-{ultimos}"
-
-
-def mascarar_email(email: str | None) -> str | None:
-    """Mascaramento determinístico para perfil estagiário (ADR 0005): até 2 chars iniciais + ***@domínio."""
-    if email is None:
-        return None
-    if "@" not in email:
-        return "***"
-    local, dominio = email.split("@", 1)
-    visivel = local[:2] if len(local) >= 2 else local[:1]
-    return f"{visivel}***@{dominio}"
 
 
 def _codificar_cursor(criada_em: datetime, demanda_id: UUID) -> str:
@@ -348,6 +328,21 @@ def _para_resposta(row: dict[str, Any]) -> RespostaItem:
     )
 
 
+def _pessoa_do_protocolo(conn: psycopg.Connection, demanda_id: UUID) -> tuple[UUID | None, int]:
+    """Cidadão do CRM30 e total de protocolos dele. Protocolo que ainda não foi ligado (entrada automática, ou anterior
+    ao CRM30) é ligado agora, pelos índices cegos (`crm.sincronizar`); anônimo continua sem vínculo."""
+    linha = conn.execute("SELECT pessoa_id FROM atendimento.demanda WHERE id = %s", (demanda_id,)).fetchone()
+    pessoa_id: UUID | None = linha[0] if linha else None
+    if pessoa_id is None:
+        crm.sincronizar(conn, demanda_id)
+        linha = conn.execute("SELECT pessoa_id FROM atendimento.demanda WHERE id = %s", (demanda_id,)).fetchone()
+        pessoa_id = linha[0] if linha else None
+    if pessoa_id is None:
+        return None, 0
+    total = conn.execute("SELECT count(*) FROM atendimento.demanda WHERE pessoa_id = %s", (pessoa_id,)).fetchone()
+    return pessoa_id, int(total[0]) if total else 0
+
+
 def _carregar_detalhe(
     conn: psycopg.Connection,
     demanda_id: UUID,
@@ -401,6 +396,7 @@ def _carregar_detalhe(
         ).fetchall()
 
     contato, claro = _contato_visivel(conn, provedor, demanda_id, acesso, estrito=True)
+    pessoa_id, total_cidadao = _pessoa_do_protocolo(conn, demanda_id)
     endereco = EnderecoVisivel(
         cep=claro.cep if claro else None,
         logradouro=claro.logradouro if claro else None,
@@ -429,6 +425,8 @@ def _carregar_detalhe(
         andamentos=[_para_andamento(a) for a in andamentos],
         respostas=[_para_resposta(r) for r in respostas],
         pode_aprovar=acesso.pode_aprovar,
+        pessoa_id=pessoa_id,
+        total_protocolos_cidadao=total_cidadao,
         resposta_entregue_em=linha["resposta_entregue_em"],
         resposta_entregue_canal=linha["resposta_entregue_canal"],
         resposta_entregue_por_nome=linha["resposta_entregue_por_nome"],
@@ -611,6 +609,24 @@ def criar_demanda(
                 list(cifrado.termos),
             ),
         )
+
+    # CRM30: reaproveita o cidadão (escolhido, ou de mesmo telefone/e-mail) ou cria um; anônimo fica sem vínculo.
+    crm.vincular_na_abertura(
+        ctx.conn,
+        provedor,
+        demanda_id,
+        pessoa_id=corpo.pessoa_id,
+        clara=PessoaClara(
+            nome=contato.nome if contato else None,
+            telefone=contato.telefone if contato else None,
+            email=contato.email if contato else None,
+        )
+        if contato
+        else None,
+        canal=corpo.canal,
+        municipio_ibge=corpo.municipio_ibge,
+        bairro=corpo.bairro,
+    )
 
     if corpo.flow is not None:
         titulo = f"{protocolo} — {corpo.tema or 'Demanda do Disk30'}"[:200]

@@ -5,10 +5,10 @@ export const NOME_AREA: Record<string, string> = {
   chefia: "Chefia",
   legislativo: "Legislativo",
   fiscalizacao: "Fiscalização",
-  atendimento: "Atendimento",
-  mobilizacao: "Mobilização",
+  atendimento: "Mobilização",
+  mobilizacao: "Mobilização (legada)",
   comunicacao: "Comunicação",
-  articulacao: "Articulação e agenda",
+  articulacao: "Articulação Política",
   administrativo: "Administrativo",
 };
 

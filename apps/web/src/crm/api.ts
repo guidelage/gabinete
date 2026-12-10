@@ -1,0 +1,400 @@
+// Cliente do CRM30 (PR #59), na mesma origem. Nome, telefone, e-mail e endereço do cidadão chegam já decifrados pela API
+// (cifra do ADR 0005 no servidor) e só existem em memória: nada vai para a URL, para o localStorage nem para o log. A
+// busca de texto livre viaja em POST (corpo JSON), nunca na query; o id da pessoa é o único dado que entra
+// em endereço de navegação (#/crm/pessoa/<uuid>).
+
+import { pedir, type Buscar, type Falha, type Resultado } from "../mesa/api";
+import { urlComQuery } from "../lib/exportar";
+
+export const CATEGORIAS = ["cidadao", "lideranca", "servidor", "entidade", "imprensa", "outro"] as const;
+export type Categoria = (typeof CATEGORIAS)[number];
+export const ROTULO_CATEGORIA: Record<Categoria, string> = {
+  cidadao: "Cidadão",
+  lideranca: "Liderança",
+  servidor: "Servidor público",
+  entidade: "Entidade",
+  imprensa: "Imprensa",
+  outro: "Outro",
+};
+
+export const SITUACOES = ["ativo", "aguardando_retorno", "arquivado"] as const;
+export type Situacao = (typeof SITUACOES)[number];
+export const ROTULO_SITUACAO: Record<Situacao, string> = {
+  ativo: "Ativo",
+  aguardando_retorno: "Aguardando retorno",
+  arquivado: "Arquivado",
+};
+
+export const SEGMENTOS = [
+  "recorrentes",
+  "novos_30d",
+  "aguardando_retorno",
+  "liderancas",
+  "sem_interacao_60d",
+  "canal_whatsapp_presencial",
+] as const;
+export type Segmento = (typeof SEGMENTOS)[number];
+
+export interface InfoSegmento {
+  rotulo: string;
+  descricao: string;
+}
+export const INFO_SEGMENTO: Record<Segmento, InfoSegmento> = {
+  recorrentes: { rotulo: "Recorrentes", descricao: "Cidadãos com 2 ou mais protocolos abertos no gabinete." },
+  novos_30d: { rotulo: "Novos (30 dias)", descricao: "Entraram na base nos últimos 30 dias." },
+  aguardando_retorno: { rotulo: "Aguardando retorno", descricao: "Têm protocolo aberto e ainda sem resposta entregue." },
+  liderancas: { rotulo: "Lideranças e entidades", descricao: "Lideranças comunitárias, associações e entidades." },
+  sem_interacao_60d: { rotulo: "Sem interação recente", descricao: "Há mais de 60 dias sem protocolo nem contato." },
+  canal_whatsapp_presencial: { rotulo: "Atendimento direto", descricao: "Primeiro contato por WhatsApp ou presencial." },
+};
+
+export const ORDENS = ["recente", "protocolos"] as const;
+export type Ordem = (typeof ORDENS)[number];
+export const ROTULO_ORDEM: Record<Ordem, string> = {
+  recente: "Interação mais recente",
+  protocolos: "Mais protocolos",
+};
+
+export interface ContatoCrm {
+  telefone: string | null;
+  email: string | null;
+  /** Estagiário vê telefone e e-mail mascarados (ADR 0005). */
+  mascarado: boolean;
+}
+
+export interface EtiquetaCrm {
+  id: string;
+  nome: string;
+}
+
+export interface EtiquetaComTotal extends EtiquetaCrm {
+  total: number;
+}
+
+export interface PessoaCrm {
+  id: string;
+  nome: string;
+  contato: ContatoCrm;
+  categoria: Categoria;
+  situacao: Situacao;
+  municipio_ibge: string | null;
+  bairro: string | null;
+  origem_principal: string | null;
+  etiquetas: EtiquetaCrm[];
+  total_protocolos: number;
+  ultima_interacao: string | null;
+  criado_em: string;
+}
+
+export interface PessoaDossie extends PessoaCrm {
+  endereco: string | null;
+  observacao: string | null;
+}
+
+export interface PaginaPessoas {
+  itens: PessoaCrm[];
+  total: number;
+  pagina: number;
+  por_pagina: number;
+}
+
+export interface AmostraSegmento {
+  id: string;
+  iniciais: string;
+}
+
+export interface ResumoCrm {
+  base_total: number;
+  novos_30d: number;
+  retorno_entregue: number;
+  taxa_recorrencia: number;
+  protocolos_vinculados: number;
+  segmentos: Record<Segmento, number>;
+  amostras: Partial<Record<Segmento, AmostraSegmento[]>>;
+}
+
+export interface SugestaoPessoa {
+  id: string;
+  nome: string;
+  contato: ContatoCrm;
+  municipio_ibge: string | null;
+  bairro: string | null;
+  total_protocolos: number;
+}
+
+/** O que o Disk30 precisa para abrir um protocolo já vinculado a uma pessoa (uma `PessoaCrm` também serve). */
+export type PessoaParaProtocolo = SugestaoPessoa;
+
+/** Origem do primeiro contato em palavras (os códigos de canal do Disk30). */
+export const ROTULO_ORIGEM: Record<string, string> = {
+  presencial: "Presencial",
+  telefone: "Telefone",
+  email: "E-mail",
+  formulario: "Formulário",
+  whatsapp_business: "WhatsApp",
+};
+export const rotuloOrigem = (o: string | null): string => (o ? (ROTULO_ORIGEM[o] ?? o) : "Não informada");
+
+export interface ProtocoloDoDossie {
+  id: string;
+  protocolo: string;
+  tema: string | null;
+  status_publico: string;
+  canal: string;
+  municipio_ibge: string | null;
+  criada_em: string;
+}
+
+export interface CardDoDossie {
+  id: string;
+  titulo: string;
+  status: string;
+  area: string | null;
+  criado_em: string;
+}
+
+export interface Dossie {
+  pessoa: PessoaDossie;
+  protocolos: ProtocoloDoDossie[];
+  cards: CardDoDossie[];
+}
+
+export interface FiltrosCrm {
+  q?: string;
+  categoria?: Categoria | "";
+  situacao?: Situacao | "";
+  segmento?: Segmento | "";
+  municipio?: string;
+  etiqueta?: string;
+  ordem?: Ordem;
+  pagina?: number;
+  por_pagina?: number;
+}
+
+export interface NovaPessoaEntrada {
+  nome: string;
+  telefone?: string | null;
+  email?: string | null;
+  endereco?: string | null;
+  observacao?: string | null;
+  categoria: Categoria;
+  situacao?: Situacao;
+  municipio_ibge?: string | null;
+  bairro?: string | null;
+  origem_principal?: string | null;
+  etiquetas?: string[];
+}
+
+export type EdicaoPessoa = Partial<NovaPessoaEntrada>;
+
+// --- formato da resposta ------------------------------------------------------------------------------------------
+const ehObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+const ehStr = (v: unknown): v is string => typeof v === "string";
+const ehStrOuNull = (v: unknown): v is string | null => v === null || typeof v === "string";
+const ehNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const ehNumOuNull = (v: unknown): v is number | null => v === null || ehNum(v);
+const ehLista = (v: unknown, teste: (x: unknown) => boolean): boolean => Array.isArray(v) && v.every(teste);
+const dentro = (lista: readonly string[], v: unknown): boolean => typeof v === "string" && lista.includes(v);
+
+function ehContato(v: unknown): v is ContatoCrm {
+  return ehObj(v) && ehStrOuNull(v.telefone) && ehStrOuNull(v.email) && typeof v.mascarado === "boolean";
+}
+function ehEtiqueta(v: unknown): v is EtiquetaCrm {
+  return ehObj(v) && ehStr(v.id) && ehStr(v.nome);
+}
+export function ehPessoaCrm(v: unknown): v is PessoaCrm {
+  return (
+    ehObj(v) &&
+    ehStr(v.id) &&
+    ehStr(v.nome) &&
+    ehContato(v.contato) &&
+    dentro(CATEGORIAS, v.categoria) &&
+    dentro(SITUACOES, v.situacao) &&
+    ehStrOuNull(v.municipio_ibge) &&
+    ehStrOuNull(v.bairro) &&
+    ehStrOuNull(v.origem_principal) &&
+    ehLista(v.etiquetas, ehEtiqueta) &&
+    ehNum(v.total_protocolos) &&
+    ehStrOuNull(v.ultima_interacao) &&
+    ehStr(v.criado_em)
+  );
+}
+function ehPessoaDossie(v: unknown): v is PessoaDossie {
+  return ehPessoaCrm(v) && ehStrOuNull((v as unknown as Record<string, unknown>).endereco ?? null) && ehStrOuNull((v as unknown as Record<string, unknown>).observacao ?? null);
+}
+function ehPagina(v: unknown): v is PaginaPessoas {
+  return ehObj(v) && ehLista(v.itens, ehPessoaCrm) && ehNum(v.total) && ehNum(v.pagina) && ehNum(v.por_pagina);
+}
+export function ehResumoCrm(v: unknown): v is ResumoCrm {
+  if (!ehObj(v) || !ehObj(v.segmentos) || !ehObj(v.amostras)) return false;
+  const seg = v.segmentos;
+  return (
+    ehNum(v.base_total) &&
+    ehNum(v.novos_30d) &&
+    ehNum(v.retorno_entregue) &&
+    ehNum(v.taxa_recorrencia) &&
+    ehNum(v.protocolos_vinculados) &&
+    SEGMENTOS.every((s) => ehNum(seg[s])) &&
+    Object.values(v.amostras).every((l) => ehLista(l, (a) => ehObj(a) && ehStr(a.id) && ehStr(a.iniciais)))
+  );
+}
+function ehSugestoes(v: unknown): v is { itens: SugestaoPessoa[] } {
+  return (
+    ehObj(v) &&
+    ehLista(
+      v.itens,
+      (s) =>
+        ehObj(s) &&
+        ehStr(s.id) &&
+        ehStr(s.nome) &&
+        ehContato(s.contato) &&
+        ehStrOuNull(s.municipio_ibge) &&
+        ehStrOuNull(s.bairro) &&
+        ehNum(s.total_protocolos),
+    )
+  );
+}
+function ehDossie(v: unknown): v is Dossie {
+  return (
+    ehObj(v) &&
+    ehPessoaDossie(v.pessoa) &&
+    ehLista(v.protocolos, (p) => ehObj(p) && ehStr(p.id) && ehStr(p.protocolo) && ehStrOuNull(p.tema) && ehStr(p.status_publico) && ehStr(p.canal) && ehStrOuNull(p.municipio_ibge) && ehStr(p.criada_em)) &&
+    ehLista(v.cards, (c) => ehObj(c) && ehStr(c.id) && ehStr(c.titulo) && ehStr(c.status) && ehStrOuNull(c.area ?? null) && ehStr(c.criado_em))
+  );
+}
+function ehEtiquetas(v: unknown): v is { itens: EtiquetaComTotal[] } {
+  return ehObj(v) && ehLista(v.itens, (e) => ehObj(e) && ehStr(e.id) && ehStr(e.nome) && ehNum(e.total));
+}
+
+const seg = encodeURIComponent;
+
+/** Os filtros viram a query (só os que estão em uso). O texto da busca é a única parte livre. */
+export function corpoBuscaCrm(f: FiltrosCrm): Record<string, string | number> {
+  const bruto: Record<string, string | number | null | undefined> = {
+    q: f.q?.trim() || null,
+    categoria: f.categoria || null,
+    situacao: f.situacao || null,
+    segmento: f.segmento || null,
+    municipio: f.municipio || null,
+    etiqueta: f.etiqueta || null,
+    ordem: f.ordem && f.ordem !== "recente" ? f.ordem : null,
+    pagina: f.pagina && f.pagina > 1 ? f.pagina : null,
+    por_pagina: f.por_pagina ?? null,
+  };
+  return Object.fromEntries(Object.entries(bruto).filter(([, v]) => v !== null && v !== undefined)) as Record<
+    string,
+    string | number
+  >;
+}
+
+export function queryCrm(f: FiltrosCrm): string {
+  return urlComQuery("", {
+    q: f.q?.trim() || null,
+    categoria: f.categoria || null,
+    situacao: f.situacao || null,
+    segmento: f.segmento || null,
+    municipio: f.municipio || null,
+    etiqueta: f.etiqueta || null,
+    ordem: f.ordem && f.ordem !== "recente" ? f.ordem : null,
+    pagina: f.pagina && f.pagina > 1 ? f.pagina : null,
+    por_pagina: f.por_pagina ?? null,
+  });
+}
+
+/**
+ * Exportação CSV: navegação na mesma origem (`<a download>`). O contato só sai com `incluir_contato=true`, que o servidor
+ * confere (permissão de contato) e audita; o padrão é falso. Sem texto de busca na URL: a busca livre fica de fora.
+ */
+export function urlExportarCrm(filtros: FiltrosCrm, incluirContato: boolean): string {
+  return urlComQuery("/crm/exportar.csv", {
+    categoria: filtros.categoria || null,
+    situacao: filtros.situacao || null,
+    segmento: filtros.segmento || null,
+    municipio: filtros.municipio || null,
+    etiqueta: filtros.etiqueta || null,
+    incluir_contato: incluirContato ? "true" : "false",
+  });
+}
+
+/** Falha do cadastro; no 409 de duplicidade traz o id da pessoa que já está na base (para abrir o dossiê dela). */
+export type FalhaCadastro = Falha & { existente_id?: string };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** O id existente no corpo do 409: `pessoa_id`, `existente_id` ou `id`, na raiz ou dentro de `detail`. Só UUID vale. */
+function idDoCorpoDuplicado(corpo: unknown): string | undefined {
+  const alvos = [corpo, ehObj(corpo) ? corpo.detail : undefined];
+  for (const a of alvos) {
+    if (!ehObj(a)) continue;
+    for (const chave of ["pessoa_id", "existente_id", "id"]) {
+      const v = a[chave];
+      if (ehStr(v) && UUID.test(v)) return v.toLowerCase();
+    }
+  }
+  return undefined;
+}
+
+async function criarPessoa(buscar: Buscar, corpo: NovaPessoaEntrada): Promise<Resultado<PessoaDossie> | FalhaCadastro> {
+  try {
+    const r = await buscar("/crm/pessoas", {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(corpo),
+    });
+    const dados: unknown = await r.json().catch(() => null);
+    if (!r.ok) {
+      const detalhe = ehObj(dados) ? dados.detail : undefined;
+      const codigo = ehStr(detalhe) && /^[a-z_]+$/.test(detalhe) ? detalhe : r.status === 422 ? "dados_invalidos" : `http_${r.status}`;
+      const existente = r.status === 409 ? idDoCorpoDuplicado(dados) : undefined;
+      return { ok: false, status: r.status, codigo, ...(existente ? { existente_id: existente } : {}) };
+    }
+    return ehPessoaDossie(dados) ? { ok: true, dados } : { ok: false, status: r.status, codigo: "resposta_invalida" };
+  } catch {
+    return { ok: false, status: 0, codigo: "sem_conexao" };
+  }
+}
+
+export function criarClienteCrm(buscar: Buscar = fetch) {
+  return {
+    resumo: () => pedir(buscar, "/crm/resumo", ehResumoCrm),
+    // POST: nome, telefone e e-mail digitados na busca nunca vão para a URL nem para o log de acesso.
+    listar: (filtros: FiltrosCrm = {}) =>
+      pedir(buscar, "/crm/pessoas/buscar", ehPagina, { metodo: "POST", corpo: corpoBuscaCrm(filtros) }),
+    /** Autocomplete do "Novo protocolo" (3 caracteres ou mais). */
+    sugerir: (q: string) => pedir(buscar, "/crm/pessoas/sugerir", ehSugestoes, { metodo: "POST", corpo: { q: q.trim() } }),
+    dossie: (id: string) => pedir(buscar, `/crm/pessoas/${seg(id)}`, ehDossie),
+    criar: (corpo: NovaPessoaEntrada) => criarPessoa(buscar, corpo),
+    editar: (id: string, corpo: EdicaoPessoa) =>
+      pedir(buscar, `/crm/pessoas/${seg(id)}`, ehPessoaDossie, { metodo: "PATCH", corpo }),
+    etiquetas: () => pedir(buscar, "/crm/etiquetas", ehEtiquetas),
+  };
+}
+
+export type ClienteCrm = ReturnType<typeof criarClienteCrm>;
+
+const ERROS_CRM: Record<string, string> = {
+  telefone_invalido: "Informe um telefone brasileiro válido com DDD (ex.: (21) 99999-9999).",
+  email_invalido: "Informe um endereço de e-mail válido.",
+  nome_invalido: "Informe o nome (até 200 caracteres).",
+  contato_duplicado: "Já existe uma pessoa na base com este telefone ou e-mail.",
+  duplicado: "Já existe uma pessoa na base com este telefone ou e-mail.",
+  cifra_indisponivel: "Os dados pessoais não estão disponíveis neste ambiente.",
+  cifra_invalida: "Não foi possível abrir os dados desta pessoa.",
+  nada_a_alterar: "Nenhuma alteração para salvar.",
+  etiqueta_invalida: "Confira as etiquetas (até 40 caracteres cada).",
+};
+
+export function mensagemErroCrm(codigo: string, status: number): string {
+  if (ERROS_CRM[codigo]) return ERROS_CRM[codigo];
+  if (status === 401) return "Sua sessão terminou. Entre de novo para continuar.";
+  if (status === 403) return "Você não tem permissão para esta ação no CRM30.";
+  if (status === 404) return "Pessoa não encontrada.";
+  if (status === 409) return "Já existe uma pessoa na base com este telefone ou e-mail.";
+  return "Não foi possível concluir a operação. Tente de novo.";
+}
+
+/** 409 de duplicidade: o servidor devolve o id da pessoa que já existe no corpo? Só o status é garantido. */
+export const ehDuplicidade = (status: number, codigo: string): boolean =>
+  status === 409 || codigo === "contato_duplicado" || codigo === "duplicado";

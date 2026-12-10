@@ -37,6 +37,27 @@ SELECT v.usuario_id::uuid, a.id, v.papel
   JOIN core.area a ON a.codigo = v.area
 ON CONFLICT DO NOTHING;
 
+-- Organograma sintético (migration 0038): cargo funcional e a quem cada pessoa reporta. Rótulos, sem efeito em acesso.
+-- (Só se a coluna já existe: os testes de migração aplicam esta seed antes da 0038.)
+DO $organograma$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'core' AND table_name = 'usuario' AND column_name = 'titulo_cargo') THEN
+    UPDATE core.usuario u SET titulo_cargo = v.titulo, gestor_id = v.gestor::uuid
+      FROM (VALUES
+        ('00000000-0000-4000-8000-000000000001', 'Deputado Estadual',          NULL),
+        ('00000000-0000-4000-8000-000000000002', 'Chefe de Gabinete',          '00000000-0000-4000-8000-000000000001'),
+        ('00000000-0000-4000-8000-000000000003', 'Coordenação de Atendimento', '00000000-0000-4000-8000-000000000002'),
+        ('00000000-0000-4000-8000-000000000004', 'Assessoria de Fiscalização', '00000000-0000-4000-8000-000000000002'),
+        ('00000000-0000-4000-8000-000000000005', 'Apoio em Atendimento',       '00000000-0000-4000-8000-000000000003'),
+        ('00000000-0000-4000-8000-000000000006', 'Auditoria Interna',          NULL),
+        ('00000000-0000-4000-8000-000000000007', 'Administração de Identidade', NULL)
+      ) AS v (id, titulo, gestor)
+     WHERE u.id = v.id::uuid AND u.titulo_cargo IS NULL;
+  END IF;
+END
+$organograma$;
+
 INSERT INTO gip.ciclo (id, ano, semestre, inicio, fim) VALUES
   ('00000000-0000-4000-8000-0000000000c1', 2027, 1, '2027-02-01', '2027-07-31')
 ON CONFLICT (ano, semestre) DO NOTHING;

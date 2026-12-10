@@ -12,9 +12,9 @@ from fastapi.testclient import TestClient
 from psycopg import conninfo
 from pydantic import SecretStr
 
-from gabinete_api.atendimento.rotas import mascarar_email, mascarar_telefone
 from gabinete_api.auth import sessao
 from gabinete_api.config import Settings
+from gabinete_api.crm.mascara import mascarar_email, mascarar_telefone
 from gabinete_api.main import criar_app
 from gabinete_api.seguranca.chaves import ProvedorLocal
 

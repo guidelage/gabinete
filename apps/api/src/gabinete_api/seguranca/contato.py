@@ -200,6 +200,11 @@ def ler_contatos_lote(
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute("SELECT * FROM atendimento.ver_contatos_lote(%s)", (demanda_ids,))
         linhas = cur.fetchall()
+    return decifrar_linhas_de_contato(provedor, linhas)
+
+
+def decifrar_linhas_de_contato(provedor: ProvedorDeChaves, linhas: list[dict[str, Any]]) -> dict[UUID, ContatoClaro]:
+    """Decifra linhas de `atendimento.contato` por demanda. Linha vazia ou com cifra inválida fica de fora."""
     saida: dict[UUID, ContatoClaro] = {}
     for linha in linhas:
         if linha.get("id") is None:

@@ -45,6 +45,12 @@ const MENSAGEM_DA_GESTAO: Record<string, string> = {
   area_invalida: "Uma das áreas escolhidas não existe.",
   areas_invalidas: "As áreas escolhidas são inválidas.",
   papel_invalido: "Este papel não pode ser concedido.",
+  gestor_invalido: "O gestor escolhido não existe ou não está ativo na equipe.",
+  gestor_ciclo: "Esse gestor já responde a esta pessoa: a escolha criaria um ciclo no organograma.",
+  ciclo_hierarquico: "Esse gestor já responde a esta pessoa: a escolha criaria um ciclo no organograma.",
+  ciclo: "Esse gestor já responde a esta pessoa: a escolha criaria um ciclo no organograma.",
+  autogestor: "Ninguém pode reportar a si mesmo.",
+  titulo_cargo_invalido: "O cargo funcional deve ter até 80 caracteres.",
 };
 
 /** A frase de erro da Gestão: o código fixo da API, o 403 (sem permissão) ou o texto geral. */
@@ -173,6 +179,12 @@ export function GestaoEquipe({ cliente, usuarioId, ehDeputado }: GestaoEquipePro
                       {m.handle ? `@${m.handle} · ` : ""}
                       {m.email}
                     </p>
+                    {(m.titulo_cargo || m.gestor_id) && (
+                      <p className="m-0 truncate text-xs text-texto-fraco">
+                        {m.titulo_cargo ?? "Sem cargo funcional"}
+                        {m.gestor_id ? ` · reporta a ${(membros ?? []).find((g) => g.id === m.gestor_id)?.nome ?? "outro membro"}` : ""}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -214,6 +226,7 @@ export function GestaoEquipe({ cliente, usuarioId, ehDeputado }: GestaoEquipePro
         <FormularioDeMembro
           cliente={cliente}
           ehDeputado={ehDeputado}
+          todos={membros ?? []}
           aoFechar={() => setEdicao(null)}
           aoSalvar={(novo) => {
             setMembros((atual) => [...(atual ?? []), novo]);
@@ -227,6 +240,7 @@ export function GestaoEquipe({ cliente, usuarioId, ehDeputado }: GestaoEquipePro
           cliente={cliente}
           ehDeputado={ehDeputado}
           membro={alvo}
+          todos={membros ?? []}
           ehEu={alvo.id === usuarioId}
           aoFechar={() => setEdicao(null)}
           aoSalvar={(novo) => {
@@ -279,11 +293,13 @@ interface FormularioProps {
   /** Sem `membro`, é o cadastro de uma pessoa nova. */
   membro?: MembroGestao;
   ehEu?: boolean;
+  /** Todas as pessoas da Gestão: as ativas (menos a própria) são as opções de "Reporta a". */
+  todos: readonly MembroGestao[];
   aoFechar: () => void;
   aoSalvar: (m: MembroGestao) => void;
 }
 
-function FormularioDeMembro({ cliente, ehDeputado, membro, ehEu = false, aoFechar, aoSalvar }: FormularioProps) {
+function FormularioDeMembro({ cliente, ehDeputado, membro, ehEu = false, todos, aoFechar, aoSalvar }: FormularioProps) {
   const id = useId();
   const novo = membro === undefined;
   const [nome, setNome] = useState(membro?.nome ?? "");
@@ -293,8 +309,11 @@ function FormularioDeMembro({ cliente, ehDeputado, membro, ehEu = false, aoFecha
   const [areas, setAreas] = useState<Record<string, PapelNaArea | "">>(() =>
     Object.fromEntries(CODIGOS_DE_AREA.map((c) => [c, membro?.areas.find((a) => a.codigo === c && a.ativo)?.papel_na_area ?? ""])),
   );
+  const [cargo, setCargo] = useState(membro?.titulo_cargo ?? "");
+  const [gestor, setGestor] = useState(membro?.gestor_id ?? "");
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const possiveisGestores = todos.filter((m) => m.ativo && m.id !== membro?.id);
 
   // Papel global: só o deputado concede ou retira; ninguém altera o próprio; quem já tem papel global só o deputado mexe.
   const podeMudarPapel = ehDeputado && !ehEu;
@@ -314,10 +333,15 @@ function FormularioDeMembro({ cliente, ehDeputado, membro, ehEu = false, aoFecha
           ...(handle.trim() !== "" ? { handle: handle.trim() } : {}),
           ...(papel !== "nenhum" ? { papel_global: papel } : {}),
           areas: escolhidas,
+          ...(cargo.trim() !== "" ? { titulo_cargo: cargo.trim() } : {}),
+          ...(gestor !== "" ? { gestor_id: gestor } : {}),
         })
       : await cliente.gestaoEditar(membro.id, {
           ...(podeMudarPapel ? { papel_global: papel } : {}),
           areas: escolhidas,
+          // Só o que mudou: o organograma não é revalidado à toa.
+          ...(cargo.trim() !== (membro.titulo_cargo ?? "") ? { titulo_cargo: cargo.trim() === "" ? null : cargo.trim() } : {}),
+          ...(gestor !== (membro.gestor_id ?? "") ? { gestor_id: gestor === "" ? null : gestor } : {}),
         });
     setSalvando(false);
     if (r.ok) aoSalvar(r.dados);
@@ -369,6 +393,23 @@ function FormularioDeMembro({ cliente, ehDeputado, membro, ehEu = false, aoFecha
             {membro.handle ? ` · @${membro.handle}` : ""}
           </p>
         )}
+
+        <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
+          <Campo id={`${id}-cargo`} rotulo="Cargo funcional" dica="Aparece no organograma. Ex.: Assessor Parlamentar.">
+            <Input id={`${id}-cargo`} value={cargo} maxLength={80} autoComplete="off" aria-describedby={`${id}-cargo-dica`} onChange={(e) => setCargo(e.target.value)} />
+          </Campo>
+          <Campo id={`${id}-gestor`} rotulo="Reporta a (gestor)" dica="Quem fica acima desta pessoa no organograma.">
+            <Select id={`${id}-gestor`} value={gestor} aria-describedby={`${id}-gestor-dica`} onChange={(e) => setGestor(e.target.value)}>
+              <option value="">Sem gestor</option>
+              {possiveisGestores.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.nome}
+                  {g.titulo_cargo ? ` · ${g.titulo_cargo}` : ""}
+                </option>
+              ))}
+            </Select>
+          </Campo>
+        </div>
 
         <Campo
           id={`${id}-papel`}

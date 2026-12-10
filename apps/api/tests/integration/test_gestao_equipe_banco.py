@@ -48,6 +48,9 @@ CAMPOS_DO_MEMBRO = {
     "papeis",
     "protegido",
     "areas",
+    "titulo_cargo",
+    "gestor_id",
+    "gestor_nome",
 }
 
 pytestmark = pytest.mark.skipif(not (URL and PG) and not EXIGIR_BANCO, reason="banco de teste não configurado")

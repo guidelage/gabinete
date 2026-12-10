@@ -62,10 +62,24 @@ def test_core_usuario_nao_ganhou_coluna_nem_gatilho(db: psycopg.Connection) -> N
         "SELECT column_name FROM information_schema.columns WHERE table_schema = 'core' AND table_name = 'usuario' "
         "ORDER BY ordinal_position",
     )
-    # A única coluna acrescentada depois é só presença (`ultimo_acesso_em`, migration 0033, gravada por sessao_validar):
-    # nada de perfil (nome de exibição, foto, handle) entra em core.usuario.
-    assert [c[0] for c in colunas] == ["id", "nome", "email", "ativo", "criado_em", "desativado_em", "ultimo_acesso_em"]
-    assert um(db, "SELECT count(*) FROM pg_trigger WHERE tgrelid = 'core.usuario'::regclass AND NOT tgisinternal") == 0
+    # Acrescentadas depois: presença (`ultimo_acesso_em`, migration 0033) e organograma (`titulo_cargo`, `gestor_id`,
+    # migration 0038). Nada de perfil (nome de exibição, foto, handle) entra em core.usuario.
+    assert [c[0] for c in colunas] == [
+        "id",
+        "nome",
+        "email",
+        "ativo",
+        "criado_em",
+        "desativado_em",
+        "ultimo_acesso_em",
+        "titulo_cargo",
+        "gestor_id",
+    ]
+    # O único gatilho é o anti-ciclo da hierarquia (0038); nenhum gatilho de perfil.
+    gatilhos = consulta(
+        db, "SELECT tgname FROM pg_trigger WHERE tgrelid = 'core.usuario'::regclass AND NOT tgisinternal"
+    )
+    assert [g[0] for g in gatilhos] == ["usuario_gestor_sem_ciclo"]
 
 
 @pytest.mark.parametrize("uid", [DEPUTADO, CHEFIA, COORD_ATEND, ASSESSOR_FISC, ESTAGIARIA_ATEND, ADMIN_ID])

@@ -269,6 +269,10 @@ export interface MembroGestao {
   papeis: PapelGlobalGestao[];
   protegido: boolean;
   areas: AreaDoMembro[];
+  /** Cargo funcional que aparece no organograma (migration 0038); ausente em servidor antigo. */
+  titulo_cargo?: string | null;
+  /** Quem a pessoa reporta no organograma (nulo = sem gestor). */
+  gestor_id?: string | null;
 }
 
 const ehPapelNaArea = (v: unknown): v is PapelNaArea => typeof v === "string" && (PAPEIS_NA_AREA as readonly string[]).includes(v);
@@ -288,7 +292,9 @@ export const ehMembroGestao = (v: unknown): v is MembroGestao =>
   v.papeis.every((p) => p === "chefia" || p === "deputado") &&
   typeof v.protegido === "boolean" &&
   Array.isArray(v.areas) &&
-  v.areas.every(ehAreaDoMembro);
+  v.areas.every(ehAreaDoMembro) &&
+  (v.titulo_cargo === undefined || ehTextoOuNulo(v.titulo_cargo)) &&
+  (v.gestor_id === undefined || ehTextoOuNulo(v.gestor_id));
 
 export interface AreaParaGestao {
   codigo: string;
@@ -300,12 +306,104 @@ export interface NovoMembro {
   handle?: string;
   papel_global?: PapelGlobalGestao;
   areas: AreaParaGestao[];
+  titulo_cargo?: string | null;
+  gestor_id?: string | null;
 }
 export interface EdicaoDeMembro {
   papel_global?: PapelGlobalGestao | "nenhum";
   /** O conjunto COMPLETO de áreas desejado (o que faltar é retirado). */
   areas?: AreaParaGestao[];
+  titulo_cargo?: string | null;
+  gestor_id?: string | null;
 }
+
+// --- Cargos e organograma (PR #59) ------------------------------------------------------------------------------------
+
+export const NIVEIS_DE_CARGO = ["N1", "N2", "N3", "N4", "ESP_AUDITORIA", "ESP_ADMIN"] as const;
+export type NivelDeCargo = (typeof NIVEIS_DE_CARGO)[number];
+export const ACESSOS = ["nenhum", "so_ve", "cria_edita", "gere_aprova"] as const;
+export type AcessoAoModulo = (typeof ACESSOS)[number];
+
+export interface Capacidade {
+  modulo: string;
+  rotulo: string;
+  acesso: AcessoAoModulo;
+}
+
+export interface NivelCatalogo {
+  nivel: NivelDeCargo;
+  nome: string;
+  descricao: string;
+  /** O que o nível enxerga (escopo de visualização), em palavras. */
+  escopo: string;
+  membros: number;
+  capacidades: Capacidade[];
+}
+
+export interface ResumoDeCargos {
+  cargos_ativos: number;
+  pessoas_ativas: number;
+  perfis_gestores: number;
+  perfis_so_leitura: number;
+}
+
+export interface CatalogoDeCargos {
+  resumo: ResumoDeCargos;
+  niveis: NivelCatalogo[];
+}
+
+export interface NoOrganograma {
+  id: string;
+  nome: string;
+  handle: string | null;
+  avatar_url: string | null;
+  online: boolean;
+  papel: string;
+  nivel: NivelDeCargo;
+  titulo_cargo: string | null;
+  areas: AreaDaPessoa[];
+  gestor_id: string | null;
+}
+
+const ehNivel = (v: unknown): v is NivelDeCargo => typeof v === "string" && (NIVEIS_DE_CARGO as readonly string[]).includes(v);
+const ehCapacidade = (v: unknown): v is Capacidade =>
+  ehObjeto(v) && ehTexto(v.modulo) && ehTexto(v.rotulo) && typeof v.acesso === "string" && (ACESSOS as readonly string[]).includes(v.acesso);
+
+export const ehCatalogoDeCargos = (v: unknown): v is CatalogoDeCargos =>
+  ehObjeto(v) &&
+  ehObjeto(v.resumo) &&
+  ehInteiro(v.resumo.cargos_ativos) &&
+  ehInteiro(v.resumo.pessoas_ativas) &&
+  ehInteiro(v.resumo.perfis_gestores) &&
+  ehInteiro(v.resumo.perfis_so_leitura) &&
+  Array.isArray(v.niveis) &&
+  v.niveis.every(
+    (n) =>
+      ehObjeto(n) &&
+      ehNivel(n.nivel) &&
+      ehTexto(n.nome) &&
+      ehTexto(n.descricao) &&
+      ehTexto(n.escopo) &&
+      ehInteiro(n.membros) &&
+      Array.isArray(n.capacidades) &&
+      n.capacidades.every(ehCapacidade),
+  );
+
+const ehNo = (v: unknown): v is NoOrganograma =>
+  ehObjeto(v) &&
+  ehTexto(v.id) &&
+  ehTexto(v.nome) &&
+  ehTextoOuNulo(v.handle) &&
+  (v.avatar_url === undefined || ehTextoOuNulo(v.avatar_url)) &&
+  typeof v.online === "boolean" &&
+  ehTexto(v.papel) &&
+  ehNivel(v.nivel) &&
+  ehTextoOuNulo(v.titulo_cargo ?? null) &&
+  Array.isArray(v.areas) &&
+  v.areas.every(ehArea) &&
+  ehTextoOuNulo(v.gestor_id ?? null);
+
+const ehOrganograma = (v: unknown): v is { nos: NoOrganograma[] } => ehObjeto(v) && Array.isArray(v.nos) && v.nos.every(ehNo);
 
 const seg = encodeURIComponent;
 
@@ -327,6 +425,8 @@ export function criarClienteEquipe(buscar: Buscar = fetch) {
       pedir(buscar, `/equipe/mensagens/${seg(mensagemId)}/reacao`, ehResultadoReacao, { metodo: "POST", corpo: { emoji } }),
     marcarConversaLida: (com: string) =>
       pedir(buscar, "/equipe/mensagens/lidas", ehMarcadas, { metodo: "POST", corpo: { com } }),
+    cargos: () => pedir(buscar, "/equipe/cargos", ehCatalogoDeCargos),
+    organograma: () => pedir(buscar, "/equipe/organograma", ehOrganograma),
     gestaoListar: () => pedir(buscar, "/equipe/gestao/membros", listaDe(ehMembroGestao)),
     gestaoCriar: (corpo: NovoMembro) => pedir(buscar, "/equipe/gestao/membros", ehMembroGestao, { metodo: "POST", corpo }),
     gestaoEditar: (id: string, corpo: EdicaoDeMembro) =>

@@ -138,6 +138,10 @@ class DemandaNova(BaseModel):
     endereco: EnderecoEntrada | None = None
     orgao_rj_id: UUID | None = None
     flow: FlowEntrada | None = None
+    #: Cidadão já cadastrado no CRM30 (escolhido no autocomplete). Sem ele, o protocolo identificado
+    #: reaproveita a pessoa
+    #: de mesmo telefone ou e-mail, ou cria uma nova.
+    pessoa_id: UUID | None = None
 
     @field_validator("bairro", "tema", mode="before")
     @classmethod
@@ -425,6 +429,9 @@ class DemandaDetalhe(BaseModel):
     andamentos: list[AndamentoItem] = Field(default_factory=list)
     respostas: list[RespostaItem] = Field(default_factory=list)
     pode_aprovar: bool = False
+    #: Cidadão do CRM30 e quantos protocolos ele tem (este incluído). Nulo/0 para protocolo anônimo.
+    pessoa_id: UUID | None = None
+    total_protocolos_cidadao: int = 0
     #: Entrega da resposta aprovada ao cidadão (PR #58): quando, por qual canal e quem registrou.
     resposta_entregue_em: datetime | None = None
     resposta_entregue_canal: CanalEntrega | None = None

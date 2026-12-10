@@ -10,9 +10,11 @@ import type { Falha } from "../mesa/api";
 import { mensagemDeErro } from "../mesa/regras";
 import { useEquipeNoHash } from "../rota";
 import type { ClienteEquipe, ResumoEquipe } from "./api";
+import { Cargos } from "./Cargos";
 import { GestaoEquipe } from "./GestaoEquipe";
 import { EVENTO_ABA_EQUIPE } from "./ChatFlutuante";
 import { Mensagens, type AreaDeRecado } from "./Mensagens";
+import { Organograma } from "./Organograma";
 import { PerfilPessoa } from "./PerfilPessoa";
 import { PessoasAtividade } from "./PessoasAtividade";
 
@@ -30,11 +32,19 @@ export interface EquipeTelaProps {
 }
 
 const BASE = "equipe";
-type AbaDaEquipe = "pessoas" | "mensagens" | "gestao";
+type AbaDaEquipe = "pessoas" | "organograma" | "cargos" | "mensagens" | "gestao";
+const ENDERECO_DA_ABA: Record<AbaDaEquipe, string> = {
+  pessoas: "#/equipe",
+  organograma: "#/equipe/organograma",
+  cargos: "#/equipe/cargos",
+  mensagens: "#/equipe/mensagens",
+  gestao: "#/equipe/gestao",
+};
 
 /**
- * Equipe viva (`#/equipe`): "Gestão" (só chefia e deputado), "Pessoas & atividade" (presença, heatmap do gabinete e perfis em gaveta) e "Mensagens" (mural,
- * recados por área e conversas diretas). O endereço guia a tela: `#/equipe/pessoa/<id>` abre o perfil e
+ * Equipe viva (`#/equipe`): "Pessoas & atividade" (presença, heatmap do gabinete e perfis em gaveta), "Organograma" (a árvore da
+ * equipe), "Cargos" (níveis e o que cada um faz), "Mensagens" (mural, recados por área e conversas diretas) e "Gestão" (só chefia e
+ * deputado). O endereço guia a tela: `#/equipe/pessoa/<id>` abre o perfil e
  * `#/equipe/mensagens/<id>` abre a conversa (é para onde o sininho e o botão "Enviar mensagem" apontam).
  */
 export function EquipeTela({ cliente, usuarioId, areas, agora, podeGerir = false, ehDeputado = false, somAtivo = false }: EquipeTelaProps) {
@@ -44,6 +54,8 @@ export function EquipeTela({ cliente, usuarioId, areas, agora, podeGerir = false
   const [aba, setAba] = useState<AbaDaEquipe>(() => abaPermitida(pedido.aba));
   const [resumo, setResumo] = useState<ResumoEquipe | null>(null);
   const [falha, setFalha] = useState<Falha | null>(null);
+  // O perfil aberto a partir do organograma (nas outras abas, quem manda é o endereço #/equipe/pessoa/<id>).
+  const [perfilLocal, setPerfilLocal] = useState<string | null>(null);
 
   // O endereço (sininho, perfil, Central) muda a aba; clicar na aba troca o endereço junto, para o F5 voltar aqui.
   useEffect(() => setAba(abaPermitida(pedido.aba)), [pedido.aba, abaPermitida]);
@@ -61,14 +73,19 @@ export function EquipeTela({ cliente, usuarioId, areas, agora, podeGerir = false
   }, [carregar]);
 
   function mudarAba(id: string) {
-    const nova: AbaDaEquipe = abaPermitida(id === "mensagens" ? "mensagens" : id === "gestao" ? "gestao" : "pessoas");
+    const nova: AbaDaEquipe = abaPermitida(
+      id === "mensagens" || id === "gestao" || id === "organograma" || id === "cargos" ? id : "pessoas",
+    );
     setAba(nova);
-    window.history.replaceState(null, "", nova === "mensagens" ? "#/equipe/mensagens" : nova === "gestao" ? "#/equipe/gestao" : "#/equipe");
+    setPerfilLocal(null);
+    window.history.replaceState(null, "", ENDERECO_DA_ABA[nova]);
     // replaceState não gera evento: avisa quem precisa saber da aba (o botão flutuante do chat some na aba Mensagens).
     window.dispatchEvent(new Event(EVENTO_ABA_EQUIPE));
   }
 
   function fecharPerfil() {
+    setPerfilLocal(null);
+    if (aba !== "pessoas") return; // aberto pelo organograma: o endereço nunca mudou
     window.history.replaceState(null, "", "#/equipe");
     // O hash mudou sem evento: reflete no estado local reabrindo a aba de pessoas.
     window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -96,6 +113,8 @@ export function EquipeTela({ cliente, usuarioId, areas, agora, podeGerir = false
         base={BASE}
         abas={[
           { id: "pessoas", rotulo: "Pessoas & atividade" },
+          { id: "organograma", rotulo: "Organograma" },
+          { id: "cargos", rotulo: "Cargos" },
           { id: "mensagens", rotulo: "Mensagens" },
           ...(podeGerir ? [{ id: "gestao", rotulo: "Gestão" }] : []),
         ]}
@@ -126,6 +145,14 @@ export function EquipeTela({ cliente, usuarioId, areas, agora, podeGerir = false
         {resumo !== null && <PessoasAtividade resumo={resumo} pessoaAbertaId={pedido.pessoaId} {...(agora ? { agora } : {})} />}
       </PainelDeAba>
 
+      <PainelDeAba base={BASE} id="organograma" atual={aba}>
+        {aba === "organograma" && <Organograma cliente={cliente} aoAbrirPessoa={setPerfilLocal} />}
+      </PainelDeAba>
+
+      <PainelDeAba base={BASE} id="cargos" atual={aba}>
+        {aba === "cargos" && <Cargos cliente={cliente} />}
+      </PainelDeAba>
+
       <PainelDeAba base={BASE} id="mensagens" atual={aba}>
         {aba === "mensagens" && (
           <Mensagens
@@ -145,8 +172,11 @@ export function EquipeTela({ cliente, usuarioId, areas, agora, podeGerir = false
         </PainelDeAba>
       )}
 
-      {pedido.pessoaId !== null && aba === "pessoas" && (
-        <PerfilPessoa cliente={cliente} pessoaId={pedido.pessoaId} aoFechar={fecharPerfil} />
+      {perfilLocal !== null && aba === "organograma" ? (
+        <PerfilPessoa key={perfilLocal} cliente={cliente} pessoaId={perfilLocal} aoFechar={fecharPerfil} />
+      ) : (
+        pedido.pessoaId !== null &&
+        aba === "pessoas" && <PerfilPessoa cliente={cliente} pessoaId={pedido.pessoaId} aoFechar={fecharPerfil} />
       )}
     </div>
   );

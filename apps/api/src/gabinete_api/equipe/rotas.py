@@ -20,6 +20,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
+from gabinete_api.equipe import cargos as catalogo_de_cargos
 from gabinete_api.equipe.erros import erros_do_banco, nao_encontrado
 from gabinete_api.equipe.esquemas import EMOJIS, ConversaLida, MensagemNova, ReacaoNova
 from gabinete_api.mesa.rotas import _cursor_de, _cursor_para
@@ -87,6 +88,59 @@ def resumo(ctx: Ctx, response: Response) -> dict[str, Any]:
         "online": sum(1 for m in membros if m["online"]),
         "ativos_hoje": sum(1 for m in membros if m["ativo_hoje"]),
         "heatmap": _heatmap(ctx, None),
+    }
+
+
+@router.get("/organograma")
+def organograma(ctx: Ctx, response: Response) -> dict[str, Any]:
+    """Pessoas ativas com cargo, nível (N1 a N4 ou perfil especial), áreas, presença e gestor, prontas para a árvore.
+    Sem e-mail. `gestor_id` só aponta para quem também está ativo."""
+    response.headers.update(_SEM_CACHE)
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT * FROM equipe.organograma()")
+        linhas = cur.fetchall()
+    return {
+        "nos": [
+            {
+                "id": n["o_id"],
+                "nome": n["o_nome"],
+                "handle": n["o_handle"],
+                "avatar_url": f"/pessoas/{n['o_id']}/avatar?v={n['o_avatar_versao']}" if n["o_avatar_versao"] else None,
+                "online": n["o_online"],
+                "papel": n["o_papel"],
+                "nivel": n["o_nivel"],
+                "titulo_cargo": n["o_titulo_cargo"],
+                "areas": n["o_areas"],
+                "gestor_id": n["o_gestor_id"],
+            }
+            for n in linhas
+        ]
+    }
+
+
+@router.get("/cargos")
+def cargos(ctx: Ctx, response: Response) -> dict[str, Any]:
+    """Catálogo N1 a N4 e perfis especiais, com a matriz de capacidades por módulo (retrato das regras do banco, em
+    `equipe/cargos.py`) e a contagem real de pessoas ativas por nível."""
+    response.headers.update(_SEM_CACHE)
+    contagem: dict[str, int] = dict(
+        ctx.conn.execute("SELECT o_nivel, o_membros FROM equipe.cargos_contagem()").fetchall()
+    )
+    niveis = catalogo_de_cargos.catalogo(contagem)
+    com_gestor = ctx.conn.execute("SELECT count(*) FROM equipe.organograma() WHERE o_gestor_id IS NOT NULL").fetchone()
+    pessoas = sum(contagem.values())
+    total_com_gestor = int(com_gestor[0]) if com_gestor else 0
+    return {
+        "resumo": {
+            "total_cargos": len(niveis),
+            "cargos_ativos": sum(1 for n in niveis if n["membros"] > 0),
+            "pessoas_ativas": pessoas,
+            "perfis_gestores": sum(contagem.get(n, 0) for n in catalogo_de_cargos.NIVEIS_GESTORES),
+            "perfis_so_leitura": sum(contagem.get(n, 0) for n in catalogo_de_cargos.NIVEIS_SO_LEITURA),
+            "com_gestor": total_com_gestor,
+            "sem_gestor": pessoas - total_com_gestor,
+        },
+        "niveis": niveis,
     }
 
 

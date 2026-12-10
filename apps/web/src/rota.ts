@@ -3,10 +3,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { comTransicao } from "./lib/transicao";
 
 // Rotas da tela por hash (#/inicio é a Central Base30; #/disk é o Disk30 e #/atende segue como alias compatível; #/territorio é o
-// mapa do RJ do Disk30; #/equipe é a Equipe viva (pessoas, atividade e mensagens); #/redes é o cockpit de redes sociais; #/mesa é o
+// mapa do RJ do Disk30; #/crm é o CRM30 (base unificada de cidadãos, com o dossiê em #/crm/pessoa/<id>); #/equipe é a Equipe viva (pessoas, atividade e mensagens); #/redes é o cockpit de redes sociais; #/mesa é o
 // Quadro, #/tabela, #/cronograma, #/fila): o BFF só serve "/", e o hash nunca vai ao servidor. Sem biblioteca.
 // "#/eu" e "#/perfil" abrem o Perfil sobre a rota atual (useLinkDoPerfil).
-export const ROTAS = ["inicio", "equipe", "redes", "disk", "territorio", "mesa", "tabela", "cronograma", "fila"] as const;
+export const ROTAS = ["inicio", "equipe", "redes", "disk", "crm", "territorio", "mesa", "tabela", "cronograma", "fila"] as const;
 export type Rota = (typeof ROTAS)[number];
 export const ROTA_PADRAO: Rota = "inicio";
 
@@ -15,6 +15,7 @@ export function rotaDoHash(hash: string): Rota | null {
   if (equipeDoHash(hash) !== null) return "equipe"; // pessoas, perfil e mensagens da Equipe
   if (cardDoHash(hash) !== null) return "mesa"; // o link de um card é a Mesa, com o card aberto
   if (protocoloDoHash(hash) !== null) return "disk"; // o link de um protocolo é o Disk30, com o detalhe aberto
+  if (crmDoHash(hash) !== null) return "crm"; // o link de um dossiê é o CRM30, com a gaveta aberta
   if (hash === "#/minha-fila") return "fila";
   if (hash === "#/atende") return "disk"; // alias compatível do nome antigo
   const nome = hash.startsWith("#/") ? hash.slice(2) : null;
@@ -143,9 +144,37 @@ export function useProtocoloNoHash(): { protocoloId: string | null; fechar: () =
   return { protocoloId, fechar };
 }
 
+/** O id da pessoa de "#/crm/pessoa/<uuid>" (dossiê 360° aberto no CRM30). Só o id vai ao endereço: nunca nome nem contato. */
+export function crmDoHash(hash: string): string | null {
+  const m = /^#\/crm\/pessoa\/([^/?#]+)$/.exec(hash);
+  return m?.[1] !== undefined && UUID.test(m[1]) ? m[1].toLowerCase() : null;
+}
+
+/** O endereço que abre o dossiê de uma pessoa no CRM30. */
+export const hashDoDossie = (id: string): string => `#/crm/pessoa/${id}`;
+
+export function useDossieNoHash(): { pessoaId: string | null; fechar: () => void } {
+  const [pessoaId, setPessoaId] = useState<string | null>(() => crmDoHash(window.location.hash));
+  useEffect(() => {
+    const mudou = () => {
+      const hash = window.location.hash;
+      const id = crmDoHash(hash);
+      if (id !== null) setPessoaId(id);
+      else if (rotaDoHash(hash) !== null) setPessoaId(null);
+    };
+    window.addEventListener("hashchange", mudou);
+    return () => window.removeEventListener("hashchange", mudou);
+  }, []);
+  const fechar = useCallback(() => {
+    if (crmDoHash(window.location.hash) !== null) window.history.replaceState(null, "", "#/crm");
+    setPessoaId(null);
+  }, []);
+  return { pessoaId, fechar };
+}
+
 /** O que o endereço da Equipe pede: a aba, a pessoa cujo perfil abre e/ou a conversa direta (outra pessoa). */
 export interface EquipeNoHash {
-  aba: "pessoas" | "mensagens" | "gestao";
+  aba: "pessoas" | "organograma" | "cargos" | "mensagens" | "gestao";
   pessoaId: string | null;
   conversaCom: string | null;
 }
@@ -157,6 +186,8 @@ export interface EquipeNoHash {
 export function equipeDoHash(hash: string): EquipeNoHash | null {
   if (hash === "#/equipe") return { aba: "pessoas", pessoaId: null, conversaCom: null };
   if (hash === "#/equipe/mensagens") return { aba: "mensagens", pessoaId: null, conversaCom: null };
+  if (hash === "#/equipe/organograma") return { aba: "organograma", pessoaId: null, conversaCom: null };
+  if (hash === "#/equipe/cargos") return { aba: "cargos", pessoaId: null, conversaCom: null };
   if (hash === "#/equipe/gestao") return { aba: "gestao", pessoaId: null, conversaCom: null };
   const p = /^#\/equipe\/pessoa\/([^/?#]+)$/.exec(hash);
   if (p?.[1] !== undefined && UUID.test(p[1])) return { aba: "pessoas", pessoaId: p[1].toLowerCase(), conversaCom: null };

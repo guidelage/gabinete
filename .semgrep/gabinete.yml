@@ -22,6 +22,16 @@ rules:
       include: ["/apps/*/src/**", "/packages/**"]
     pattern-regex: (?i)\b(from|join)\s+atendimento\.contato\b
 
+  - id: gabinete-crm-so-por-funcoes
+    message: >-
+      Acesso direto a tabela ou view do schema crm. A base de cidadãos (CRM30) só é lida e gravada pelas funções
+      crm.* (SECURITY DEFINER, auditadas); a tabela é FORCE RLS e o app_api não tem SELECT nela.
+    severity: ERROR
+    languages: [python]
+    paths:
+      include: ["/apps/*/src/**", "/packages/**"]
+    pattern-regex: (?i)\b(from|join|into|update)\s+crm\.(pessoa|pessoa_termo_idx|pessoa_etiqueta|etiqueta|pessoa_ficha)\b
+
   - id: gabinete-usuario-id-so-no-contexto
     message: >-
       app.usuario_id fora de gabinete_api/auth/contexto.py. Só esse arquivo grava o usuário da transação, e sempre a

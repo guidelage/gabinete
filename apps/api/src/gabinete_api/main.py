@@ -30,6 +30,7 @@ from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.auth.csrf import guarda_csrf
 from gabinete_api.auth.oidc import ClienteOIDC
 from gabinete_api.config import Settings, get_settings
+from gabinete_api.crm import rotas as crm_rotas
 from gabinete_api.equipe import gestao as equipe_gestao
 from gabinete_api.equipe import rotas as equipe_rotas
 from gabinete_api.exportacao import rotas as exportacao_rotas
@@ -206,6 +207,7 @@ def criar_app(
     app.include_router(atendimento_rotas.router)
     app.include_router(atendimento_territorio.router)
     app.include_router(atendimento_publico.router)
+    app.include_router(crm_rotas.router)
     app.include_router(webhooks_rotas.router)
     app.include_router(mesa_rotas.router)
     app.include_router(mesa_colaboracao.router)

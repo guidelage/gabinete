@@ -134,7 +134,7 @@ def test_resumo_traz_equipe_ativa_presenca_e_heatmap_sem_email(cliente: TestClie
     eu = por_id[str(COORD_ATEND)]
     # A própria requisição autenticada gravou a presença: online agora, ativo hoje.
     assert eu["online"] is True and eu["ativo_hoje"] is True and eu["ultimo_acesso_em"]
-    assert [a["codigo"] for a in eu["areas"]] == ["atendimento"] and eu["areas"][0]["nome"] == "Atendimento"
+    assert [a["codigo"] for a in eu["areas"]] == ["atendimento"] and eu["areas"][0]["nome"] == "Mobilização"
     assert len(eu["atividade_7d"]) == 7
     assert corpo["online"] >= 1 and corpo["ativos_hoje"] >= 1
     heat = corpo["heatmap"]
@@ -164,7 +164,7 @@ def test_pessoa_inexistente_e_404_e_perfil_tem_heatmap_pessoal(cliente: TestClie
     assert r.status_code == 200
     corpo = r.json()
     assert corpo["id"] == str(ESTAGIARIA) and corpo["eu"] is False
-    assert corpo["funcional"] == [{"codigo": "atendimento", "nome": "Atendimento", "papel_na_area": "estagiario"}]
+    assert corpo["funcional"] == [{"codigo": "atendimento", "nome": "Mobilização", "papel_na_area": "estagiario"}]
     assert len(corpo["heatmap"]["celulas"]) == 84 and len(corpo["diario"]) == 28
     assert set(corpo["totais_28d"]) == {"criados", "movidos", "concluidos", "notas", "mensagens", "total"}
     assert cliente.get(f"/equipe/pessoas/{CHEFIA}", headers=_h(CHEFIA)).json()["eu"] is True

@@ -1,0 +1,219 @@
+"""Entrada e saída do CRM30. `extra="forbid"`: campo desconhecido é 422. Quem age vem da sessão, nunca do corpo."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+Categoria = Literal["cidadao", "lideranca", "servidor", "entidade", "imprensa", "outro"]
+Situacao = Literal["ativo", "aguardando_retorno", "arquivado"]
+Origem = Literal["formulario", "whatsapp_business", "presencial", "telefone", "email", "manual"]
+Segmento = Literal[
+    "recorrentes", "novos_30d", "aguardando_retorno", "liderancas", "sem_interacao_60d", "canal_whatsapp_presencial"
+]
+Ordem = Literal["recente", "protocolos"]
+SEGMENTOS: tuple[str, ...] = (
+    "recorrentes",
+    "novos_30d",
+    "aguardando_retorno",
+    "liderancas",
+    "sem_interacao_60d",
+    "canal_whatsapp_presencial",
+)
+
+Texto = Annotated[str, StringConstraints(strip_whitespace=True)]
+Municipio = Annotated[str, StringConstraints(pattern=r"^[0-9]{7}$")]
+
+
+class _Entrada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+def _limpar(valor: object, maximo: int) -> str | None:
+    if valor is None:
+        return None
+    if not isinstance(valor, str):
+        raise ValueError("texto esperado")
+    texto = " ".join(valor.split())
+    if len(texto) > maximo:
+        raise ValueError("texto longo demais")
+    return texto or None
+
+
+class _CamposPessoa(_Entrada):
+    telefone: str | None = Field(default=None, max_length=40)
+    email: str | None = Field(default=None, max_length=254)
+    endereco: str | None = Field(default=None, max_length=300)
+    observacao: str | None = Field(default=None, max_length=2000)
+    municipio_ibge: Municipio | None = None
+    bairro: str | None = Field(default=None, max_length=120)
+    etiquetas: list[Annotated[str, Field(min_length=2, max_length=40)]] | None = Field(default=None, max_length=20)
+
+    @field_validator("bairro", mode="before")
+    @classmethod
+    def _bairro(cls, v: object) -> str | None:
+        return _limpar(v, 120)
+
+
+class PessoaNova(_CamposPessoa):
+    nome: str = Field(min_length=1, max_length=200)
+    categoria: Categoria = "cidadao"
+    situacao: Situacao = "ativo"
+    origem_principal: Origem = "manual"
+
+    @field_validator("nome", mode="before")
+    @classmethod
+    def _nome(cls, v: object) -> str:
+        texto = _limpar(v, 200)
+        if texto is None:
+            raise ValueError("nome vazio")
+        return texto
+
+
+class PessoaEdicao(_CamposPessoa):
+    """Parcial: campo ausente não muda; `null` limpa (telefone, e-mail, endereço, observação, município, bairro)."""
+
+    nome: str | None = Field(default=None, max_length=200)
+    categoria: Categoria | None = None
+    situacao: Situacao | None = None
+    origem_principal: Origem | None = None
+
+    @field_validator("nome", mode="before")
+    @classmethod
+    def _nome(cls, v: object) -> str | None:
+        return _limpar(v, 200)
+
+
+class Busca(_Entrada):
+    """Corpo de `POST /crm/pessoas/buscar`. A busca textual (`q`) vai no corpo, nunca na URL (ASVS: sem dado pessoal
+    em URL, log de acesso ou histórico do navegador)."""
+
+    q: str | None = Field(default=None, max_length=200)
+    categoria: Categoria | None = None
+    situacao: Situacao | None = None
+    segmento: Segmento | None = None
+    municipio: Municipio | None = None
+    etiqueta: str | None = Field(default=None, min_length=2, max_length=40)
+    ordem: Ordem = "recente"
+    pagina: int = Field(default=1, ge=1, le=10_000)
+    por_pagina: int = Field(default=25, ge=1, le=100)
+
+
+class BuscaSugestao(_Entrada):
+    q: str = Field(min_length=3, max_length=200)
+
+
+class ContatoPessoa(BaseModel):
+    telefone: str | None = None
+    email: str | None = None
+    mascarado: bool = False
+
+
+class EtiquetaItem(BaseModel):
+    id: UUID
+    nome: str
+
+
+class PessoaItem(BaseModel):
+    id: UUID
+    nome: str | None
+    contato: ContatoPessoa
+    categoria: Categoria
+    situacao: Situacao
+    municipio_ibge: str | None
+    bairro: str | None
+    origem_principal: Origem | None
+    etiquetas: list[EtiquetaItem]
+    total_protocolos: int
+    ultima_interacao: datetime
+    criado_em: datetime
+
+
+class PessoaCompleta(PessoaItem):
+    endereco: str | None = None
+    observacao: str | None = None
+
+
+class PaginaPessoas(BaseModel):
+    itens: list[PessoaItem]
+    total: int
+    pagina: int
+    por_pagina: int
+
+
+class SugestaoItem(BaseModel):
+    id: UUID
+    nome: str | None
+    contato: ContatoPessoa
+    municipio_ibge: str | None
+    bairro: str | None
+    total_protocolos: int
+
+
+class Sugestoes(BaseModel):
+    itens: list[SugestaoItem]
+
+
+class ProtocoloDaPessoa(BaseModel):
+    id: UUID
+    protocolo: str
+    tema: str | None
+    status_publico: str
+    canal: str
+    municipio_ibge: str | None
+    criada_em: datetime
+
+
+class CardDaPessoa(BaseModel):
+    id: UUID
+    titulo: str
+    status: str
+    area: str
+    protocolo: str
+    criado_em: datetime | None
+
+
+class Dossie(BaseModel):
+    pessoa: PessoaCompleta
+    protocolos: list[ProtocoloDaPessoa]
+    cards: list[CardDaPessoa]
+    pode_escrever: bool
+
+
+class AmostraPessoa(BaseModel):
+    id: UUID
+    iniciais: str
+
+
+class SegmentosResumo(BaseModel):
+    recorrentes: int
+    novos_30d: int
+    aguardando_retorno: int
+    liderancas: int
+    sem_interacao_60d: int
+    canal_whatsapp_presencial: int
+
+
+class Resumo(BaseModel):
+    base_total: int
+    novos_30d: int
+    retorno_entregue: int
+    taxa_recorrencia: float  # percentual de 0 a 100 (uma casa): recorrentes / pessoas com ao menos um protocolo
+    protocolos_vinculados: int
+    segmentos: SegmentosResumo
+    amostras: dict[str, list[AmostraPessoa]]
+    pode_escrever: bool
+    contato_completo: bool
+
+
+class EtiquetaTotal(BaseModel):
+    id: UUID
+    nome: str
+    total: int
+
+
+class Etiquetas(BaseModel):
+    itens: list[EtiquetaTotal]

@@ -59,6 +59,9 @@ def _sem_area_repetida(areas: list[AreaDoMembro] | None) -> list[AreaDoMembro] |
     return areas
 
 
+Cargo = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
+
+
 class MembroNovo(_Entrada):
     """Corpo do `POST /equipe/gestao/membros`. `papel_global` só o deputado concede (o banco decide)."""
 
@@ -67,6 +70,9 @@ class MembroNovo(_Entrada):
     handle: Annotated[str, Field(max_length=100)] | None = None
     papel_global: PapelGlobalGestao | None = None
     areas: Annotated[list[AreaDoMembro], Field(max_length=MAX_AREAS)] = Field(default_factory=list)
+    #: Organograma (migration 0038): cargo funcional e a quem reporta. Rótulos; não concedem acesso.
+    titulo_cargo: Cargo | None = None
+    gestor_id: UUID | None = None
 
     @field_validator("email")
     @classmethod
@@ -87,10 +93,13 @@ class MembroEdicao(_Entrada):
 
     papel_global: Literal["chefia", "deputado", "nenhum"] | None = None
     areas: Annotated[list[AreaDoMembro], Field(max_length=MAX_AREAS)] | None = None
+    #: `null` explícito limpa (sem cargo, sem gestor); ausente não muda.
+    titulo_cargo: Cargo | None = None
+    gestor_id: UUID | None = None
 
     @model_validator(mode="after")
     def _pelo_menos_um_campo(self) -> Self:
-        if not self.model_fields_set & {"papel_global", "areas"}:
+        if not self.model_fields_set & {"papel_global", "areas", "titulo_cargo", "gestor_id"}:
             raise ValueError("corpo vazio")
         if "papel_global" in self.model_fields_set and self.papel_global is None:
             raise ValueError("papel_global não pode ser nulo")

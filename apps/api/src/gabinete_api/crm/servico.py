@@ -6,7 +6,7 @@ claro existe só em memória, dentro da requisição, e não vai a log, auditori
 
 Vínculo preguiçoso: protocolo que entrou pelo worker (entrada automática) ou que já existia antes do CRM30 não tem
 `pessoa_id`. `crm.sincronizar()` liga pelos índices cegos e cria a casca; `hidratar()` decifra o contato do protocolo
-mais antigo (por `atendimento.ver_contatos_lote()`, auditado como sempre) e recifra no envelope da pessoa.
+mais antigo (por `crm.contatos_para_hidratar()`, na alçada do CRM e auditado) e recifra no envelope da pessoa.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from gabinete_api.crm.esquemas import ContatoPessoa, EtiquetaItem, PessoaComplet
 from gabinete_api.crm.mascara import mascarar_email, mascarar_telefone
 from gabinete_api.seguranca import cifra
 from gabinete_api.seguranca.chaves import ProvedorDeChaves
-from gabinete_api.seguranca.contato import ler_contatos_lote
+from gabinete_api.seguranca.contato import ContatoClaro, decifrar_linhas_de_contato
 from gabinete_api.seguranca.indice import ValorInvalido
 from gabinete_api.seguranca.pessoa import (
     PessoaClara,
@@ -87,6 +87,19 @@ def _endereco_do_contato(logradouro: str | None, complemento: str | None, cep: s
     return ", ".join(partes) or None
 
 
+def _ler_contatos_para_hidratar(
+    conn: psycopg.Connection, provedor: ProvedorDeChaves, demanda_ids: list[UUID]
+) -> dict[UUID, ContatoClaro]:
+    """Contato dos protocolos das cascas pendentes pela alçada do CRM (`crm.contatos_para_hidratar`), não do Disk30:
+    quem é só de Articulação Política hidrata sem ganhar acesso ao Disk30."""
+    if not demanda_ids:
+        return {}
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT * FROM crm.contatos_para_hidratar(%s)", (demanda_ids,))
+        linhas = cur.fetchall()
+    return decifrar_linhas_de_contato(provedor, linhas)
+
+
 def hidratar(
     conn: psycopg.Connection, provedor: ProvedorDeChaves, linhas: list[dict[str, Any]]
 ) -> dict[UUID, PessoaClara]:
@@ -100,7 +113,7 @@ def hidratar(
         cur.execute("SELECT o_pessoa_id, o_demanda_id FROM crm.demandas_para_hidratar(%s)", (pendentes,))
         pares = [(UUID(str(p)), UUID(str(d))) for p, d in cur.fetchall() if d is not None]
     por_demanda = dict(((d, p) for p, d in pares))
-    contatos = ler_contatos_lote(conn, provedor, list(por_demanda))
+    contatos = _ler_contatos_para_hidratar(conn, provedor, list(por_demanda))
     ids: list[UUID] = []
     colunas: list[list[Any]] = [[], [], [], [], [], []]
     for demanda_id, contato in contatos.items():

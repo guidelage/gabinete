@@ -226,30 +226,18 @@ def dossie(pessoa_id: UUID, ctx: Ctx, request: Request, response: Response) -> D
     servico.sincronizar(ctx.conn)
     pessoa = _completa(ctx, request, pessoa_id, "ver", a)
     protocolos = servico.linhas_do_banco(ctx.conn, "SELECT * FROM crm.protocolos_da_pessoa(%s)", (pessoa_id,))
-    cards: list[CardDaPessoa] = []
-    por_card: dict[UUID, tuple[str, str, str, str]] = {}
-    for p in protocolos:
-        for c in servico.linhas_do_banco(
-            ctx.conn,
-            "SELECT id, titulo, area_nome, status, pode_abrir FROM atendimento.cards_vinculados(%s)",
-            (p["o_id"],),
-        ):
-            if c["pode_abrir"]:
-                por_card[c["id"]] = (c["titulo"], c["status"], c["area_nome"], p["o_protocolo"])
-    criados: dict[UUID, datetime] = {}
-    if por_card:
-        criados = {
-            i: quando
-            for i, quando in ctx.conn.execute(
-                "SELECT id, criado_em FROM mesa.tarefa WHERE id = ANY (%s)", (list(por_card),)
-            ).fetchall()
-        }
-    for cid, (titulo, status, area, protocolo) in por_card.items():
-        cards.append(
-            CardDaPessoa(
-                id=cid, titulo=titulo, status=status, area=area, protocolo=protocolo, criado_em=criados.get(cid)
-            )
+    # Cards pela alçada do CRM (`crm.cards_da_pessoa`): só os que a sessão já pode abrir, sem exigir Disk30.
+    cards = [
+        CardDaPessoa(
+            id=c["o_id"],
+            titulo=c["o_titulo"],
+            status=c["o_status"],
+            area=c["o_area_nome"],
+            protocolo=c["o_protocolo"],
+            criado_em=c["o_criado_em"],
         )
+        for c in servico.linhas_do_banco(ctx.conn, "SELECT * FROM crm.cards_da_pessoa(%s)", (pessoa_id,))
+    ]
     return Dossie(
         pessoa=pessoa,
         protocolos=[

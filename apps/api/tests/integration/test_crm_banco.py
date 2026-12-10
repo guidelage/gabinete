@@ -309,3 +309,55 @@ def test_articulacao_acessa_o_crm_e_outras_areas_nao(cli: TestClient) -> None:
     assert cli.get(f"/crm/pessoas/{p['id']}", headers=_h(com)).status_code == 404
     # nem o Disk30 abre para articulação
     assert cli.get("/atendimento/demandas", headers=_h(coord)).status_code in (403, 404)
+
+
+def _protocolo_sem_vinculo(cli: TestClient) -> tuple[str, str]:
+    """Protocolo com contato que ainda não tem pessoa no CRM30 (o que a sincronização preguiçosa precisa ligar)."""
+    tel = _tel()
+    corpo = {
+        "canal": "telefone",
+        "relato": "Sem vinculo.",
+        "contato": {"nome": "Margarida Sem Vinculo", "telefone": tel},
+    }
+    r = cli.post("/atendimento/demandas", json=corpo, headers=_h(COORD_ATEND))
+    assert r.status_code == 201, r.text
+    with _su() as su:
+        su.execute("UPDATE atendimento.demanda SET pessoa_id = NULL WHERE id = %s", (r.json()["id"],))
+    return r.json()["id"], tel
+
+
+def test_articulacao_com_protocolo_sem_vinculo_nao_recebe_403(cli: TestClient) -> None:
+    """Regressão do CI do PR #59: a sincronização roda pelo CRM, sem exigir acesso ao Disk30 de quem a dispara."""
+    coord = _membro_de("articulacao", "coordenador")
+    est = _membro_de("articulacao", "estagiario")
+    com = _membro_de("comunicacao", "assessor")
+    demanda_id, tel = _protocolo_sem_vinculo(cli)
+    # resumo, listagem, busca, sugestão, etiquetas e exportação: nenhum devolve 403 nem toca o Disk30
+    assert cli.get("/crm/resumo", headers=_h(coord)).status_code == 200
+    with _su() as su:  # o resumo ligou o protocolo
+        ligada = su.execute("SELECT pessoa_id FROM atendimento.demanda WHERE id = %s", (demanda_id,)).fetchone()
+    assert ligada is not None and ligada[0] is not None
+    # volta a ficar sem vínculo para cada rota que sincroniza
+    for rota, chamada in (
+        ("buscar", lambda h: cli.post("/crm/pessoas/buscar", json={"q": tel}, headers=h)),
+        ("sugerir", lambda h: cli.post("/crm/pessoas/sugerir", json={"q": "Margarida"}, headers=h)),
+        ("etiquetas", lambda h: cli.get("/crm/etiquetas", headers=h)),
+        ("exportar", lambda h: cli.get("/crm/exportar.csv", headers=h)),
+    ):
+        with _su() as su:
+            su.execute("UPDATE atendimento.demanda SET pessoa_id = NULL WHERE id = %s", (demanda_id,))
+        assert chamada(_h(coord)).status_code == 200, rota
+    # o dossiê (hidratação preguiçosa e protocolos) também funciona
+    with _su() as su:
+        su.execute("UPDATE atendimento.demanda SET pessoa_id = NULL WHERE id = %s", (demanda_id,))
+    b = cli.post("/crm/pessoas/buscar", json={"q": tel}, headers=_h(coord)).json()
+    assert b["total"] == 1
+    r = cli.get(f"/crm/pessoas/{b['itens'][0]['id']}", headers=_h(coord))
+    assert r.status_code == 200 and r.json()["pessoa"]["nome"] == "Margarida Sem Vinculo"
+    # estagiário de Articulação lê (contato mascarado) e comunicação continua sem acesso
+    with _su() as su:
+        su.execute("UPDATE atendimento.demanda SET pessoa_id = NULL WHERE id = %s", (demanda_id,))
+    assert cli.get("/crm/resumo", headers=_h(est)).status_code == 200
+    assert cli.get("/crm/resumo", headers=_h(com)).status_code == 404
+    # e o Disk30 continua fechado para a Articulação
+    assert cli.get(f"/atendimento/demandas/{demanda_id}", headers=_h(coord)).status_code in (403, 404)

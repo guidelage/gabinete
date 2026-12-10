@@ -1009,3 +1009,41 @@ def test_rotulos_das_areas_e_slug_preservado(db: psycopg.Connection) -> None:
     assert nomes["articulacao"] == "Articulação Política"
     # a área mobilizacao vazia da 0001 sai de cena: um só "Mobilização" ativo
     assert consulta(db, "SELECT codigo FROM core.area WHERE nome = 'Mobilização' AND ativa") == [("atendimento",)]
+
+
+def test_articulacao_sincroniza_e_le_contato_para_hidratar_sem_ganhar_o_disk30(db: psycopg.Connection) -> None:
+    """Regressão do CI do PR #59: com protocolo sem vínculo, a Articulação sincroniza e hidrata pela alçada do CRM."""
+    d = _demanda(db, tel=TEL_A)
+    coord = _membro(db, "articulacao", "coordenador")
+    com = _membro(db, "comunicacao", "assessor")
+    como(db, "app_api", coord)
+    assert um(db, "SELECT crm.sincronizar(%s)", (d,)) == 1
+    como(db, "app_migrator")
+    pid = str(um(db, "SELECT pessoa_id FROM atendimento.demanda WHERE id = %s", (d,)))
+    como(db, "app_api", coord)
+    # a casca pendente tem o contato lido pela função do CRM (envelope do Disk30, ainda cifrado)...
+    linhas = consulta(db, "SELECT demanda_id FROM crm.contatos_para_hidratar(ARRAY[%s::uuid])", (d,))
+    assert [str(x[0]) for x in linhas] == [d]
+    assert _eventos(db, "crm.hidratar_ler")[-1] == {"total": 1}
+    # ...e a mesma pessoa continua sem poder usar as funções do Disk30
+    recusa(db, "SELECT * FROM atendimento.ver_contatos_lote(ARRAY[%s::uuid])", (d,), erro=IP)
+    recusa(db, "SELECT * FROM atendimento.ver_contato(%s)", (d,), erro=IP)
+    como(db, "app_api", coord)
+    # hidratar fecha a casca; depois disso a função não devolve mais o contato daquela pessoa
+    sql = "SELECT crm.hidratar_lote(%s::uuid[], %s::bytea[], %s::bytea[], %s::bytea[], %s::bytea[], %s::bytea[], %s::smallint[])"  # noqa: E501
+    assert um(db, sql, ([pid], [BLOB], [BLOB], [None], [None], [DEK], [1])) == 1
+    assert consulta(db, "SELECT * FROM crm.contatos_para_hidratar(ARRAY[%s::uuid])", (d,)) == []
+    # dossiê: os cards vêm pela alçada do CRM (sem card visível, lista vazia, e não erro) e os protocolos também
+    assert consulta(db, "SELECT * FROM crm.cards_da_pessoa(%s)", (pid,)) == []
+    assert [str(x[0]) for x in consulta(db, "SELECT o_id FROM crm.protocolos_da_pessoa(%s)", (pid,))] == [d]
+    # quem não é do CRM não passa
+    como(db, "app_api", com)
+    recusa(db, "SELECT * FROM crm.contatos_para_hidratar(ARRAY[%s::uuid])", (d,), erro=IP)
+    como(db, "app_api", com)
+    recusa(db, "SELECT * FROM crm.cards_da_pessoa(%s)", (pid,), erro=IP)
+    # e o ator da auditoria não carrega dado de cidadão
+    como(db, "app_migrator")
+    brutos = um(
+        db, "SELECT count(*) FROM auditoria.evento WHERE acao = 'crm.hidratar_ler' AND detalhe::text ~ '[0-9]{8}'"
+    )
+    assert brutos == 0

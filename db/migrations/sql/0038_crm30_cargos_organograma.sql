@@ -453,6 +453,36 @@ BEGIN
 END
 $fn$;
 
+-- Contato (ainda cifrado, no envelope do Disk30) dos protocolos ligados a cascas pendentes, só para a API recifrar no
+-- envelope da pessoa. A alçada é a do CRM (chefia, deputado, Mobilização ou Articulação Política), NÃO a do Disk30:
+-- atendimento.ver_contatos_lote continua fechado para quem não é do Disk30. Só devolve contato de protocolo cuja pessoa
+-- é uma casca pendente (nunca de quem já foi hidratada) e grava UM evento com a contagem (sem id nem dado de contato).
+CREATE FUNCTION crm.contatos_para_hidratar(p_demandas uuid[]) RETURNS SETOF atendimento.contato
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE v_total integer;
+BEGIN
+  PERFORM crm._exigir_leitura();
+  IF p_demandas IS NULL OR cardinality(p_demandas) = 0 THEN
+    RETURN;
+  END IF;
+  IF cardinality(p_demandas) > 1000 THEN
+    RAISE EXCEPTION 'Lote acima do limite' USING ERRCODE = 'check_violation', CONSTRAINT = 'crm_lote_limite';
+  END IF;
+  SELECT count(*) INTO v_total
+    FROM atendimento.demanda d JOIN crm.pessoa p ON p.id = d.pessoa_id
+   WHERE d.id = ANY (p_demandas) AND p.cifra_pendente;
+  IF v_total > 0 THEN
+    PERFORM auditoria.registrar('crm.hidratar_ler', 'crm.pessoa', NULL, jsonb_build_object('total', v_total));
+  END IF;
+  RETURN QUERY
+  SELECT c.* FROM atendimento.contato c
+    JOIN atendimento.demanda d ON d.id = c.demanda_id
+    JOIN crm.pessoa p ON p.id = d.pessoa_id
+   WHERE c.demanda_id = ANY (p_demandas) AND p.cifra_pendente;
+END
+$fn$;
+
 -- Ids das cascas pendentes (para hidratar uma exportação inteira, em partes).
 CREATE FUNCTION crm.pendentes(p_limite integer DEFAULT 500) RETURNS TABLE (o_id uuid)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
@@ -622,6 +652,25 @@ BEGIN
   RETURN QUERY
   SELECT d.id, d.protocolo, d.tema, d.status_publico, d.canal, d.municipio_ibge, d.criada_em
     FROM atendimento.demanda d WHERE d.pessoa_id = p_id ORDER BY d.criada_em DESC, d.id DESC;
+END
+$fn$;
+
+-- Cards do Flow30 ligados aos protocolos da pessoa, para o dossiê. Alçada do CRM (não a do Disk30: cards_vinculados
+-- continua fechado a quem não é do Disk30). Só devolve o card que quem consulta já pode abrir (mesa.usuario_ve_card);
+-- card restrito ou fora da sua visão não aparece nem como contagem.
+CREATE FUNCTION crm.cards_da_pessoa(p_id uuid)
+RETURNS TABLE (o_id uuid, o_titulo text, o_area_nome text, o_status text, o_protocolo text, o_criado_em timestamptz)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+BEGIN
+  PERFORM crm._exigir_leitura();
+  RETURN QUERY
+  SELECT t.id, t.titulo, a.nome, t.status, d.protocolo, t.criado_em
+    FROM atendimento.demanda d
+    JOIN mesa.tarefa t ON t.demanda_id = d.id
+    JOIN core.area a ON a.id = t.area_id
+   WHERE d.pessoa_id = p_id AND mesa.usuario_ve_card(app.usuario_atual(), t.id)
+   ORDER BY t.criado_em ASC, t.id ASC;
 END
 $fn$;
 

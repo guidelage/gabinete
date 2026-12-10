@@ -56,6 +56,8 @@
   "funcao crm.acesso(): EXECUTE",
   "funcao crm.amostras_segmentos(p_por integer): EXECUTE",
   "funcao crm.atualizar_pessoa(p_id uuid, p_nome_cifrado bytea, p_telefone_cifrado bytea, p_email_cifrado bytea, p_endereco_cifrado bytea, p_observacao_cifrada bytea, p_dek_cifrada bytea, p_chave_versao smallint, p_indice_versao smallint, p_telefone_hmac bytea, p_email_hmac bytea, p_termos bytea[], p_categoria text, p_situacao text, p_municipio_ibge text, p_bairro text, p_origem text, p_etiquetas text[], p_alterados text[]): EXECUTE",
+  "funcao crm.cards_da_pessoa(p_id uuid): EXECUTE",
+  "funcao crm.contatos_para_hidratar(p_demandas uuid[]): EXECUTE",
   "funcao crm.demandas_para_hidratar(p_ids uuid[]): EXECUTE",
   "funcao crm.etiquetas(): EXECUTE",
   "funcao crm.exportar_pessoas(p_telefone_hmac bytea, p_email_hmac bytea, p_termos bytea[], p_categoria text, p_situacao text, p_segmento text, p_municipio text, p_etiqueta text, p_incluir_contato boolean): EXECUTE",

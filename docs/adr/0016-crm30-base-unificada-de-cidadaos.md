@@ -46,6 +46,14 @@ novo nem IA.
 - **Efeito a ter em mente:** o dossiê lista os protocolos da pessoa (tema, status, data) por função `SECURITY DEFINER`, então
   um membro de `articulacao` enxerga essa linha do tempo sem abrir o Disk30 (que segue só para `atendimento`, chefia e
   deputado, pela RLS de `atendimento.demanda`). Os cards do Flow30 continuam sob a RLS de quem lê, nunca o restrito.
+- **Hidratação sem Disk30:** recifrar a casca no envelope da pessoa exige ler o contato do protocolo, e as funções
+  `atendimento.ver_contato*` seguem fechadas a quem não é do Disk30 (não foram afrouxadas). A função `crm.contatos_para_hidratar`
+  lê, na alçada do CRM, só o contato (ainda cifrado no envelope do Disk30) de protocolos ligados a casca pendente, até 1.000
+  por chamada, e grava um evento `crm.hidratar_ler` só com a contagem. Sem ela, quem é só de `articulacao` recebia `403` no
+  resumo sempre que havia protocolo novo (achado do CI do PR #59; `test_articulacao_com_protocolo_sem_vinculo_nao_recebe_403`).
+- **Cards do dossiê:** os cards do Flow30 ligados aos protocolos vêm de `crm.cards_da_pessoa` (alçada do CRM), que só
+  devolve o card que quem consulta já pode abrir (`mesa.usuario_ve_card`); `atendimento.cards_vinculados` segue exclusivo do
+  Disk30. Era a segunda origem de `403` para a Articulação Política (dossiê de pessoa com protocolo).
 - **Rótulos (o `slug` não muda):** a área `atendimento` passa a se chamar "Mobilização" e `articulacao` passa a
   "Articulação Política". A área `mobilizacao`, que nasceu vazia na 0001, fica inativa (`ativa = false`, sem apagar linha)
   para não haver dois nomes iguais. "Atendimento ao cidadão" continua descrevendo a ação do Disk30, não uma área.

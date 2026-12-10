@@ -307,8 +307,10 @@ def test_articulacao_acessa_o_crm_e_outras_areas_nao(cli: TestClient) -> None:
     # comunicação: continua sem acesso
     assert cli.get("/crm/resumo", headers=_h(com)).status_code == 404
     assert cli.get(f"/crm/pessoas/{p['id']}", headers=_h(com)).status_code == 404
-    # nem o Disk30 abre para articulação
-    assert cli.get("/atendimento/demandas", headers=_h(coord)).status_code in (403, 404)
+    # o Disk30 abre para a articulação (0039); comunicação segue de fora
+    assert cli.get("/atendimento/demandas", headers=_h(coord)).status_code == 200
+    assert cli.get("/atendimento/demandas", headers=_h(est)).status_code == 200
+    assert cli.get("/atendimento/demandas", headers=_h(com)).status_code in (403, 404)
 
 
 def _protocolo_sem_vinculo(cli: TestClient) -> tuple[str, str]:
@@ -361,5 +363,27 @@ def test_articulacao_com_protocolo_sem_vinculo_nao_recebe_403(cli: TestClient) -
         su.execute("UPDATE atendimento.demanda SET pessoa_id = NULL WHERE id = %s", (demanda_id,))
     assert cli.get("/crm/resumo", headers=_h(est)).status_code == 200
     assert cli.get("/crm/resumo", headers=_h(com)).status_code == 404
-    # e o Disk30 continua fechado para a Articulação
-    assert cli.get(f"/atendimento/demandas/{demanda_id}", headers=_h(coord)).status_code in (403, 404)
+    # a Articulação abre o protocolo no Disk30 (0039) e a comunicação, não
+    assert cli.get(f"/atendimento/demandas/{demanda_id}", headers=_h(coord)).status_code == 200
+    assert cli.get(f"/atendimento/demandas/{demanda_id}", headers=_h(com)).status_code in (403, 404)
+
+
+def test_articulacao_usa_o_disk30_com_contato_mascarado_para_o_estagiario(cli: TestClient) -> None:
+    """0039: Articulação abre protocolo; coordenador vê contato inteiro, estagiário mascarado; comunicação não passa."""
+    tel = _tel()
+    coord = _membro_de("articulacao", "coordenador")
+    est = _membro_de("articulacao", "estagiario")
+    com = _membro_de("comunicacao", "assessor")
+    contato = {"nome": "Rosa da Articulação", "telefone": tel}
+    corpo = {"canal": "telefone", "relato": "Aberto pela Articulação.", "contato": contato}
+    r = cli.post("/atendimento/demandas", json=corpo, headers=_h(coord))
+    assert r.status_code == 201, r.text
+    did = r.json()["id"]
+    assert cli.post("/atendimento/demandas", json=corpo, headers=_h(com)).status_code in (403, 404)
+    inteiro = cli.get(f"/atendimento/demandas/{did}", headers=_h(coord))
+    assert inteiro.status_code == 200
+    assert inteiro.json()["contato"]["mascarado"] is False
+    mascarado = cli.get(f"/atendimento/demandas/{did}", headers=_h(est))
+    assert mascarado.status_code == 200
+    assert mascarado.json()["contato"]["mascarado"] is True
+    assert cli.get(f"/atendimento/demandas/{did}", headers=_h(com)).status_code in (403, 404)

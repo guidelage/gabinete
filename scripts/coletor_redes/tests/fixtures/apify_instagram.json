@@ -1,0 +1,6 @@
+[{"username": "costenarorj", "followersCount": 12000, "postsCount": 300,
+  "latestPosts": [
+   {"shortCode": "AbC123", "caption": "Legenda do reel\nsegunda linha", "likesCount": 800, "commentsCount": 30, "timestamp": "2026-12-09T15:00:00.000Z", "type": "Video", "videoViewCount": 9000, "url": "https://www.instagram.com/p/AbC123/"},
+   {"shortCode": "DeF456", "caption": "", "likesCount": 100, "commentsCount": 2, "timestamp": "2026-12-08T15:00:00.000Z", "type": "Sidecar"},
+   {"shortCode": "SemData", "caption": "x", "type": "Image"}
+  ]}]

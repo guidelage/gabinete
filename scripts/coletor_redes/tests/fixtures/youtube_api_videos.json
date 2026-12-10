@@ -1,0 +1,6 @@
+{"items": [
+ {"id": "VID00000001", "snippet": {"title": "Obras paradas nos hospitais", "publishedAt": "2026-12-08T13:00:00Z"},
+  "statistics": {"viewCount": "12345", "likeCount": "321", "commentCount": "45"}, "contentDetails": {"duration": "PT8M30S"}},
+ {"id": "VID00000002", "snippet": {"title": "Short sobre ônibus", "publishedAt": "2026-12-07T13:00:00Z"},
+  "statistics": {"viewCount": "999"}, "contentDetails": {"duration": "PT45S"}}
+]}

@@ -128,3 +128,10 @@ jobs:
       - name: testes da API (apps/api/tests, unitários e integração)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: uv run --no-sync pytest
+
+      # Coletor de redes (scripts/coletor_redes): fixtures offline, nenhuma chamada de rede. O payload montado é validado
+      # contra o esquema real da API (gabinete_api), por isso roda no mesmo ambiente.
+      - name: testes do coletor de redes (scripts/coletor_redes)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        working-directory: scripts
+        run: uv run --no-sync --project ../apps/api pytest -ra -p no:cacheprovider coletor_redes

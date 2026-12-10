@@ -123,8 +123,19 @@ describe("montarArvore — a hierarquia sem confiar cegamente no gestor_id", () 
 
   it("sem nenhum gestor_id, só o nível N1 vira raiz; o resto fica em 'sem gestor'", () => {
     const a = montarArvore(NOS.map((n) => ({ ...n, gestor_id: null })));
-    expect(a.raizes).toEqual([DEP, CHEFE]);
+    // A chefia (N1) é re-parenteada sob o deputado mesmo sem gestor_id (PR #60): só o deputado é raiz.
+    expect(a.raizes).toEqual([DEP]);
+    expect(a.filhos.get(DEP)).toEqual([CHEFE]);
     expect(a.soltas).toHaveLength(4);
+  });
+
+  it("duas chefias (N1) ficam sob o deputado, cada uma com o seu ramo (co-chefia)", () => {
+    const outra = id(21);
+    const a = montarArvore([...NOS, no({ id: outra, nome: "Segunda Chefe", papel: "chefia", nivel: "N1", gestor_id: null })]);
+    expect(a.raizes).toEqual([DEP]);
+    expect(a.filhos.get(DEP)).toEqual(expect.arrayContaining([CHEFE, outra]));
+    expect(a.filhos.get(DEP)).toHaveLength(2);
+    expect(a.filhos.get(CHEFE)).toEqual([COORD, ASSES]);
   });
 
   it("a versão da foto vem de /pessoas/<id>/avatar?v=N", () => {
@@ -142,7 +153,7 @@ describe("Organograma", () => {
       </ProvedorAvisos>,
     );
 
-  it("desenha Deputado, Chefia, Coordenação e Estágio aninhados, com cargo, presença, nível e conectores SVG", async () => {
+  it("desenha Deputado, Chefia, Coordenação e Estágio de cima para baixo, com cargo, área, presença, nível e conectores", async () => {
     tela = montar();
     await render(cliente());
 
@@ -155,15 +166,76 @@ describe("Organograma", () => {
     expect(raiz.querySelector("[data-presenca='online']")).not.toBeNull();
     expect(document.querySelector(`[data-no='${ASSES}']`)?.textContent).toContain("Assessoria"); // sem cargo escrito: o papel
     expect(document.querySelector(`[data-cartao-no='${COORD}']`)?.textContent).toContain("N2");
-    // Conectores: um SVG por pessoa que tem gestor (4) e nenhum na raiz.
-    expect(document.querySelectorAll("[data-organograma='arvore'] svg")).toHaveLength(4);
-    expect(raiz.querySelector(":scope > svg")).toBeNull();
+    // A área aparece no cartão, nos dois níveis de densidade.
+    expect(document.querySelector(`[data-cartao-no='${COORD}'] [data-areas-do-no]`)?.textContent).toBe("Atendimento");
+    // Conectores em CSS (sem SVG): a raiz não tem; cada filho tem a sua ligação com o irmão e a descida até o cartão.
+    expect(document.querySelectorAll("[data-organograma='arvore'] svg")).toHaveLength(0);
+    expect(raiz.className).not.toContain("before:");
+    expect(raiz.className).not.toContain("after:");
+    const ligado = (pid: string) => /(before|after):border/.test(document.querySelector(`[data-no='${pid}']`)!.className);
+    expect([CHEFE, COORD, ESTAG, ASSES].every(ligado)).toBe(true);
+    // Chefe com dois subordinados: o primeiro só tem a metade da direita do traço, o último só a da esquerda.
+    expect(document.querySelector(`[data-no='${COORD}']`)?.className).toContain("after:border-l");
+    expect(document.querySelector(`[data-no='${ASSES}']`)?.className).toContain("before:border-r");
     // Quem está sem gestor aparece à parte.
     expect(document.querySelector("section[aria-label='Sem gestor definido']")?.textContent).toContain("Pessoa Sem Gestor");
     expect(document.body.textContent).toContain("6 pessoas na equipe ativa · 2 online agora");
   });
 
-  it("filtrar por área mantém a cadeia de gestores acima e tracejado em quem só está de passagem", async () => {
+  it("duas chefias de gabinete aparecem lado a lado sob o deputado, cada uma com a sua área e o seu ramo", async () => {
+    const outra = id(22);
+    tela = montar();
+    await render(
+      cliente({
+        organograma: vi.fn(async () =>
+          ok({
+            nos: [
+              ...NOS,
+              no({
+                id: outra,
+                nome: "Segunda Chefe",
+                papel: "chefia",
+                nivel: "N1",
+                titulo_cargo: "Chefe de Gabinete",
+                gestor_id: null,
+                areas: [{ codigo: "articulacao", nome: "Articulação Política" }],
+              }),
+            ],
+          }),
+        ),
+      }),
+    );
+    const grupo = document.querySelector("[data-organograma='co-chefia']")!;
+    expect(grupo).not.toBeNull();
+    expect(grupo.getAttribute("aria-label")).toBe("Chefias de gabinete");
+    // Irmãos na mesma linha: as duas chefias são filhas diretas da mesma lista, e a lista está logo abaixo do Deputado.
+    expect([...grupo.children].map((e) => e.getAttribute("data-no"))).toEqual([CHEFE, outra]);
+    expect(grupo.parentElement?.getAttribute("data-no")).toBe(DEP);
+    expect(grupo.className).toContain("flex");
+    expect(grupo.className).not.toContain("flex-col");
+    // Traço horizontal entre as duas: a primeira desce pela direita e a segunda pela esquerda.
+    expect(document.querySelector(`[data-no='${CHEFE}']`)?.className).toContain("after:border-l");
+    expect(document.querySelector(`[data-no='${outra}']`)?.className).toContain("before:border-r");
+    // Cada uma exibe a sua área e o seu cargo.
+    expect(document.querySelector(`[data-cartao-no='${CHEFE}'] [data-areas-do-no]`)?.textContent).toBe("Chefia");
+    expect(document.querySelector(`[data-cartao-no='${outra}'] [data-areas-do-no]`)?.textContent).toBe("Articulação Política");
+    expect(document.querySelector(`[data-cartao-no='${outra}']`)?.textContent).toContain("Chefe de Gabinete");
+    // O ramo da primeira chefia continua dentro dela.
+    expect(document.querySelector(`[data-no='${CHEFE}'] [data-no='${COORD}']`)).not.toBeNull();
+  });
+
+  it("o palco rola na horizontal e é alcançável pelo teclado; a árvore não quebra os conectores em tela estreita", async () => {
+    tela = montar();
+    await render(cliente());
+    const palco = document.querySelector("[data-organograma='palco']")!;
+    expect(palco.getAttribute("role")).toBe("region");
+    expect(palco.getAttribute("tabindex")).toBe("0");
+    expect(palco.className).toContain("overflow-x-auto");
+    // A árvore ocupa a largura do conteúdo (w-max): em 375px o palco rola, em vez de empilhar e perder as linhas.
+    expect(document.querySelector("[data-organograma='arvore']")?.parentElement?.className).toContain("w-max");
+  });
+
+it("filtrar por área mantém a cadeia de gestores acima e tracejado em quem só está de passagem", async () => {
     tela = montar();
     await render(cliente());
     await digitar(document.getElementById("organograma-area"), "atendimento");
@@ -174,19 +246,20 @@ describe("Organograma", () => {
     expect(document.querySelector("section[aria-label='Sem gestor definido']")).toBeNull();
   });
 
-  it("densidade Detalhado mostra @handle e as áreas; Compacto esconde", async () => {
+  it("densidade Detalhado soma @handle e o nome do nível; a área aparece nos dois", async () => {
     tela = montar();
     await render(cliente());
     expect(document.querySelector(`[data-cartao-no='${DEP}']`)?.textContent).not.toContain("@gabriel");
-    const chips = (pid: string) => document.querySelectorAll(`[data-cartao-no='${pid}'] .bg-trilho`).length;
-    expect(chips(COORD)).toBe(1); // só o selo do nível
+    expect(document.querySelector(`[data-cartao-no='${COORD}']`)?.textContent).not.toContain("Coordenação de área");
+    expect(document.querySelector(`[data-cartao-no='${COORD}']`)?.className).toContain("h-[4.5rem]");
     await clicar([...document.querySelectorAll("[role='tab']")].find((t) => t.textContent === "Detalhado"));
     expect(document.querySelector(`[data-cartao-no='${DEP}']`)?.textContent).toContain("@gabriel");
-    expect(chips(COORD)).toBe(2); // o selo e a área
+    expect(document.querySelector(`[data-cartao-no='${COORD}']`)?.textContent).toContain("Coordenação de área");
+    expect(document.querySelector(`[data-cartao-no='${COORD}'] [data-areas-do-no]`)?.textContent).toBe("Atendimento");
     expect(document.querySelector(`[data-cartao-no='${COORD}']`)?.className).toContain("h-24");
   });
 
-  it("clicar no cartão abre a pessoa", async () => {
+it("clicar no cartão abre a pessoa", async () => {
     const abrir = vi.fn();
     tela = montar();
     await render(cliente(), abrir);

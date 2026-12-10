@@ -44,8 +44,8 @@ novo nem IA.
   exportação com contato só para chefia, deputado e quem conclui na área (estagiário mascarado). Comunicação, administrativo,
   legislativo, fiscalização e as demais áreas continuam bloqueadas. Os portões são os mesmos; só o conjunto de áreas cresceu.
 - **Efeito a ter em mente:** o dossiê lista os protocolos da pessoa (tema, status, data) por função `SECURITY DEFINER`, então
-  um membro de `articulacao` enxerga essa linha do tempo sem abrir o Disk30 (que segue só para `atendimento`, chefia e
-  deputado, pela RLS de `atendimento.demanda`). Os cards do Flow30 continuam sob a RLS de quem lê, nunca o restrito.
+  um membro de `articulacao` enxerga essa linha do tempo (a partir da migration `0039` ele também abre o Disk30, ver a
+  atualização no fim deste ADR). Os cards do Flow30 continuam sob a RLS de quem lê, nunca o restrito.
 - **Hidratação sem Disk30:** recifrar a casca no envelope da pessoa exige ler o contato do protocolo, e as funções
   `atendimento.ver_contato*` seguem fechadas a quem não é do Disk30 (não foram afrouxadas). A função `crm.contatos_para_hidratar`
   lê, na alçada do CRM, só o contato (ainda cifrado no envelope do Disk30) de protocolos ligados a casca pendente, até 1.000
@@ -67,3 +67,12 @@ novo nem IA.
   de nome existe (risco residual do ADR 0005).
 - A taxa de recorrência do resumo é recorrentes dividido por pessoas com ao menos um protocolo, em percentual.
 - Pendentes: rate limit por usuário em busca e exportação (borda, S4); prazo de guarda da base de cidadãos (jurídico).
+
+## Atualização (PR #60, migration `0039`): Disk30 também para a Articulação Política
+
+A área `articulacao` passa a ter o mesmo acesso ao Disk30 (Atende30) que `atendimento`: ler e abrir protocolo, e ver o contato
+(estagiário mascarado). Motivo: o dossiê do CRM30 leva ao protocolo, e a Articulação precisa abri-lo e criar um novo sem
+cair em `403`. A regra mora em `app.area_disk30()`, `app.escreve_disk30()` e `app.conclui_disk30()`; as políticas e funções
+do schema `atendimento` usam essas três. Aprovar resposta continua só de chefia, deputado e coordenador de `atendimento`.
+Comunicação, administrativo e as demais áreas seguem sem acesso ao Disk30 e ao CRM30. Os trechos acima que dizem que o
+Disk30 "segue só para `atendimento`" valem até a `0038`.

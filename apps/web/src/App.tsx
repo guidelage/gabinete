@@ -213,7 +213,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         titulo: "Equipe & Mandato",
         itens: [
           { rotulo: "Equipe", href: "#/equipe", atual: rota === "equipe", icone: Users },
-          { rotulo: "Chat da equipe", aoClicar: () => setChatAberto(true), icone: MessagesSquare },
+          { rotulo: "Chat da equipe", aoClicar: () => setChatAberto((v) => !v), atual: chatAberto, icone: MessagesSquare },
           { rotulo: "Redes", href: "#/redes", atual: rota === "redes", icone: TrendingUp },
         ],
       },
@@ -236,7 +236,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         ],
       },
     ],
-    [rota, ehFlow, temAcessoAtende, temAcessoCrm, pendentesDisk, podeGerirEtiquetas],
+    [rota, ehFlow, temAcessoAtende, temAcessoCrm, pendentesDisk, podeGerirEtiquetas, chatAberto],
   );
   const atalhos = useMemo<AtalhoMenu[]>(
     () => [
@@ -350,6 +350,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         <CrmTela
           key={chavePerfil}
           cliente={clienteCrm}
+          podeAbrirProtocolo={temAcessoAtende}
           dossieDoLink={dossieDoLink}
           aoFecharDossieDoLink={fecharDossieDoLink}
           aoNovoProtocolo={(p) => {

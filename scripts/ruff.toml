@@ -1,0 +1,13 @@
+# Ruff para o Python de scripts/ (coletor de redes). Herda as regras e o tamanho de linha da API; só muda o que é daqui.
+extend = "../apps/api/pyproject.toml"
+
+# Os pacotes daqui (coletor_redes) são importados a partir de scripts/ (pytest: pythonpath do rootdir sem __init__).
+src = [".", "coletor_redes"]
+
+[lint.per-file-ignores]
+# pytest usa assert, como nos testes da API.
+"**/tests/**" = ["S101", "S104", "S105", "S106"]
+# O coletor é um programa de linha de comando: imprime o resumo da execução (stdout é a interface).
+"coletor_redes/__main__.py" = ["T201"]
+# Docstrings e comentários em português com linhas longas; o formatador já quebra o código.
+"coletor_redes/**" = ["E501"]

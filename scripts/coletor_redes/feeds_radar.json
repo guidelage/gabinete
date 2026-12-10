@@ -1,0 +1,27 @@
+[
+  {
+    "nome": "G1 Rio de Janeiro",
+    "url": "https://g1.globo.com/rss/g1/rio-de-janeiro/",
+    "categoria": "rj_noticias"
+  },
+  {
+    "nome": "Agência Brasil",
+    "url": "https://agenciabrasil.ebc.com.br/rss/ultimasnoticias/feed.xml",
+    "categoria": "outro"
+  },
+  {
+    "nome": "Google Notícias: ALERJ",
+    "url": "https://news.google.com/rss/search?q=ALERJ+when:3d&hl=pt-BR&gl=BR&ceid=BR:pt-419",
+    "categoria": "alerj"
+  },
+  {
+    "nome": "Google Notícias: Rio de Janeiro",
+    "url": "https://news.google.com/rss/search?q=%22Rio+de+Janeiro%22+(sa%C3%BAde+OR+seguran%C3%A7a+OR+transporte+OR+or%C3%A7amento+OR+%22Zona+Oeste%22)+when:2d&hl=pt-BR&gl=BR&ceid=BR:pt-419",
+    "categoria": "rj_noticias"
+  },
+  {
+    "nome": "Google Trends Brasil",
+    "url": "https://trends.google.com/trending/rss?geo=BR",
+    "categoria": "tendencia"
+  }
+]

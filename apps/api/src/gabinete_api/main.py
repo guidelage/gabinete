@@ -44,8 +44,13 @@ from gabinete_api.mesa import etiquetas as mesa_etiquetas
 from gabinete_api.mesa import notificacoes as mesa_notificacoes
 from gabinete_api.mesa import rotas as mesa_rotas
 from gabinete_api.mesa.anexos import ServicoDeAnexos
+from gabinete_api.redes import coleta as redes_coleta
+from gabinete_api.redes import concorrentes as redes_concorrentes
+from gabinete_api.redes import ia as redes_ia
 from gabinete_api.redes import importar_rotas as redes_importar_rotas
+from gabinete_api.redes import radar as redes_radar
 from gabinete_api.redes import rotas as redes_rotas
+from gabinete_api.redes import videos as redes_videos
 from gabinete_api.relatorios import rotas as relatorios_rotas
 from gabinete_api.seguranca.chaves import ProvedorDeChaves, ProvedorLocal
 from gabinete_api.webhooks import rotas as webhooks_rotas
@@ -221,6 +226,11 @@ def criar_app(
     app.include_router(equipe_rotas.router)
     app.include_router(equipe_gestao.router)
     app.include_router(redes_rotas.router)
+    app.include_router(redes_concorrentes.router)
+    app.include_router(redes_videos.router)
+    app.include_router(redes_radar.router)
+    app.include_router(redes_coleta.router)
+    app.include_router(redes_ia.router)
     app.include_router(relatorios_rotas.router)
     app.include_router(redes_importar_rotas.router)
     app.include_router(exportacao_rotas.router)

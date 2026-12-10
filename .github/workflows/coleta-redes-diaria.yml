@@ -1,0 +1,74 @@
+# Coleta diária de redes (Inteligência de Comunicação & Redes): métricas dos perfis, concorrentes, vídeos do YouTube e
+# radar de pautas (RSS) entram no Base30 por POST /redes/coleta-automatica.
+#
+# Sem os secrets GABINETE_BASE_URL e GABINETE_COLETA_TOKEN o workflow encerra limpo, sem coletar nada (fork, PR de
+# terceiro e ambiente ainda sem configuração não ficam vermelhos). Só biblioteca padrão do Python: nada é instalado.
+# Opcionais: YOUTUBE_API_KEY (inscritos e curtidas exatos) e APIFY_TOKEN (Instagram e X). TikTok e transcrição
+# (yt-dlp, Whisper, legendas do YouTube, que bloqueia IP de nuvem) rodam no computador: ver scripts/coletor_redes/README.md.
+name: coleta-redes-diaria
+
+on:
+  schedule:
+    # Todo dia, 06:30 em Brasília (09:30 UTC), antes do expediente do gabinete.
+    - cron: "30 9 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Só coletar e mostrar o resumo, sem enviar ao Base30"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: coleta-redes-diaria
+  cancel-in-progress: false
+
+jobs:
+  coletar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      GABINETE_BASE_URL: ${{ secrets.GABINETE_BASE_URL }}
+      GABINETE_COLETA_TOKEN: ${{ secrets.GABINETE_COLETA_TOKEN }}
+      YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+      APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - name: configuração presente?
+        id: config
+        shell: bash
+        run: |
+          if [ -z "$GABINETE_BASE_URL" ] || [ -z "$GABINETE_COLETA_TOKEN" ]; then
+            echo "Secrets GABINETE_BASE_URL e GABINETE_COLETA_TOKEN ausentes: nada a coletar, encerrando sem erro."
+            echo "pronto=nao" >> "$GITHUB_OUTPUT"
+          else
+            echo "pronto=sim" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.config.outputs.pronto == 'sim'
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+
+      # Mesmo uv (versão e checksum) do ci.yml: o Python 3.14 vem dele, sem outra action para fixar.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        if: steps.config.outputs.pronto == 'sim'
+        with:
+          version: "0.13.10"
+          checksum: bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+          require-checksums: true
+          python-version: "3.14"
+          enable-cache: false
+
+      - name: coletar e enviar
+        if: steps.config.outputs.pronto == 'sim'
+        working-directory: scripts
+        shell: bash
+        run: |
+          args=(--modulos youtube,apify,radar --origem github_actions --sem-transcricao)
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          uv run --no-project python -m coletor_redes "${args[@]}"

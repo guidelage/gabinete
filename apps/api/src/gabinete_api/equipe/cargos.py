@@ -14,9 +14,10 @@ Regras de origem (migrations):
 - Flow30: `mesa.tarefa` (0001): lê chefia/deputado tudo e os demais só as áreas deles; escreve chefia, membro da área e o
   deputado só na área `chefia` (`app.pode_escrever_area`); conclui chefia e coordenador/assessor da área
   (`app.pode_concluir_area`, estagiário não conclui); confidencialidade e etiquetas da área: coordenação (`app.coordena_area`, 0007/0015).
-- Disk30: lê chefia, deputado e membro da área `atendimento` (rótulo "Mobilização"); escreve chefia e membro de `atendimento`
-  (`app.pode_escrever_area`, 0028); aprovar resposta: chefia, deputado e coordenador de `atendimento`
-  (`atendimento.pode_aprovar_resposta`, 0029); telefone e e-mail inteiros para quem conclui (estagiário mascarado, ADR 0005).
+- Disk30: lê chefia, deputado e membro das áreas `atendimento` (rótulo "Mobilização") e `articulacao` ("Articulação Política");
+  escreve chefia e membro de qualquer das duas (`app.escreve_disk30`, 0039; antes só `atendimento`, 0028); aprovar resposta:
+  chefia, deputado e coordenador de `atendimento` (`atendimento.pode_aprovar_resposta`, 0029, inalterado); telefone e e-mail
+  inteiros para quem conclui (estagiário mascarado, ADR 0005).
 - CRM30: as mesmas regras, estendidas à área `articulacao` (rótulo "Articulação Política"), pela 0038 (`crm._area_com_acesso`,
   ADR 0016); comunicação, administrativo e as demais áreas continuam sem acesso.
 - Equipe: diretório, organograma e mensagens para toda pessoa ativa (0033); gestão da equipe só chefia e deputado (0034).
@@ -51,7 +52,7 @@ MODULOS: tuple[tuple[str, str], ...] = (
 )
 _ROTULO = dict(MODULOS)
 
-_ATEND = "Só na área Mobilização; nas outras áreas, sem acesso."
+_ATEND = "Nas áreas Mobilização e Articulação Política; nas outras áreas, sem acesso."
 _CRM = "Nas áreas Mobilização e Articulação Política; nas outras áreas, sem acesso."
 
 
@@ -91,7 +92,7 @@ NIVEIS: tuple[dict[str, Any], ...] = (
         "escopo": "A própria área (cards, equipe e compartilhamentos). Das demais áreas, só o que é compartilhado.",
         "capacidades": (
             _cap("flow30", "gere_aprova", "Na própria área: conclui, muda confidencialidade e etiquetas."),
-            _cap("disk30", "gere_aprova", _ATEND),
+            _cap("disk30", "gere_aprova", _ATEND + " Só a coordenação de Mobilização aprova respostas."),
             _cap("crm30", "gere_aprova", _CRM + " Vê e exporta contato inteiro."),
             _cap("equipe", "cria_edita", "Diretório, organograma, mensagens e o próprio perfil."),
             _cap("redes", "so_ve", "Na área Comunicação, cria e edita."),

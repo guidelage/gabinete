@@ -6,6 +6,7 @@ import { clicar, digitar, esperar, falha, montar, ok } from "../mesa/teste-apoio
 import type { CanalDoCockpit, Cockpit, ClienteRedes, PublicacaoDoRanking, Somas } from "./api";
 import { compacto, ehLinkSeguro, exato, pct, pctComSinal, pontos } from "./formato";
 import { lerContador, mensagemDoRegistro } from "./RegistrarDialogo";
+import { clienteInteligenciaFalso } from "./teste-inteligencia";
 import { RedesTela, visaoDoCockpit } from "./RedesTela";
 
 let tela: ReturnType<typeof montar> | undefined;
@@ -162,7 +163,7 @@ describe("RedesTela", () => {
   it("carrega o cockpit de 30 dias e mostra os 4 KPIs com o card invertido protagonista", async () => {
     const c = cliente();
     tela = montar();
-    await tela.render(<RedesTela cliente={c} />);
+    await tela.render(<RedesTela inteligencia={clienteInteligenciaFalso()} cliente={c} />);
     expect(c.cockpit.mock.calls[0]?.[0]).toBe(30);
     const kpis = grupo("Indicadores das redes");
     expect(kpis.children).toHaveLength(4);
@@ -183,7 +184,7 @@ describe("RedesTela", () => {
 
   it("tabela comparativa com rede, @handle, barra segmentada, sparkline e rodapé agregador", async () => {
     tela = montar();
-    await tela.render(<RedesTela cliente={cliente()} />);
+    await tela.render(<RedesTela inteligencia={clienteInteligenciaFalso()} cliente={cliente()} />);
     const linhas = [...document.querySelectorAll("tbody tr")];
     expect(linhas.map((l) => l.getAttribute("data-rede"))).toEqual(["instagram", "tiktok", "x", "youtube"]);
     const li = linhas[0] as HTMLElement;
@@ -205,7 +206,7 @@ describe("RedesTela", () => {
   it("trocar o período refaz o GET, e a resposta antiga não sobrescreve a nova", async () => {
     const c = cliente();
     tela = montar();
-    await tela.render(<RedesTela cliente={c} />);
+    await tela.render(<RedesTela inteligencia={clienteInteligenciaFalso()} cliente={c} />);
     await clicar(botaoDe(grupo("Período"), "7 dias"));
     expect(c.cockpit.mock.calls.map((x) => x[0])).toEqual([30, 7]);
     expect(botaoDe(grupo("Período"), "7 dias")?.getAttribute("aria-selected")).toBe("true");
@@ -215,7 +216,7 @@ describe("RedesTela", () => {
 
   it("filtro por rede troca os KPIs para a rede e filtra o ranking", async () => {
     tela = montar();
-    await tela.render(<RedesTela cliente={cliente()} />);
+    await tela.render(<RedesTela inteligencia={clienteInteligenciaFalso()} cliente={cliente()} />);
     await clicar(botaoDe(grupo("Filtrar por rede"), "Instagram"));
     const kpis = grupo("Indicadores das redes");
     expect(kpis.textContent).toContain("1,5 mil");
@@ -231,7 +232,7 @@ describe("RedesTela", () => {
 
   it("ranking: barras proporcionais, filtro por formato e link externo só https", async () => {
     tela = montar();
-    await tela.render(<RedesTela cliente={cliente()} />);
+    await tela.render(<RedesTela inteligencia={clienteInteligenciaFalso()} cliente={cliente()} />);
     const lista = grupo("Ranking de publicações por interações");
     const barras = [...lista.querySelectorAll('svg[data-micro="barra-ranking"] rect:last-child')];
     expect(barras.map((r) => r.getAttribute("width"))).toEqual(["100", "50", "20"]);
@@ -248,7 +249,7 @@ describe("RedesTela", () => {
   it("ranking: mostra 10 e 'Ver mais' abre o resto", async () => {
     const muitos = Array.from({ length: 12 }, (_, i) => pub({ id: `m${i}`, titulo: `Post ${i}`, interacoes: 100 - i, url_externa: null }));
     tela = montar();
-    await tela.render(<RedesTela cliente={cliente({ ...COCKPIT, ranking: muitos })} />);
+    await tela.render(<RedesTela inteligencia={clienteInteligenciaFalso()} cliente={cliente({ ...COCKPIT, ranking: muitos })} />);
     expect(grupo("Ranking de publicações por interações").children).toHaveLength(10);
     await clicar(botaoDe(document.body, "Ver mais (2)"));
     expect(grupo("Ranking de publicações por interações").children).toHaveLength(12);
@@ -256,7 +257,7 @@ describe("RedesTela", () => {
 
   it("estado vazio é honesto: sem número, sem variação e com orientação", async () => {
     tela = montar();
-    await tela.render(<RedesTela cliente={cliente(VAZIO)} />);
+    await tela.render(<RedesTela inteligencia={clienteInteligenciaFalso()} cliente={cliente(VAZIO)} />);
     const texto = tela.caixa.textContent ?? "";
     expect(texto).toContain("Sem dados reais ainda — importe um CSV ou registre uma coleta");
     expect(grupo("Indicadores das redes").textContent).toContain("—");
@@ -268,7 +269,7 @@ describe("RedesTela", () => {
     const c = cliente();
     c.cockpit.mockResolvedValueOnce(falha(500, "http_500"));
     tela = montar();
-    await tela.render(<RedesTela cliente={c} />);
+    await tela.render(<RedesTela inteligencia={clienteInteligenciaFalso()} cliente={c} />);
     expect(document.querySelector('[role="alert"]')).not.toBeNull();
     await clicar(botaoDe(document.body, "Tentar de novo"));
     expect(c.cockpit).toHaveBeenCalledTimes(2);
@@ -278,13 +279,13 @@ describe("RedesTela", () => {
 
   it("o botão de registrar só existe com pode_escrever", async () => {
     tela = montar();
-    await tela.render(<RedesTela cliente={cliente({ ...COCKPIT, pode_escrever: false })} />);
+    await tela.render(<RedesTela inteligencia={clienteInteligenciaFalso()} cliente={cliente({ ...COCKPIT, pode_escrever: false })} />);
     expect(botaoDe(document.body, "Registrar métricas / post")).toBeUndefined();
   });
 
   it("não usa style= nos gráficos", async () => {
     tela = montar();
-    await tela.render(<RedesTela cliente={cliente()} />);
+    await tela.render(<RedesTela inteligencia={clienteInteligenciaFalso()} cliente={cliente()} />);
     expect(tela.caixa.querySelector("svg [style], svg[style]")).toBeNull(); // o style do motion só existe nos seletores
     expect(tela.caixa.querySelectorAll("svg[data-micro]").length).toBeGreaterThan(5);
   });
@@ -293,7 +294,7 @@ describe("RedesTela", () => {
 describe("RegistrarDialogo", () => {
   async function abrir(c = cliente()) {
     tela = montar();
-    await tela.render(<RedesTela cliente={c} />);
+    await tela.render(<RedesTela inteligencia={clienteInteligenciaFalso()} cliente={c} />);
     await clicar(botaoDe(document.body, "Registrar métricas / post"));
     return c;
   }
@@ -368,7 +369,7 @@ describe("RegistrarDialogo", () => {
       ...COCKPIT,
       canais: COCKPIT.canais.map((c) => (c.rede === "tiktok" ? { ...c, ultimo_dia: null } : c)),
     };
-    await tela.render(<RedesTela cliente={cliente(semTiktok)} />);
+    await tela.render(<RedesTela inteligencia={clienteInteligenciaFalso()} cliente={cliente(semTiktok)} />);
     expect(document.querySelector("[data-vazio-redes]")).toBeNull();
     await clicar(botaoDe(document.body, "TikTok"));
     expect(document.querySelector("[data-vazio-redes]")?.textContent).toContain("Sem dados reais ainda — importe um CSV ou registre uma coleta");

@@ -10,7 +10,12 @@ import { urlExportarRedes } from "../lib/exportar";
 import type { Falha } from "../mesa/api";
 import { mensagemDeErro } from "../mesa/regras";
 import { NOME_REDE, PERIODOS, REDES, type ClienteRedes, type Cockpit, type Periodo, type Rede } from "./api";
+import { AbaConcorrentes } from "./AbaConcorrentes";
+import { AbaIa } from "./AbaIa";
+import { AbaRadar } from "./AbaRadar";
+import { AbaVideos } from "./AbaVideos";
 import { dataHoraBr } from "./formato";
+import { criarClienteInteligencia, type ClienteInteligencia } from "./inteligencia";
 import { ImportarInstagram } from "./ImportarInstagram";
 import { criarClienteImportacao, type ClienteImportacao } from "./importar";
 import { KpisRedes, type VisaoDoCockpit } from "./KpisRedes";
@@ -33,7 +38,7 @@ export const TEXTO_SEM_DADOS_REAIS = "Sem dados reais ainda — importe um CSV o
 
 const ROTULO_PERIODO = (p: Periodo): string => (p === "todos" ? "Todo o histórico" : `${p} dias`);
 
-export function RedesTela({ cliente, importacao }: { cliente: ClienteRedes; importacao?: ClienteImportacao }) {
+function VisaoGeral({ cliente, importacao }: { cliente: ClienteRedes; importacao?: ClienteImportacao }) {
   const clienteImportacao = useMemo(() => importacao ?? criarClienteImportacao(), [importacao]);
   const [importando, setImportando] = useState(false);
   const [dias, setDias] = useState<Periodo>(30);
@@ -149,6 +154,67 @@ export function RedesTela({ cliente, importacao }: { cliente: ClienteRedes; impo
         <ImportarInstagram aberto aoFechar={() => setImportando(false)} cliente={clienteImportacao} aoImportar={recarregar} />
       )}
       <RegistrarDialogo aberto={registrando} aoFechar={() => setRegistrando(false)} cliente={cliente} aoRegistrar={recarregar} />
+    </div>
+  );
+}
+
+export const ABAS_REDES = ["visao", "concorrentes", "videos", "radar", "ia"] as const;
+export type AbaRedes = (typeof ABAS_REDES)[number];
+const ROTULO_ABA: Record<AbaRedes, string> = {
+  visao: "Visão geral",
+  concorrentes: "Concorrentes",
+  videos: "Vídeos & Roteiros",
+  radar: "Radar de pautas",
+  ia: "Consultar IA",
+};
+
+/** O selo da coleta automática: quando foi a última e, sem nenhuma, diz isso (nada de data inventada). */
+export function SeloUltimaColeta({ cliente }: { cliente: ClienteInteligencia }) {
+  const [estado, setEstado] = useState<"carregando" | "falhou" | string | null>("carregando");
+  useEffect(() => {
+    const controle = new AbortController();
+    void cliente.comparativo("30", controle.signal).then((r) => {
+      if (controle.signal.aborted) return;
+      setEstado(r.ok ? r.dados.ultima_coleta : "falhou");
+    });
+    return () => controle.abort();
+  }, [cliente]);
+  if (estado === "carregando" || estado === "falhou") return null;
+  return (
+    <p className="m-0 text-sm text-texto-fraco" data-selo-coleta>
+      {estado === null ? "Nenhuma coleta automática ainda" : `Última coleta automática: ${dataHoraBr(estado)}`}
+    </p>
+  );
+}
+
+/** Redes do mandato em 5 abas: o cockpit (visão geral) e a Inteligência de Comunicação (PR #60). */
+export function RedesTela({
+  cliente,
+  importacao,
+  inteligencia,
+}: {
+  cliente: ClienteRedes;
+  importacao?: ClienteImportacao;
+  inteligencia?: ClienteInteligencia;
+}) {
+  const clienteInteligencia = useMemo(() => inteligencia ?? criarClienteInteligencia(), [inteligencia]);
+  const [aba, setAba] = useState<AbaRedes>("visao");
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedControl<AbaRedes>
+          rotulo="Seções de Redes"
+          valor={aba}
+          aoMudar={setAba}
+          opcoes={ABAS_REDES.map((a) => ({ valor: a, rotulo: ROTULO_ABA[a] }))}
+        />
+        <SeloUltimaColeta cliente={clienteInteligencia} />
+      </div>
+      {aba === "visao" && <VisaoGeral cliente={cliente} {...(importacao !== undefined ? { importacao } : {})} />}
+      {aba === "concorrentes" && <AbaConcorrentes cliente={clienteInteligencia} />}
+      {aba === "videos" && <AbaVideos cliente={clienteInteligencia} />}
+      {aba === "radar" && <AbaRadar cliente={clienteInteligencia} />}
+      {aba === "ia" && <AbaIa cliente={clienteInteligencia} />}
     </div>
   );
 }

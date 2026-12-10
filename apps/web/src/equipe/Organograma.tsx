@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Avatar } from "../components/ui/avatar";
@@ -84,6 +84,24 @@ export function montarArvore(nos: readonly NoOrganograma[]): ArvoreDoOrganograma
     }
     if (!laco) pai.set(n.id, g);
   }
+  // Co-chefia: todo `chefia` (N1) fica diretamente abaixo do Deputado, lado a lado, qualquer que seja o `gestor_id` (o mandato
+  // pode ter dois Chefes de Gabinete, cada um com a sua área). O ramo de cada um segue pelos `gestor_id` dos subordinados.
+  const deputado = ordenados.find((n) => n.papel === "deputado");
+  if (deputado) {
+    for (const n of ordenados) {
+      if (n.papel !== "chefia" || n.nivel !== "N1" || n.id === deputado.id) continue;
+      let acima: string | undefined = deputado.id;
+      let laco = false;
+      for (let i = 0; acima !== undefined && i <= nos.length; i += 1) {
+        if (acima === n.id) {
+          laco = true;
+          break;
+        }
+        acima = pai.get(acima);
+      }
+      if (!laco) pai.set(n.id, deputado.id);
+    }
+  }
   const filhos = new Map<string, string[]>();
   for (const n of ordenados) {
     const g = pai.get(n.id);
@@ -99,12 +117,6 @@ export function montarArvore(nos: readonly NoOrganograma[]): ArvoreDoOrganograma
   return { raizes, filhos, pai, soltas };
 }
 
-// Os cartões têm altura fixa por densidade: assim o cotovelo do conector (SVG) cai sempre no meio do cartão.
-const ALTURA = {
-  compacto: { cartao: "h-14", cotovelo: "h-[2.25rem]", caixa: "0 0 24 36", caminho: "M1 0 V30 Q1 36 7 36 H24" },
-  detalhado: { cartao: "h-24", cotovelo: "h-[3.5rem]", caixa: "0 0 24 56", caminho: "M1 0 V50 Q1 56 7 56 H24" },
-} as const;
-
 export interface OrganogramaProps {
   cliente: ClienteEquipe;
   /** Abre o perfil da pessoa (gaveta com o heatmap e o botão de mensagem). */
@@ -112,15 +124,18 @@ export interface OrganogramaProps {
 }
 
 /**
- * Organograma da equipe (aba da Equipe): a árvore Deputado, Chefia, Coordenações por área e Assessoria/Estágio, montada de
- * `gestor_id`. React, CSS e conectores SVG; nenhuma biblioteca. Filtra por área (mantendo a cadeia de gestores para a árvore
- * não quebrar) e muda a densidade. Cada cartão é um botão que abre o perfil.
+ * Organograma da equipe (aba da Equipe): a árvore de cima para baixo (Deputado no topo, Chefias lado a lado, depois as
+ * Coordenações por área e a Assessoria/Estágio), montada de `gestor_id`. React e CSS (conectores em bordas de pseudo-elementos,
+ * sem `<style>` e sem biblioteca). Irmãos ficam na mesma linha; se a árvore passa da largura, o palco rola na horizontal.
+ * Filtra por área (mantendo a cadeia de gestores para a árvore não quebrar) e muda a densidade. Cada cartão é um botão que
+ * abre o perfil.
  */
 export function Organograma({ cliente, aoAbrirPessoa }: OrganogramaProps) {
   const [nos, setNos] = useState<NoOrganograma[] | null>(null);
   const [falha, setFalha] = useState<Falha | null>(null);
   const [densidade, setDensidade] = useState<Densidade>("compacto");
   const [area, setArea] = useState("");
+  const palco = useRef<HTMLDivElement>(null);
 
   const carregar = useCallback(async () => {
     const r = await cliente.organograma();
@@ -160,6 +175,12 @@ export function Organograma({ cliente, aoAbrirPessoa }: OrganogramaProps) {
     const n = porId.get(id);
     return n !== undefined && n.areas.some((a) => a.codigo === area);
   };
+
+  // Árvore mais larga que a tela: começa centrada no topo (o Deputado), e a pessoa rola para os lados.
+  useEffect(() => {
+    const el = palco.current;
+    if (el && nos !== null) el.scrollLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2);
+  }, [nos, densidade, area]);
 
   const online = (nos ?? []).filter((n) => n.online).length;
   const raizes = arvore.raizes.filter((id) => visiveis === null || visiveis.has(id));
@@ -211,27 +232,35 @@ export function Organograma({ cliente, aoAbrirPessoa }: OrganogramaProps) {
       )}
 
       {nos !== null && (
-        <div className="overflow-x-auto rounded-painel border border-borda-cartao bg-cartao p-4 shadow-cartao">
+        <div
+          ref={palco}
+          role="region"
+          aria-label="Organograma do gabinete: role para os lados para ver todos os ramos"
+          tabIndex={0}
+          data-organograma="palco"
+          className="overflow-x-auto overscroll-x-contain rounded-painel border border-borda-cartao bg-cartao p-4 shadow-cartao scroll-smooth motion-reduce:scroll-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco"
+        >
           {raizes.length === 0 && soltas.length === 0 ? (
             <p className="m-0 text-sm text-texto-fraco">Ninguém nesta visão.</p>
           ) : (
             <>
-              <ul aria-label="Hierarquia da equipe" data-organograma="arvore" className="m-0 list-none space-y-2 p-0">
-                {raizes.map((id) => (
-                  <No
-                    key={id}
-                    id={id}
-                    nivelDaArvore={0}
-                    ultimo
-                    densidade={densidade}
-                    porId={porId}
-                    filhos={arvore.filhos}
-                    visiveis={visiveis}
-                    pertence={area === "" ? null : pertence}
-                    aoAbrirPessoa={aoAbrirPessoa}
-                  />
-                ))}
-              </ul>
+              <div className="mx-auto w-max">
+                <ul aria-label="Hierarquia da equipe" data-organograma="arvore" className="m-0 flex list-none justify-center gap-10 p-0">
+                  {raizes.map((id) => (
+                    <No
+                      key={id}
+                      id={id}
+                      posicao="raiz"
+                      densidade={densidade}
+                      porId={porId}
+                      filhos={arvore.filhos}
+                      visiveis={visiveis}
+                      pertence={area === "" ? null : pertence}
+                      aoAbrirPessoa={aoAbrirPessoa}
+                    />
+                  ))}
+                </ul>
+              </div>
               {soltas.length > 0 && (
                 <section aria-label="Sem gestor definido" className="mt-5 border-t border-borda pt-4">
                   <h3 className="etiqueta m-0 mb-2 text-texto-fraco">Sem gestor definido</h3>
@@ -255,10 +284,28 @@ export function Organograma({ cliente, aoAbrirPessoa }: OrganogramaProps) {
   );
 }
 
+type Posicao = "raiz" | "unico" | "primeiro" | "meio" | "ultimo";
+
+/**
+ * Conectores ortogonais de um filho: um traço horizontal que une os irmãos (meio a meio) e a descida até o cartão. O primeiro
+ * só tem a metade da direita, o último só a da esquerda, o do meio as duas, e o filho único só a descida. A "perna" que sai do
+ * pai é o `before` da lista de filhos. Tudo é borda de pseudo-elemento: nenhuma regra injetada e nenhum SVG.
+ */
+const LIGACAO: Record<Posicao, string> = {
+  raiz: "",
+  unico: "pt-6 before:absolute before:top-0 before:left-1/2 before:h-6 before:border-l before:border-borda-campo before:content-['']",
+  primeiro:
+    "pt-6 after:absolute after:top-0 after:left-1/2 after:h-6 after:w-1/2 after:rounded-tl-lg after:border-t after:border-l after:border-borda-campo after:content-['']",
+  meio: "pt-6 before:absolute before:top-0 before:right-1/2 before:h-6 before:w-1/2 before:border-t before:border-borda-campo before:content-[''] after:absolute after:top-0 after:left-1/2 after:h-6 after:w-1/2 after:border-t after:border-l after:border-borda-campo after:content-['']",
+  ultimo:
+    "pt-6 before:absolute before:top-0 before:right-[calc(50%-1px)] before:h-6 before:w-1/2 before:rounded-tr-lg before:border-t before:border-r before:border-borda-campo before:content-['']",
+};
+
+const posicaoDoFilho = (i: number, total: number): Posicao => (total === 1 ? "unico" : i === 0 ? "primeiro" : i === total - 1 ? "ultimo" : "meio");
+
 interface NoProps {
   id: string;
-  nivelDaArvore: number;
-  ultimo: boolean;
+  posicao: Posicao;
   densidade: Densidade;
   porId: Map<string, NoOrganograma>;
   filhos: Map<string, string[]>;
@@ -267,34 +314,26 @@ interface NoProps {
   aoAbrirPessoa: (id: string) => void;
 }
 
-function No({ id, nivelDaArvore, ultimo, densidade, porId, filhos, visiveis, pertence, aoAbrirPessoa }: NoProps) {
+function No({ id, posicao, densidade, porId, filhos, visiveis, pertence, aoAbrirPessoa }: NoProps) {
   const no = porId.get(id);
   if (!no) return null;
   const abaixo = (filhos.get(id) ?? []).filter((f) => visiveis === null || visiveis.has(f));
-  const g = ALTURA[densidade];
-  const filho = nivelDaArvore > 0;
+  // Co-chefia: sob o Deputado, duas ou mais chefias de gabinete (N1) ficam lado a lado, cada uma com o seu ramo.
+  const coChefia = no.papel === "deputado" && abaixo.filter((f) => porId.get(f)?.papel === "chefia").length >= 2;
   return (
-    <li data-no={id} data-nivel={no.nivel} className={cn("relative", filho && "pt-2 pl-6")}>
-      {filho && (
-        <>
-          {/* O tronco continua até o irmão de baixo (e passa pela subárvore deste nó). */}
-          {!ultimo && <span aria-hidden="true" className="absolute top-0 left-0 h-full w-px bg-borda-campo" />}
-          <svg aria-hidden="true" focusable="false" viewBox={g.caixa} preserveAspectRatio="none" className={cn("absolute top-0 left-0 w-6", g.cotovelo)}>
-            <path d={g.caminho} className="fill-none stroke-borda-campo" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-          </svg>
-        </>
-      )}
-      <div className="max-w-md">
-        <CartaoDoNo no={no} densidade={densidade} destaque={pertence === null ? true : pertence(id)} aoAbrirPessoa={aoAbrirPessoa} />
-      </div>
+    <li data-no={id} data-nivel={no.nivel} className={cn("relative flex flex-col items-center px-3", LIGACAO[posicao])}>
+      <CartaoDoNo no={no} densidade={densidade} destaque={pertence === null ? true : pertence(id)} aoAbrirPessoa={aoAbrirPessoa} />
       {abaixo.length > 0 && (
-        <ul aria-label={`Equipe de ${no.nome}`} className="m-0 list-none p-0 pl-6">
+        <ul
+          aria-label={coChefia ? "Chefias de gabinete" : `Equipe de ${no.nome}`}
+          data-organograma={coChefia ? "co-chefia" : "equipe"}
+          className="relative m-0 flex list-none justify-center p-0 pt-6 before:absolute before:top-0 before:left-1/2 before:h-6 before:border-l before:border-borda-campo before:content-['']"
+        >
           {abaixo.map((f, i) => (
             <No
               key={f}
               id={f}
-              nivelDaArvore={nivelDaArvore + 1}
-              ultimo={i === abaixo.length - 1}
+              posicao={posicaoDoFilho(i, abaixo.length)}
               densidade={densidade}
               porId={porId}
               filhos={filhos}
@@ -323,17 +362,18 @@ function CartaoDoNo({
 }) {
   const cargo = no.titulo_cargo?.trim() || rotuloDoPapel(no.papel);
   const detalhado = densidade === "detalhado";
+  const nomesDasAreas = no.areas.map((a) => a.nome).join(" · ");
   return (
     <button
       type="button"
       data-cartao-no={no.id}
-      aria-label={`Abrir o perfil de ${no.nome}, ${cargo}, ${NOME_DO_NIVEL[no.nivel]}, ${no.online ? "online agora" : "fora do sistema"}`}
+      aria-label={`Abrir o perfil de ${no.nome}, ${cargo}${nomesDasAreas ? `, ${nomesDasAreas}` : ""}, ${NOME_DO_NIVEL[no.nivel]}, ${no.online ? "online agora" : "fora do sistema"}`}
       onClick={() => aoAbrirPessoa(no.id)}
       className={cn(
-        "flex w-full cursor-pointer items-center gap-3 overflow-hidden rounded-painel border bg-superficie px-3 text-left text-texto transicao",
+        "flex shrink-0 cursor-pointer items-center gap-3 overflow-hidden rounded-painel border bg-superficie px-3 text-left text-texto transicao",
         "active:scale-[0.99] motion-reduce:active:scale-100 [@media(any-hover:hover)]:hover:border-texto-fraco [@media(any-hover:hover)]:hover:bg-selecao",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco",
-        detalhado ? "h-24 border-borda-cartao" : "h-14 border-borda-cartao",
+        detalhado ? "h-24 w-72 border-borda-cartao" : "h-[4.5rem] w-64 border-borda-cartao",
         no.nivel === "N1" && "border-borda-campo",
         !destaque && "border-dashed",
       )}
@@ -345,20 +385,9 @@ function CartaoDoNo({
           <span className="truncate text-sm font-semibold">{no.nome}</span>
         </span>
         <span className="block truncate text-xs text-texto-fraco">{cargo}</span>
-        {detalhado && (
-          <>
-            {no.handle && <span className="block truncate font-mono text-[0.6875rem] text-texto-fraco">@{no.handle}</span>}
-            {no.areas.length > 0 && (
-              <span className="mt-0.5 flex flex-wrap gap-1 overflow-hidden">
-                {no.areas.slice(0, 3).map((a) => (
-                  <span key={a.codigo} className="rounded-pilula border border-borda-cartao bg-trilho px-1.5 text-[0.625rem] text-texto">
-                    {a.nome}
-                  </span>
-                ))}
-              </span>
-            )}
-          </>
-        )}
+        {nomesDasAreas && <span data-areas-do-no className="block truncate text-xs text-texto">{nomesDasAreas}</span>}
+        {detalhado && no.handle && <span className="block truncate font-mono text-[0.6875rem] text-texto-fraco">@{no.handle}</span>}
+        {detalhado && <span className="block truncate text-[0.6875rem] text-texto-fraco">{NOME_DO_NIVEL[no.nivel]}</span>}
       </span>
       <span
         title={NOME_DO_NIVEL[no.nivel]}

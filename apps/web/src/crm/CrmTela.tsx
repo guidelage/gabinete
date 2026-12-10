@@ -99,6 +99,8 @@ export interface CrmTelaProps {
   aoFecharDossieDoLink: () => void;
   /** Abre o "Novo protocolo" do Disk30 já vinculado a esta pessoa. */
   aoNovoProtocolo: (pessoa: PessoaParaProtocolo) => void;
+  /** Quem tem o CRM30 mas não o Disk30 (Articulação Política) vê o protocolo como informação, sem link para tela bloqueada. */
+  podeAbrirProtocolo?: boolean;
 }
 
 /**
@@ -106,7 +108,7 @@ export interface CrmTelaProps {
  * quatro números do gabinete, filtros e o dossiê 360° em gaveta. Nome, telefone e e-mail chegam decifrados pelo servidor
  * (ADR 0005) e ficam só em memória; a busca só sai ao confirmar (Enter ou "Buscar"), nunca a cada tecla.
  */
-export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoProtocolo }: CrmTelaProps) {
+export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoProtocolo, podeAbrirProtocolo = true }: CrmTelaProps) {
   const [aba, setAba] = useState<AbaCrm>("todos");
   const [resumo, setResumo] = useState<ResumoCrm | null>(null);
   const [pagina, setPagina] = useState<PaginaPessoas | null>(null);
@@ -534,6 +536,7 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
             if (dossieDoLink) aoFecharDossieDoLink();
           }}
           aoNovoProtocolo={aoNovoProtocolo}
+          podeAbrirProtocolo={podeAbrirProtocolo}
           aoAtualizar={() => {
             void carregar();
             void carregarResumo();

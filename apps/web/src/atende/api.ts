@@ -413,16 +413,22 @@ export function queryTerritorio(f: FiltrosTerritorio = {}): string {
   return q.toString();
 }
 
-/** Verifica pelo `/me` se o usuário tem acesso ao módulo Disk30 (área atendimento, chefia ou deputado). */
+/**
+ * Disk30 (e, com ele, o CRM30): chefia, deputado e membro das áreas atendimento (rótulo "Mobilização") e articulacao
+ * ("Articulação Política"). Espelha `app.area_disk30()` do banco (0039); o banco é quem decide, isto só esconde a porta.
+ */
 export function usuarioTemAcessoAtende(u: Pick<Usuario, "areas" | "papeis">): boolean {
-  return u.areas.includes("atendimento") || u.papeis.includes("chefia") || u.papeis.includes("deputado");
+  return (
+    u.areas.includes("atendimento") ||
+    u.areas.includes("articulacao") ||
+    u.papeis.includes("chefia") ||
+    u.papeis.includes("deputado")
+  );
 }
 
-/** CRM30: chefia, deputado e membro das áreas atendimento (rótulo "Mobilização") e articulacao ("Articulação Política"). */
+/** CRM30: a mesma regra do Disk30. */
 export function usuarioTemAcessoCrm(u: Pick<Usuario, "areas" | "papeis">): boolean {
-  return (
-    usuarioTemAcessoAtende(u) || u.areas.includes("articulacao")
-  );
+  return usuarioTemAcessoAtende(u);
 }
 
 const ehObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;

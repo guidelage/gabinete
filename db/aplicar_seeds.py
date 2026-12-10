@@ -6,6 +6,8 @@ Uso:
 --sintetico carrega dados 100% fictícios (0001 e 0002). Só em desenvolvimento e teste; recusa rodar fora de dev.
 --redes-sintetico (opt-in, exige dev) carrega ALÉM disso o 0005_redes_sintetico.sql. As redes reais (@costenarorj) nunca
 recebem número inventado automaticamente: sem dado real, o cockpit mostra o estado vazio honesto.
+--dev-organograma (opt-in, exige dev) aplica o 0006: rótulos "Mobilização" e um segundo Chefe de Gabinete (Articulação
+Política) para ver as duas chefias lado a lado. Fica fora do banco dos testes de propósito (eles contam destinatários).
 """
 
 from __future__ import annotations
@@ -36,6 +38,11 @@ def main(argv: list[str]) -> int:
             print("Seed sintético de redes só roda com GABINETE_ENVIRONMENT=dev.", file=sys.stderr)
             return 2
         arquivos += ["0005_redes_sintetico.sql"]
+    if "--dev-organograma" in argv:
+        if os.environ.get("GABINETE_ENVIRONMENT", "dev") != "dev":
+            print("Seed de organograma de dev só roda com GABINETE_ENVIRONMENT=dev.", file=sys.stderr)
+            return 2
+        arquivos += ["0006_dev_organograma.sql"]
     with psycopg.connect(url, autocommit=True) as conn:
         for nome in arquivos:
             conn.execute((SEEDS / nome).read_text(encoding="utf-8"))

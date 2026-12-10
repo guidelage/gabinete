@@ -90,7 +90,7 @@ services:
     command:
       - sh
       - -c
-      - alembic -c db/alembic.ini upgrade head && python db/aplicar_seeds.py --sintetico
+      - alembic -c db/alembic.ini upgrade head && python db/aplicar_seeds.py --sintetico --dev-organograma
     restart: "no"
 
   api:

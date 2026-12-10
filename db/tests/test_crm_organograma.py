@@ -996,11 +996,63 @@ def test_articulacao_acessa_o_crm_e_as_demais_areas_continuam_bloqueadas(
         recusa(db, "SELECT * FROM crm.resumo()", erro=IP)
 
 
-def test_articulacao_nao_ganha_acesso_ao_disk30(db: psycopg.Connection) -> None:
+def test_articulacao_acessa_o_disk30_e_as_demais_areas_continuam_bloqueadas(db: psycopg.Connection) -> None:
+    """0039: a Articulação lê, abre protocolo e vê contato como a Mobilização; comunicação e as demais ficam de fora."""
+    d = _demanda(db, tel=TEL_A)
     coord = _membro(db, "articulacao", "coordenador")
+    est = _membro(db, "articulacao", "estagiario")
+    com = _membro(db, "comunicacao", "assessor")
+    adm = _membro(db, "administrativo", "coordenador")
+    # (area_disk30, escreve_disk30, conclui_disk30): estagiário lê e escreve, mas não conclui (contato mascarado na API)
+    esperado = {
+        coord: (True, True, True),
+        est: (True, True, False),
+        com: (False, False, False),
+        adm: (False, False, False),
+    }
+    for uid, valor in esperado.items():
+        como(db, "app_api", uid)
+        assert consulta(db, "SELECT app.area_disk30(), app.escreve_disk30(), app.conclui_disk30()") == [valor], uid
+    for uid in (coord, est):
+        como(db, "app_api", uid)
+        assert um(db, "SELECT count(*) FROM atendimento.demanda WHERE id = %s", (d,)) == 1
+        assert consulta(db, "SELECT demanda_id FROM atendimento.ver_contatos_lote(ARRAY[%s::uuid])", (d,)) != []
+    # abre protocolo (escrita) e a Mobilização continua enxergando o mesmo protocolo
     como(db, "app_api", coord)
-    assert um(db, "SELECT app.membro_da_area('atendimento')") is False
-    assert um(db, "SELECT count(*) FROM atendimento.demanda") == 0
+    protocolo = um(db, "SELECT atendimento.novo_protocolo()")
+    novo = um(
+        db,
+        """INSERT INTO atendimento.demanda
+             (protocolo, codigo_consulta_hash, canal, municipio_ibge, bairro, tema, relato)
+           VALUES (%s, %s, 'presencial', '3304557', 'Centro', 'Saúde', 'Aberto pela Articulação') RETURNING id""",
+        (protocolo, HASH),
+    )
+    como(db, "app_api", COORD_ATEND)
+    assert um(db, "SELECT count(*) FROM atendimento.demanda WHERE id = %s", (novo,)) == 1
+    # comunicação e administrativo: nem leem, nem escrevem, nem veem contato
+    for uid in (com, adm):
+        como(db, "app_api", uid)
+        assert um(db, "SELECT count(*) FROM atendimento.demanda") == 0
+        recusa(db, "SELECT * FROM atendimento.ver_contatos_lote(ARRAY[%s::uuid])", (d,), erro=IP)
+        recusa(db, "SELECT atendimento.ver_contato(%s)", (d,), erro=IP)
+        recusa(
+            db,
+            """INSERT INTO atendimento.demanda
+                 (protocolo, codigo_consulta_hash, canal, municipio_ibge, bairro, tema, relato)
+               VALUES ('PX', %s, 'presencial', '3304557', 'Centro', 'Saúde', 'x')""",
+            (HASH,),
+            erro=IP,
+        )
+
+
+def test_articulacao_nao_aprova_resposta_e_encaminhar_segue_a_regra_antiga(db: psycopg.Connection) -> None:
+    """A reescrita só trocou predicados de acesso: aprovar resposta segue da chefia, do deputado e da coordenação."""
+    coord_art = _membro(db, "articulacao", "coordenador")
+    coord_mob = _membro(db, "atendimento", "coordenador")
+    como(db, "app_api", coord_art)
+    assert um(db, "SELECT atendimento.pode_aprovar_resposta()") is False
+    como(db, "app_api", coord_mob)
+    assert um(db, "SELECT atendimento.pode_aprovar_resposta()") is True
 
 
 def test_rotulos_das_areas_e_slug_preservado(db: psycopg.Connection) -> None:
@@ -1011,7 +1063,7 @@ def test_rotulos_das_areas_e_slug_preservado(db: psycopg.Connection) -> None:
     assert consulta(db, "SELECT codigo FROM core.area WHERE nome = 'Mobilização' AND ativa") == [("atendimento",)]
 
 
-def test_articulacao_sincroniza_e_le_contato_para_hidratar_sem_ganhar_o_disk30(db: psycopg.Connection) -> None:
+def test_articulacao_sincroniza_e_le_contato_para_hidratar(db: psycopg.Connection) -> None:
     """Regressão do CI do PR #59: com protocolo sem vínculo, a Articulação sincroniza e hidrata pela alçada do CRM."""
     d = _demanda(db, tel=TEL_A)
     coord = _membro(db, "articulacao", "coordenador")
@@ -1025,9 +1077,6 @@ def test_articulacao_sincroniza_e_le_contato_para_hidratar_sem_ganhar_o_disk30(d
     linhas = consulta(db, "SELECT demanda_id FROM crm.contatos_para_hidratar(ARRAY[%s::uuid])", (d,))
     assert [str(x[0]) for x in linhas] == [d]
     assert _eventos(db, "crm.hidratar_ler")[-1] == {"total": 1}
-    # ...e a mesma pessoa continua sem poder usar as funções do Disk30
-    recusa(db, "SELECT * FROM atendimento.ver_contatos_lote(ARRAY[%s::uuid])", (d,), erro=IP)
-    recusa(db, "SELECT * FROM atendimento.ver_contato(%s)", (d,), erro=IP)
     como(db, "app_api", coord)
     # hidratar fecha a casca; depois disso a função não devolve mais o contato daquela pessoa
     sql = "SELECT crm.hidratar_lote(%s::uuid[], %s::bytea[], %s::bytea[], %s::bytea[], %s::bytea[], %s::bytea[], %s::smallint[])"  # noqa: E501

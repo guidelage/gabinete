@@ -85,6 +85,56 @@ class Settings(BaseSettings):
     # Número do próprio gabinete (só dígitos, com DDI): mensagem dele para ele mesmo é eco e é ignorada (anti-loop).
     whatsapp_numero_proprio: str | None = Field(default=None, pattern=r"^[0-9]{10,15}$")
 
+    # --- Inteligência de redes (PR #60). Tudo nasce DESLIGADO: sem token, a rota responde 503 (falha fechado).
+    # Token do coletor diário (GitHub Actions ou CLI local): X-Coleta-Token em POST /redes/coleta-automatica e em
+    # GET /redes/coleta-alvos. Comparado em tempo constante. Mínimo de 24 caracteres.
+    coleta_token: SecretStr | None = None
+    # Token DEDICADO e só de leitura para o robô de clipping: X-Clipping-Token em GET /redes/radar/clipping.
+    clipping_token: SecretStr | None = None
+    # IA consultiva opcional (BYOK). Sem URL e chave, a aba "Consultar IA" responde em modo local (dados do banco).
+    # Protocolo: chat/completions compatível com OpenAI, em https. Só recebe dado do schema `social`.
+    ia_redes_url: str | None = None
+    ia_redes_chave: SecretStr | None = None
+    ia_redes_modelo: str | None = Field(default=None, min_length=1, max_length=100)
+    ia_redes_timeout_s: float = Field(default=20, gt=0, le=60)
+
+    @field_validator("ia_redes_url", mode="before")
+    @classmethod
+    def _url_da_ia(cls, valor: object) -> object:
+        """Vazio = modo local. Preenchida: https, host, sem credencial, sem fragmento, sem espaço nem controle."""
+        if valor is None:
+            return None
+        if not isinstance(valor, str):
+            raise ValueError("ia_redes_url precisa ser texto")
+        url = valor.strip()
+        if not url:
+            return None
+        if len(url) > 2048 or any(ord(c) <= 0x20 or ord(c) == 0x7F for c in url):
+            raise ValueError("ia_redes_url inválida")
+        partes = urlsplit(url)
+        if partes.scheme != "https" or not partes.hostname or partes.username or partes.password or partes.fragment:
+            raise ValueError("ia_redes_url precisa ser uma URL https:// com host, sem usuário nem fragmento")
+        return url
+
+    @model_validator(mode="after")
+    def _inteligencia_redes_coerente(self) -> Self:
+        for nome, segredo in (("coleta_token", self.coleta_token), ("clipping_token", self.clipping_token)):
+            if segredo is not None and len(segredo.get_secret_value()) < 24:
+                raise ValueError(f"{nome} precisa ter ao menos 24 caracteres")
+        if (
+            self.coleta_token
+            and self.clipping_token
+            and (self.coleta_token.get_secret_value() == self.clipping_token.get_secret_value())
+        ):
+            raise ValueError("coleta_token e clipping_token precisam ser diferentes (o de clipping só lê)")
+        if self.ia_redes_url is not None and (self.ia_redes_chave is None or self.ia_redes_modelo is None):
+            raise ValueError("com ia_redes_url, ia_redes_chave e ia_redes_modelo são obrigatórios")
+        return self
+
+    @property
+    def ia_redes_conectada(self) -> bool:
+        return self.ia_redes_url is not None and self.ia_redes_chave is not None and self.ia_redes_modelo is not None
+
     @field_validator("idp_url_conta", mode="before")
     @classmethod
     def _url_da_conta(cls, valor: object) -> object:

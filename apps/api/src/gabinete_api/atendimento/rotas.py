@@ -109,15 +109,15 @@ def _acesso_usuario(conn: psycopg.Connection) -> _AcessoAtende:
     """Resolve permissões reais do usuário no Atende30 diretamente no banco sob RLS."""
     linha = conn.execute(
         """SELECT
-             (app.tem_papel('chefia') OR app.tem_papel('deputado') OR app.membro_da_area('atendimento')),
-             (app.tem_papel('chefia') OR app.pode_escrever_area(app.id_area('atendimento'))),
+             (app.tem_papel('chefia') OR app.tem_papel('deputado') OR app.area_disk30()),
+             (app.tem_papel('chefia') OR app.escreve_disk30()),
              atendimento.pode_aprovar_resposta(),
-             app.membro_da_area('atendimento'),
+             app.area_disk30(),
              (
                NOT app.tem_papel('chefia')
                AND NOT app.tem_papel('deputado')
-               AND NOT app.pode_concluir_area(app.id_area('atendimento'))
-               AND app.membro_da_area('atendimento')
+               AND NOT app.conclui_disk30()
+               AND app.area_disk30()
              )"""
     ).fetchone()
     if linha is None:

@@ -32,6 +32,81 @@ class MensagemNova(_Entrada):
         return self
 
 
+RefTipo = Literal["card", "protocolo", "cidadao", "pauta"]
+TextoRecado = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+
+
+class EncaminharNovo(_Entrada):
+    """`POST /equipe/encaminhar` (migration 0040): um item interno para uma pessoa (`destinatario_id`), para o recado de
+    uma área (`area_id`) ou para o mural (os dois nulos). O comentário é opcional (até 500 caracteres)."""
+
+    ref_tipo: RefTipo
+    ref_id: UUID
+    destinatario_id: UUID | None = None
+    area_id: UUID | None = None
+    comentario: TextoRecado | None = None
+
+    @model_validator(mode="after")
+    def _um_escopo(self) -> Self:
+        if self.destinatario_id is not None and self.area_id is not None:
+            raise ValueError("escolha mural, área ou destinatário")
+        return self
+
+
+Coordenada = Annotated[float, Field(ge=-100000, le=100000, allow_inf_nan=False)]
+
+
+class PosicaoOrganograma(_Entrada):
+    """Um item do lote de posições: `x` e `y` nulos devolvem a pessoa ao layout automático."""
+
+    id: UUID
+    x: Coordenada | None
+    y: Coordenada | None
+
+    @model_validator(mode="after")
+    def _par(self) -> Self:
+        if (self.x is None) != (self.y is None):
+            raise ValueError("a posição leva x e y juntos")
+        return self
+
+
+class OrganogramaPosicoes(_Entrada):
+    """`PATCH /equipe/organograma/posicoes`: várias posições numa transação só (botão "Auto-organizar")."""
+
+    itens: Annotated[list[PosicaoOrganograma], Field(min_length=1, max_length=200)]
+
+    @model_validator(mode="after")
+    def _sem_repetidos(self) -> Self:
+        if len({i.id for i in self.itens}) != len(self.itens):
+            raise ValueError("pessoas repetidas")
+        return self
+
+
+class OrganogramaMover(_Entrada):
+    """`PATCH /equipe/organograma/nos/{usuario_id}`. `gestor_id` presente muda o gestor (`null` solta em "Sem gestor
+    definido"); `irmaos` é a lista ordenada de quem fica sob o gestor final (inclui a própria pessoa);
+    `organograma_x`/`organograma_y` (juntos) são a posição livre no quadro (`null` nos dois = layout automático)."""
+
+    gestor_id: UUID | None = None
+    irmaos: Annotated[list[UUID], Field(min_length=1, max_length=200)] | None = None
+    organograma_x: Coordenada | None = None
+    organograma_y: Coordenada | None = None
+
+    @model_validator(mode="after")
+    def _algo_a_fazer(self) -> Self:
+        if not self.model_fields_set & {"gestor_id", "irmaos", "organograma_x", "organograma_y"}:
+            raise ValueError("corpo vazio")
+        if "irmaos" in self.model_fields_set and self.irmaos is None:
+            raise ValueError("irmaos não pode ser nulo")
+        if ("organograma_x" in self.model_fields_set) != ("organograma_y" in self.model_fields_set):
+            raise ValueError("a posição leva x e y juntos")
+        if (self.organograma_x is None) != (self.organograma_y is None):
+            raise ValueError("a posição leva x e y juntos")
+        if self.irmaos is not None and len(set(self.irmaos)) != len(self.irmaos):
+            raise ValueError("irmaos repetidos")
+        return self
+
+
 class ReacaoNova(_Entrada):
     emoji: Emoji
 

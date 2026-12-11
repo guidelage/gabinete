@@ -1,0 +1,94 @@
+"""Encaminhar item interno no chat da equipe (migration 0040): card do Flow30, protocolo do Disk30, cidadão do CRM30 e
+pauta do Radar.
+
+O `POST /equipe/encaminhar` mora em `rotas.py` (usa a mesma consulta de mensagem). Quem decide é o banco
+(`equipe.encaminhar`, `SECURITY DEFINER`), conferindo AS DUAS PONTAS (quem envia e quem recebe;
+em canal de área ou mural, todo mundo que veria a mensagem). Esta camada só traduz os erros para códigos fixos, sem
+nunca devolver dado do item numa recusa:
+
+- 404 `não encontrado`: item inexistente OU que quem envia não vê (o mesmo, sem oráculo);
+- 403 `destinatario_sem_acesso` | `canal_sem_acesso`; 403 `acesso negado` (área alheia, auditado);
+- 422 `encaminhamento_invalido` | `destinatario_invalido`.
+
+A mensagem guarda só o ponteiro (`ref_tipo`, `ref_id`). A prévia (`referencia`) é resolvida na LEITURA, sob o acesso de
+quem lê (`equipe.referencias_previas`): sem acesso, `disponivel: false` e nenhum outro campo. O cartão do CRM30 traz só
+"Cidadão do CRM30", a categoria e a situação (nome e contato existem apenas cifrados e nunca vão ao chat).
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Response
+from psycopg.rows import dict_row
+
+from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
+from gabinete_api.equipe.erros import erros_do_banco
+from gabinete_api.equipe.esquemas import RefTipo
+
+router = APIRouter(prefix="/equipe/encaminhar", tags=["equipe-encaminhar"])
+Ctx = Annotated[Contexto, Depends(contexto_do_usuario)]
+_SEM_CACHE = {"Cache-Control": "no-store"}
+
+INDISPONIVEL = "Item restrito ou indisponível"
+
+
+def referencias(ctx: Contexto, itens: list[tuple[str, UUID]]) -> dict[tuple[str, UUID], dict[str, Any]]:
+    """Prévia de cada (tipo, id), do ponto de vista da sessão. Item sem acesso: só `disponivel: false`."""
+    unicos = sorted(set(itens), key=lambda x: (x[0], str(x[1])))
+    if not unicos:
+        return {}
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "SELECT * FROM equipe.referencias_previas(%s::text[], %s::uuid[])",
+            ([t for t, _ in unicos], [i for _, i in unicos]),
+        )
+        linhas = cur.fetchall()
+    saida: dict[tuple[str, UUID], dict[str, Any]] = {}
+    for r in linhas:
+        base: dict[str, Any] = {"tipo": r["o_tipo"], "id": r["o_id"], "disponivel": bool(r["o_disponivel"])}
+        if r["o_disponivel"]:
+            base.update(titulo=r["o_titulo"], subtitulo=r["o_subtitulo"], status=r["o_status"])
+        else:
+            base.update(titulo=INDISPONIVEL, subtitulo=None, status=None)
+        saida[(r["o_tipo"], r["o_id"])] = base
+    return saida
+
+
+def com_referencia(ctx: Contexto, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Põe `referencia` (ou `null`) em cada mensagem; as colunas cruas `ref_tipo`/`ref_id` saem da resposta."""
+    previas = referencias(ctx, [(m["ref_tipo"], m["ref_id"]) for m in mensagens if m.get("ref_id") is not None])
+    for m in mensagens:
+        tipo, ref = m.pop("ref_tipo", None), m.pop("ref_id", None)
+        m["referencia"] = None if ref is None else previas.get((tipo, ref))
+    return mensagens
+
+
+@router.get("/destinatarios")
+def destinatarios(
+    ctx: Ctx,
+    response: Response,
+    ref_tipo: RefTipo,
+    ref_id: UUID,
+    q: Annotated[str | None, Query(max_length=80)] = None,
+) -> dict[str, Any]:
+    """Colegas ativos que realmente têm acesso ao item (a tela só oferece estes). Quem envia sem acesso ao item: 404."""
+    response.headers.update(_SEM_CACHE)
+    with erros_do_banco(), ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT * FROM equipe.encaminhar_destinatarios(%s, %s)", (ref_tipo, ref_id))
+        linhas = cur.fetchall()
+    termo = (q or "").strip().lower()
+    itens = [
+        {
+            "id": r["o_id"],
+            "nome": r["o_nome"],
+            "handle": r["o_handle"],
+            "avatar_url": f"/pessoas/{r['o_id']}/avatar?v={r['o_avatar_versao']}" if r["o_avatar_versao"] else None,
+            "nivel": r["o_nivel"],
+            "titulo_cargo": r["o_titulo_cargo"],
+        }
+        for r in linhas
+        if not termo or termo in r["o_nome"].lower() or termo in (r["o_handle"] or "").lower()
+    ]
+    return {"itens": itens}

@@ -1,5 +1,5 @@
 """Encaminhar item interno no chat da equipe (migration 0040): card do Flow30, protocolo do Disk30, cidadão do CRM30 e
-pauta do Radar.
+pauta do Radar; na migration 0042 também compromisso da agenda, aviso do mural e regra de escala.
 
 O `POST /equipe/encaminhar` mora em `rotas.py` (usa a mesma consulta de mensagem). Quem decide é o banco
 (`equipe.encaminhar`, `SECURITY DEFINER`), conferindo AS DUAS PONTAS (quem envia e quem recebe;
@@ -12,7 +12,10 @@ nunca devolver dado do item numa recusa:
 
 A mensagem guarda só o ponteiro (`ref_tipo`, `ref_id`). A prévia (`referencia`) é resolvida na LEITURA, sob o acesso de
 quem lê (`equipe.referencias_previas`): sem acesso, `disponivel: false` e nenhum outro campo. O cartão do CRM30 traz só
-"Cidadão do CRM30", a categoria e a situação (nome e contato existem apenas cifrados e nunca vão ao chat).
+"Cidadão do CRM30", a categoria e a situação (nome e contato existem apenas cifrados e nunca vão ao chat). O compromisso
+traz só título, "Categoria · dd/mm/aaaa hh:mm" (Brasília) e o escopo (`equipe` ou `pessoal`); o aviso do mural, título,
+categoria e a situação (`fixado`, `ativo`, `arquivado`). Nunca descrição, local, link do Meet, convidados nem
+o conteúdo.
 """
 
 from __future__ import annotations

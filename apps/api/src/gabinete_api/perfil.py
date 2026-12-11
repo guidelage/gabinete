@@ -30,6 +30,13 @@ Regras desta camada (as de verdade são do banco: unicidade sem caixa e sem acen
   'floresta', 'grafite', 'novo'), nunca nulos, pelo menos um; o que falta não muda. Só a própria linha (o `usuario_id`
   sai da sessão), com sessão e CSRF, `Cache-Control: no-store`; responde com os dois valores atuais, também em `/me`.
   A auditoria (`perfil.aparencia_alterar`) leva só o id e os nomes dos campos.
+- PREFERÊNCIAS DO PERFIL (`GET` e `PATCH /perfil`, migration 0041): `telefone_pessoal`, `assinatura_mensagem`,
+  `aviso_whatsapp_urgente` (só PREFERÊNCIA gravada: o sistema não envia WhatsApp na Onda 0, ADR 0010) e
+  `animacoes_ativas`. Só a própria linha; formato conferido aqui (422 `telefone_invalido`, `assinatura_invalida`) e
+  pelo banco. A auditoria (`perfil.dados_alterar`) leva só os NOMES dos campos, nunca telefone nem assinatura.
+- BACKUP DA UNIDADE (`GET /perfil/backup-unidade.json`, migration 0041): só chefia e deputado (o banco decide: 403
+  auditado). Configuração e dado operacional não sensível, sem token, chave, hash nem dado pessoal; `Cache-Control:
+  no-store`, `Content-Disposition: attachment` e um evento de auditoria (`perfil.backup_exportar`) com as contagens.
 - Log e auditoria nunca levam o nome de exibição nem a foto (auditoria só com ids e a versão, gatilho da 0017).
 - PREFERÊNCIAS DE NOTIFICAÇÃO (`GET` e `PUT /perfil/preferencias`, migration 0020, ADR 0010): a matriz tipo x canal
   (sininho, e-mail), o silêncio (faixa em horário de São Paulo e "furar se urgente") e o resumo matinal (hora e só dias
@@ -42,12 +49,13 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 import re
 import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import time
+from datetime import UTC, datetime, time
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
@@ -55,6 +63,7 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
+from psycopg import sql
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 
@@ -89,7 +98,9 @@ _CABECALHOS_AVATAR = {
     "Content-Disposition": 'inline; filename="avatar.webp"',
 }
 
-_LER_PERFIL = """SELECT p.nome, p.nome_institucional, f.nome_exibicao, p.avatar_versao, p.handle, p.chamado_como
+_LER_PERFIL = """SELECT p.nome, p.nome_institucional, f.nome_exibicao, p.avatar_versao, p.handle, p.chamado_como,
+                        f.telefone_pessoal, f.assinatura_mensagem, coalesce(f.aviso_whatsapp_urgente, false),
+                        coalesce(f.animacoes_ativas, true)
                    FROM core.pessoa p LEFT JOIN core.perfil f ON f.usuario_id = p.id WHERE p.id = %s"""
 
 # Quem nunca pode ficar sem resposta clara: restrição nomeada do banco -> código fixo.
@@ -98,6 +109,8 @@ _POR_RESTRICAO = {
     "perfil_nome_nao_reservado": (422, "nome_reservado"),
     "perfil_nome_canonico_uq": (409, "nome_em_uso"),
     "perfil_nome_igual_a_institucional": (409, "nome_em_uso"),
+    "perfil_telefone_valido": (422, "telefone_invalido"),
+    "perfil_assinatura_valida": (422, "assinatura_invalida"),
     "perfil_chamado_como_valido": (422, "chamado_como_invalido"),
     "perfil_chamado_como_nao_reservado": (422, "chamado_como_reservado"),
     "perfil_avatar_teto": (429, "limite_de_fotos"),
@@ -108,6 +121,10 @@ _POR_RESTRICAO = {
     "perfil_handle_reservado": (409, "handle_indisponivel"),
     "perfil_handle_limite": (429, "handle_limite_de_trocas"),
 }
+
+# Espelho do CHECK `perfil_telefone_valido` da 0041.
+_TELEFONE_VALIDO = re.compile(r"^(\+|\()?[0-9][0-9 ()-]{6,18}[0-9]$")
+_CONTROLE = re.compile(r"[\x00-\x1f\x7f]")
 
 _HANDLE_VALIDO = re.compile(r"^[a-z0-9](?:[a-z0-9._-]{1,28}[a-z0-9])?$")
 _HANDLE_SEPARADORES_JUNTOS = re.compile(r"[._-]{2}")
@@ -121,13 +138,30 @@ class PerfilNovo(BaseModel):
     nome_exibicao: Annotated[str | None, Field(max_length=200)] = None
     handle: Annotated[str, Field(max_length=100)] | None = Field(default=None)
     chamado_como: Annotated[str | None, Field(max_length=100)] = None
+    # Migration 0041. Telefone e assinatura nulos ou vazios limpam; os dois interruptores nunca são nulos.
+    telefone_pessoal: Annotated[str | None, Field(max_length=40)] = None
+    assinatura_mensagem: Annotated[str | None, Field(max_length=300)] = None
+    aviso_whatsapp_urgente: StrictBool | None = None
+    animacoes_ativas: StrictBool | None = None
 
     @model_validator(mode="after")
     def _pelo_menos_um_campo(self) -> Self:
-        if not self.model_fields_set & {"nome_exibicao", "handle", "chamado_como"}:
+        campos = {
+            "nome_exibicao",
+            "handle",
+            "chamado_como",
+            "telefone_pessoal",
+            "assinatura_mensagem",
+            "aviso_whatsapp_urgente",
+            "animacoes_ativas",
+        }
+        if not self.model_fields_set & campos:
             raise ValueError("corpo vazio")
         if "handle" in self.model_fields_set and self.handle is None:
             raise ValueError("o handle não pode ser nulo")
+        for interruptor in ("aviso_whatsapp_urgente", "animacoes_ativas"):
+            if interruptor in self.model_fields_set and getattr(self, interruptor) is None:
+                raise ValueError(f"{interruptor} não pode ser nulo")
         return self
 
 
@@ -177,6 +211,28 @@ def _normalizar_chamado(bruto: str | None) -> str | None:
     return texto
 
 
+def _normalizar_telefone(bruto: str | None) -> str | None:
+    """Sem espaços nas pontas; vazio limpa. Só dígitos, `+`, parênteses, espaço e hífen (o banco confere de novo)."""
+    if bruto is None or not bruto.strip():
+        return None
+    texto = _ESPACOS.sub(" ", bruto.strip())
+    if not _TELEFONE_VALIDO.fullmatch(texto):
+        raise HTTPException(status_code=422, detail="telefone_invalido")
+    return texto
+
+
+def _normalizar_assinatura(bruto: str | None) -> str | None:
+    """NFC e espaços juntados e aparados; vazio limpa; até 120 caracteres e sem controle."""
+    if bruto is None:
+        return None
+    texto = _ESPACOS.sub(" ", unicodedata.normalize("NFC", bruto)).strip()
+    if not texto:
+        return None
+    if len(texto) > 120 or _CONTROLE.search(texto):
+        raise HTTPException(status_code=422, detail="assinatura_invalida")
+    return texto
+
+
 @contextmanager
 def _erros_do_perfil() -> Iterator[None]:
     """Erro do banco -> resposta com código fixo. `InsufficientPrivilege` vai ao tratador global (403 auditado)."""
@@ -209,6 +265,10 @@ def _perfil(conn: psycopg.Connection, usuario_id: UUID) -> dict[str, Any]:
         "avatar_versao": linha[3],
         "handle": linha[4],
         "chamado_como": linha[5],
+        "telefone_pessoal": linha[6],
+        "assinatura_mensagem": linha[7],
+        "aviso_whatsapp_urgente": bool(linha[8]),
+        "animacoes_ativas": bool(linha[9]),
     }
 
 
@@ -218,6 +278,22 @@ def _remover_melhor_esforco(storage: ProvedorDeStorage, chaves: list[str], acao:
             storage.remover(chave)
         except StorageIndisponivel:
             log.warning("perfil.storage_limpeza_falhou", extra={"acao": acao})
+
+
+# --- ler o perfil -----------------------------------------------------------------------------------------------------
+@router.get("/perfil")
+def ver_perfil(sessao: Sessao, response: Response) -> dict[str, Any]:
+    """O perfil completo da PRÓPRIA pessoa, com o e-mail de login (só dela) para a tela de Conta e Acesso."""
+    response.headers["Cache-Control"] = "no-store"
+    with sessao.transacao() as ctx:
+        perfil = _perfil(ctx.conn, ctx.usuario_id)
+        email = ctx.conn.execute("SELECT email FROM core.usuario WHERE id = %s", (ctx.usuario_id,)).fetchone()
+        papeis = ctx.conn.execute(
+            "SELECT coalesce(array_agg(g.papel ORDER BY g.papel), '{}') FROM core.papel_global g "
+            "WHERE g.usuario_id = %s AND g.ativo",
+            (ctx.usuario_id,),
+        ).fetchone()
+    return {**perfil, "email": email[0] if email else None, "papeis": list(papeis[0]) if papeis else []}
 
 
 # --- nome -------------------------------------------------------------------------------------------------------------
@@ -242,6 +318,24 @@ def alterar_nome(novo: PerfilNovo, sessao: Sessao) -> dict[str, Any]:
                 )
             if handle is not None:
                 ctx.conn.execute("UPDATE core.perfil SET handle = %s WHERE usuario_id = %s", (handle, ctx.usuario_id))
+            if "telefone_pessoal" in novo.model_fields_set:
+                ctx.conn.execute(
+                    "UPDATE core.perfil SET telefone_pessoal = %s WHERE usuario_id = %s",
+                    (_normalizar_telefone(novo.telefone_pessoal), ctx.usuario_id),
+                )
+            if "assinatura_mensagem" in novo.model_fields_set:
+                ctx.conn.execute(
+                    "UPDATE core.perfil SET assinatura_mensagem = %s WHERE usuario_id = %s",
+                    (_normalizar_assinatura(novo.assinatura_mensagem), ctx.usuario_id),
+                )
+            for interruptor in ("aviso_whatsapp_urgente", "animacoes_ativas"):
+                if interruptor in novo.model_fields_set:
+                    ctx.conn.execute(
+                        sql.SQL("UPDATE core.perfil SET {} = %s WHERE usuario_id = %s").format(
+                            sql.Identifier(interruptor)
+                        ),
+                        (getattr(novo, interruptor), ctx.usuario_id),
+                    )
         return _perfil(ctx.conn, ctx.usuario_id)
 
 
@@ -542,3 +636,26 @@ def salvar_aparencia(nova: AparenciaNova, sessao: Sessao, response: Response) ->
     if linha is None:  # a linha acabou de ser garantida; sem ela, falha fechado
         raise HTTPException(status_code=404, detail="não encontrado")
     return {"tema_preferido": linha[0], "paleta_preferida": linha[1]}
+
+
+# --- backup da unidade (chefia e deputado) ----------------------------------------------------------------------------
+@router.get("/perfil/backup-unidade.json")
+def backup_unidade(sessao: Sessao) -> Response:
+    """Baixa o backup operacional. O banco recusa quem não é chefia nem deputado (42501 -> 403 auditado) e grava o
+    evento
+    `perfil.backup_exportar` com as contagens. Nada de segredo, token, hash ou dado pessoal entra no arquivo."""
+    with sessao.transacao() as ctx:
+        linha = ctx.conn.execute("SELECT equipe.backup_unidade()").fetchone()
+    if linha is None:
+        raise HTTPException(status_code=404, detail="não encontrado")
+    corpo = json.dumps(linha[0], ensure_ascii=False, indent=2, default=str)
+    dia = datetime.now(UTC).strftime("%Y-%m-%d")
+    return Response(
+        content=corpo,
+        media_type="application/json; charset=utf-8",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="backup-unidade-{dia}.json"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

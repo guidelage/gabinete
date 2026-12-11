@@ -34,6 +34,10 @@ _PREFIXO_AAD = b"gabinete:atendimento.contato:v1"
 # CRM30 (migration 0038): envelope PRÓPRIO por pessoa. O prefixo muda, então um campo do contato do Disk30 nunca abre
 # como campo de pessoa do CRM (e vice-versa), mesmo que alguém copie os bytes de uma tabela para a outra.
 _PREFIXO_AAD_PESSOA = b"gabinete:crm.pessoa:v1"
+# Conexão Google (migration 0041): envelope PRÓPRIO por pessoa, com o mesmo desenho do ADR 0005. O prefixo muda,
+# então um token nunca abre como campo de contato ou de pessoa do CRM (e vice-versa).
+_PREFIXO_AAD_GOOGLE = b"gabinete:core.integracao_google:v1"
+COLUNAS_GOOGLE = ("access_token_cifrado", "refresh_token_cifrado")
 COLUNAS_PESSOA = (
     "nome_cifrado",
     "telefone_cifrado",
@@ -71,6 +75,15 @@ def aad_pessoa(pessoa_id: UUID, coluna: str) -> bytes:
         raise ValueError("coluna desconhecida")
     partes = (pessoa_id.bytes, coluna.encode())
     return _PREFIXO_AAD_PESSOA + b"".join(struct.pack(">I", len(p)) + p for p in partes)
+
+
+def aad_google(usuario_id: UUID, coluna: str) -> bytes:
+    """AAD da conexão Google: `gabinete:core.integracao_google:v1` + `usuario_id` + coluna, cada parte com o tamanho
+    em 4 bytes na frente. O token não troca de coluna nem de pessoa."""
+    if coluna not in COLUNAS_GOOGLE:
+        raise ValueError("coluna desconhecida")
+    partes = (usuario_id.bytes, coluna.encode())
+    return _PREFIXO_AAD_GOOGLE + b"".join(struct.pack(">I", len(p)) + p for p in partes)
 
 
 def nova_dek() -> bytes:
@@ -133,3 +146,22 @@ def decifrar_campo_pessoa(dek: bytes, blob: bytes, pessoa_id: UUID, coluna: str)
 def reembrulhar(provedor: ProvedorDeChaves, versao_antiga: int, dek_cifrada: bytes) -> tuple[int, bytes]:
     """Rotação da chave do embrulho: abre com a privada antiga, embrulha com a pública atual. Os campos não mudam."""
     return embrulhar(provedor, desembrulhar(provedor, versao_antiga, dek_cifrada))
+
+
+def cifrar_campo_google(dek: bytes, texto: str, usuario_id: UUID, coluna: str) -> bytes:
+    if not texto or not texto.strip():
+        raise ValueError("campo vazio não é cifrado")
+    nonce = os.urandom(TAMANHO_NONCE)
+    cifrado = AESGCM(dek).encrypt(nonce, texto.encode("utf-8"), aad_google(usuario_id, coluna))
+    return bytes([VERSAO_FORMATO]) + nonce + cifrado
+
+
+def decifrar_campo_google(dek: bytes, blob: bytes, usuario_id: UUID, coluna: str) -> str:
+    if len(blob) < TAMANHO_MINIMO or blob[0] != VERSAO_FORMATO or len(dek) != TAMANHO_DEK:
+        raise CifraInvalida()
+    nonce, cifrado = blob[1 : 1 + TAMANHO_NONCE], blob[1 + TAMANHO_NONCE :]
+    try:
+        claro = AESGCM(dek).decrypt(nonce, cifrado, aad_google(usuario_id, coluna))
+        return claro.decode("utf-8")
+    except InvalidTag, UnicodeDecodeError, ValueError:
+        raise CifraInvalida() from None

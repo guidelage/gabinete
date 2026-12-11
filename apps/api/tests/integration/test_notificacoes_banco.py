@@ -207,7 +207,7 @@ def test_lista_traz_o_titulo_ao_vivo_nunca_o_texto_do_comentario(cliente: TestCl
     assert item["relogio"] is None  # só o alerta de SLA leva o relógio
     assert set(item) == {
         "id", "tipo", "contagem", "tarefa_id", "autor_id", "autor_nome", "autor_avatar_versao", "comentario_id",
-        "relogio", "criada_em", "atualizada_em", "lida", "tarefa_titulo", "mensagem_id",
+        "relogio", "criada_em", "atualizada_em", "lida", "tarefa_titulo", "mensagem_id", "compromisso_id", "escala_id",
     }  # fmt: skip
     assert item["mensagem_id"] is None  # só os tipos de mensagem da equipe (0033) apontam para uma mensagem
     resposta = cliente.get("/mesa/notificacoes", params={"estado": "todas"}, headers=_h(ESTAGIARIA)).text

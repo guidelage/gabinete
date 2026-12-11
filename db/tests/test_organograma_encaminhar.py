@@ -495,9 +495,9 @@ def test_previa_resolvida_na_leitura_sob_o_acesso_de_quem_le(db: psycopg.Connect
     # Comunicação: só a pauta.
     com = _pessoa(db, "comunicacao")
     como(db, "app_api", com)
-    linhas = {t: v for t, _, *v in consulta(db, "SELECT * FROM equipe.referencias_previas(%s, %s)", (tipos, ids))}
-    assert [t for t, v in linhas.items() if v[0]] == ["pauta"]
-    assert all(x is None for t in ("card", "protocolo", "cidadao") for x in linhas[t][1:])
+    linhas_com = {t: v for t, _, *v in consulta(db, "SELECT * FROM equipe.referencias_previas(%s, %s)", (tipos, ids))}
+    assert [t for t, v in linhas_com.items() if v[0]] == ["pauta"]
+    assert all(x is None for t in ("card", "protocolo", "cidadao") for x in linhas_com[t][1:])
     # Item que nunca existiu: indisponível, sem erro.
     como(db, "app_api", CHEFIA)
     assert consulta(

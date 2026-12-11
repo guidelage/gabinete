@@ -363,6 +363,13 @@ const MENSAGEM: Record<string, string> = {
   nome_do_arquivo_invalido: "O nome do arquivo não pôde ser usado. Renomeie e envie de novo.",
   anexo_ilegivel: "Este anexo falhou na verificação de integridade e não foi aberto.",
   dados_invalidos: "Confira os campos do formulário.",
+  // Agenda, mural e Google (0041).
+  google_indisponivel: "A conexão com o Google não está ativada neste ambiente. A Agenda segue em modo local.",
+  google_nao_conectado: "Conecte o Google Calendar em Conexões para gerar o link do Meet.",
+  meet_so_de_quem_criou: "O link do Meet só pode ser gerado por quem criou o compromisso.",
+  periodo_invalido: "O fim precisa ser depois do início.",
+  dia_fora_da_semana: "Esse dia não está na semana mostrada.",
+  compromisso_participante_invalido: "Algum convidado não está mais ativo na equipe.",
   http_401: "Sua sessão terminou. Entre de novo para continuar.",
   http_403: "Você não tem permissão para esta ação.",
   http_404: "Não encontrado, ou você não tem acesso a ele.",

@@ -23,6 +23,13 @@ export interface Usuario {
   /** O modo e a paleta que a pessoa escolheu por último, guardados no banco (migration 0034); nulo = nunca escolheu. */
   tema_preferido?: Escolha | null;
   paleta_preferida?: Paleta | null;
+  /** Movimento da interface ligado (migration 0041; padrão verdadeiro). Desligado, tudo aparece na hora. */
+  animacoes_ativas?: boolean;
+}
+
+/** O `reducedMotion` do `MotionConfig` global: animações desligadas no Meu Perfil valem "sempre reduzido"; ligadas, segue o sistema. */
+export function modoDeMovimento(usuario: Pick<Usuario, "animacoes_ativas">): "always" | "user" {
+  return usuario.animacoes_ativas === false ? "always" : "user";
 }
 
 export type Estado =
@@ -50,7 +57,8 @@ function ehUsuario(v: unknown): v is Usuario {
     ehListaDeTexto(u.papeis) &&
     (u.url_conta === null || typeof u.url_conta === "string") &&
     (u.tema_preferido === undefined || u.tema_preferido === null || ehEscolha(u.tema_preferido)) &&
-    (u.paleta_preferida === undefined || u.paleta_preferida === null || ehPaleta(u.paleta_preferida))
+    (u.paleta_preferida === undefined || u.paleta_preferida === null || ehPaleta(u.paleta_preferida)) &&
+    (u.animacoes_ativas === undefined || typeof u.animacoes_ativas === "boolean")
   );
 }
 

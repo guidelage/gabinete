@@ -27,14 +27,18 @@ interface PainelTemasProps {
   aoFechar: () => void;
 }
 
-/**
- * Temas do Flow30: o modo (claro, escuro ou sistema) e a paleta de cor (4). Cada grupo é um conjunto de botões de rádio
- * nativos (setas movem e escolhem, Tab entra e sai do grupo). A mudança vale na hora, sem botão "Salvar".
- */
-export function PainelTemas({ escolha, paleta, aoMudarEscolha, aoMudarPaleta, aoFechar }: PainelTemasProps) {
+interface SeletoresProps {
+  escolha: Escolha;
+  paleta: Paleta;
+  aoMudarEscolha: (e: Escolha) => void;
+  aoMudarPaleta: (p: Paleta) => void;
+}
+
+/** Os dois grupos de rádio (modo e paleta). Usado pelo painel de Temas e pela gaveta do Meu Perfil. */
+export function SeletoresDeAparencia({ escolha, paleta, aoMudarEscolha, aoMudarPaleta }: SeletoresProps) {
   const base = useId();
   return (
-    <Dialog aberto aoFechar={aoFechar} sobretitulo="Aparência" titulo="Temas">
+    <>
       <fieldset className="m-0 mb-5 border-0 p-0">
         <legend className="etiqueta mb-2 p-0 text-texto-fraco">Modo</legend>
         <div className="grid grid-cols-3 gap-2">
@@ -104,6 +108,18 @@ export function PainelTemas({ escolha, paleta, aoMudarEscolha, aoMudarPaleta, ao
           })}
         </div>
       </fieldset>
+    </>
+  );
+}
+
+/**
+ * Temas do Flow30: o modo (claro, escuro ou sistema) e a paleta de cor (4). Cada grupo é um conjunto de botões de rádio
+ * nativos (setas movem e escolhem, Tab entra e sai do grupo). A mudança vale na hora, sem botão "Salvar".
+ */
+export function PainelTemas({ escolha, paleta, aoMudarEscolha, aoMudarPaleta, aoFechar }: PainelTemasProps) {
+  return (
+    <Dialog aberto aoFechar={aoFechar} sobretitulo="Aparência" titulo="Temas">
+      <SeletoresDeAparencia escolha={escolha} paleta={paleta} aoMudarEscolha={aoMudarEscolha} aoMudarPaleta={aoMudarPaleta} />
       <p className="mt-4 mb-0 text-xs text-texto-fraco">
         A escolha fica só neste navegador e vale também depois de recarregar. Ao sair da conta, volta ao padrão.
       </p>

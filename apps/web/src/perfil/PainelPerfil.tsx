@@ -1,5 +1,5 @@
-import { ExternalLink, ImagePlus, Trash } from "lucide-react";
-import { useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { Camera, ExternalLink, ImagePlus, Trash } from "lucide-react";
+import { useId, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 
 import type { Usuario } from "../api";
 import { Abas, PainelDeAba } from "../components/ui/abas";
@@ -31,8 +31,25 @@ import {
   normalizarNome,
 } from "./regras";
 
+/** Seções do Meu Perfil (PR #62) que a gaveta `MeuPerfilGaveta` encaixa no painel. Sem elas, o painel é o de sempre. */
+export interface SecoesDoMeuPerfil {
+  /** E-mail de login, mostrado sob o nome no cabeçalho. */
+  email: string | null;
+  /** Telefone, assinatura e "Salvar" (fim do card "Seus dados"). */
+  dados: ReactNode;
+  /** Nota do provedor de identidade (card "Conta & Acesso"). */
+  conta: ReactNode;
+  /** Sino e aviso urgente (começo do card "Avisos"). */
+  avisos: ReactNode;
+  /** Backup da unidade (card próprio, só chefia e deputado: nulo nos demais). */
+  backup: ReactNode | null;
+  /** Rodapé fixo da gaveta: Conexões e "Sair da conta". */
+  rodape: ReactNode;
+}
+
 interface PainelPerfilProps {
   usuario: Usuario;
+  secoes?: SecoesDoMeuPerfil;
   cliente: ClientePerfil;
   /** O servidor aceitou uma mudança: quem abriu o painel atualiza o que mostra em todo lugar. */
   aoMudar: (perfil: Perfil) => void;
@@ -59,7 +76,7 @@ interface PainelPerfilProps {
  * - SENHA E PASSKEY: moram no provedor de identidade. O botão leva à página de conta dele, só se o endereço configurado
  *   for https; sem ele (Dex local), o botão não aparece.
  */
-export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerfilProps) {
+export function PainelPerfil({ usuario, secoes, cliente, aoMudar, aoFechar }: PainelPerfilProps) {
   const base = useId();
   const { avisar } = useAvisos();
   const seletor = useRef<HTMLInputElement>(null);
@@ -74,7 +91,7 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
   const [salvandoChamado, setSalvandoChamado] = useState(false);
   const [erroFoto, setErroFoto] = useState<string | null>(null);
   const [fotoOcupada, setFotoOcupada] = useState<"enviando" | "removendo" | null>(null);
-  const [aba, setAba] = useState<"conta" | "notificacoes" | "equipe">("conta");
+  const [aba, setAba] = useState<"conta" | "notificacoes" | "equipe" | "perfil" | "avisos">(secoes ? "perfil" : "conta");
   // O formulário de Notificações mora na aba; o botão "Salvar" vai para o rodapé do diálogo e o aponta pelo `form`.
   const [estadoNotif, setEstadoNotif] = useState({ mudou: false, salvando: false });
   const idFormNotif = `${base}-form-notificacoes`;
@@ -203,44 +220,10 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
     handleInvalido && rascunhoHandle !== "" ? mensagemDoPerfil({ status: 422, codigo: "handle_invalido" }) : undefined;
 
   const ehChefia = usuario.papeis.includes("chefia");
-  const abas = [
-    { id: "conta", rotulo: "Conta", naoSalvo: (mudou && !salvando) || (handleMudou && !salvandoHandle) || (chamadoMudou && !salvandoChamado) },
-    { id: "notificacoes", rotulo: "Notificações", naoSalvo: estadoNotif.mudou },
-    ...(ehChefia ? [{ id: "equipe", rotulo: "Equipe" }] : []),
-  ];
   const idAbas = `${base}-perfil`;
+  const naoSalvoConta = (mudou && !salvando) || (handleMudou && !salvandoHandle) || (chamadoMudou && !salvandoChamado);
 
-  return (
-    <Dialog
-      aberto
-      aoFechar={aoFechar}
-      variante="gaveta"
-      sobretitulo="Conta"
-      titulo="Perfil"
-      className="w-[min(28rem,100vw)]"
-      rodape={
-        aba === "notificacoes" ? (
-          <Button
-            type="submit"
-            form={idFormNotif}
-            variante="primaria"
-            tamanho="compacto"
-            disabled={estadoNotif.salvando || !estadoNotif.mudou}
-          >
-            {estadoNotif.salvando ? "Salvando…" : "Salvar notificações"}
-          </Button>
-        ) : undefined
-      }
-    >
-      <Abas
-        rotulo="Seções do perfil"
-        base={idAbas}
-        abas={abas}
-        atual={aba}
-        aoMudar={(id) => setAba(id as typeof aba)}
-        className="-mt-1 mb-4"
-      />
-      <PainelDeAba base={idAbas} id="conta" atual={aba}>
+  const secFoto = (
       <section aria-labelledby={`${base}-foto`}>
         <h3 id={`${base}-foto`} className="etiqueta m-0 mb-3 text-texto-fraco">
           Foto
@@ -280,11 +263,12 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
           </Alert>
         )}
       </section>
-
-      <Separator />
-
+  );
+  // Dentro dos cartões da gaveta o título do cartão já nomeia o grupo: os títulos de seção ficam só para o leitor de tela.
+  const tituloSecao = secoes ? "sr-only" : "etiqueta m-0 mb-3 text-texto-fraco";
+  const secNomes = (
       <section aria-labelledby={`${base}-nomes`}>
-        <h3 id={`${base}-nomes`} className="etiqueta m-0 mb-3 text-texto-fraco">
+        <h3 id={`${base}-nomes`} className={tituloSecao}>
           Nome
         </h3>
         <dl className="m-0 mb-4 text-sm">
@@ -350,11 +334,10 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
           </Button>
         </form>
       </section>
-
-      <Separator />
-
+  );
+  const secHandle = (
       <section aria-labelledby={`${base}-handle-t`}>
-        <h3 id={`${base}-handle-t`} className="etiqueta m-0 mb-3 text-texto-fraco">
+        <h3 id={`${base}-handle-t`} className={tituloSecao}>
           @handle
         </h3>
         <form onSubmit={(e) => void salvarHandle(e)} noValidate>
@@ -395,9 +378,8 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
           )}
         </form>
       </section>
-
-      <Separator />
-
+  );
+  const secAreas = (
       <section aria-labelledby={`${base}-areas`}>
         <h3 id={`${base}-areas`} className="etiqueta m-0 mb-3 text-texto-fraco">
           Áreas e papéis
@@ -428,26 +410,221 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
           Vêm do banco, calculados para a sua sessão. Só a administração altera.
         </p>
       </section>
-
-      {urlConta !== null && (
-        <>
-          <Separator />
-          <section aria-labelledby={`${base}-acesso`}>
-            <h3 id={`${base}-acesso`} className="etiqueta m-0 mb-3 text-texto-fraco">
-              Acesso
+  );
+  const secAcesso =
+    urlConta === null ? null : (
+    <section aria-labelledby={`${base}-acesso`}>
+      <h3 id={`${base}-acesso`} className="etiqueta m-0 mb-3 text-texto-fraco">
+        Acesso
+      </h3>
+      <p className="mt-0 mb-3 text-sm text-texto-fraco">
+        A senha e a passkey ficam no provedor de identidade do gabinete, não aqui. O botão abre a página de conta dele
+        em outra aba.
+      </p>
+      <ButtonLink href={urlConta} target="_blank" rel="noopener noreferrer" variante="secundaria" tamanho="compacto">
+        Alterar senha ou passkey
+        <ExternalLink aria-hidden="true" focusable="false" size={14} />
+        <span className="sr-only">(abre em outra aba)</span>
+      </ButtonLink>
+    </section>
+    );
+  const secEquipe = (
+          <section aria-labelledby={`${base}-fotos`}>
+            <h3 id={`${base}-fotos`} className="etiqueta m-0 mb-3 text-texto-fraco">
+              Fotos da equipe
             </h3>
-            <p className="mt-0 mb-3 text-sm text-texto-fraco">
-              A senha e a passkey ficam no provedor de identidade do gabinete, não aqui. O botão abre a página de conta dele
-              em outra aba.
-            </p>
-            <ButtonLink href={urlConta} target="_blank" rel="noopener noreferrer" variante="secundaria" tamanho="compacto">
-              Alterar senha ou passkey
-              <ExternalLink aria-hidden="true" focusable="false" size={14} />
-              <span className="sr-only">(abre em outra aba)</span>
-            </ButtonLink>
+            <FotosDaEquipe cliente={cliente} usuarioId={usuario.id} />
           </section>
-        </>
-      )}
+  );
+
+  if (secoes) {
+    const cartao = "rounded-painel border border-borda-cartao bg-cartao p-4";
+    const tituloDoCartao = "m-0 mb-3 font-display text-base font-extrabold";
+    return (
+      <Dialog
+        aberto
+        aoFechar={aoFechar}
+        variante="gaveta"
+        sobretitulo="Conta"
+        titulo="Meu Perfil"
+        className="w-[min(28rem,100vw)]"
+        rodape={secoes.rodape}
+      >
+        <Abas
+          rotulo="Seções do perfil"
+          base={idAbas}
+          abas={[
+            { id: "perfil", rotulo: "Perfil", naoSalvo: naoSalvoConta },
+            { id: "avisos", rotulo: "Avisos e unidade", naoSalvo: estadoNotif.mudou },
+          ]}
+          atual={aba}
+          aoMudar={(id) => setAba(id as typeof aba)}
+          className="-mt-1 mb-4"
+        />
+        <PainelDeAba base={idAbas} id="perfil" atual={aba}>
+          <div className="grid gap-4">
+          <header className="flex items-center gap-4">
+            <span className="relative shrink-0">
+              <Avatar nome={usuario.nome} tamanho="grande" usuarioId={usuario.id} versao={usuario.avatar_versao} decorativo />
+              <button
+                type="button"
+                aria-label={fotoOcupada === "enviando" ? "Enviando a foto…" : comFoto ? "Trocar foto" : "Enviar foto"}
+                disabled={fotoOcupada !== null}
+                onClick={() => seletor.current?.click()}
+                className="absolute right-0 bottom-0 inline-flex size-8 cursor-pointer items-center justify-center rounded-pilula border-2 border-cartao bg-primaria p-0 text-sobre-primaria transicao active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Camera aria-hidden="true" focusable="false" size={14} />
+              </button>
+            </span>
+            <div className="min-w-0">
+              <p className="m-0 truncate font-display text-xl font-extrabold">{usuario.nome}</p>
+              {secoes.email !== null && <p className="m-0 truncate text-sm text-texto-fraco">{secoes.email}</p>}
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {usuario.papeis.map((p) => (
+                  <Badge key={p}>{NOME_PAPEL[p] ?? p}</Badge>
+                ))}
+                {comFoto && (
+                  <Button variante="fantasma" tamanho="compacto" disabled={fotoOcupada !== null} onClick={() => void removerFoto()}>
+                    <Trash aria-hidden="true" focusable="false" size={14} />
+                    {fotoOcupada === "removendo" ? "Removendo…" : "Remover foto"}
+                  </Button>
+                )}
+              </div>
+            </div>
+          </header>
+          {/* O seletor fica fora da ordem de Tab: o botão da câmera é quem abre (e quem o leitor de tela anuncia). */}
+          <input
+            ref={seletor}
+            type="file"
+            accept={ACEITA_FOTO}
+            tabIndex={-1}
+            aria-label="Escolher a foto do perfil"
+            onChange={(e) => void aoEscolher(e)}
+            className="sr-only"
+          />
+          <p className="m-0 text-xs text-texto-fraco">
+            PNG, JPEG ou WebP, até 2 MB. A foto vira um quadrado de 256 px, recortado do centro; localização e outros dados da câmera são removidos.
+          </p>
+          {erroFoto !== null && (
+            <Alert variante="perigo" className="m-0">
+              {erroFoto}
+            </Alert>
+          )}
+
+          <section aria-labelledby={`${base}-cartao-dados`} className={cartao}>
+            <h3 id={`${base}-cartao-dados`} className={tituloDoCartao}>
+              Seus dados
+            </h3>
+            {secNomes}
+            <Separator />
+            {secHandle}
+            <Separator />
+            {secoes.dados}
+            <Separator />
+            {secAreas}
+          </section>
+
+          <section aria-labelledby={`${base}-cartao-conta`} className={cartao}>
+            <h3 id={`${base}-cartao-conta`} className={tituloDoCartao}>
+              Conta & Acesso
+            </h3>
+            {secoes.conta}
+            {secAcesso !== null && <div className="mt-4">{secAcesso}</div>}
+          </section>
+          </div>
+        </PainelDeAba>
+        <PainelDeAba base={idAbas} id="avisos" atual={aba}>
+          <div className="grid gap-4">
+          <section aria-labelledby={`${base}-cartao-avisos`} className={cartao}>
+            <h3 id={`${base}-cartao-avisos`} className={tituloDoCartao}>
+              Avisos
+            </h3>
+            {secoes.avisos}
+            <Separator />
+            <section aria-labelledby={`${base}-avisos`}>
+              <h4 id={`${base}-avisos`} className="etiqueta m-0 mb-3 text-texto-fraco">
+                Notificações por canal
+              </h4>
+              <PreferenciasNotificacao cliente={cliente} idForm={idFormNotif} aoEstado={setEstadoNotif} />
+              <Button
+                type="submit"
+                form={idFormNotif}
+                variante="primaria"
+                tamanho="compacto"
+                className="mt-3"
+                disabled={estadoNotif.salvando || !estadoNotif.mudou}
+              >
+                {estadoNotif.salvando ? "Salvando…" : "Salvar notificações"}
+              </Button>
+            </section>
+          </section>
+
+          {secoes.backup !== null && (
+            <section aria-labelledby={`${base}-cartao-backup`} className={cartao}>
+              <h3 id={`${base}-cartao-backup`} className={tituloDoCartao}>
+                Backup da unidade
+              </h3>
+              {secoes.backup}
+            </section>
+          )}
+
+          {ehChefia && <section className={cartao}>{secEquipe}</section>}
+          </div>
+        </PainelDeAba>
+      </Dialog>
+    );
+  }
+
+  const abas = [
+    { id: "conta", rotulo: "Conta", naoSalvo: naoSalvoConta },
+    { id: "notificacoes", rotulo: "Notificações", naoSalvo: estadoNotif.mudou },
+    ...(ehChefia ? [{ id: "equipe", rotulo: "Equipe" }] : []),
+  ];
+
+  return (
+    <Dialog
+      aberto
+      aoFechar={aoFechar}
+      variante="gaveta"
+      sobretitulo="Conta"
+      titulo="Perfil"
+      className="w-[min(28rem,100vw)]"
+      rodape={
+        aba === "notificacoes" ? (
+          <Button
+            type="submit"
+            form={idFormNotif}
+            variante="primaria"
+            tamanho="compacto"
+            disabled={estadoNotif.salvando || !estadoNotif.mudou}
+          >
+            {estadoNotif.salvando ? "Salvando…" : "Salvar notificações"}
+          </Button>
+        ) : undefined
+      }
+    >
+      <Abas
+        rotulo="Seções do perfil"
+        base={idAbas}
+        abas={abas}
+        atual={aba}
+        aoMudar={(id) => setAba(id as typeof aba)}
+        className="-mt-1 mb-4"
+      />
+      <PainelDeAba base={idAbas} id="conta" atual={aba}>
+        {secFoto}
+        <Separator />
+        {secNomes}
+        <Separator />
+        {secHandle}
+        <Separator />
+        {secAreas}
+        {secAcesso !== null && (
+          <>
+            <Separator />
+            {secAcesso}
+          </>
+        )}
       </PainelDeAba>
 
       <PainelDeAba base={idAbas} id="notificacoes" atual={aba}>
@@ -461,12 +638,7 @@ export function PainelPerfil({ usuario, cliente, aoMudar, aoFechar }: PainelPerf
 
       {ehChefia && (
         <PainelDeAba base={idAbas} id="equipe" atual={aba}>
-          <section aria-labelledby={`${base}-fotos`}>
-            <h3 id={`${base}-fotos`} className="etiqueta m-0 mb-3 text-texto-fraco">
-              Fotos da equipe
-            </h3>
-            <FotosDaEquipe cliente={cliente} usuarioId={usuario.id} />
-          </section>
+          {secEquipe}
         </PainelDeAba>
       )}
     </Dialog>

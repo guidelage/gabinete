@@ -1,8 +1,8 @@
-import { LogIn } from "lucide-react";
+import { LockKeyhole, LogIn, RotateCw } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import type { Aviso, Estado } from "./api";
-import { ButtonLink } from "./components/ui/button";
+import { Button, ButtonLink } from "./components/ui/button";
 import { Card } from "./components/ui/card";
 import { Carregando, Esqueleto } from "./components/ui/esqueleto";
 import { MalhaCanvas } from "./components/ui/malha-canvas";
@@ -11,15 +11,27 @@ import { NomeModulo } from "./components/ui/shell";
 import { cn } from "./lib/cn";
 
 const TEXTO_AVISO: Record<Exclude<Aviso, null>, string> = {
-  falhou: "Não foi possível entrar. Tente de novo; se continuar, fale com quem administra o acesso.",
-  indisponivel: "O provedor de identidade não respondeu. Tente de novo em instantes.",
+  falhou: "Não conseguimos concluir a entrada. Confira se você usou a conta do gabinete e tente de novo; se continuar, fale com quem administra o acesso.",
+  indisponivel: "O serviço de login não respondeu agora. Aguarde um instante e tente de novo.",
 };
+
+/** Selos discretos do que protege a sessão (os mesmos de ADR 0002 e do BFF): informação, não botão. */
+function SelosDeSeguranca() {
+  return (
+    <p data-selos-seguranca className="m-0 mt-4 flex items-center gap-1.5 text-xs text-texto-fraco">
+      <LockKeyhole aria-hidden="true" focusable="false" size={12} className="shrink-0" />
+      Sessão protegida · Cookie HttpOnly · Proteção CSRF
+    </p>
+  );
+}
 
 interface Props {
   estado: Estado;
   aviso?: Aviso;
   /** Só na tela de entrada: controles discretos no canto (o alternador de tema). */
   acoesEntrada?: ReactNode;
+  /** Pergunta de novo ao servidor em que pé está a sessão (botão "Tentar novamente" do estado de erro). */
+  aoTentarNovamente?: () => void;
 }
 
 const FRASES_HUB = [
@@ -149,7 +161,7 @@ function TelaEntrada({ acoes, children }: { acoes?: ReactNode; children: ReactNo
  * Conteúdo da página por estado da sessão. A casca (cabeçalho, tema e o menu da conta, onde fica o único "Sair") é o
  * Shell, montado em main.tsx.
  */
-export function Tela({ estado, aviso = null, acoesEntrada }: Props) {
+export function Tela({ estado, aviso = null, acoesEntrada, aoTentarNovamente }: Props) {
   switch (estado.tipo) {
     case "carregando":
       return (
@@ -184,8 +196,9 @@ export function Tela({ estado, aviso = null, acoesEntrada }: Props) {
                 size={16}
                 className="transicao [@media(hover:hover)]:group-hover:translate-x-0.5"
               />
-              Entrar com a conta do gabinete
+              {aviso !== null ? "Tentar novamente" : "Entrar com a conta do gabinete"}
             </ButtonLink>
+            <SelosDeSeguranca />
           </Card>
         </TelaEntrada>
       );
@@ -193,7 +206,15 @@ export function Tela({ estado, aviso = null, acoesEntrada }: Props) {
       return (
         <TelaEntrada acoes={acoesEntrada}>
           <Card className="filete-topo border-t-perigo" titulo="Gabinete" role="alert">
-            <p className="m-0">Não foi possível falar com o servidor. Tente de novo em instantes.</p>
+            <p className="mt-0 mb-4">
+              Não conseguimos falar com o servidor agora. Verifique a sua conexão e tente de novo; se o problema continuar, avise quem
+              administra o sistema.
+            </p>
+            <Button variante="primaria" className="w-full" onClick={() => (aoTentarNovamente ? aoTentarNovamente() : window.location.reload())}>
+              <RotateCw aria-hidden="true" focusable="false" size={16} />
+              Tentar novamente
+            </Button>
+            <SelosDeSeguranca />
           </Card>
         </TelaEntrada>
       );

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { TipoDeReferencia } from "./api";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -33,6 +34,14 @@ const cliente = (p: Partial<Record<keyof ClienteEquipe, unknown>> = {}): C =>
 
 const modal = () => document.querySelector("dialog");
 
+describe("cartão de compromisso e de aviso do mural", () => {
+  it("resume subtítulo e status em português e abre a Agenda ou o Mural", () => {
+    const base = { id: ITEM, disponivel: true, titulo: "Reunião", status: null as string | null, subtitulo: "Reunião · 14/12/2026 09:00" };
+    expect(resumoDaReferencia({ ...base, tipo: "compromisso", status: "equipe" })).toBe("Reunião · 14/12/2026 09:00 · Da equipe");
+    expect(resumoDaReferencia({ ...base, tipo: "mural", subtitulo: "Urgente", status: "fixado" })).toBe("Urgente · Fixado");
+  });
+});
+
 describe("CartaoEncaminhado", () => {
   const ref = (p: Partial<Referencia> = {}): Referencia => ({ tipo: "card", id: ITEM, disponivel: true, titulo: "Ofício à Seplag", subtitulo: "Atendimento", status: "em_andamento", ...p });
 
@@ -60,12 +69,14 @@ describe("CartaoEncaminhado", () => {
     expect(resumoDaReferencia(ref({ tipo: "cidadao", subtitulo: "lideranca", status: "aguardando_retorno" }))).toBe("Liderança · Aguardando retorno");
     expect(resumoDaReferencia(ref({ subtitulo: null, status: null }))).toBe("");
     expect(destinoDaReferencia("pauta", ITEM)).toBe("#/redes");
+    expect(destinoDaReferencia("compromisso", ITEM)).toBe("#/mural");
+    expect(destinoDaReferencia("mural", ITEM)).toBe("#/mural?aba=mural");
     for (const t of ["card", "protocolo", "cidadao"] as const) expect(destinoDaReferencia(t, ITEM)).toContain(ITEM);
   });
 });
 
 describe("ModalEncaminhar", () => {
-  const abrir = async (c: C, extra: { tipo?: "card" | "protocolo" | "cidadao" | "pauta" } = {}) => {
+  const abrir = async (c: C, extra: { tipo?: TipoDeReferencia } = {}) => {
     tela = montar();
     await tela.render(<ModalEncaminhar aberto aoFechar={vi.fn()} tipo={extra.tipo ?? "card"} itemId={ITEM} rotulo="Ofício" cliente={c} />);
   };

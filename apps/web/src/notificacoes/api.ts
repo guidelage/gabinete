@@ -15,10 +15,14 @@ export const TIPOS_NOTIFICACAO = [
   "sla_estourado",
   "mensagem",
   "mencao_mural",
+  "convite_agenda",
+  "escala_atualizada",
 ] as const;
 export type TipoNotificacao = (typeof TIPOS_NOTIFICACAO)[number];
 export const ehTipoDeMensagem = (t: TipoNotificacao): t is "mensagem" | "mencao_mural" =>
   t === "mensagem" || t === "mencao_mural";
+/** Convite de agenda (migration 0041): aponta o compromisso, sem card e sem mensagem; abre a Agenda. */
+export const ehTipoDeAgenda = (t: TipoNotificacao): t is "convite_agenda" | "escala_atualizada" => t === "convite_agenda" || t === "escala_atualizada";
 export const ehTipoDeSla = (t: TipoNotificacao): t is "sla_atencao" | "sla_estourado" => t === "sla_atencao" || t === "sla_estourado";
 
 export interface Notificacao {
@@ -30,6 +34,10 @@ export interface Notificacao {
   tarefa_id: string | null;
   /** Âncora da mensagem (só nos tipos de mensagem). Nunca o texto. */
   mensagem_id: string | null;
+  /** Âncora do compromisso (só no convite de agenda). Nunca o título. */
+  compromisso_id?: string | null;
+  /** Âncora da regra de escala (só em `escala_atualizada`; um único aviso por lançamento, sem RSVP). */
+  escala_id?: string | null;
   /** Quem fez o evento mais recente (nulo: o sistema, ou a pessoa foi removida). */
   autor_id: string | null;
   autor_nome: string | null;
@@ -73,9 +81,15 @@ export function ehNotificacao(v: unknown): v is Notificacao {
     ehTextoOuNulo(v.tarefa_id) &&
     ehTextoOuNulo(v.mensagem_id) &&
     // Coerência do banco (CHECK): mensagem da equipe aponta para a mensagem e não para um card; todo outro tipo, o inverso.
-    ((v.tipo === "mensagem" || v.tipo === "mencao_mural")
+    (v.compromisso_id === undefined || ehTextoOuNulo(v.compromisso_id)) &&
+    (v.escala_id === undefined || ehTextoOuNulo(v.escala_id)) &&
+    (v.tipo === "mensagem" || v.tipo === "mencao_mural"
       ? v.tarefa_id === null && v.mensagem_id !== null && v.autor_id !== null
-      : v.tarefa_id !== null && v.mensagem_id === null && ehTexto(v.tarefa_titulo)) &&
+      : v.tipo === "convite_agenda"
+        ? v.tarefa_id === null && v.mensagem_id === null && typeof v.compromisso_id === "string" && v.autor_id !== null
+        : v.tipo === "escala_atualizada"
+          ? v.tarefa_id === null && v.mensagem_id === null && typeof v.escala_id === "string"
+          : v.tarefa_id !== null && v.mensagem_id === null && ehTexto(v.tarefa_titulo)) &&
     ehTextoOuNulo(v.autor_id) &&
     ehTextoOuNulo(v.autor_nome) &&
     ehVersaoDeFotoOuNula(v.autor_avatar_versao) &&

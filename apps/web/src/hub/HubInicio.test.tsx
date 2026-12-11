@@ -343,11 +343,13 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
       "Flow30",
       "Disk30",
       "CRM30",
+      "Agenda",
       "Território",
     ]);
     expect(menu.querySelector("a[aria-current='page']")?.textContent).toContain("Central");
     expect([...(menu.querySelector("ul[aria-label='Equipe & Mandato']")?.querySelectorAll("a, button") ?? [])].map((a) => a.textContent?.trim())).toEqual([
       "Equipe",
+      "Calendário & Mural",
       "Chat da equipe",
       "Redes",
     ]);

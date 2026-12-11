@@ -22,6 +22,10 @@ export function textoDaNotificacao(
       return n.contagem <= 1 ? `${quem} enviou uma mensagem para você` : `${n.contagem} novas mensagens (a última de ${quem})`;
     case "mencao_mural":
       return `${quem} mencionou você no mural da equipe`;
+    case "convite_agenda":
+      return `${quem} convidou você para um compromisso`;
+    case "escala_atualizada":
+      return `${quem} atualizou a sua escala`;
     case "atribuicao":
       return `${quem} atribuiu um card a você`;
     case "mencao":

@@ -72,11 +72,13 @@ def _semana(db: psycopg.Connection, quem: str, inicio: date = SEGUNDA) -> dict[s
 
 def _pessoa(semana: dict[str, Any], uid: str) -> dict[str, Any]:
     (achada,) = [p for p in semana["pessoas"] if p["id"] == uid]
+    assert isinstance(achada, dict)
     return achada
 
 
 def _dia(semana: dict[str, Any], uid: str, dia: date) -> dict[str, Any]:
     (achado,) = [d for d in _pessoa(semana, uid)["dias"] if d["dia"] == dia.isoformat()]
+    assert isinstance(achado, dict)
     return achado
 
 

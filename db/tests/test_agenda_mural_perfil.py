@@ -72,7 +72,7 @@ def _criar(
 
 def _ve(db: psycopg.Connection, quem: str, cid: str) -> bool:
     como(db, "app_api", quem)
-    return um(db, "SELECT count(*) FROM equipe.compromisso WHERE id = %s", (cid,)) == 1
+    return int(um(db, "SELECT count(*) FROM equipe.compromisso WHERE id = %s", (cid,))) == 1
 
 
 def _pessoa(db: psycopg.Connection, area_codigo: str | None = None, papel: str = "assessor") -> str:
@@ -320,7 +320,7 @@ def _aviso(db: psycopg.Connection, ator: str, area_codigo: str | None = None, ti
 
 def _ve_aviso(db: psycopg.Connection, quem: str, aviso: str) -> bool:
     como(db, "app_api", quem)
-    return um(db, "SELECT count(*) FROM equipe.mural_aviso WHERE id = %s", (aviso,)) == 1
+    return int(um(db, "SELECT count(*) FROM equipe.mural_aviso WHERE id = %s", (aviso,))) == 1
 
 
 def test_aviso_para_todos_e_de_todos_e_o_da_area_so_da_area_da_chefia_e_do_deputado(db: psycopg.Connection) -> None:

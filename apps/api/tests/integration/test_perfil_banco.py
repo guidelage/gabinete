@@ -241,6 +241,10 @@ def test_nome_e_normalizado_e_pode_ser_limpo(cliente: TestClient) -> None:
             "nome_exibicao": None,
             "avatar_versao": None,
             "chamado_como": None,
+            "telefone_pessoal": None,
+            "assinatura_mensagem": None,
+            "aviso_whatsapp_urgente": False,
+            "animacoes_ativas": True,
         }
 
 

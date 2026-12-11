@@ -47,9 +47,31 @@ describe("Tela", () => {
 
   it("volta do login com falha mostra um aviso sem dizer o motivo", () => {
     const falhou = renderToString(<Tela estado={{ tipo: "sem_sessao" }} aviso="falhou" />);
-    expect(falhou).toContain("Não foi possível entrar.");
+    expect(falhou).toContain("Não conseguimos concluir a entrada.");
     const fora = renderToString(<Tela estado={{ tipo: "sem_sessao" }} aviso="indisponivel" />);
-    expect(fora).toContain("O provedor de identidade não respondeu.");
+    expect(fora).toContain("O serviço de login não respondeu agora.");
+  });
+
+  it("login: falha mostra 'Tentar novamente' no lugar do botão de entrada, em português, e os selos de segurança", () => {
+    const html = renderToString(<Tela estado={{ tipo: "sem_sessao" }} aviso="falhou" />);
+    expect(html).toContain("Tentar novamente");
+    expect(html).not.toContain("Entrar com a conta do gabinete");
+    expect(html).toContain("Sessão protegida · Cookie HttpOnly · Proteção CSRF");
+    expect(html).not.toMatch(/Erro HTTP|500/);
+  });
+
+  it("login: erro de servidor explica em português, oferece 'Tentar novamente' e não mostra código cru", () => {
+    const html = renderToString(<Tela estado={{ tipo: "erro" }} />);
+    expect(html).toContain("Não conseguimos falar com o servidor agora.");
+    expect(html).toContain("Tentar novamente");
+    expect(html).toContain("Sessão protegida");
+    expect(html).not.toMatch(/Erro HTTP|HTTP 5/);
+  });
+
+  it("login: o estado de carregamento é um esqueleto limpo, sem texto de erro nem botão", () => {
+    const html = renderToString(<Tela estado={{ tipo: "carregando" }} />);
+    expect(html).not.toContain("Tentar novamente");
+    expect(html).not.toContain("role=\"alert\"");
   });
 
   it("autenticado não repete o Sair: ele fica só no menu da conta, no cabeçalho", () => {

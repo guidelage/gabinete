@@ -118,6 +118,11 @@ services:
       # Perfil (ADR 0007): endereço da página de conta do IdP (senha e passkey), só https://. Vazio no Dex local, que não
       # tem página de conta: o botão "Alterar senha ou passkey" não aparece. Em homologação é o endereço do Zitadel Cloud.
       GABINETE_IDP_URL_CONTA: ${GABINETE_IDP_URL_CONTA:-}
+      # Google Calendar/Meet (ADR 0017). Vazio = desligado: a conexão responde 503 e a Agenda funciona em modo local. Para
+      # testar, crie um cliente OAuth "Aplicativo da Web" no Google Cloud com o redirect
+      # http://localhost:8000/integracoes/google/callback e ponha os dois valores em infra/.env (fora do Git).
+      GABINETE_GOOGLE_CLIENT_ID: ${GABINETE_GOOGLE_CLIENT_ID:-}
+      GABINETE_GOOGLE_CLIENT_SECRET: ${GABINETE_GOOGLE_CLIENT_SECRET:-}
       # Entrada automática (ADR 0015): só o formulário liga em dev local. E-mail e WhatsApp seguem desligados.
       GABINETE_FORMULARIO_PUBLICO_ATIVO: "true"
       # Anexos do card (ADR 0006). Sem env_file: só entra no container o que está listado aqui. O storage é o Azurite

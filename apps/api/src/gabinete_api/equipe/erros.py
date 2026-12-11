@@ -21,11 +21,19 @@ _POR_RESTRICAO = {
     "metrica_data_futura": "data_futura",
     "publicacao_url_externa_check": "url_invalida",
     "canal_url_check": "url_invalida",
+    # Escala por regra (0042): o formato que o banco recusa.
+    "escala_regra_invalida": "escala_invalida",
+    "escala_regra_tipo_valido": "escala_invalida",
+    "escala_regra_dias_semana_valido": "escala_invalida",
+    "escala_regra_periodo_valido": "escala_invalida",
+    "escala_regra_duracao_max": "escala_invalida",
+    "escala_regra_observacao_valida": "escala_invalida",
 }
-# Encaminhamento (0040): a recusa por falta de acesso é 403 com código fixo, nunca 422.
+# Encaminhamento (0040) e escala (0042): a recusa por falta de acesso ou de papel é 403 com código fixo, nunca 422.
 _PROIBIDO = {
     "encaminhar_destinatario_sem_acesso": "destinatario_sem_acesso",
     "encaminhar_canal_sem_acesso": "canal_sem_acesso",
+    "escala_sem_permissao": "escala_sem_permissao",  # escala (0042): quem não gere a pessoa
 }
 _POR_UNICIDADE = {"canal_rede_key": "canal_duplicado"}
 

@@ -198,6 +198,103 @@ def test_protocolo_e_cidadao_so_para_quem_tem_disk30_e_crm30(cliente: TestClient
     assert c["titulo"] == "Cidadão do CRM30" and c["subtitulo"] == "lideranca"
 
 
+DESCRICAO_AGENDA = "SENTINELA-DESCRICAO-AGENDA"
+LOCAL_AGENDA = "SENTINELA-LOCAL-AGENDA"
+MEET_AGENDA = "https://meet.google.com/sen-tine-la1"
+CONTEUDO_MURAL = "SENTINELA-CONTEUDO-MURAL"
+
+
+def _compromisso(escopo: str, convidados: list[UUID] | None = None) -> str:
+    with _su() as su:
+        linha = su.execute(
+            """INSERT INTO equipe.compromisso
+                   (titulo, descricao, categoria, escopo, inicio_em, fim_em, local_texto, link_meet, criado_por)
+               VALUES ('Reunião de pauta', %s, 'reuniao', %s, '2026-12-14T12:00:00+00:00', '2026-12-14T13:00:00+00:00',
+                       %s, %s, %s) RETURNING id""",
+            (DESCRICAO_AGENDA, escopo, LOCAL_AGENDA, MEET_AGENDA, ASSESSOR_FISC),
+        ).fetchone()
+        assert linha
+        for c in convidados or []:
+            su.execute(
+                "INSERT INTO equipe.compromisso_participante (compromisso_id, usuario_id) VALUES (%s, %s)",
+                (linha[0], c),
+            )
+        return str(linha[0])
+
+
+def _aviso(area: str | None) -> str:
+    with _su() as su:
+        linha = su.execute(
+            """INSERT INTO equipe.mural_aviso (titulo, conteudo, categoria, fixado, area_id, criado_por)
+               VALUES ('Escala do plantão', %s, 'escala', false,
+                       (SELECT id FROM core.area WHERE codigo = %s), %s) RETURNING id""",
+            (CONTEUDO_MURAL, area, CHEFIA),
+        ).fetchone()
+        assert linha
+        return str(linha[0])
+
+
+def test_compromisso_e_aviso_do_mural_sao_encaminhaveis_com_previa_enxuta(cliente: TestClient) -> None:
+    cid = _compromisso("equipe")
+    r = _post(cliente, ASSESSOR_FISC, "compromisso", cid, destinatario_id=str(COORD_ATEND))
+    assert r.status_code == 201, r.text
+    assert r.json()["referencia"] == {
+        "tipo": "compromisso",
+        "id": cid,
+        "disponivel": True,
+        "titulo": "Reunião de pauta",
+        "subtitulo": "Reunião · 14/12/2026 09:00",
+        "status": "equipe",
+    }
+    for dado in (DESCRICAO_AGENDA, LOCAL_AGENDA, MEET_AGENDA):  # nunca na prévia nem no que o destinatário lê
+        assert dado not in r.text
+        lida = cliente.get(
+            "/equipe/mensagens", params={"escopo": "direta", "com": str(ASSESSOR_FISC)}, headers=_h(COORD_ATEND)
+        )
+        assert dado not in lida.text
+    aviso = _aviso(None)
+    r = _post(cliente, CHEFIA, "mural", aviso, destinatario_id=str(ESTAGIARIA))
+    assert r.status_code == 201, r.text
+    assert r.json()["referencia"] == {
+        "tipo": "mural",
+        "id": aviso,
+        "disponivel": True,
+        "titulo": "Escala do plantão",
+        "subtitulo": "Escala",
+        "status": "ativo",
+    }
+    assert CONTEUDO_MURAL not in r.text
+
+
+def test_compromisso_pessoal_e_aviso_de_area_respeitam_quem_ve(cliente: TestClient) -> None:
+    pessoal = _compromisso("pessoal", [ESTAGIARIA])
+    ok = _post(cliente, ASSESSOR_FISC, "compromisso", pessoal, destinatario_id=str(ESTAGIARIA))
+    assert ok.status_code == 201
+    r = _post(cliente, ASSESSOR_FISC, "compromisso", pessoal, destinatario_id=str(COORD_ATEND))
+    assert r.status_code == 403 and r.json() == {"detail": "destinatario_sem_acesso"}
+    assert _post(cliente, ASSESSOR_FISC, "compromisso", pessoal).json() == {"detail": "canal_sem_acesso"}
+    # Nem a chefia lê o pessoal alheio: 404, sem dado.
+    r = _post(cliente, CHEFIA, "compromisso", pessoal, destinatario_id=str(COORD_ATEND))
+    assert r.status_code == 404 and "Reunião de pauta" not in r.text
+    ids = {
+        i["id"]
+        for i in cliente.get(
+            "/equipe/encaminhar/destinatarios",
+            params={"ref_tipo": "compromisso", "ref_id": pessoal},
+            headers=_h(ASSESSOR_FISC),
+        ).json()["itens"]
+    }
+    assert ids == {str(ESTAGIARIA)}
+    # Aviso da Mobilização: a coordenação dela recebe; a Fiscalização não, e ele não cabe no mural geral.
+    aviso = _aviso("atendimento")
+    assert _post(cliente, CHEFIA, "mural", aviso, destinatario_id=str(COORD_ATEND)).status_code == 201
+    r = _post(cliente, CHEFIA, "mural", aviso, destinatario_id=str(ASSESSOR_FISC))
+    assert r.status_code == 403 and r.json() == {"detail": "destinatario_sem_acesso"} and CONTEUDO_MURAL not in r.text
+    assert _post(cliente, CHEFIA, "mural", aviso).json() == {"detail": "canal_sem_acesso"}
+    # Quem não vê o aviso não o encaminha e a prévia, para quem perdeu o acesso, vira o texto genérico.
+    assert _post(cliente, ASSESSOR_FISC, "mural", aviso, destinatario_id=str(CHEFIA)).status_code == 404
+
+
 def test_previa_some_quando_o_acesso_e_perdido_e_o_filtro_busca_por_nome(cliente: TestClient) -> None:
     card = _card()
     assert _post(cliente, ASSESSOR_FISC, "card", card, destinatario_id=str(CHEFIA)).status_code == 201

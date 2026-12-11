@@ -5,8 +5,10 @@ import { comTransicao } from "./lib/transicao";
 // Rotas da tela por hash (#/inicio é a Central Base30; #/disk é o Disk30 e #/atende segue como alias compatível; #/territorio é o
 // mapa do RJ do Disk30; #/crm é o CRM30 (base unificada de cidadãos, com o dossiê em #/crm/pessoa/<id>); #/equipe é a Equipe viva (pessoas, atividade e mensagens); #/redes é o cockpit de redes sociais; #/mesa é o
 // Quadro, #/tabela, #/cronograma, #/fila): o BFF só serve "/", e o hash nunca vai ao servidor. Sem biblioteca.
+// #/agenda é a Agenda da equipe (volta do Google com "?google=conectado|cancelado|erro|indisponivel"); #/mural é o Calendário & Mural da
+// equipe; #/conexoes são as integrações (Google Calendar e Meet).
 // "#/eu" e "#/perfil" abrem o Perfil sobre a rota atual (useLinkDoPerfil).
-export const ROTAS = ["inicio", "equipe", "redes", "disk", "crm", "territorio", "mesa", "tabela", "cronograma", "fila"] as const;
+export const ROTAS = ["inicio", "equipe", "redes", "disk", "crm", "agenda", "mural", "conexoes", "territorio", "mesa", "tabela", "cronograma", "fila"] as const;
 export type Rota = (typeof ROTAS)[number];
 export const ROTA_PADRAO: Rota = "inicio";
 
@@ -18,7 +20,8 @@ export function rotaDoHash(hash: string): Rota | null {
   if (crmDoHash(hash) !== null) return "crm"; // o link de um dossiê é o CRM30, com a gaveta aberta
   if (hash === "#/minha-fila") return "fila";
   if (hash === "#/atende") return "disk"; // alias compatível do nome antigo
-  const nome = hash.startsWith("#/") ? hash.slice(2) : null;
+  // "#/agenda?google=conectado": a query é do retorno do Google e não faz parte do nome da rota.
+  const nome = hash.startsWith("#/") ? (hash.slice(2).split("?")[0] ?? "") : null;
   return nome !== null && (ROTAS as readonly string[]).includes(nome) ? (nome as Rota) : null;
 }
 
@@ -214,4 +217,32 @@ export function useEquipeNoHash(): EquipeNoHash {
     return () => window.removeEventListener("hashchange", mudou);
   }, []);
   return pedido;
+}
+
+export type RetornoGoogle = "conectado" | "cancelado" | "erro" | "indisponivel";
+
+/** O resultado que o BFF põe no endereço ao voltar do consentimento do Google ("#/agenda?google=conectado"), ou null. */
+export function retornoGoogleDoHash(hash: string): RetornoGoogle | null {
+  const m = /^#\/(?:agenda|conexoes)\?google=(conectado|cancelado|erro|indisponivel)$/.exec(hash);
+  return (m?.[1] as RetornoGoogle | undefined) ?? null;
+}
+
+/**
+ * Lê o retorno do Google uma vez (na carga e se o hash mudar) e limpa o parâmetro do endereço (sem nova entrada no histórico),
+ * para o F5 não repetir o aviso.
+ */
+export function useRetornoGoogle(aoVoltar: (resultado: RetornoGoogle) => void): void {
+  const voltar = useRef(aoVoltar);
+  voltar.current = aoVoltar;
+  useEffect(() => {
+    const verificar = () => {
+      const r = retornoGoogleDoHash(window.location.hash);
+      if (r === null) return;
+      window.history.replaceState(window.history.state, "", window.location.hash.split("?")[0] ?? "#/agenda");
+      voltar.current(r);
+    };
+    verificar();
+    window.addEventListener("hashchange", verificar);
+    return () => window.removeEventListener("hashchange", verificar);
+  }, []);
 }

@@ -151,6 +151,7 @@ def test_me_devolve_o_usuario_da_sessao_com_areas_e_papeis_do_banco(
         "chamado_como": None,
         "tema_preferido": None,  # aparência (0034): nula até a pessoa escolher
         "paleta_preferida": None,
+        "animacoes_ativas": True,  # movimento ligado por padrão (0041)
     }
     corpo = r.json()
     # O handle automático (nome.sobrenome) nasce no primeiro /me; outros testes podem tê-lo trocado, então só o formato.

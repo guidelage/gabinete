@@ -24,6 +24,8 @@ const POR_PAGINA = 20;
 
 /** Para onde a notificação leva: o card (Flow30) ou a Equipe (conversa direta, mural). */
 function hrefDaNotificacao(n: Notificacao): string {
+  if (n.tipo === "convite_agenda") return "#/agenda";
+  if (n.tipo === "escala_atualizada") return "#/mural?escala=1";
   if (n.tipo === "mensagem" && n.autor_id !== null) return hashDaConversa(n.autor_id);
   if (ehTipoDeMensagem(n.tipo) || n.tarefa_id === null) return hashDoMural();
   return hashDoCard(n.tarefa_id);
@@ -361,7 +363,7 @@ export function Sininho({ cliente, aleatorio, sinalAbrir = 0 }: SininhoProps) {
                                 {textoDaNotificacao(n)}
                               </span>
                               <span className="block truncate text-sm text-texto-fraco">
-                                {n.tarefa_titulo ?? (n.tipo === "mensagem" ? "Mensagem direta" : "Mural da equipe")}
+                                {n.tarefa_titulo ?? (n.tipo === "mensagem" ? "Mensagem direta" : n.tipo === "convite_agenda" ? "Agenda da equipe" : n.tipo === "escala_atualizada" ? "Escala da equipe" : "Mural da equipe")}
                               </span>
                               <time dateTime={n.atualizada_em} className="block text-xs text-texto-fraco tabular-nums">
                                 {dataHora(n.atualizada_em)}

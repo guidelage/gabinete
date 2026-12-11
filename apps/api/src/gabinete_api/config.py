@@ -98,6 +98,46 @@ class Settings(BaseSettings):
     ia_redes_modelo: str | None = Field(default=None, min_length=1, max_length=100)
     ia_redes_timeout_s: float = Field(default=20, gt=0, le=60)
 
+    # --- Google Calendar/Meet (PR #62, ADR 0017). Sem client_id e client_secret, a conexão responde 503 (falha
+    # fechado) e a Agenda segue 100% em modo local. O redirect_uri é SEMPRE
+    # `{origem_publica}/integracoes/google/callback`, montado aqui, nunca vindo do pedido; com
+    # `google_redirect_permitidos` preenchida, ele precisa estar na lista (e o cadastro no Google Cloud Console tem que
+    # ser exatamente igual).
+    google_client_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._-]{10,200}$")
+    google_client_secret: SecretStr | None = None
+    google_redirect_permitidos: list[str] = Field(default_factory=list)
+    google_timeout_s: float = Field(default=8, gt=0, le=30)
+
+    @field_validator("google_client_id", "google_client_secret", mode="before")
+    @classmethod
+    def _google_vazio_e_desligado(cls, valor: object) -> object:
+        """Variável presente mas vazia (o compose passa `${...:-}`) = desligado, não erro de formato."""
+        return None if isinstance(valor, str) and not valor.strip() else valor
+
+    @model_validator(mode="after")
+    def _google_coerente(self) -> Self:
+        if (self.google_client_id is None) != (self.google_client_secret is None):
+            raise ValueError("google_client_id e google_client_secret vêm juntos")
+        if self.google_client_secret is not None and len(self.google_client_secret.get_secret_value()) < 8:
+            raise ValueError("google_client_secret curto demais")
+        if self.google_redirect_permitidos and self.google_redirect_uri not in self.google_redirect_permitidos:
+            raise ValueError("o redirect_uri do Google não está em google_redirect_permitidos")
+        if (
+            self.google_client_id is not None
+            and self.environment != "dev"
+            and not self.origem_publica.startswith("https://")
+        ):
+            raise ValueError("origem_publica precisa ser https fora de dev para conectar o Google")
+        return self
+
+    @property
+    def google_configurado(self) -> bool:
+        return self.google_client_id is not None and self.google_client_secret is not None
+
+    @property
+    def google_redirect_uri(self) -> str:
+        return f"{self.origem_publica}/integracoes/google/callback"
+
     @field_validator("ia_redes_url", mode="before")
     @classmethod
     def _url_da_ia(cls, valor: object) -> object:

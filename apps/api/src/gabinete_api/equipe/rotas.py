@@ -274,8 +274,9 @@ def enviar(corpo: MensagemNova, ctx: Ctx) -> dict[str, Any]:
 
 @router.post("/encaminhar", status_code=201)
 def encaminhar(corpo: EncaminharNovo, ctx: Ctx, response: Response) -> dict[str, Any]:
-    """Encaminha um item interno (card, protocolo, cidadão ou pauta). O autor é sempre a sessão; o banco confere as duas
-    pontas (`equipe.encaminhar`). Devolve a mensagem criada já com a prévia segura (`referencia`)."""
+    """Encaminha um item interno (card, protocolo, cidadão, pauta, compromisso, aviso do mural ou escala). O autor é
+    sempre a sessão; o banco confere as duas pontas (`equipe.encaminhar`). Devolve a mensagem criada já com a prévia
+    segura (`referencia`)."""
     response.headers.update(_SEM_CACHE)
     with erros_do_banco():
         novo = ctx.conn.execute(

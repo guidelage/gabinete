@@ -10,6 +10,9 @@ export const MODULO_DA_REFERENCIA: Record<TipoDeReferencia, { nome: string; selo
   protocolo: { nome: "Disk30", selo: "bg-etiqueta-laranja text-sobre-etiqueta-laranja" },
   cidadao: { nome: "CRM30", selo: "bg-etiqueta-verde text-sobre-etiqueta-verde" },
   pauta: { nome: "Radar", selo: "bg-etiqueta-roxo text-sobre-etiqueta-roxo" },
+  compromisso: { nome: "Agenda", selo: "bg-etiqueta-amarelo text-sobre-etiqueta-amarelo" },
+  mural: { nome: "Mural", selo: "bg-etiqueta-azul text-sobre-etiqueta-azul" },
+  escala: { nome: "Escala", selo: "bg-etiqueta-verde text-sobre-etiqueta-verde" },
 };
 
 const ROTULO_STATUS: Record<TipoDeReferencia, Record<string, string>> = {
@@ -31,6 +34,9 @@ const ROTULO_STATUS: Record<TipoDeReferencia, Record<string, string>> = {
   },
   cidadao: { ativo: "Ativo", aguardando_retorno: "Aguardando retorno", arquivado: "Arquivado" },
   pauta: { nova: "Nova", em_pauta: "Em pauta", virou_card: "Virou card", arquivada: "Arquivada" },
+  compromisso: { equipe: "Da equipe", pessoal: "Pessoal" },
+  mural: { ativo: "No mural", fixado: "Fixado", arquivado: "Arquivado" },
+  escala: { ativa: "Vigente", encerrada: "Encerrada" },
 };
 
 const ROTULO_CATEGORIA_CIDADAO: Record<string, string> = {
@@ -53,6 +59,12 @@ export function destinoDaReferencia(tipo: TipoDeReferencia, id: string): string 
       return hashDoDossie(id);
     case "pauta":
       return "#/redes";
+    case "compromisso":
+      return "#/mural";
+    case "mural":
+      return "#/mural?aba=mural";
+    case "escala":
+      return "#/mural?escala=1";
   }
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { avisoDoLogin, buscarUsuario, sair } from "./api";
+import { avisoDoLogin, buscarUsuario, modoDeMovimento, sair } from "./api";
 
 function resposta(status: number, corpo?: unknown): typeof fetch {
   return (async () =>
@@ -99,5 +99,22 @@ describe("avisoDoLogin", () => {
     expect(avisoDoLogin("?login=indisponivel")).toBe("indisponivel");
     expect(avisoDoLogin("?login=<script>")).toBeNull();
     expect(avisoDoLogin("")).toBeNull();
+  });
+});
+
+describe("animações do Meu Perfil", () => {
+  it("desligadas no banco = movimento sempre reduzido; ligadas (ou sem o campo) seguem o sistema", () => {
+    expect(modoDeMovimento({ animacoes_ativas: false })).toBe("always");
+    expect(modoDeMovimento({ animacoes_ativas: true })).toBe("user");
+    expect(modoDeMovimento({})).toBe("user");
+  });
+
+  it("o /me aceita animacoes_ativas boolean e recusa outro tipo", async () => {
+    const base = {
+      id: "u1", nome: "A", nome_institucional: "A", nome_exibicao: null, handle: "a.b", avatar_versao: null,
+      areas: [], papeis: [], url_conta: null,
+    };
+    expect((await buscarUsuario(resposta(200, { ...base, animacoes_ativas: false }))).tipo).toBe("autenticado");
+    expect((await buscarUsuario(resposta(200, { ...base, animacoes_ativas: "nao" }))).tipo).toBe("erro");
   });
 });

@@ -44,6 +44,49 @@ export function ehPerfil(v: unknown): v is Perfil {
   );
 }
 
+/** O perfil com as preferências da migration 0041 (o que `PATCH /perfil` devolve). */
+export interface PerfilComPreferencias extends Perfil {
+  telefone_pessoal: string | null;
+  assinatura_mensagem: string | null;
+  /** Só PREFERÊNCIA gravada: o sistema não envia WhatsApp na Onda 0 (ADR 0010). */
+  aviso_whatsapp_urgente: boolean;
+  animacoes_ativas: boolean;
+}
+
+/** `GET /perfil`: o perfil completo da própria pessoa, com o e-mail de login e os papéis. */
+export interface PerfilCompleto extends PerfilComPreferencias {
+  email: string | null;
+  papeis: string[];
+}
+
+export function ehPerfilComPreferencias(v: unknown): v is PerfilComPreferencias {
+  if (!ehPerfil(v)) return false;
+  const p = v as unknown as Record<string, unknown>;
+  return (
+    (p.telefone_pessoal === null || typeof p.telefone_pessoal === "string") &&
+    (p.assinatura_mensagem === null || typeof p.assinatura_mensagem === "string") &&
+    typeof p.aviso_whatsapp_urgente === "boolean" &&
+    typeof p.animacoes_ativas === "boolean"
+  );
+}
+
+export function ehPerfilCompleto(v: unknown): v is PerfilCompleto {
+  if (!ehPerfilComPreferencias(v)) return false;
+  const p = v as unknown as Record<string, unknown>;
+  return (p.email === null || typeof p.email === "string") && Array.isArray(p.papeis) && p.papeis.every((x) => typeof x === "string");
+}
+
+/** O que `PATCH /perfil` aceita das preferências (nulo ou vazio limpa telefone e assinatura). */
+export interface PreferenciasDoPerfil {
+  telefone_pessoal?: string | null;
+  assinatura_mensagem?: string | null;
+  aviso_whatsapp_urgente?: boolean;
+  animacoes_ativas?: boolean;
+}
+
+/** O backup é um download por NAVEGAÇÃO na mesma origem (`<a href download>`): sem URL temporária de arquivo (a CSP não a permite). */
+export const URL_DO_BACKUP = "/perfil/backup-unidade.json";
+
 /** Motivos da remoção de foto pela chefia (lista fechada, ADR 0011): só o código vai para a auditoria. */
 export const MOTIVOS_DE_MODERACAO = ["conteudo_inadequado", "nao_e_a_pessoa", "pedido_da_pessoa", "outro"] as const;
 export type MotivoDeModeracao = (typeof MOTIVOS_DE_MODERACAO)[number];
@@ -147,6 +190,11 @@ export function criarClientePerfil(buscar: Buscar = fetch) {
     /** "Ser chamado como": nulo (ou vazio) limpa e a tela volta ao primeiro nome. */
     alterarChamadoComo: (chamado: string | null) =>
       pedir(buscar, "/perfil", ehPerfil, { metodo: "PATCH", corpo: { chamado_como: chamado } }),
+    /** O perfil completo (telefone, assinatura, interruptores, e-mail de login e papéis). */
+    perfilCompleto: () => pedir(buscar, "/perfil", ehPerfilCompleto),
+    /** Telefone, assinatura, aviso urgente e animações: só a própria pessoa, só o que foi enviado muda. */
+    salvarPreferenciasDoPerfil: (corpo: PreferenciasDoPerfil) =>
+      pedir(buscar, "/perfil", ehPerfilComPreferencias, { metodo: "PATCH", corpo }),
     /** Troca o @handle (o servidor normaliza e confere formato, reservados, unicidade, 3 trocas em 30 dias e reserva). */
     alterarHandle: (handle: string) => pedir(buscar, "/perfil", ehPerfil, { metodo: "PATCH", corpo: { handle } }),
     /** O corpo é o próprio arquivo (PNG, JPEG ou WebP, até 2 MiB); a API recorta, recodifica e confere o conteúdo. */

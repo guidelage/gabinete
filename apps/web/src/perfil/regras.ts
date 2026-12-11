@@ -97,6 +97,8 @@ export function conferirFoto(arquivo: Pick<File, "name" | "type" | "size">): str
 // Mensagens do perfil. Valem ANTES das gerais: "nome_invalido" e "arquivo_grande_demais" têm outro sentido nos anexos e
 // nas etiquetas. Nunca repetem o nome digitado nem o nome do arquivo.
 const MENSAGEM_PERFIL: Record<string, string> = {
+  telefone_invalido: "Use só números, espaço, parênteses, hífen e o + do início (de 8 a 20 caracteres). Ex.: (21) 99999-0000.",
+  assinatura_invalida: "A assinatura vai de 1 a 120 caracteres, sem quebra de linha.",
   nome_invalido:
     "Use de 2 a 60 caracteres: só letras, espaços, ponto, apóstrofo e hífen, começando por uma letra. Sem números nem emojis.",
   nome_em_uso: "Esse nome já está em uso por outra pessoa (maiúsculas e acentos contam como iguais). Escolha outro.",

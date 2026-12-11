@@ -18,6 +18,10 @@ from fastapi.staticfiles import StaticFiles
 
 from gabinete_api import __version__, log_acesso, logs
 from gabinete_api import perfil as perfil_rotas
+from gabinete_api.agenda import escala_rotas as agenda_escala_rotas
+from gabinete_api.agenda import google_rotas as agenda_google_rotas
+from gabinete_api.agenda import rotas as agenda_rotas
+from gabinete_api.agenda.google import ClienteGoogle
 from gabinete_api.arquivos.antivirus import Antivirus, AntivirusDesligado, ClamdAntivirus
 from gabinete_api.arquivos.erros import AntivirusIndisponivel, ArquivoRecusado
 from gabinete_api.arquivos.storage import StorageIndisponivel
@@ -33,6 +37,7 @@ from gabinete_api.config import Settings, get_settings
 from gabinete_api.crm import rotas as crm_rotas
 from gabinete_api.equipe import encaminhar as equipe_encaminhar
 from gabinete_api.equipe import gestao as equipe_gestao
+from gabinete_api.equipe import mural as equipe_mural
 from gabinete_api.equipe import organograma as equipe_organograma
 from gabinete_api.equipe import rotas as equipe_rotas
 from gabinete_api.exportacao import rotas as exportacao_rotas
@@ -120,8 +125,10 @@ def criar_app(
     transporte_oidc: httpx2.BaseTransport | None = None,
     anexos: ServicoDeAnexos | None = None,
     chaves: ProvedorDeChaves | None = None,
+    transporte_google: httpx2.BaseTransport | None = None,
 ) -> FastAPI:
-    """`transporte_oidc`, `anexos` e `chaves` só existem para os testes simularem o IdP, storage e chaves."""
+    """`transporte_oidc`, `anexos`, `chaves` e `transporte_google` só existem para os testes simularem o IdP, o storage,
+    as chaves e o Google."""
     cfg = settings or get_settings()
     # Antes de tudo: logs em JSON com campos fechados (logs.py) e, se alguém religar o log de acesso do uvicorn,
     # sem query string (code e state do OIDC).
@@ -138,6 +145,14 @@ def criar_app(
     provedor_chaves = chaves if chaves is not None else _provedor_de_chaves()
     app.state.chaves = provedor_chaves
     app.state.anexos = anexos if anexos is not None else _servico_de_anexos(cfg, provedor_chaves)
+    # Google Calendar/Meet (ADR 0017): sem credenciais, não há cliente e as rotas respondem 503 (a Agenda segue local).
+    app.state.google = (
+        ClienteGoogle(
+            cfg, httpx2.Client(timeout=cfg.google_timeout_s, follow_redirects=False, transport=transporte_google)
+        )
+        if cfg.google_configurado
+        else None
+    )
     contexto.instalar(app)
     _instalar_tratadores_de_arquivo(app)
     # A guarda de CSRF entra antes dos cabeçalhos: o middleware registrado por último é o de fora, então a recusa da
@@ -182,7 +197,8 @@ def criar_app(
         (GABINETE_IDP_URL_CONTA, https), nula quando não há. `handle` é o @handle da pessoa (migration 0024): quem ainda
         não tem linha em `core.perfil` a recebe aqui, e o banco gera o handle automático (nome.sobrenome).
         `tema_preferido` ('claro', 'escuro', 'sistema') e `paleta_preferida` ('marinho', 'floresta', 'grafite', 'novo')
-        são a aparência escolhida (migration 0034); nulos quando a pessoa ainda não escolheu."""
+        são a aparência escolhida (migration 0034); nulos quando a pessoa ainda não escolheu.
+        `animacoes_ativas` (0041, padrão verdadeiro) liga ou desliga o movimento da interface para esta pessoa."""
         perfil_rotas.garantir_perfil(ctx.conn)
         linha = ctx.conn.execute(
             """SELECT p.id::text, p.nome, p.nome_institucional, f.nome_exibicao, p.avatar_versao, p.handle,
@@ -190,7 +206,8 @@ def criar_app(
                       coalesce((SELECT array_agg(a.codigo ORDER BY a.codigo) FROM core.area a
                                  WHERE a.id = ANY (app.minhas_areas())), '{}'),
                       coalesce((SELECT array_agg(g.papel ORDER BY g.papel) FROM core.papel_global g
-                                 WHERE g.usuario_id = app.usuario_atual() AND g.ativo), '{}')
+                                 WHERE g.usuario_id = app.usuario_atual() AND g.ativo), '{}'),
+                      coalesce(f.animacoes_ativas, true)
                  FROM core.pessoa p LEFT JOIN core.perfil f ON f.usuario_id = p.id
                 WHERE p.id = app.usuario_atual()"""
         ).fetchone()
@@ -208,6 +225,7 @@ def criar_app(
             "paleta_preferida": linha[8],
             "areas": list(linha[9]),
             "papeis": list(linha[10]),
+            "animacoes_ativas": bool(linha[11]),
             "url_conta": cfg.idp_url_conta,
         }
 
@@ -226,6 +244,10 @@ def criar_app(
     app.include_router(mesa_notificacoes.router)
     app.include_router(perfil_rotas.router)
     app.include_router(equipe_rotas.router)
+    app.include_router(equipe_mural.router)
+    app.include_router(agenda_escala_rotas.router)
+    app.include_router(agenda_rotas.router)
+    app.include_router(agenda_google_rotas.router)
     app.include_router(equipe_gestao.router)
     app.include_router(equipe_organograma.router)
     app.include_router(equipe_encaminhar.router)

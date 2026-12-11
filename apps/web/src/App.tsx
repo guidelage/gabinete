@@ -1,8 +1,11 @@
-import { CalendarRange, Columns3, ContactRound, Headset, Home, ListTodo, MapPinned, MessagesSquare, Moon, Palette, Sun, Table2, Tags, TrendingUp, UserRound, Users } from "lucide-react";
+import { CalendarDays, CalendarRange, Columns3, ContactRound, Headset, Home, ListTodo, MapPinned, Megaphone, MessagesSquare, Moon, Palette, Plug, Sun, Table2, Tags, TrendingUp, UserRound, Users } from "lucide-react";
 import { MotionConfig } from "motion/react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
-import { buscarUsuario, sair, type Aviso, type Estado } from "./api";
+import { AgendaTela } from "./agenda/AgendaTela";
+import { criarClienteAgenda } from "./agenda/api";
+import { buscarUsuario, modoDeMovimento, sair, type Aviso, type Estado } from "./api";
+import { ConexoesTela } from "./conexoes/ConexoesTela";
 import { useRegistrarComandos, ProvedorShell, type Comando } from "./components/ui/comandos";
 import { MenuConta } from "./components/ui/menu-conta";
 import { PaletaComandos } from "./components/ui/paleta-comandos";
@@ -11,7 +14,7 @@ import { Carregando, Esqueleto } from "./components/ui/esqueleto";
 import { Shell, type AtalhoMenu, type GrupoMenu } from "./components/ui/shell";
 import { Avatar } from "./components/ui/avatar";
 import { ThemeToggle } from "./components/ui/theme-toggle";
-import { ProvedorAvisos } from "./components/ui/toast";
+import { ProvedorAvisos, useAvisos } from "./components/ui/toast";
 import { comTransicao, comTransicaoPaleta } from "./lib/transicao";
 import { criarCliente, type Area, type Falha, type FiltrosQuadro } from "./mesa/api";
 import { Alert } from "./components/ui/alert";
@@ -21,7 +24,9 @@ import { criarClienteCrm, type PessoaParaProtocolo } from "./crm/api";
 import { CrmTela } from "./crm/CrmTela";
 import { criarClienteEquipe } from "./equipe/api";
 import { BotaoChat, BotaoChatFlutuante, ChatFlutuante, EVENTO_ABRIR_CHAT, useNaoLidasDoChat } from "./equipe/ChatFlutuante";
+import { CalendarioMuralTela } from "./equipe/CalendarioMuralTela";
 import { EquipeTela } from "./equipe/EquipeTela";
+import { criarClienteMural } from "./equipe/mural-api";
 import { HubInicio } from "./hub/HubInicio";
 import { TerritorioTela } from "./territorio/TerritorioTela";
 import { mensagemDeErro } from "./mesa/regras";
@@ -30,10 +35,10 @@ import { Quadro, type Modo } from "./mesa/Quadro";
 import { criarClienteNotificacoes } from "./notificacoes/api";
 import { Sininho } from "./notificacoes/Sininho";
 import { criarClientePerfil, type Perfil } from "./perfil/api";
-import { PainelPerfil } from "./perfil/PainelPerfil";
+import { MeuPerfilGaveta } from "./perfil/MeuPerfilGaveta";
 import { criarClienteRedes } from "./redes/api";
 import { RedesTela } from "./redes/RedesTela";
-import { irSemTransicao, useCardNoHash, useDossieNoHash, useLinkDoPerfil, useProtocoloNoHash, useRota, type Rota } from "./rota";
+import { irSemTransicao, useCardNoHash, useDossieNoHash, useLinkDoPerfil, useProtocoloNoHash, useRetornoGoogle, useRota, type Rota } from "./rota";
 import { NOME_AREA, NOME_PAPEL } from "./rotulos";
 import { Tela } from "./Tela";
 import { useTema, type PersistirAparencia } from "./useTema";
@@ -42,6 +47,7 @@ import { useTema, type PersistirAparencia } from "./useTema";
 export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const [estado, setEstado] = useState<Estado>({ tipo: "carregando" });
   const [saindo, setSaindo] = useState(false);
+  const { avisar } = useAvisos();
   const clientePerfil = useMemo(() => criarClientePerfil(), []);
   // Modo e paleta também vão ao banco (só com sessão): a pessoa volta na mesma aparência em qualquer aparelho, mesmo depois
   // do logout (que apaga o localStorage). Falha de rede não atrapalha: o navegador segue com o que já tem.
@@ -95,6 +101,26 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const clienteNotificacoes = useMemo(() => criarClienteNotificacoes(), []);
   const clienteEquipe = useMemo(() => criarClienteEquipe(), []);
   const clienteRedes = useMemo(() => criarClienteRedes(), []);
+  const clienteAgenda = useMemo(() => criarClienteAgenda(), []);
+  const clienteMural = useMemo(() => criarClienteMural(), []);
+
+  // Volta do consentimento do Google ("#/agenda?google=..."): um aviso curto e o endereço limpo.
+  useRetornoGoogle(
+    useCallback(
+      (resultado) => {
+        if (resultado === "conectado") avisar("Google Calendar conectado");
+        else if (resultado === "cancelado") avisar("Conexão com o Google cancelada. Nada foi alterado.", "info");
+        else if (resultado === "indisponivel") avisar("A conexão com o Google não está ativada neste ambiente.", "info");
+        else avisar("Não foi possível conectar o Google. Tente de novo em instantes.", "erro");
+      },
+      [avisar],
+    ),
+  );
+
+  // Animações do Meu Perfil: valem na hora para a tela toda (e vêm do banco no /me).
+  const aoMudarAnimacoes = useCallback((ativas: boolean) => {
+    setEstado((atual) => (atual.tipo === "autenticado" ? { tipo: "autenticado", usuario: { ...atual.usuario, animacoes_ativas: ativas } } : atual));
+  }, []);
 
   // O servidor aceitou uma mudança de nome ou foto: a pessoa passa a aparecer assim em todo lugar, já na mesma tela.
   const aoMudarPerfil = useCallback((p: Perfil) => {
@@ -219,6 +245,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
             ? [{ rotulo: "Disk30", href: "#/disk", atual: rota === "disk", icone: Headset, contador: pendentesDisk }]
             : []),
           ...(temAcessoCrm ? [{ rotulo: "CRM30", href: "#/crm", atual: rota === "crm", icone: ContactRound }] : []),
+          { rotulo: "Agenda", href: "#/agenda", atual: rota === "agenda", icone: CalendarDays },
           ...(temAcessoAtende ? [{ rotulo: "Território", href: "#/territorio", atual: rota === "territorio", icone: MapPinned }] : []),
         ],
       },
@@ -226,6 +253,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         titulo: "Equipe & Mandato",
         itens: [
           { rotulo: "Equipe", href: "#/equipe", atual: rota === "equipe", icone: Users },
+          { rotulo: "Calendário & Mural", href: "#/mural", atual: rota === "mural", icone: Megaphone },
           { rotulo: "Chat da equipe", aoClicar: () => setChatAberto((v) => !v), atual: chatAberto, icone: MessagesSquare },
           { rotulo: "Redes", href: "#/redes", atual: rota === "redes", icone: TrendingUp },
         ],
@@ -245,6 +273,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
                 },
               ]
             : []),
+          { rotulo: "Conexões", href: "#/conexoes", atual: rota === "conexoes", icone: Plug },
           { rotulo: "Temas", icone: Palette, aoClicar: () => setTemasAberto(true) },
         ],
       },
@@ -263,7 +292,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     [podeCriarDemanda, temAcessoAtende],
   );
   const tituloDaPagina =
-    { inicio: "Central", mesa: "Flow30 · Quadro", tabela: "Flow30 · Tabela", cronograma: "Flow30 · Cronograma", fila: "Flow30 · Minha fila", disk: "Disk30", crm: "CRM30", territorio: "Território", equipe: "Equipe", redes: "Redes" }[
+    { inicio: "Central", mesa: "Flow30 · Quadro", tabela: "Flow30 · Tabela", cronograma: "Flow30 · Cronograma", fila: "Flow30 · Minha fila", disk: "Disk30", crm: "CRM30", territorio: "Território", equipe: "Equipe", redes: "Redes", agenda: "Agenda", mural: "Calendário & Mural", conexoes: "Conexões" }[
       rota as string
     ] ?? "Base30";
 
@@ -283,6 +312,9 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
               ? [{ id: "ir-territorio", rotulo: "Ir para o Território (mapa do RJ)", grupo: "Ir para", icone: MapPinned, palavras: "mapa rio de janeiro rj municipio regiao orgao hospital demandas disk territorio bolhas", executar: () => { window.location.hash = "#/territorio"; } }]
               : []),
             { id: "ir-equipe", rotulo: "Ir para a Equipe (pessoas e atividade)", grupo: "Ir para", icone: Users, palavras: "equipe pessoas time quem esta online atividade heatmap perfil colegas", executar: () => { window.location.hash = "#/equipe"; } },
+            { id: "ir-agenda", rotulo: "Ir para a Agenda (compromissos e Google Meet)", grupo: "Ir para", icone: CalendarDays, palavras: "agenda compromissos reunião horário semana meet google calendário convite", executar: () => { window.location.hash = "#/agenda"; } },
+            { id: "ir-mural", rotulo: "Ir para o Calendário & Mural da equipe", grupo: "Ir para", icone: Megaphone, palavras: "calendário equipe escala mural avisos comunicados plantão folga treinamento", executar: () => { window.location.hash = "#/mural"; } },
+            { id: "ir-conexoes", rotulo: "Ir para Conexões (Google Calendar e Meet)", grupo: "Ir para", icone: Plug, palavras: "conexões integrações google calendar meet conectar", executar: () => { window.location.hash = "#/conexoes"; } },
             { id: "ir-mensagens", rotulo: "Abrir o chat interno (mural e conversas)", grupo: "Ir para", icone: MessagesSquare, palavras: "mensagens chat conversa mural recado direta equipe whatsapp", executar: () => setChatAberto(true) },
             { id: "ir-redes", rotulo: "Ir para Redes (cockpit das redes sociais)", grupo: "Ir para", icone: TrendingUp, palavras: "redes sociais instagram tiktok youtube x twitter impressoes alcance seguidores engajamento cockpit comunicacao", executar: () => { window.location.hash = "#/redes"; } },
             { id: "ir-quadro", rotulo: "Ir para o Quadro", grupo: "Ir para", icone: Columns3, palavras: "mesa flow kanban", executar: () => { window.location.hash = "#/mesa"; } },
@@ -300,7 +332,15 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
 
   if (estado.tipo !== "autenticado") {
     return (
-      <Tela estado={estado} aviso={aviso} acoesEntrada={<ThemeToggle efetivo={efetivo} aoAlternar={alternarTema} />} />
+      <Tela
+        estado={estado}
+        aviso={aviso}
+        acoesEntrada={<ThemeToggle efetivo={efetivo} aoAlternar={alternarTema} />}
+        aoTentarNovamente={() => {
+          setEstado({ tipo: "carregando" });
+          void buscarUsuario().then(setEstado);
+        }}
+      />
     );
   }
 
@@ -336,6 +376,12 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         ehDeputado={usuario.papeis.includes("deputado")}
         somAtivo={somChat}
       />
+    ) : rota === "agenda" ? (
+      <AgendaTela cliente={clienteAgenda} usuarioId={usuario.id} />
+    ) : rota === "mural" ? (
+      <CalendarioMuralTela clienteAgenda={clienteAgenda} clienteMural={clienteMural} usuarioId={usuario.id} />
+    ) : rota === "conexoes" ? (
+      <ConexoesTela cliente={clienteAgenda} />
     ) : rota === "redes" ? (
       <RedesTela cliente={clienteRedes} />
     ) : rota === "disk" ? (
@@ -417,6 +463,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     );
 
   return (
+    <MotionConfig reducedMotion={modoDeMovimento(usuario)}>
     <Shell
       temaEfetivo={efetivo}
       aoAlternarTema={alternarTema}
@@ -486,11 +533,14 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
       )}
       <PaletaComandos />
       {perfilAberto && (
-        <PainelPerfil
+        <MeuPerfilGaveta
           usuario={usuario}
           cliente={clientePerfil}
           aoMudar={aoMudarPerfil}
           aoFechar={() => setPerfilAberto(false)}
+          aoMudarAnimacoes={aoMudarAnimacoes}
+          aoSair={() => void aoSair()}
+          saindo={saindo}
         />
       )}
       {temasAberto && (
@@ -503,6 +553,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         />
       )}
     </Shell>
+    </MotionConfig>
   );
 }
 

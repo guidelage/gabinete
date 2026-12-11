@@ -74,6 +74,9 @@ def test_core_usuario_nao_ganhou_coluna_nem_gatilho(db: psycopg.Connection) -> N
         "ultimo_acesso_em",
         "titulo_cargo",
         "gestor_id",
+        "ordem_organograma",
+        "organograma_x",
+        "organograma_y",
     ]
     # O único gatilho é o anti-ciclo da hierarquia (0038); nenhum gatilho de perfil.
     gatilhos = consulta(

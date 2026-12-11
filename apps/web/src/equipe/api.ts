@@ -82,6 +82,20 @@ export interface Reacao {
   minha: boolean;
 }
 
+/** Item interno encaminhado no chat (PR #61). A API resolve a prévia na leitura, sob o acesso de QUEM LÊ: sem acesso, `disponivel`
+ * é falso e o título é o aviso fixo (nenhum dado do item). */
+export const TIPOS_DE_REFERENCIA = ["card", "protocolo", "cidadao", "pauta"] as const;
+export type TipoDeReferencia = (typeof TIPOS_DE_REFERENCIA)[number];
+
+export interface Referencia {
+  tipo: TipoDeReferencia;
+  id: string;
+  disponivel: boolean;
+  titulo: string;
+  subtitulo: string | null;
+  status: string | null;
+}
+
 export interface Mensagem {
   id: string;
   autor_id: string;
@@ -93,6 +107,8 @@ export interface Mensagem {
   texto: string;
   criado_em: string;
   reacoes: Reacao[];
+  /** Item encaminhado (ausente ou `null` em mensagem comum). */
+  referencia?: Referencia | null;
 }
 
 export interface PaginaMensagens {
@@ -115,6 +131,7 @@ const ehObjeto = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const ehTexto = (v: unknown): v is string => typeof v === "string";
 const ehTextoOuNulo = (v: unknown): v is string | null => v === null || typeof v === "string";
 const ehInteiro = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+const ehNumeroOuNulo = (v: unknown): v is number | null => v === null || (typeof v === "number" && Number.isFinite(v));
 const listaDe =
   <T,>(eh: (v: unknown) => v is T) =>
   (v: unknown): v is T[] =>
@@ -208,6 +225,16 @@ const ehReacao = (v: unknown): v is Reacao =>
   ehInteiro(v.total) &&
   typeof v.minha === "boolean";
 
+export const ehReferencia = (v: unknown): v is Referencia =>
+  ehObjeto(v) &&
+  typeof v.tipo === "string" &&
+  (TIPOS_DE_REFERENCIA as readonly string[]).includes(v.tipo) &&
+  ehTexto(v.id) &&
+  typeof v.disponivel === "boolean" &&
+  ehTexto(v.titulo) &&
+  ehTextoOuNulo(v.subtitulo ?? null) &&
+  ehTextoOuNulo(v.status ?? null);
+
 export const ehMensagem = (v: unknown): v is Mensagem =>
   ehObjeto(v) &&
   ehTexto(v.id) &&
@@ -220,7 +247,8 @@ export const ehMensagem = (v: unknown): v is Mensagem =>
   ehTexto(v.texto) &&
   ehTexto(v.criado_em) &&
   Array.isArray(v.reacoes) &&
-  v.reacoes.every(ehReacao);
+  v.reacoes.every(ehReacao) &&
+  (v.referencia === undefined || v.referencia === null || ehReferencia(v.referencia));
 
 const ehPagina = (v: unknown): v is PaginaMensagens =>
   ehObjeto(v) && Array.isArray(v.itens) && v.itens.every(ehMensagem) && ehTextoOuNulo(v.proximo_cursor);
@@ -363,6 +391,52 @@ export interface NoOrganograma {
   titulo_cargo: string | null;
   areas: AreaDaPessoa[];
   gestor_id: string | null;
+  /** Posição entre irmãos do mesmo gestor (0 = sem ordem definida). */
+  ordem_organograma: number;
+  /** Posição livre no quadro (canto superior esquerdo do cartão, em pixels do canvas); `null` = layout automático. */
+  organograma_x: number | null;
+  organograma_y: number | null;
+  /** A sessão pode mover esta pessoa (chefia/deputado, com as travas do banco). A decisão real é do banco. */
+  pode_mover: boolean;
+}
+
+export interface ArvoreOrganograma {
+  nos: NoOrganograma[];
+  pode_editar: boolean;
+}
+
+export interface MovimentoOrganograma {
+  /** Presente: muda o gestor (`null` solta em "Sem gestor definido"). Ausente: o gestor não muda. */
+  gestor_id?: string | null;
+  /** Lista ordenada de quem fica sob o gestor final, incluindo a própria pessoa. */
+  irmaos?: string[];
+  /** Posição livre no quadro: os dois juntos; `null` nos dois devolve a pessoa ao layout automático (bandeja, se solta). */
+  organograma_x?: number | null;
+  organograma_y?: number | null;
+}
+
+/** Um item do lote do "Auto-organizar": `x` e `y` nulos limpam a posição (layout automático). */
+export interface PosicaoDoNo {
+  id: string;
+  x: number | null;
+  y: number | null;
+}
+
+export interface DestinatarioEncaminhar {
+  id: string;
+  nome: string;
+  handle: string | null;
+  avatar_url: string | null;
+  nivel: string;
+  titulo_cargo: string | null;
+}
+
+export interface EncaminhamentoNovo {
+  ref_tipo: TipoDeReferencia;
+  ref_id: string;
+  destinatario_id?: string;
+  area_id?: string;
+  comentario?: string;
 }
 
 const ehNivel = (v: unknown): v is NivelDeCargo => typeof v === "string" && (NIVEIS_DE_CARGO as readonly string[]).includes(v);
@@ -401,9 +475,26 @@ const ehNo = (v: unknown): v is NoOrganograma =>
   ehTextoOuNulo(v.titulo_cargo ?? null) &&
   Array.isArray(v.areas) &&
   v.areas.every(ehArea) &&
-  ehTextoOuNulo(v.gestor_id ?? null);
+  ehTextoOuNulo(v.gestor_id ?? null) &&
+  ehInteiro(v.ordem_organograma) &&
+  ehNumeroOuNulo(v.organograma_x ?? null) &&
+  ehNumeroOuNulo(v.organograma_y ?? null) &&
+  typeof v.pode_mover === "boolean";
 
-const ehOrganograma = (v: unknown): v is { nos: NoOrganograma[] } => ehObjeto(v) && Array.isArray(v.nos) && v.nos.every(ehNo);
+const ehOrganograma = (v: unknown): v is ArvoreOrganograma =>
+  ehObjeto(v) && Array.isArray(v.nos) && v.nos.every(ehNo) && typeof v.pode_editar === "boolean";
+
+const ehDestinatario = (v: unknown): v is DestinatarioEncaminhar =>
+  ehObjeto(v) &&
+  ehTexto(v.id) &&
+  ehTexto(v.nome) &&
+  ehTextoOuNulo(v.handle) &&
+  ehTextoOuNulo(v.avatar_url ?? null) &&
+  ehTexto(v.nivel) &&
+  ehTextoOuNulo(v.titulo_cargo ?? null);
+
+const ehDestinatarios = (v: unknown): v is { itens: DestinatarioEncaminhar[] } =>
+  ehObjeto(v) && Array.isArray(v.itens) && v.itens.every(ehDestinatario);
 
 const seg = encodeURIComponent;
 
@@ -427,6 +518,16 @@ export function criarClienteEquipe(buscar: Buscar = fetch) {
       pedir(buscar, "/equipe/mensagens/lidas", ehMarcadas, { metodo: "POST", corpo: { com } }),
     cargos: () => pedir(buscar, "/equipe/cargos", ehCatalogoDeCargos),
     organograma: () => pedir(buscar, "/equipe/organograma", ehOrganograma),
+    moverNoOrganograma: (id: string, corpo: MovimentoOrganograma) =>
+      pedir(buscar, `/equipe/organograma/nos/${seg(id)}`, ehOrganograma, { metodo: "PATCH", corpo }),
+    posicionarOrganograma: (itens: PosicaoDoNo[]) =>
+      pedir(buscar, "/equipe/organograma/posicoes", ehOrganograma, { metodo: "PATCH", corpo: { itens } }),
+    encaminhar: (corpo: EncaminhamentoNovo) => pedir(buscar, "/equipe/encaminhar", ehMensagem, { metodo: "POST", corpo }),
+    destinatariosDoEncaminhamento: (tipo: TipoDeReferencia, id: string, q = "") => {
+      const params = new URLSearchParams({ ref_tipo: tipo, ref_id: id });
+      if (q.trim()) params.set("q", q.trim());
+      return pedir(buscar, `/equipe/encaminhar/destinatarios?${params.toString()}`, ehDestinatarios);
+    },
     gestaoListar: () => pedir(buscar, "/equipe/gestao/membros", listaDe(ehMembroGestao)),
     gestaoCriar: (corpo: NovoMembro) => pedir(buscar, "/equipe/gestao/membros", ehMembroGestao, { metodo: "POST", corpo }),
     gestaoEditar: (id: string, corpo: EdicaoDeMembro) =>

@@ -21,6 +21,7 @@ import {
   type Membro,
   type Mensagem,
 } from "./api";
+import { CartaoEncaminhado } from "./CartaoEncaminhado";
 import { chaveDoDia, horaCurta, rotuloDoDia } from "./tempo";
 
 const ICONE_DA_REACAO: Record<Emoji, LucideIcon> = { ok: Check, aplauso: Sparkles, foco: Target, olho: Eye };
@@ -572,7 +573,8 @@ function Bolha({ mensagem, minha, mostrarAutor, emConjunto, barraAberta, aoAlter
             minha ? "rounded-br-campo border-borda-cartao bg-selecao" : "rounded-bl-campo border-borda-cartao bg-superficie",
           )}
         >
-          <p className="m-0 text-sm break-words whitespace-pre-wrap text-texto">{mensagem.texto}</p>
+          {mensagem.referencia && <CartaoEncaminhado referencia={mensagem.referencia} />}
+          {mensagem.texto !== "" && <p className="m-0 text-sm break-words whitespace-pre-wrap text-texto">{mensagem.texto}</p>}
           <time dateTime={mensagem.criado_em} className="mt-0.5 block text-right text-[0.625rem] leading-none text-texto-fraco tabular-nums">
             {horaCurta(mensagem.criado_em)}
           </time>

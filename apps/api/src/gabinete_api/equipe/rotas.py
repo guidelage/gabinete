@@ -21,8 +21,9 @@ from psycopg.rows import dict_row
 
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.equipe import cargos as catalogo_de_cargos
+from gabinete_api.equipe.encaminhar import com_referencia
 from gabinete_api.equipe.erros import erros_do_banco, nao_encontrado
-from gabinete_api.equipe.esquemas import EMOJIS, ConversaLida, MensagemNova, ReacaoNova
+from gabinete_api.equipe.esquemas import EMOJIS, ConversaLida, EncaminharNovo, MensagemNova, ReacaoNova
 from gabinete_api.mesa.rotas import _cursor_de, _cursor_para
 
 router = APIRouter(prefix="/equipe", tags=["equipe"])
@@ -91,33 +92,6 @@ def resumo(ctx: Ctx, response: Response) -> dict[str, Any]:
     }
 
 
-@router.get("/organograma")
-def organograma(ctx: Ctx, response: Response) -> dict[str, Any]:
-    """Pessoas ativas com cargo, nível (N1 a N4 ou perfil especial), áreas, presença e gestor, prontas para a árvore.
-    Sem e-mail. `gestor_id` só aponta para quem também está ativo."""
-    response.headers.update(_SEM_CACHE)
-    with ctx.conn.cursor(row_factory=dict_row) as cur:
-        cur.execute("SELECT * FROM equipe.organograma()")
-        linhas = cur.fetchall()
-    return {
-        "nos": [
-            {
-                "id": n["o_id"],
-                "nome": n["o_nome"],
-                "handle": n["o_handle"],
-                "avatar_url": f"/pessoas/{n['o_id']}/avatar?v={n['o_avatar_versao']}" if n["o_avatar_versao"] else None,
-                "online": n["o_online"],
-                "papel": n["o_papel"],
-                "nivel": n["o_nivel"],
-                "titulo_cargo": n["o_titulo_cargo"],
-                "areas": n["o_areas"],
-                "gestor_id": n["o_gestor_id"],
-            }
-            for n in linhas
-        ]
-    }
-
-
 @router.get("/cargos")
 def cargos(ctx: Ctx, response: Response) -> dict[str, Any]:
     """Catálogo N1 a N4 e perfis especiais, com a matriz de capacidades por módulo (retrato das regras do banco, em
@@ -183,7 +157,7 @@ def pessoa(pessoa_id: UUID, ctx: Ctx, response: Response) -> dict[str, Any]:
 # --- mensagens -------------------------------------------------------------------------------------------------------
 _MENSAGEM = sql.SQL(
     """SELECT m.id, m.autor_id, p.nome AS autor_nome, p.avatar_versao AS autor_avatar_versao, p.handle AS autor_handle,
-              m.destinatario_id, m.area_id, m.texto, m.criado_em,
+              m.destinatario_id, m.area_id, m.texto, m.criado_em, m.ref_tipo, m.ref_id,
               coalesce((SELECT jsonb_agg(jsonb_build_object('emoji', r.emoji, 'total', r.total, 'minha', r.minha)
                                          ORDER BY r.emoji)
                           FROM (SELECT x.emoji, count(*)::integer AS total,
@@ -250,7 +224,8 @@ def mensagens(
         cur.execute(consulta, [*params, limite + 1])
         linhas = cur.fetchall()
     proximo = _cursor_para(linhas[limite - 1]["criado_em"], linhas[limite - 1]["id"]) if len(linhas) > limite else None
-    return {"itens": [_com_todas_as_reacoes(m) for m in linhas[:limite]], "proximo_cursor": proximo}
+    itens = com_referencia(ctx, [_com_todas_as_reacoes(m) for m in linhas[:limite]])
+    return {"itens": itens, "proximo_cursor": proximo}
 
 
 @router.get("/conversas")
@@ -294,7 +269,27 @@ def enviar(corpo: MensagemNova, ctx: Ctx) -> dict[str, Any]:
         linha = cur.fetchone()
     if linha is None:
         raise RuntimeError("mensagem recém-gravada não encontrada")
-    return _com_todas_as_reacoes(linha)
+    return com_referencia(ctx, [_com_todas_as_reacoes(linha)])[0]
+
+
+@router.post("/encaminhar", status_code=201)
+def encaminhar(corpo: EncaminharNovo, ctx: Ctx, response: Response) -> dict[str, Any]:
+    """Encaminha um item interno (card, protocolo, cidadão ou pauta). O autor é sempre a sessão; o banco confere as duas
+    pontas (`equipe.encaminhar`). Devolve a mensagem criada já com a prévia segura (`referencia`)."""
+    response.headers.update(_SEM_CACHE)
+    with erros_do_banco():
+        novo = ctx.conn.execute(
+            "SELECT equipe.encaminhar(%s, %s, %s, %s, %s)",
+            (corpo.ref_tipo, corpo.ref_id, corpo.destinatario_id, corpo.area_id, corpo.comentario),
+        ).fetchone()
+    if novo is None:
+        raise RuntimeError("equipe.encaminhar sem retorno")
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(sql.SQL("{} WHERE m.id = %s").format(_MENSAGEM), (novo[0],))
+        linha = cur.fetchone()
+    if linha is None:
+        raise RuntimeError("mensagem recém-gravada não encontrada")
+    return com_referencia(ctx, [_com_todas_as_reacoes(linha)])[0]
 
 
 @router.post("/mensagens/lidas")

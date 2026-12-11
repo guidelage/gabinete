@@ -39,6 +39,10 @@ const no = (n: Partial<NoOrganograma> & Pick<NoOrganograma, "id" | "nome">): NoO
   titulo_cargo: null,
   areas: [],
   gestor_id: null,
+  ordem_organograma: 0,
+  organograma_x: null,
+  organograma_y: null,
+  pode_mover: false,
   ...n,
 });
 
@@ -87,7 +91,7 @@ const PERFIL = (pid: string): PerfilEquipe =>
 type Parcial = Partial<{ [K in keyof ClienteEquipe]: ReturnType<typeof vi.fn> }>;
 function cliente(p: Parcial = {}): ClienteEquipe & { [K in keyof ClienteEquipe]: ReturnType<typeof vi.fn> } {
   return {
-    organograma: vi.fn(async () => ok({ nos: NOS })),
+    organograma: vi.fn(async () => ok({ nos: NOS, pode_editar: false })),
     cargos: vi.fn(async () => ok(CATALOGO)),
     resumo: vi.fn(async () => ok({ membros: [], online: 0, ativos_hoje: 0, heatmap: { dias: 28, celulas: [], maximo: 0, total: 0 } })),
     pessoa: vi.fn(async (pid: string) => ok(PERFIL(pid))),
@@ -153,13 +157,11 @@ describe("Organograma", () => {
       </ProvedorAvisos>,
     );
 
-  it("desenha Deputado, Chefia, Coordenação e Estágio de cima para baixo, com cargo, área, presença, nível e conectores", async () => {
+  it("desenha Deputado, Chefia, Coordenação e Estágio de cima para baixo, com cargo, área, presença, nível e conectores SVG", async () => {
     tela = montar();
     await render(cliente());
 
     expect(nosVisiveis()).toEqual([DEP, CHEFE, COORD, ESTAG, ASSES]);
-    // Aninhamento real: o estágio está dentro da coordenação, que está dentro da chefia.
-    expect(document.querySelector(`[data-no='${CHEFE}'] [data-no='${COORD}'] [data-no='${ESTAG}']`)).not.toBeNull();
     const raiz = document.querySelector(`[data-no='${DEP}']`)!;
     expect(raiz.textContent).toContain("Gabriel Costenaro");
     expect(raiz.textContent).toContain("Deputado Estadual");
@@ -168,18 +170,22 @@ describe("Organograma", () => {
     expect(document.querySelector(`[data-cartao-no='${COORD}']`)?.textContent).toContain("N2");
     // A área aparece no cartão, nos dois níveis de densidade.
     expect(document.querySelector(`[data-cartao-no='${COORD}'] [data-areas-do-no]`)?.textContent).toBe("Atendimento");
-    // Conectores em CSS (sem SVG): a raiz não tem; cada filho tem a sua ligação com o irmão e a descida até o cartão.
-    expect(document.querySelectorAll("[data-organograma='arvore'] svg")).toHaveLength(0);
-    expect(raiz.className).not.toContain("before:");
-    expect(raiz.className).not.toContain("after:");
-    const ligado = (pid: string) => /(before|after):border/.test(document.querySelector(`[data-no='${pid}']`)!.className);
-    expect([CHEFE, COORD, ESTAG, ASSES].every(ligado)).toBe(true);
-    // Chefe com dois subordinados: o primeiro só tem a metade da direita do traço, o último só a da esquerda.
-    expect(document.querySelector(`[data-no='${COORD}']`)?.className).toContain("after:border-l");
-    expect(document.querySelector(`[data-no='${ASSES}']`)?.className).toContain("before:border-r");
+    // Conectores: uma curva SVG por vínculo (Deputado>Chefe, Chefe>Coord, Chefe>Assessor, Coord>Estagiária); nenhum em quem é raiz.
+    expect([...document.querySelectorAll("path[data-ligacao]")].map((p) => p.getAttribute("data-ligacao")).sort()).toEqual(
+      [`${DEP}>${CHEFE}`, `${CHEFE}>${COORD}`, `${CHEFE}>${ASSES}`, `${COORD}>${ESTAG}`].sort(),
+    );
+    expect(document.querySelector("path[data-ligacao]")?.getAttribute("d")).toMatch(/^M [\d.]+ [\d.]+ C /);
+    // Posição de cada geração: o filho está abaixo do pai (y maior).
+    const y = (pid: string) => Number(document.querySelector(`[data-no='${pid}'] [data-posicao]`)!.getAttribute("data-posicao")!.split(",")[1]);
+    expect(y(DEP)).toBeLessThan(y(CHEFE));
+    expect(y(CHEFE)).toBeLessThan(y(COORD));
+    expect(y(COORD)).toBeLessThan(y(ESTAG));
+    expect(y(COORD)).toBe(y(ASSES));
     // Quem está sem gestor aparece à parte.
     expect(document.querySelector("section[aria-label='Sem gestor definido']")?.textContent).toContain("Pessoa Sem Gestor");
     expect(document.body.textContent).toContain("6 pessoas na equipe ativa · 2 online agora");
+    // O leitor de tela ouve a quem a pessoa reporta.
+    expect(document.querySelector(`[data-cartao-no='${COORD}']`)?.getAttribute("aria-label")).toContain("reporta a Chefe de Gabinete");
   });
 
   it("duas chefias de gabinete aparecem lado a lado sob o deputado, cada uma com a sua área e o seu ramo", async () => {
@@ -189,6 +195,7 @@ describe("Organograma", () => {
       cliente({
         organograma: vi.fn(async () =>
           ok({
+            pode_editar: false,
             nos: [
               ...NOS,
               no({
@@ -205,37 +212,40 @@ describe("Organograma", () => {
         ),
       }),
     );
-    const grupo = document.querySelector("[data-organograma='co-chefia']")!;
-    expect(grupo).not.toBeNull();
-    expect(grupo.getAttribute("aria-label")).toBe("Chefias de gabinete");
-    // Irmãos na mesma linha: as duas chefias são filhas diretas da mesma lista, e a lista está logo abaixo do Deputado.
-    expect([...grupo.children].map((e) => e.getAttribute("data-no"))).toEqual([CHEFE, outra]);
-    expect(grupo.parentElement?.getAttribute("data-no")).toBe(DEP);
-    expect(grupo.className).toContain("flex");
-    expect(grupo.className).not.toContain("flex-col");
-    // Traço horizontal entre as duas: a primeira desce pela direita e a segunda pela esquerda.
-    expect(document.querySelector(`[data-no='${CHEFE}']`)?.className).toContain("after:border-l");
-    expect(document.querySelector(`[data-no='${outra}']`)?.className).toContain("before:border-r");
+    // As duas chefias saem do deputado (duas curvas) e ficam na mesma linha (mesmo y), uma ao lado da outra.
+    const ligacoes = [...document.querySelectorAll("path[data-ligacao]")].map((p) => p.getAttribute("data-ligacao"));
+    expect(ligacoes).toEqual(expect.arrayContaining([`${DEP}>${CHEFE}`, `${DEP}>${outra}`]));
+    const pos = (pid: string) => document.querySelector(`[data-no='${pid}'] [data-posicao]`)!.getAttribute("data-posicao")!.split(",").map(Number);
+    expect(pos(CHEFE)[1]).toBe(pos(outra)[1]);
+    expect(pos(CHEFE)[0]).not.toBe(pos(outra)[0]);
     // Cada uma exibe a sua área e o seu cargo.
     expect(document.querySelector(`[data-cartao-no='${CHEFE}'] [data-areas-do-no]`)?.textContent).toBe("Chefia");
     expect(document.querySelector(`[data-cartao-no='${outra}'] [data-areas-do-no]`)?.textContent).toBe("Articulação Política");
     expect(document.querySelector(`[data-cartao-no='${outra}']`)?.textContent).toContain("Chefe de Gabinete");
-    // O ramo da primeira chefia continua dentro dela.
-    expect(document.querySelector(`[data-no='${CHEFE}'] [data-no='${COORD}']`)).not.toBeNull();
+    // O ramo da primeira chefia continua nela.
+    expect(ligacoes).toContain(`${CHEFE}>${COORD}`);
   });
 
-  it("o palco rola na horizontal e é alcançável pelo teclado; a árvore não quebra os conectores em tela estreita", async () => {
+  it("o palco é uma região navegável com zoom, centralizar e enquadrar, e leva a árvore em um canvas móvel", async () => {
     tela = montar();
     await render(cliente());
     const palco = document.querySelector("[data-organograma='palco']")!;
     expect(palco.getAttribute("role")).toBe("region");
     expect(palco.getAttribute("tabindex")).toBe("0");
-    expect(palco.className).toContain("overflow-x-auto");
-    // A árvore ocupa a largura do conteúdo (w-max): em 375px o palco rola, em vez de empilhar e perder as linhas.
-    expect(document.querySelector("[data-organograma='arvore']")?.parentElement?.className).toContain("w-max");
+    expect(palco.className).toContain("overflow-hidden");
+    expect(palco.querySelector("[data-organograma='canvas']")).not.toBeNull();
+    for (const rotulo of ["Diminuir o zoom", "Aumentar o zoom", "Centralizar", "Enquadrar tudo"]) {
+      expect(palco.querySelector(`button[aria-label='${rotulo}']`), rotulo).not.toBeNull();
+    }
+    await clicar(palco.querySelector("button[aria-label='Aumentar o zoom']"));
+    expect(palco.textContent).toMatch(/\d+%/);
+    // Quem só lê não vê menu, alça nem pontos de ligação.
+    expect(document.querySelector("[data-menu-no]")).toBeNull();
+    expect(document.querySelector("[data-alca-no]")).toBeNull();
+    expect(document.querySelector("[data-ponto-saida]")).toBeNull();
   });
 
-it("filtrar por área mantém a cadeia de gestores acima e tracejado em quem só está de passagem", async () => {
+  it("filtrar por área mantém a cadeia de gestores acima e tracejado em quem só está de passagem", async () => {
     tela = montar();
     await render(cliente());
     await digitar(document.getElementById("organograma-area"), "atendimento");
@@ -337,7 +347,7 @@ describe("Equipe: abas Organograma e Cargos", () => {
     await clicar(document.querySelector(`[data-cartao-no='${COORD}']`));
     expect(c.pessoa).toHaveBeenCalledWith(COORD);
     expect(document.querySelector("dialog")?.textContent).toContain("Coordenadora Atend.");
-    expect(document.querySelector(`dialog a[href='#/equipe/mensagens/${COORD}']`)).not.toBeNull();
+    expect(document.querySelector("dialog [data-acao-perfil='mensagem']")).not.toBeNull();
     expect(document.querySelector("[role='tab'][aria-selected='true']")?.textContent).toBe("Organograma");
     expect(window.location.hash).toBe("#/equipe/organograma");
   });

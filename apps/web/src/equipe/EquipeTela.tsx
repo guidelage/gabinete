@@ -8,7 +8,7 @@ import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { urlExportarEquipe } from "../lib/exportar";
 import type { Falha } from "../mesa/api";
 import { mensagemDeErro } from "../mesa/regras";
-import { useEquipeNoHash } from "../rota";
+import { hashDaPessoa, useEquipeNoHash } from "../rota";
 import type { ClienteEquipe, ResumoEquipe } from "./api";
 import { Cargos } from "./Cargos";
 import { GestaoEquipe } from "./GestaoEquipe";
@@ -56,6 +56,8 @@ export function EquipeTela({ cliente, usuarioId, areas, agora, podeGerir = false
   const [falha, setFalha] = useState<Falha | null>(null);
   // O perfil aberto a partir do organograma (nas outras abas, quem manda é o endereço #/equipe/pessoa/<id>).
   const [perfilLocal, setPerfilLocal] = useState<string | null>(null);
+  // Quem navegou de perfil em perfil (por "Reporta a" ou "Lidera") pode voltar passo a passo.
+  const [pilhaDoPerfil, setPilhaDoPerfil] = useState<string[]>([]);
 
   // O endereço (sininho, perfil, Central) muda a aba; clicar na aba troca o endereço junto, para o F5 voltar aqui.
   useEffect(() => setAba(abaPermitida(pedido.aba)), [pedido.aba, abaPermitida]);
@@ -78,6 +80,7 @@ export function EquipeTela({ cliente, usuarioId, areas, agora, podeGerir = false
     );
     setAba(nova);
     setPerfilLocal(null);
+    setPilhaDoPerfil([]);
     window.history.replaceState(null, "", ENDERECO_DA_ABA[nova]);
     // replaceState não gera evento: avisa quem precisa saber da aba (o botão flutuante do chat some na aba Mensagens).
     window.dispatchEvent(new Event(EVENTO_ABA_EQUIPE));
@@ -85,6 +88,7 @@ export function EquipeTela({ cliente, usuarioId, areas, agora, podeGerir = false
 
   function fecharPerfil() {
     setPerfilLocal(null);
+    setPilhaDoPerfil([]);
     if (aba !== "pessoas") return; // aberto pelo organograma: o endereço nunca mudou
     window.history.replaceState(null, "", "#/equipe");
     // O hash mudou sem evento: reflete no estado local reabrindo a aba de pessoas.
@@ -146,7 +150,14 @@ export function EquipeTela({ cliente, usuarioId, areas, agora, podeGerir = false
       </PainelDeAba>
 
       <PainelDeAba base={BASE} id="organograma" atual={aba}>
-        {aba === "organograma" && <Organograma cliente={cliente} aoAbrirPessoa={setPerfilLocal} />}
+        {aba === "organograma" && <Organograma
+            cliente={cliente}
+            aoAbrirPessoa={(id) => {
+              setPilhaDoPerfil([]);
+              setPerfilLocal(id);
+            }}
+            somAtivo={somAtivo}
+          />}
       </PainelDeAba>
 
       <PainelDeAba base={BASE} id="cargos" atual={aba}>
@@ -173,10 +184,36 @@ export function EquipeTela({ cliente, usuarioId, areas, agora, podeGerir = false
       )}
 
       {perfilLocal !== null && aba === "organograma" ? (
-        <PerfilPessoa key={perfilLocal} cliente={cliente} pessoaId={perfilLocal} aoFechar={fecharPerfil} />
+        <PerfilPessoa
+          cliente={cliente}
+          pessoaId={perfilLocal}
+          aoFechar={fecharPerfil}
+          aoAbrirPessoa={(id) => {
+            setPilhaDoPerfil((p) => [...p, perfilLocal]);
+            setPerfilLocal(id);
+          }}
+          {...(pilhaDoPerfil.length > 0
+            ? {
+                voltarPara: pilhaDoPerfil[pilhaDoPerfil.length - 1] as string,
+                aoVoltar: () => {
+                  setPerfilLocal(pilhaDoPerfil[pilhaDoPerfil.length - 1] ?? null);
+                  setPilhaDoPerfil((p) => p.slice(0, -1));
+                },
+              }
+            : {})}
+        />
       ) : (
         pedido.pessoaId !== null &&
-        aba === "pessoas" && <PerfilPessoa cliente={cliente} pessoaId={pedido.pessoaId} aoFechar={fecharPerfil} />
+        aba === "pessoas" && (
+          <PerfilPessoa
+            cliente={cliente}
+            pessoaId={pedido.pessoaId}
+            aoFechar={fecharPerfil}
+            aoAbrirPessoa={(id) => {
+              window.location.hash = hashDaPessoa(id);
+            }}
+          />
+        )
       )}
     </div>
   );

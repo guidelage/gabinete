@@ -71,7 +71,8 @@ def test_core_usuario_continua_sem_coluna_nem_gatilho(db: psycopg.Connection) ->
         "ORDER BY ordinal_position",
     )
     # Acrescentadas depois: presença (`ultimo_acesso_em`, migration 0033) e organograma (`titulo_cargo`, `gestor_id`,
-    # migration 0038). Nada de perfil (nome de exibição, foto, handle) entra em core.usuario.
+    # migration 0038; `ordem_organograma`, `organograma_x` e `organograma_y`, migration 0040).
+    # Nada de perfil (nome de exibição, foto, handle) entra em core.usuario.
     assert [c[0] for c in colunas] == [
         "id",
         "nome",
@@ -82,6 +83,9 @@ def test_core_usuario_continua_sem_coluna_nem_gatilho(db: psycopg.Connection) ->
         "ultimo_acesso_em",
         "titulo_cargo",
         "gestor_id",
+        "ordem_organograma",
+        "organograma_x",
+        "organograma_y",
     ]
     # O único gatilho é o anti-ciclo da hierarquia (0038); nenhum gatilho de perfil.
     gatilhos = consulta(

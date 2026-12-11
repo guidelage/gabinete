@@ -12,14 +12,14 @@
 /* --- Tokens: marinho claro (a base) --------------------------------------------------------------------------------- */
 :root {
   color-scheme: light;
-  --fundo: #f8f9fa;
+  --fundo: #f6f7f9;
   --superficie: #ffffff;
   --texto: #0f172a;
   --texto-fraco: #475569;
-  --borda: #e2e8f0;
+  --borda: #e5e8ef;
   --borda-campo: #64748b;
-  --borda-cartao: #cbd5e1;
-  --trilho: #f1f5f9;
+  --borda-cartao: #e2e7f0;
+  --trilho: #eef1f6;
   --primaria: #133a68;
   --sobre-primaria: #ffffff;
   --link: #133a68;
@@ -38,24 +38,24 @@
 /* --- marinho escuro ------------------------------------------------------------------------------------------------- */
 :root[data-tema="escuro"] {
   color-scheme: dark;
-  --fundo: #081122;
-  --superficie: #0c2645;
-  --texto: #f8fafc;
-  --texto-fraco: #b6c2d6;
-  --borda: #1f3a63;
-  --borda-campo: #7c8daa;
-  --borda-cartao: #2c5088;
-  --trilho: #0c2645;
+  --fundo: #0b121d;
+  --superficie: #111a29;
+  --texto: #f1f3f6;
+  --texto-fraco: #a8adb6;
+  --borda: #23324a;
+  --borda-campo: #7b8390;
+  --borda-cartao: #23324a;
+  --trilho: #111a29;
   --primaria: #ffd000;
   --sobre-primaria: #133a68;
   --link: #9dbfff;
   --foco: #ffd000;
   --perigo: #ff8a80;
   --perigo-suave: #3a1418;
-  --menu: #0c2645;
-  --menu-ativo: #081122;
+  --menu: #111a29;
+  --menu-ativo: #0b121d;
   --sobre-menu: #ffffff;
-  --sobre-menu-fraco: #b6c2d6;
+  --sobre-menu-fraco: #a8adb6;
   --marca-azul: #133a68;
   --marca-ouro: #ffd000;
   --acento: #ffd000;
@@ -65,24 +65,24 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-tema]) {
     color-scheme: dark;
-    --fundo: #081122;
-    --superficie: #0c2645;
-    --texto: #f8fafc;
-    --texto-fraco: #b6c2d6;
-    --borda: #1f3a63;
-    --borda-campo: #7c8daa;
-    --borda-cartao: #2c5088;
-    --trilho: #0c2645;
+    --fundo: #0b121d;
+    --superficie: #111a29;
+    --texto: #f1f3f6;
+    --texto-fraco: #a8adb6;
+    --borda: #23324a;
+    --borda-campo: #7b8390;
+    --borda-cartao: #23324a;
+    --trilho: #111a29;
     --primaria: #ffd000;
     --sobre-primaria: #133a68;
     --link: #9dbfff;
     --foco: #ffd000;
     --perigo: #ff8a80;
     --perigo-suave: #3a1418;
-    --menu: #0c2645;
-    --menu-ativo: #081122;
+    --menu: #111a29;
+    --menu-ativo: #0b121d;
     --sobre-menu: #ffffff;
-    --sobre-menu-fraco: #b6c2d6;
+    --sobre-menu-fraco: #a8adb6;
     --marca-azul: #133a68;
     --marca-ouro: #ffd000;
     --acento: #ffd000;
@@ -97,7 +97,7 @@
   --menu: #0a6230;
   --menu-ativo: #064722;
   --sobre-menu-fraco: #d3e7da;
-  --trilho: #f1f6f3;
+  --trilho: #eef4f0;
   --borda-campo: #5f7a6b;
 }
 
@@ -120,8 +120,8 @@
 
 /* --- grafite (neutro com acento índigo) ----------------------------------------------------------------------------- */
 :root[data-paleta="grafite"]:not([data-tema="escuro"]) {
-  --fundo: #f4f4f5;
-  --trilho: #ececef;
+  --fundo: #f6f7f9;
+  --trilho: #eceef2;
   --texto: #18181b;
   --texto-fraco: #52525b;
   --borda-campo: #71717a;
@@ -155,18 +155,18 @@
 
 /* --- novo (laranja vibrante, azul-profundo e branco) ---------------------------------------------------------------- */
 :root[data-paleta="novo"]:not([data-tema="escuro"]) {
-  --fundo: #f8f9fa;
+  --fundo: #f6f7f9;
   --superficie: #ffffff;
   --texto: #0b1b33;
   --texto-fraco: #475569;
-  --borda: #e2e8f0;
+  --borda: #e5e8ef;
   --borda-campo: #64748b;
   --primaria: #f36c21;
   --sobre-primaria: #0b2545;
   --link: #b93c0a;
   --foco: #0b2545;
-  --trilho: #f1f4f8;
-  --borda-cartao: #cbd5e1;
+  --trilho: #eef1f6;
+  --borda-cartao: #e2e7f0;
   --menu: #0b2545;
   --menu-ativo: #071a33;
   --sobre-menu-fraco: #c3cedf;

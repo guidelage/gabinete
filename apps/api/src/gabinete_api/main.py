@@ -31,7 +31,9 @@ from gabinete_api.auth.csrf import guarda_csrf
 from gabinete_api.auth.oidc import ClienteOIDC
 from gabinete_api.config import Settings, get_settings
 from gabinete_api.crm import rotas as crm_rotas
+from gabinete_api.equipe import encaminhar as equipe_encaminhar
 from gabinete_api.equipe import gestao as equipe_gestao
+from gabinete_api.equipe import organograma as equipe_organograma
 from gabinete_api.equipe import rotas as equipe_rotas
 from gabinete_api.exportacao import rotas as exportacao_rotas
 from gabinete_api.logs import MiddlewareDeRequisicao
@@ -225,6 +227,8 @@ def criar_app(
     app.include_router(perfil_rotas.router)
     app.include_router(equipe_rotas.router)
     app.include_router(equipe_gestao.router)
+    app.include_router(equipe_organograma.router)
+    app.include_router(equipe_encaminhar.router)
     app.include_router(redes_rotas.router)
     app.include_router(redes_concorrentes.router)
     app.include_router(redes_videos.router)

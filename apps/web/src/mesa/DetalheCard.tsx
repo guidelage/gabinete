@@ -16,6 +16,7 @@ import { TextoComMencoes } from "../components/ui/mencao";
 import { CampoMencoes } from "../atende/CampoMencoes";
 import { Separator } from "../components/ui/separator";
 import { cn } from "../lib/cn";
+import { BotaoEncaminhar } from "../equipe/ModalEncaminhar";
 import type { Area, Card, ClienteMesa, Evento, Falha, Membro, Mencionavel, Prioridade, Status } from "./api";
 import { AnexosCard } from "./AnexosCard";
 import { ChecklistCard } from "./ChecklistCard";
@@ -542,6 +543,9 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
             >
               {/* Seguir vale também para card encerrado e para quem só lê (não grava o card, só o próprio acompanhamento). */}
               <SeguirCard cliente={cliente} cardId={card.id} />
+              <div className="mt-2">
+                <BotaoEncaminhar tipo="card" itemId={card.id} rotulo={card.titulo} />
+              </div>
               <Separator />
               {podeEscrever && (
                 <>

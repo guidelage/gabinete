@@ -30,7 +30,9 @@ describe("Equipe viva e CSP (ADR 0014)", () => {
     for (const a of ALVOS) {
       const t = semComentarios(lerEm(a));
       expect(t, a).not.toMatch(/<style[\s>]|<script[\s>]|dangerouslySetInnerHTML|\.innerHTML\s*=|\beval\(|new Function\(|popLayout/);
-      expect(t, a).not.toMatch(/\sstyle=\{/);
+      // Exceção única (ADR 0014, style-src-attr): física/layout do motion/react, só em <motion.*> e só com x, y e scale.
+      const semMovimento = t.replace(/<motion\.\w+[^>]*\sstyle=\{\{\s*(?:x|y|scale)(?::\s*\w+)?(?:,\s*(?:x|y|scale)(?::\s*\w+)?)*\s*\}\}/g, "<motion.ok");
+      expect(semMovimento, a).not.toMatch(/\sstyle=\{/);
     }
   });
 

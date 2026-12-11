@@ -15,9 +15,17 @@ _POR_RESTRICAO = {
     "mensagem_texto_sem_controle": "texto_invalido",
     "mensagem_um_escopo": "escopo_invalido",
     "mensagem_sem_autoenvio": "destinatario_invalido",
+    "mensagem_ref_coerente": "referencia_invalida",
+    "mensagem_ref_tipo_valido": "referencia_invalida",
+    "encaminhar_invalido": "encaminhamento_invalido",
     "metrica_data_futura": "data_futura",
     "publicacao_url_externa_check": "url_invalida",
     "canal_url_check": "url_invalida",
+}
+# Encaminhamento (0040): a recusa por falta de acesso é 403 com código fixo, nunca 422.
+_PROIBIDO = {
+    "encaminhar_destinatario_sem_acesso": "destinatario_sem_acesso",
+    "encaminhar_canal_sem_acesso": "canal_sem_acesso",
 }
 _POR_UNICIDADE = {"canal_rede_key": "canal_duplicado"}
 
@@ -34,6 +42,8 @@ def erros_do_banco() -> Iterator[None]:
     except psycopg.errors.NoDataFound:
         nao_encontrado()
     except psycopg.errors.CheckViolation as erro:
+        if (erro.diag.constraint_name or "") in _PROIBIDO:
+            raise HTTPException(status_code=403, detail=_PROIBIDO[erro.diag.constraint_name or ""]) from None
         raise HTTPException(
             status_code=422, detail=_POR_RESTRICAO.get(erro.diag.constraint_name or "", "regra_invalida")
         ) from None

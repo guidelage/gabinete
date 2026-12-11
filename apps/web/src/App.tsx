@@ -20,7 +20,7 @@ import { criarClienteAtende, usuarioTemAcessoAtende, usuarioTemAcessoCrm } from 
 import { criarClienteCrm, type PessoaParaProtocolo } from "./crm/api";
 import { CrmTela } from "./crm/CrmTela";
 import { criarClienteEquipe } from "./equipe/api";
-import { BotaoChat, BotaoChatFlutuante, ChatFlutuante, useNaoLidasDoChat } from "./equipe/ChatFlutuante";
+import { BotaoChat, BotaoChatFlutuante, ChatFlutuante, EVENTO_ABRIR_CHAT, useNaoLidasDoChat } from "./equipe/ChatFlutuante";
 import { EquipeTela } from "./equipe/EquipeTela";
 import { HubInicio } from "./hub/HubInicio";
 import { TerritorioTela } from "./territorio/TerritorioTela";
@@ -67,6 +67,8 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const [pessoaParaProtocolo, setPessoaParaProtocolo] = useState<PessoaParaProtocolo | null>(null);
   const [pendentesDisk, setPendentesDisk] = useState(0);
   const [chatAberto, setChatAberto] = useState(false);
+  // Conversa pedida de fora (o botão "Enviar mensagem" do perfil): abre o chat flutuante já na pessoa.
+  const [chatCom, setChatCom] = useState<string | null>(null);
   const [somChat, setSomChat] = useState(false);
   const idChat = useId();
   const [areas, setAreas] = useState<Area[] | null>(null);
@@ -140,6 +142,17 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- só ao entrar (o id da sessão muda)
   }, [idDoUsuario]);
   const [naoLidasChat, definirNaoLidasChat] = useNaoLidasDoChat(clienteEquipe, autenticado && !chatAberto);
+  useEffect(() => {
+    if (!autenticado) return;
+    const abrir = (e: Event) => {
+      const id = e instanceof CustomEvent && typeof e.detail === "string" ? e.detail : null;
+      if (id === null) return;
+      setChatCom(id);
+      setChatAberto(true);
+    };
+    window.addEventListener(EVENTO_ABRIR_CHAT, abrir);
+    return () => window.removeEventListener(EVENTO_ABRIR_CHAT, abrir);
+  }, [autenticado]);
   // O som do chat segue a mesma preferência do sininho (guardada no banco): lida uma vez com sessão e ao abrir o chat.
   useEffect(() => {
     if (!autenticado) return;
@@ -463,8 +476,12 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
           usuarioId={usuario.id}
           areas={(areas ?? []).filter((a) => a.membro || podeVerTodas).map((a) => ({ id: a.id, nome: a.nome }))}
           somAtivo={somChat}
-          aoFechar={() => setChatAberto(false)}
+          aoFechar={() => {
+            setChatAberto(false);
+            setChatCom(null);
+          }}
           aoMudarNaoLidas={definirNaoLidasChat}
+          conversaCom={chatCom}
         />
       )}
       <PaletaComandos />

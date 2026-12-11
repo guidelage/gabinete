@@ -13,6 +13,7 @@ import { Input } from "../components/ui/input";
 import { useAvisos } from "../components/ui/toast";
 import { dataCurta, ROTULO_STATUS } from "../mesa/regras";
 import { hashDoCard, hashDoProtocolo } from "../rota";
+import { BotaoEncaminhar } from "../equipe/ModalEncaminhar";
 import {
   CATEGORIAS,
   ROTULO_CATEGORIA,
@@ -141,9 +142,12 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
       rodape={
         pessoa ? (
           <div className="flex w-full flex-wrap items-center justify-between gap-2">
-            <Button variante="fantasma" onClick={aoFechar}>
-              Fechar
-            </Button>
+            <span className="flex items-center gap-2">
+              <Button variante="fantasma" onClick={aoFechar}>
+                Fechar
+              </Button>
+              <BotaoEncaminhar tipo="cidadao" itemId={pessoa.id} />
+            </span>
             <Button variante="primaria" onClick={() => aoNovoProtocolo(pessoa)}>
               <Plus aria-hidden="true" focusable="false" size={16} />
               Novo protocolo para este cidadão

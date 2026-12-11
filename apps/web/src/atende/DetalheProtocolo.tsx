@@ -7,6 +7,7 @@ import { Button } from "../components/ui/button";
 import { Campo, Select, Textarea } from "../components/ui/campos";
 import { TextoComMencoes } from "../components/ui/mencao";
 import type { Mencionavel } from "../mesa/api";
+import { BotaoEncaminhar } from "../equipe/ModalEncaminhar";
 import { CampoMencoes } from "./CampoMencoes";
 import { Dialog } from "../components/ui/dialog";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
@@ -456,9 +457,12 @@ export function DetalheProtocolo({
       rodape={
         podeEscrever && demanda && aba === "resumo" ? (
           <div className="flex w-full items-center justify-between gap-2">
-            <Button variante="fantasma" onClick={aoFechar}>
-              Fechar
-            </Button>
+            <span className="flex items-center gap-2">
+              <Button variante="fantasma" onClick={aoFechar}>
+                Fechar
+              </Button>
+              <BotaoEncaminhar tipo="protocolo" itemId={demanda.id} rotulo={demanda.protocolo} />
+            </span>
             <LoadingButton
               estado={estadoSalvar}
               rotulo="Salvar triagem"
@@ -468,7 +472,8 @@ export function DetalheProtocolo({
             />
           </div>
         ) : (
-          <div className="flex w-full items-center justify-end">
+          <div className="flex w-full items-center justify-end gap-2">
+            {demanda && <BotaoEncaminhar tipo="protocolo" itemId={demanda.id} rotulo={demanda.protocolo} />}
             <Button variante="fantasma" onClick={aoFechar}>
               Fechar
             </Button>

@@ -10,6 +10,7 @@ import type {
   Heatmap,
   Membro,
   Mensagem,
+  NoOrganograma,
   PerfilEquipe,
   Reacao,
   ResumoEquipe,
@@ -17,7 +18,8 @@ import type {
 import { ehMensagem, ehPerfilEquipe, ehResumoEquipe } from "./api";
 import { EquipeTela } from "./EquipeTela";
 import { Mensagens } from "./Mensagens";
-import { PerfilPessoa } from "./PerfilPessoa";
+import { EVENTO_ABRIR_CHAT } from "./ChatFlutuante";
+import { PerfilPessoa, ritmoDoHeatmap } from "./PerfilPessoa";
 import { PessoasAtividade } from "./PessoasAtividade";
 import { rotuloDePresenca } from "./tempo";
 import { tocarAviso, tocarEnvio } from "../notificacoes/som";
@@ -89,6 +91,30 @@ const PERFIL: PerfilEquipe = {
   eu: false,
 };
 
+// O organograma que o perfil consulta para cargo, gestor e subordinados: Coordenadora (EU) lidera Ana e Bia; Ana lidera Caio.
+const CAIO = "00000000-0000-4000-8000-000000000009";
+const no = (n: Partial<NoOrganograma> & Pick<NoOrganograma, "id" | "nome">): NoOrganograma => ({
+  handle: null,
+  avatar_url: null,
+  online: false,
+  papel: "assessor",
+  nivel: "N3",
+  titulo_cargo: null,
+  areas: [],
+  gestor_id: null,
+  ordem_organograma: 0,
+  organograma_x: null,
+  organograma_y: null,
+  pode_mover: false,
+  ...n,
+});
+const NOS_ORG: NoOrganograma[] = [
+  no({ id: EU, nome: "Coordenadora Atend.", papel: "coordenador", nivel: "N2" }),
+  no({ id: ANA, nome: "Assessor Fiscalização", gestor_id: EU, titulo_cargo: "Analista de Fiscalização" }),
+  no({ id: BIA, nome: "Estagiária Atend.", papel: "estagiario", nivel: "N4", gestor_id: EU }),
+  no({ id: CAIO, nome: "Caio Apoio", nivel: "N4", gestor_id: ANA }),
+];
+
 const reacoes = (extra: Partial<Record<Reacao["emoji"], Partial<Reacao>>> = {}): Reacao[] =>
   (["ok", "aplauso", "foco", "olho"] as const).map((emoji) => ({ emoji, total: 0, minha: false, ...extra[emoji] }));
 
@@ -114,6 +140,7 @@ function cliente(parcial: Parcial = {}): ClienteEquipe & { [K in keyof ClienteEq
     mensagens: vi.fn(async () => ok({ itens: [mensagem()], proximo_cursor: null })),
     conversas: vi.fn(async () => ok<Conversa[]>([])),
     enviar: vi.fn(async (c: { texto: string }) => ok(mensagem({ id: "m0000000-0000-4000-8000-000000000002", autor_id: EU, autor_nome: "Coordenadora Atend.", texto: c.texto }))),
+    organograma: vi.fn(async () => ok({ nos: NOS_ORG, pode_editar: false })),
     reagir: vi.fn(async () => ok({ ativa: true, reacoes: reacoes({ aplauso: { total: 1, minha: true } }) })),
     marcarConversaLida: vi.fn(async () => ok({ marcadas: 0 })),
     ...parcial,
@@ -173,10 +200,10 @@ describe("Perfil da pessoa", () => {
     await tela.render(<PerfilPessoa cliente={cliente()} pessoaId={ANA} aoFechar={() => undefined} />);
     const t = document.body.textContent ?? "";
     expect(t).toContain("Assessor Fiscalização");
-    expect(t).toContain("Fiscalização · assessor");
+    expect(t).toContain("Fiscalização · Assessoria");
     expect(t).toContain("Responder o ofício");
     expect(document.querySelector("svg[data-micro='mapa-de-calor']")?.getAttribute("aria-label")).toContain("Atividade de Assessor Fiscalização");
-    expect(document.querySelector(`a[href='#/equipe/mensagens/${ANA}']`)?.textContent).toContain("Enviar mensagem");
+    expect(document.querySelector("[data-acao-perfil='mensagem']")?.textContent).toContain("Enviar mensagem");
     expect(document.querySelector("a[href^='#/mesa/card/']")?.textContent).toBe("Responder o ofício");
   });
 
@@ -193,7 +220,110 @@ describe("Perfil da pessoa", () => {
     tela = montar();
     const c = cliente({ pessoa: vi.fn(async () => ok({ ...PERFIL, eu: true })) });
     await tela.render(<PerfilPessoa cliente={c} pessoaId={EU} aoFechar={() => undefined} />);
-    expect(document.querySelector("a[href^='#/equipe/mensagens/']")).toBeNull();
+    expect(document.querySelector("[data-acao-perfil='mensagem']")).toBeNull();
+  });
+
+  it("a gaveta tem largura equilibrada (~800px) e o heatmap divide a linha com o cartão Ritmo & Vínculos", async () => {
+    tela = montar();
+    await tela.render(<PerfilPessoa cliente={cliente()} pessoaId={ANA} aoFechar={() => undefined} />);
+    expect(document.querySelector("dialog")?.className).toContain("w-[min(50rem,100vw)]");
+    expect(document.querySelector("dialog")?.className).not.toContain("64rem");
+    const linha = document.querySelector("[data-ritmo-vinculos]")?.parentElement;
+    expect(linha?.className).toContain("grid-cols-1");
+    expect(linha?.className).toContain("md:grid-cols-[auto_1fr]");
+    expect(linha?.querySelector("svg[data-micro='mapa-de-calor']")).not.toBeNull(); // heatmap à esquerda, cartão à direita
+  });
+
+  it("Ritmo & Vínculos: pico e dia saem do heatmap; cargo, gestor e subordinados saem do organograma", async () => {
+    tela = montar();
+    const abrir = vi.fn();
+    await tela.render(<PerfilPessoa cliente={cliente()} pessoaId={ANA} aoFechar={() => undefined} aoAbrirPessoa={abrir} />);
+    const q = (s: string) => document.querySelector(s)?.textContent;
+    expect(q("[data-ritmo='pico']")).toBe("08h–10h");
+    expect(q("[data-ritmo='dia']")).toBe("Sexta");
+    expect(q("[data-vinculo='cargo']")).toBe("Analista de Fiscalização");
+    expect(q("[data-vinculo='gestor']")).toBe("Coordenadora Atend.");
+    expect(q("[data-vinculo='lidera']")).toContain("1 pessoa: Caio Apoio");
+    await clicar(document.querySelector(`[data-vinculo='gestor'] [data-abrir-pessoa='${EU}']`));
+    expect(abrir).toHaveBeenCalledWith(EU);
+    await clicar(document.querySelector(`[data-vinculo='lidera'] [data-abrir-pessoa='${CAIO}']`));
+    expect(abrir).toHaveBeenCalledWith(CAIO);
+  });
+
+  it("sem atividade registrada: diz isso em vez de inventar horário; sem cargo escrito usa o papel; sem gestor e sem equipe, idem", async () => {
+    tela = montar();
+    const c = cliente({
+      pessoa: vi.fn(async () => ok({ ...PERFIL, id: BIA, nome: "Estagiária Atend.", heatmap: heatmap(0) })),
+      organograma: vi.fn(async () => ok({ nos: [no({ id: BIA, nome: "Estagiária Atend.", papel: "estagiario", nivel: "N4" })], pode_editar: false })),
+    });
+    await tela.render(<PerfilPessoa cliente={c} pessoaId={BIA} aoFechar={() => undefined} />);
+    expect(document.querySelector("[data-ritmo='pico']")?.textContent).toBe("Sem atividade registrada");
+    expect(document.querySelector("[data-ritmo='dia']")?.textContent).toBe("Sem atividade registrada");
+    expect(document.querySelector("[data-vinculo='cargo']")?.textContent).toBe("Estágio");
+    expect(document.querySelector("[data-vinculo='gestor']")?.textContent).toBe("Sem gestor definido");
+    expect(document.querySelector("[data-vinculo='lidera']")?.textContent).toBe("Ninguém diretamente");
+  });
+
+  it("se o organograma não carregar, o perfil segue com o ritmo e sem a parte dos vínculos", async () => {
+    tela = montar();
+    await tela.render(<PerfilPessoa cliente={cliente({ organograma: vi.fn(async () => falha(500, "erro")) })} pessoaId={ANA} aoFechar={() => undefined} />);
+    expect(document.querySelector("[data-ritmo='pico']")?.textContent).toBe("08h–10h");
+    expect(document.querySelector("[data-vinculo]")).toBeNull();
+  });
+
+  it("o horário de pico e o dia mais ativo: o maior total, e no empate o mais cedo", () => {
+    expect(ritmoDoHeatmap([])).toEqual({ faixa: null, dia: null });
+    expect(ritmoDoHeatmap(heatmap(0).celulas)).toEqual({ faixa: null, dia: null });
+    expect(
+      ritmoDoHeatmap([
+        { dia_semana: 3, faixa: 9, total: 4 },
+        { dia_semana: 1, faixa: 2, total: 4 },
+        { dia_semana: 1, faixa: 9, total: 1 },
+      ]),
+    ).toEqual({ faixa: 9, dia: 1 }); // faixa 9 soma 5; dia 1 soma 5 e dia 3 soma 4
+    expect(ritmoDoHeatmap([{ dia_semana: 5, faixa: 7, total: 2 }, { dia_semana: 2, faixa: 3, total: 2 }])).toEqual({ faixa: 3, dia: 2 });
+  });
+
+  it("'Enviar mensagem' fecha a gaveta e pede o chat flutuante já na conversa com a pessoa", async () => {
+    tela = montar();
+    const fechar = vi.fn();
+    const ouvinte = vi.fn();
+    window.addEventListener(EVENTO_ABRIR_CHAT, ouvinte);
+    await tela.render(<PerfilPessoa cliente={cliente()} pessoaId={ANA} aoFechar={fechar} />);
+    await clicar(document.querySelector("[data-acao-perfil='mensagem']"));
+    window.removeEventListener(EVENTO_ABRIR_CHAT, ouvinte);
+    expect(fechar).toHaveBeenCalled();
+    expect(ouvinte).toHaveBeenCalledTimes(1);
+    expect((ouvinte.mock.calls[0]?.[0] as CustomEvent<string>).detail).toBe(ANA);
+  });
+
+  it("na aba Mensagens (onde o chat flutuante some) 'Enviar mensagem' abre a conversa da própria aba", async () => {
+    tela = montar();
+    window.location.hash = "#/equipe/mensagens";
+    const ouvinte = vi.fn();
+    window.addEventListener(EVENTO_ABRIR_CHAT, ouvinte);
+    await tela.render(<PerfilPessoa cliente={cliente()} pessoaId={ANA} aoFechar={() => undefined} />);
+    await clicar(document.querySelector("[data-acao-perfil='mensagem']"));
+    window.removeEventListener(EVENTO_ABRIR_CHAT, ouvinte);
+    expect(ouvinte).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe(`#/equipe/mensagens/${ANA}`);
+  });
+
+  it("'Enviar mensagem' fica no cabeçalho da gaveta, ao lado do nome", async () => {
+    tela = montar();
+    await tela.render(<PerfilPessoa cliente={cliente()} pessoaId={ANA} aoFechar={() => undefined} />);
+    expect(document.querySelector("header [data-acao-perfil='mensagem']")).not.toBeNull();
+    expect(document.querySelector("[data-ritmo-vinculos] [data-acao-perfil='mensagem']")).toBeNull();
+  });
+
+  it("veio de outro perfil: 'Voltar a <nome>' aparece e chama aoVoltar; a gaveta não some ao trocar de pessoa", async () => {
+    tela = montar();
+    const voltar = vi.fn();
+    await tela.render(<PerfilPessoa cliente={cliente()} pessoaId={ANA} aoFechar={() => undefined} voltarPara={ANA} aoVoltar={voltar} />);
+    const b = document.querySelector("[data-acao-perfil='voltar']") as HTMLElement;
+    expect(b.textContent).toMatch(/^Voltar/);
+    await clicar(b);
+    expect(voltar).toHaveBeenCalledTimes(1);
   });
 
   it("pessoa que saiu da equipe: aviso claro (404), sem quebrar", async () => {

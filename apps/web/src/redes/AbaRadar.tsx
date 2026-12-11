@@ -7,6 +7,7 @@ import { Button } from "../components/ui/button";
 import { Esqueleto } from "../components/ui/esqueleto";
 import { useAvisos } from "../components/ui/toast";
 import { hashDoCard } from "../rota";
+import { BotaoEncaminhar } from "../equipe/ModalEncaminhar";
 import { dataBr, dataHoraBr, ehLinkSeguro, mensagemInteligencia } from "./formato";
 import { CATEGORIAS_PAUTA, NOME_CATEGORIA, type CategoriaPauta, type ClienteInteligencia, type ListaPautas, type Pauta } from "./inteligencia";
 
@@ -67,6 +68,7 @@ function CartaoDePauta({ p, podeEscrever, cliente, aoMudar }: { p: Pauta; podeEs
             Ler a matéria <ExternalLink aria-hidden="true" focusable="false" size={14} />
           </a>
         )}
+        <BotaoEncaminhar tipo="pauta" itemId={p.id} rotulo={p.titulo} />
         <Button variante="secundaria" tamanho="compacto" onClick={() => void copiar()}>
           <Copy aria-hidden="true" focusable="false" size={14} />
           Copiar resumo para WhatsApp

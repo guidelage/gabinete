@@ -69,6 +69,21 @@ export function BotaoChat({ aberto, naoLidas, aoAlternar, idDaJanela }: BotaoCha
 /** Evento que a Equipe dispara ao trocar de aba (o `replaceState` do endereço não gera evento nenhum). */
 export const EVENTO_ABA_EQUIPE = "gabinete:aba-equipe";
 
+/** Pede ao app para abrir o chat flutuante já na conversa com uma pessoa (detail: o id dela). */
+export const EVENTO_ABRIR_CHAT = "gabinete:abrir-chat";
+
+/**
+ * Abre a conversa 1:1 com a pessoa: no chat flutuante, ou, se a tela já é a aba Mensagens (onde o flutuante some), na própria
+ * conversa da aba.
+ */
+export function abrirChatCom(pessoaId: string): void {
+  if (window.location.hash.startsWith("#/equipe/mensagens")) {
+    window.location.hash = `#/equipe/mensagens/${pessoaId}`;
+    return;
+  }
+  window.dispatchEvent(new CustomEvent<string>(EVENTO_ABRIR_CHAT, { detail: pessoaId }));
+}
+
 const naAbaMensagens = () => window.location.hash.startsWith("#/equipe/mensagens");
 
 /** Está na aba Mensagens da Equipe (o chat em tela cheia)? Acompanha o endereço e a troca de aba. */

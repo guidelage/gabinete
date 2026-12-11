@@ -14,6 +14,8 @@ interface DialogProps {
   tamanho?: "normal" | "largo";
   /** "gaveta": painel que desliza da direita e ocupa a altura toda (detalhe do card). "centro": o modal de sempre. */
   variante?: "centro" | "gaveta";
+  /** Só na gaveta: "media" (50rem, ~800px) para conteúdo que não precisa da tela toda (o perfil da pessoa). */
+  larguraDaGaveta?: "padrao" | "media";
   /**
    * Rodapé fixo (ex.: "Salvar alterações"). Fica FORA da área que rola: nunca cobre o fim do conteúdo (a dica de
    * confidencialidade, por exemplo). Um botão de envio aqui aponta para o formulário pelo atributo `form`.
@@ -37,6 +39,7 @@ export function Dialog({
   children,
   tamanho = "normal",
   variante = "centro",
+  larguraDaGaveta = "padrao",
   rodape,
   tituloVisivel = true,
   className,
@@ -88,7 +91,10 @@ export function Dialog({
         "flex-col overflow-hidden border border-borda bg-superficie p-0 text-texto open:flex",
         variante === "gaveta"
           ? // Gaveta: encostada na direita, altura toda, desliza com @starting-style (utilitário "gaveta").
-            "gaveta m-0 ml-auto h-dvh max-h-dvh w-[min(64rem,100vw)] rounded-none border-y-0 border-r-0 shadow-cartao-alta"
+            [
+              "gaveta m-0 ml-auto h-dvh max-h-dvh rounded-none border-y-0 border-r-0 shadow-cartao-alta",
+              larguraDaGaveta === "media" ? "w-[min(50rem,100vw)]" : "w-[min(64rem,100vw)]",
+            ]
           : [
               "abre-suave m-auto max-h-[90vh] rounded-painel",
               tamanho === "largo" ? "w-[min(72rem,calc(100vw-2rem))]" : "w-[min(42rem,calc(100vw-2rem))]",

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
+import { Tooltip } from "../components/ui/Tooltip";
 import { cn } from "../lib/cn";
 import { DIAS_CURTOS, MESES, igual, lerData, paraIso, semanasDoMes, somarMeses, type Dia } from "../lib/datas";
 import type { Falha } from "../mesa/api";
@@ -68,12 +69,16 @@ function MiniCalendario({ referencia, selecionado, hoje, aoEscolher }: { referen
           {MESES[mes.m]} de {mes.a}
         </p>
         <div className="flex items-center gap-1.5">
-          <button type="button" aria-label="Mês anterior" className={seta} onClick={() => setMes(somarMeses(mes, -1))}>
-            <ChevronLeft aria-hidden="true" focusable="false" size={16} className="mx-auto" />
-          </button>
-          <button type="button" aria-label="Próximo mês" className={seta} onClick={() => setMes(somarMeses(mes, 1))}>
-            <ChevronRight aria-hidden="true" focusable="false" size={16} className="mx-auto" />
-          </button>
+          <Tooltip content="Mês anterior" side="bottom">
+            <button type="button" aria-label="Mês anterior" className={seta} onClick={() => setMes(somarMeses(mes, -1))}>
+              <ChevronLeft aria-hidden="true" focusable="false" size={16} className="mx-auto" />
+            </button>
+          </Tooltip>
+          <Tooltip content="Próximo mês" side="bottom">
+            <button type="button" aria-label="Próximo mês" className={seta} onClick={() => setMes(somarMeses(mes, 1))}>
+              <ChevronRight aria-hidden="true" focusable="false" size={16} className="mx-auto" />
+            </button>
+          </Tooltip>
         </div>
       </div>
       <div role="grid" aria-label={`${MESES[mes.m]} de ${mes.a}`} className="grid grid-cols-7 gap-1 text-center text-xs">
@@ -111,25 +116,26 @@ function MiniCalendario({ referencia, selecionado, hoje, aoEscolher }: { referen
 
 function Chip({ c, aoAbrir }: { c: Compromisso; aoAbrir: (c: Compromisso) => void }) {
   return (
-    <button
-      type="button"
-      title={frase(c)}
-      aria-label={frase(c)}
-      onClick={(e) => {
-        e.stopPropagation();
-        aoAbrir(c);
-      }}
-      className={cn(
-        "flex w-full cursor-pointer items-center gap-1 truncate rounded-campo border border-borda-cartao bg-superficie px-1.5 py-0.5 text-left text-xs font-semibold text-texto transicao active:scale-[0.98]",
-        c.minha_resposta === "pendente" && "border-dashed",
-        c.minha_resposta === "recusado" && "opacity-60 line-through",
-        "[@media(any-hover:hover)]:hover:border-texto-fraco",
-      )}
-    >
-      <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", PONTO_CATEGORIA[c.categoria])} />
-      <span className="truncate">{c.titulo}</span>
-      {c.link_meet !== null && <Video aria-hidden="true" focusable="false" size={11} className="shrink-0 text-texto-fraco" />}
-    </button>
+    <Tooltip content={frase(c)} className="w-full min-w-0">
+      <button
+        type="button"
+        aria-label={frase(c)}
+        onClick={(e) => {
+          e.stopPropagation();
+          aoAbrir(c);
+        }}
+        className={cn(
+          "flex w-full cursor-pointer items-center gap-1 truncate rounded-campo border border-borda-cartao bg-superficie px-1.5 py-0.5 text-left text-xs font-semibold text-texto transicao active:scale-[0.98]",
+          c.minha_resposta === "pendente" && "border-dashed",
+          c.minha_resposta === "recusado" && "opacity-60 line-through",
+          "[@media(any-hover:hover)]:hover:border-texto-fraco",
+        )}
+      >
+        <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", PONTO_CATEGORIA[c.categoria])} />
+        <span className="truncate">{c.titulo}</span>
+        {c.link_meet !== null && <Video aria-hidden="true" focusable="false" size={11} className="shrink-0 text-texto-fraco" />}
+      </button>
+    </Tooltip>
   );
 }
 

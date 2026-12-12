@@ -7,6 +7,7 @@ import { Avatar } from "../components/ui/avatar";
 import { Button } from "../components/ui/button";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { useAvisos } from "../components/ui/toast";
+import { Tooltip } from "../components/ui/Tooltip";
 import { cn } from "../lib/cn";
 import type { Falha } from "../mesa/api";
 import { CLASSE_SITUACAO_SLA, dataHora, mensagemDeErro } from "../mesa/regras";
@@ -236,27 +237,28 @@ export function Sininho({ cliente, aleatorio, sinalAbrir = 0 }: SininhoProps) {
 
   return (
     <div ref={caixa} className="relative">
-      <button
-        ref={botao}
-        type="button"
-        aria-expanded={aberto}
-        aria-controls={painel}
-        aria-label={rotuloDoSininho(naoLidas)}
-        title="Notificações"
-        onClick={alternar}
-        className="relative inline-flex size-9 cursor-pointer items-center justify-center rounded-campo border border-borda-campo bg-superficie text-texto transicao hover:border-texto"
-      >
-        <Bell aria-hidden="true" focusable="false" size={18} />
-        {naoLidas !== null && naoLidas > 0 && (
-          <span
-            aria-hidden="true"
-            data-contador
-            className="absolute -top-1.5 -right-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-campo bg-primaria px-1 text-[0.625rem] leading-none font-bold text-sobre-primaria tabular-nums"
-          >
-            {contadorCurto(naoLidas)}
-          </span>
-        )}
-      </button>
+      <Tooltip content="Notificações" side="bottom">
+        <button
+          ref={botao}
+          type="button"
+          aria-expanded={aberto}
+          aria-controls={painel}
+          aria-label={rotuloDoSininho(naoLidas)}
+          onClick={alternar}
+          className="relative inline-flex size-9 cursor-pointer items-center justify-center rounded-campo border border-borda-campo bg-superficie text-texto transicao hover:border-texto"
+        >
+          <Bell aria-hidden="true" focusable="false" size={18} />
+          {naoLidas !== null && naoLidas > 0 && (
+            <span
+              aria-hidden="true"
+              data-contador
+              className="absolute -top-1.5 -right-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-campo bg-primaria px-1 text-[0.625rem] leading-none font-bold text-sobre-primaria tabular-nums"
+            >
+              {contadorCurto(naoLidas)}
+            </span>
+          )}
+        </button>
+      </Tooltip>
       {/* O leitor de tela ouve a mudança da contagem sem tirar o foco de onde a pessoa está. */}
       <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {naoLidas === null ? "" : naoLidas === 0 ? "Nenhuma notificação não lida" : rotuloDoSininho(naoLidas)}
@@ -271,20 +273,21 @@ export function Sininho({ cliente, aleatorio, sinalAbrir = 0 }: SininhoProps) {
           <div className="flex items-center justify-between gap-2 border-b border-borda px-3 py-2">
             <h2 className="etiqueta m-0 text-texto-fraco">Notificações</h2>
             {som !== null && (
-              <button
-                type="button"
-                aria-pressed={som}
-                aria-label="Som de aviso"
-                title={som ? "Som ligado: clique para silenciar" : "Som desligado: clique para ligar"}
-                onClick={() => void alternarSom()}
-                className="ml-auto inline-flex size-8 cursor-pointer items-center justify-center rounded-campo border border-transparent bg-transparent text-texto-fraco transicao hover:text-texto focus-visible:outline-acento"
-              >
-                {som ? (
-                  <Volume2 aria-hidden="true" focusable="false" size={16} />
-                ) : (
-                  <VolumeX aria-hidden="true" focusable="false" size={16} />
-                )}
-              </button>
+              <Tooltip content={som ? "Som ligado: clique para silenciar" : "Som desligado: clique para ligar"} className="ml-auto">
+                <button
+                  type="button"
+                  aria-pressed={som}
+                  aria-label="Som de aviso"
+                  onClick={() => void alternarSom()}
+                  className="ml-auto inline-flex size-8 cursor-pointer items-center justify-center rounded-campo border border-transparent bg-transparent text-texto-fraco transicao hover:text-texto focus-visible:outline-acento"
+                >
+                  {som ? (
+                    <Volume2 aria-hidden="true" focusable="false" size={16} />
+                  ) : (
+                    <VolumeX aria-hidden="true" focusable="false" size={16} />
+                  )}
+                </button>
+              </Tooltip>
             )}
             <Button
               variante="fantasma"

@@ -8,6 +8,7 @@ import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { SegmentedControl } from "../components/ui/segmented-control";
+import { Tooltip } from "../components/ui/Tooltip";
 import { cn } from "../lib/cn";
 import type { Falha } from "../mesa/api";
 import { mensagemDeErro } from "../mesa/regras";
@@ -59,23 +60,24 @@ function IndicadoresDaSemana({ k }: { k: Kpis }) {
 
 function ChipDoDia({ c, aoAbrir }: { c: Compromisso; aoAbrir: (c: Compromisso) => void }) {
   return (
-    <button
-      type="button"
-      title={frase(c)}
-      aria-label={frase(c)}
-      onClick={() => aoAbrir(c)}
-      className={cn(
-        "flex w-full cursor-pointer items-start gap-1.5 rounded-campo border border-borda-cartao bg-superficie px-2 py-1 text-left text-xs transicao active:scale-[0.98] [@media(any-hover:hover)]:hover:border-texto-fraco",
-        c.minha_resposta === "recusado" && "opacity-60",
-      )}
-    >
-      <span aria-hidden="true" className={cn("mt-1 size-2 shrink-0 rounded-full", PONTO_CATEGORIA[c.categoria])} />
-      <span className="min-w-0">
-        <span className="block truncate font-semibold">{c.titulo}</span>
-        <span className="block tabular-nums text-texto-fraco">{c.dia_inteiro ? "Dia inteiro" : `${horaLocal(c.inicio_em)}–${horaLocal(c.fim_em)}`}</span>
-        <span className="block truncate text-texto-fraco">{c.criado_por_nome}</span>
-      </span>
-    </button>
+    <Tooltip content={frase(c)} className="w-full min-w-0">
+      <button
+        type="button"
+        aria-label={frase(c)}
+        onClick={() => aoAbrir(c)}
+        className={cn(
+          "flex w-full cursor-pointer items-start gap-1.5 rounded-campo border border-borda-cartao bg-superficie px-2 py-1 text-left text-xs transicao active:scale-[0.98] [@media(any-hover:hover)]:hover:border-texto-fraco",
+          c.minha_resposta === "recusado" && "opacity-60",
+        )}
+      >
+        <span aria-hidden="true" className={cn("mt-1 size-2 shrink-0 rounded-full", PONTO_CATEGORIA[c.categoria])} />
+        <span className="min-w-0">
+          <span className="block truncate font-semibold">{c.titulo}</span>
+          <span className="block tabular-nums text-texto-fraco">{c.dia_inteiro ? "Dia inteiro" : `${horaLocal(c.inicio_em)}–${horaLocal(c.fim_em)}`}</span>
+          <span className="block truncate text-texto-fraco">{c.criado_por_nome}</span>
+        </span>
+      </button>
+    </Tooltip>
   );
 }
 

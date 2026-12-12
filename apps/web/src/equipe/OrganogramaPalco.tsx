@@ -14,6 +14,7 @@ import {
 } from "react";
 
 import { cn } from "../lib/cn";
+import { Tooltip } from "../components/ui/Tooltip";
 import type { NoOrganograma } from "./api";
 import { MOLA_ELASTICA } from "./OrganogramaArraste";
 import { CartaoDoNo, type CartaoProps, type Densidade } from "./OrganogramaCartao";
@@ -580,28 +581,29 @@ export function PalcoDoOrganograma({
           })}
         </ul>
         {ativa && meioDaAtiva && (
-          <motion.button
-            type="button"
-            data-nopan=""
-            data-desconectar={ativa.para}
-            aria-label={`Desconectar ${nomePara} de ${nomeDe}`}
-            title={`Desconectar ${nomePara} de ${nomeDe}`}
-            initial={false}
-            style={{ scale: inversa }}
-            animate={{ x: meioDaAtiva.x, y: meioDaAtiva.y }}
-            transition={{ duration: 0 }}
-            onPointerEnter={() => mostrarLigacao(`${ativa.de}>${ativa.para}`)}
-            onPointerLeave={agendarEsconder}
-            onFocus={() => mostrarLigacao(`${ativa.de}>${ativa.para}`)}
-            onBlur={agendarEsconder}
-            onClick={() => {
-              setLigacaoAtiva(null);
-              aoDesconectar(ativa.para);
-            }}
-            className="absolute top-0 left-0 z-10 inline-flex size-6 [@media(any-pointer:coarse)]:size-11 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-borda-campo bg-superficie text-texto shadow-cartao transicao active:scale-90 motion-reduce:active:scale-100 [@media(any-hover:hover)]:hover:border-marca-ouro [@media(any-hover:hover)]:hover:bg-marca-ouro [@media(any-hover:hover)]:hover:text-marca-azul focus-visible:outline-2 focus-visible:outline-foco"
-          >
-            <X aria-hidden="true" focusable="false" size={14} />
-          </motion.button>
+          <Tooltip content={`Desconectar ${nomePara} de ${nomeDe}`}>
+            <motion.button
+              type="button"
+              data-nopan=""
+              data-desconectar={ativa.para}
+              aria-label={`Desconectar ${nomePara} de ${nomeDe}`}
+              initial={false}
+              style={{ scale: inversa }}
+              animate={{ x: meioDaAtiva.x, y: meioDaAtiva.y }}
+              transition={{ duration: 0 }}
+              onPointerEnter={() => mostrarLigacao(`${ativa.de}>${ativa.para}`)}
+              onPointerLeave={agendarEsconder}
+              onFocus={() => mostrarLigacao(`${ativa.de}>${ativa.para}`)}
+              onBlur={agendarEsconder}
+              onClick={() => {
+                setLigacaoAtiva(null);
+                aoDesconectar(ativa.para);
+              }}
+              className="absolute top-0 left-0 z-10 inline-flex size-6 [@media(any-pointer:coarse)]:size-11 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-borda-campo bg-superficie text-texto shadow-cartao transicao active:scale-90 motion-reduce:active:scale-100 [@media(any-hover:hover)]:hover:border-marca-ouro [@media(any-hover:hover)]:hover:bg-marca-ouro [@media(any-hover:hover)]:hover:text-marca-azul focus-visible:outline-2 focus-visible:outline-foco"
+            >
+              <X aria-hidden="true" focusable="false" size={14} />
+            </motion.button>
+          </Tooltip>
         )}
       </motion.div>
 
@@ -625,21 +627,22 @@ export function PalcoDoOrganograma({
       </div>
       {cartao.podeEditar && (
         <div data-nopan="" role="toolbar" aria-label="Edição do quadro" className="absolute top-3 left-3 z-10 flex items-center gap-1 rounded-pilula border border-borda-cartao bg-superficie p-1 shadow-cartao">
-          <button
-            type="button"
-            data-acao-palco="encaixar"
-            aria-pressed={encaixar}
-            title="Encaixar na malha ao soltar um cartão"
-            onClick={() => setEncaixar((v) => !v)}
-            className={cn(
-              "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-transparent px-2.5 text-xs font-semibold text-texto transicao [@media(any-pointer:coarse)]:h-11",
-              "active:scale-95 motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-foco",
-              encaixar ? "border-borda-campo bg-selecao" : "bg-transparent [@media(any-hover:hover)]:hover:bg-selecao",
-            )}
-          >
-            <Magnet aria-hidden="true" focusable="false" size={15} />
-            <span className="max-sm:sr-only">Encaixar</span>
-          </button>
+          <Tooltip content="Encaixar na malha ao soltar um cartão">
+            <button
+              type="button"
+              data-acao-palco="encaixar"
+              aria-pressed={encaixar}
+              onClick={() => setEncaixar((v) => !v)}
+              className={cn(
+                "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-transparent px-2.5 text-xs font-semibold text-texto transicao [@media(any-pointer:coarse)]:h-11",
+                "active:scale-95 motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-foco",
+                encaixar ? "border-borda-campo bg-selecao" : "bg-transparent [@media(any-hover:hover)]:hover:bg-selecao",
+              )}
+            >
+              <Magnet aria-hidden="true" focusable="false" size={15} />
+              <span className="max-sm:sr-only">Encaixar</span>
+            </button>
+          </Tooltip>
           <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-borda" />
           <button
             type="button"
@@ -661,17 +664,18 @@ export function PalcoDoOrganograma({
 
 function BotaoDoPalco({ rotulo, aoClicar, children }: { rotulo: string; aoClicar: () => void; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      aria-label={rotulo}
-      title={rotulo}
-      onClick={aoClicar}
-      className={cn(
-        "inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-transparent bg-transparent text-texto transicao [@media(any-pointer:coarse)]:size-11",
-        "active:scale-90 motion-reduce:active:scale-100 [@media(any-hover:hover)]:hover:bg-selecao focus-visible:outline-2 focus-visible:outline-foco",
-      )}
-    >
-      {children}
-    </button>
+    <Tooltip content={rotulo}>
+      <button
+        type="button"
+        aria-label={rotulo}
+        onClick={aoClicar}
+        className={cn(
+          "inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-transparent bg-transparent text-texto transicao [@media(any-pointer:coarse)]:size-11",
+          "active:scale-90 motion-reduce:active:scale-100 [@media(any-hover:hover)]:hover:bg-selecao focus-visible:outline-2 focus-visible:outline-foco",
+        )}
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 }

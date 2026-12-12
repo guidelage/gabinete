@@ -319,7 +319,10 @@ describe("Dialog como gaveta lateral", () => {
     expect(dialogo.className).toContain("ml-auto");
     expect(dialogo.className).not.toContain("abre-suave");
     expect(dialogo.hasAttribute("style")).toBe(false);
-    await act(async () => dialogo.dispatchEvent(new MouseEvent("click", { bubbles: true }))); // clique no véu
+    await act(async () => {
+      dialogo.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      dialogo.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    }); // pointerdown e click no véu
     expect(fechou).toBe(1);
     await clicar(document.querySelector("dialog button[aria-label='Fechar']"));
     expect(fechou).toBe(2);
@@ -580,7 +583,7 @@ describe("Shell: sidebar única", () => {
     expect(menu.querySelector("a[aria-label^='Ir para a Central']")?.textContent).toBe("");
     const item = menu.querySelector("a[href='#/mesa']") as HTMLElement;
     expect(item.querySelector(".sr-only")?.textContent).toBe("Flow30"); // o nome continua lá
-    expect(item.getAttribute("data-rotulo")).toBe("Flow30"); // e a dica é CSS puro, sem title
+    expect(item.hasAttribute("data-rotulo")).toBe(false); // a dica agora é a primitiva Tooltip
     expect(item.hasAttribute("title")).toBe(false);
     expect(menu.textContent).not.toContain("Nova demanda"); // os atalhos viram só ícones (nome no aria-label)
     expect(menu.querySelector("button[aria-label='+ Nova demanda']")).not.toBeNull();

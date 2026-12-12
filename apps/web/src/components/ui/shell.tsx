@@ -1,12 +1,14 @@
 import { ChevronLeft, ChevronRight, Menu, Plus, X, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { useFecharFora } from "../../hooks/use-fechar-fora";
 import { cn } from "../../lib/cn";
 import type { TemaEfetivo } from "../../tema";
 import { useRegistrarComandos, type Comando } from "./comandos";
 import { CommandButton } from "./command-button";
 import { MarcaBase30 } from "./marca-base30";
 import { SeletorTema } from "./theme-toggle";
+import { Tooltip } from "./Tooltip";
 
 /** Item da sidebar: um link de verdade (`href`) ou um botão que faz algo (`aoClicar`: abrir Etiquetas, Temas, o chat). */
 export interface ItemMenu {
@@ -80,15 +82,12 @@ interface ShellProps {
 const ITEM_BASE =
   "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-campo border-0 border-l-4 bg-transparent px-3 text-left text-sm font-medium no-underline transicao outline-offset-[-2px] focus-visible:outline-acento active:scale-[0.98]";
 
-/** Dica do item com o menu recolhido (CSS puro: o texto vem de data-rotulo, sem title nem JavaScript). */
-const DICA = "dica-menu";
-
 const ATIVO = "border-acento bg-menu-ativo font-semibold text-sobre-menu";
 const INATIVO = "border-transparent text-sobre-menu-fraco [@media(any-hover:hover)]:hover:bg-menu-ativo/55 [@media(any-hover:hover)]:hover:text-sobre-menu";
 
 function ItemDoMenu({ item, recolhido, aoNavegar }: { item: ItemMenu; recolhido: boolean; aoNavegar?: () => void }) {
   const Icone = item.icone;
-  const classe = cn(ITEM_BASE, DICA, recolhido && "justify-center px-0", item.atual ? ATIVO : INATIVO);
+  const classe = cn(ITEM_BASE, recolhido && "justify-center px-0", item.atual ? ATIVO : INATIVO);
   const conteudo = (
     <>
       <Icone aria-hidden="true" focusable="false" size={17} className="shrink-0" />
@@ -107,31 +106,34 @@ function ItemDoMenu({ item, recolhido, aoNavegar }: { item: ItemMenu; recolhido:
       )}
     </>
   );
+
+  const el =
+    item.href !== undefined ? (
+      <a href={item.href} aria-current={item.atual ? "page" : undefined} onClick={() => aoNavegar?.()} className={classe}>
+        {conteudo}
+      </a>
+    ) : (
+      <button
+        type="button"
+        aria-current={item.atual ? "true" : undefined}
+        onClick={() => {
+          item.aoClicar?.();
+          aoNavegar?.();
+        }}
+        className={classe}
+      >
+        {conteudo}
+      </button>
+    );
+
   return (
     <li className={cn("relative", recolhido ? "px-1.5" : "px-2")}>
-      {item.href !== undefined ? (
-        <a
-          href={item.href}
-          aria-current={item.atual ? "page" : undefined}
-          data-rotulo={recolhido ? item.rotulo : undefined}
-          onClick={() => aoNavegar?.()}
-          className={classe}
-        >
-          {conteudo}
-        </a>
+      {recolhido ? (
+        <Tooltip content={item.rotulo} side="right" className="w-full">
+          {el}
+        </Tooltip>
       ) : (
-        <button
-          type="button"
-          aria-current={item.atual ? "true" : undefined}
-          data-rotulo={recolhido ? item.rotulo : undefined}
-          onClick={() => {
-            item.aoClicar?.();
-            aoNavegar?.();
-          }}
-          className={classe}
-        >
-          {conteudo}
-        </button>
+        el
       )}
     </li>
   );
@@ -176,23 +178,23 @@ function ConteudoMenu({
           <ul aria-label="Atalhos rápidos" className={cn("m-0 mb-2 flex list-none flex-col gap-1 p-0", recolhido ? "px-1.5" : "px-2")}>
             {atalhos.map((a) => (
               <li key={a.rotulo}>
-                <button
-                  type="button"
-                  aria-label={a.rotulo}
-                  data-rotulo={recolhido ? a.rotulo : undefined}
-                  onClick={() => {
-                    a.aoClicar();
-                    aoNavegar?.();
-                  }}
-                  className={cn(
-                    "flex h-9 w-full cursor-pointer items-center gap-2 rounded-campo border border-sobre-menu-fraco/30 bg-transparent text-sm font-semibold text-sobre-menu transicao focus-visible:outline-acento active:scale-[0.98] [@media(any-hover:hover)]:hover:bg-menu-ativo/70",
-                    DICA,
-                    recolhido ? "justify-center px-0" : "px-3",
-                  )}
-                >
-                  <Plus aria-hidden="true" focusable="false" size={15} className="shrink-0 text-acento" />
-                  {!recolhido && <span className="min-w-0 flex-1 truncate text-left">{a.rotulo.replace(/^\+\s*/, "")}</span>}
-                </button>
+                <Tooltip content={recolhido ? a.rotulo : ""} side="right" className="w-full">
+                  <button
+                    type="button"
+                    aria-label={a.rotulo}
+                    onClick={() => {
+                      a.aoClicar();
+                      aoNavegar?.();
+                    }}
+                    className={cn(
+                      "flex h-9 w-full cursor-pointer items-center gap-2 rounded-campo border border-sobre-menu-fraco/30 bg-transparent text-sm font-semibold text-sobre-menu transicao focus-visible:outline-acento active:scale-[0.98] [@media(any-hover:hover)]:hover:bg-menu-ativo/70",
+                      recolhido ? "justify-center px-0" : "px-3",
+                    )}
+                  >
+                    <Plus aria-hidden="true" focusable="false" size={15} className="shrink-0 text-acento" />
+                    {!recolhido && <span className="min-w-0 flex-1 truncate text-left">{a.rotulo.replace(/^\+\s*/, "")}</span>}
+                  </button>
+                </Tooltip>
               </li>
             ))}
           </ul>
@@ -237,6 +239,7 @@ export function Shell({
   const idMenu = useId();
   const gavetaRef = useRef<HTMLDialogElement>(null);
   const botaoGaveta = useRef<HTMLButtonElement>(null);
+  const fecharForaDaGaveta = useFecharFora(() => setGaveta(false), gavetaRef);
 
   useEffect(() => {
     const el = gavetaRef.current;
@@ -339,9 +342,7 @@ export function Shell({
             e.preventDefault();
             setGaveta(false);
           }}
-          onClick={(e) => {
-            if (e.target === gavetaRef.current) setGaveta(false);
-          }}
+          {...fecharForaDaGaveta}
           className="gaveta-esquerda m-0 mr-auto h-dvh max-h-dvh w-[min(18rem,85vw)] flex-col overflow-hidden rounded-none border-0 bg-menu p-0 text-sobre-menu open:flex lg:hidden"
         >
           <div className="relative flex h-13 shrink-0 items-center justify-between border-b border-sobre-menu-fraco/20 pr-2 pl-4">

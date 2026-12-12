@@ -7,6 +7,7 @@ import type { Escolha } from "../../tema";
 import { Avatar } from "./avatar";
 import { Badge } from "./badge";
 import { Button } from "./button";
+import { Tooltip } from "./Tooltip";
 
 interface MenuContaProps {
   /** O nome que aparece em todo lugar (o de exibição, ou o institucional). */
@@ -84,18 +85,19 @@ export function MenuConta({
 
   return (
     <div ref={caixa} className="relative">
-      <button
-        ref={botao}
-        type="button"
-        aria-expanded={aberto}
-        aria-controls={`${id}-painel`}
-        aria-label={`Conta de ${nome}`}
-        title={nome}
-        onClick={() => setAberto((v) => !v)}
-        className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full border border-transparent transicao active:scale-[0.97] [@media(any-hover:hover)]:hover:border-borda-campo"
-      >
-        <Avatar nome={nome} tamanho="medio" usuarioId={usuarioId} versao={avatarVersao} decorativo />
-      </button>
+      <Tooltip content={nome} side="bottom">
+        <button
+          ref={botao}
+          type="button"
+          aria-expanded={aberto}
+          aria-controls={`${id}-painel`}
+          aria-label={`Conta de ${nome}`}
+          onClick={() => setAberto((v) => !v)}
+          className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full border border-transparent transicao active:scale-[0.97] [@media(any-hover:hover)]:hover:border-borda-campo"
+        >
+          <Avatar nome={nome} tamanho="medio" usuarioId={usuarioId} versao={avatarVersao} decorativo />
+        </button>
+      </Tooltip>
       {aberto && (
         <div
           id={`${id}-painel`}
@@ -122,29 +124,29 @@ export function MenuConta({
                 {OPCOES_TEMA.map(({ valor, rotulo, Icone }) => {
                   const selecionado = escolhaTema === valor;
                   return (
-                    <button
-                      key={valor}
-                      type="button"
-                      role="radio"
-                      aria-checked={selecionado}
-                      aria-label={rotulo}
-                      title={rotulo}
-                      onClick={() => aoMudarEscolhaTema(valor)}
-                      className={cn(
-                        "relative inline-flex h-7 w-8 cursor-pointer items-center justify-center rounded-campo border-0 bg-transparent text-texto-fraco transicao active:scale-[0.97]",
-                        selecionado ? "text-texto" : "[@media(any-hover:hover)]:hover:text-texto",
-                      )}
-                    >
-                      {selecionado && (
-                        <motion.span
-                          layoutId={`${id}-tema-ativo`}
-                          transition={reduzido ? { duration: 0.01 } : MOLA_SEGMENTO}
-                          aria-hidden="true"
-                          className="absolute inset-0 rounded-campo border border-borda-cartao bg-superficie shadow-cartao"
-                        />
-                      )}
-                      <Icone aria-hidden="true" focusable="false" size={14} className="relative z-10" />
-                    </button>
+                    <Tooltip key={valor} content={rotulo} side="bottom">
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={selecionado}
+                        aria-label={rotulo}
+                        onClick={() => aoMudarEscolhaTema(valor)}
+                        className={cn(
+                          "relative inline-flex h-7 w-8 cursor-pointer items-center justify-center rounded-campo border-0 bg-transparent text-texto-fraco transicao active:scale-[0.97]",
+                          selecionado ? "text-texto" : "[@media(any-hover:hover)]:hover:text-texto",
+                        )}
+                      >
+                        {selecionado && (
+                          <motion.span
+                            layoutId={`${id}-tema-ativo`}
+                            transition={reduzido ? { duration: 0.01 } : MOLA_SEGMENTO}
+                            aria-hidden="true"
+                            className="absolute inset-0 rounded-campo border border-borda-cartao bg-superficie shadow-cartao"
+                          />
+                        )}
+                        <Icone aria-hidden="true" focusable="false" size={14} className="relative z-10" />
+                      </button>
+                    </Tooltip>
                   );
                 })}
               </div>

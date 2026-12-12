@@ -2,6 +2,7 @@ import { Compass, ContactRound, Grip, Headset, Radar, ShieldCheck, Workflow, typ
 import { useEffect, useId, useRef, useState } from "react";
 
 import { cn } from "../../lib/cn";
+import { Tooltip } from "./Tooltip";
 
 interface ModuloBase30 {
   base: string;
@@ -63,18 +64,19 @@ export function AppSwitcher({ className, painelClassName = "left-0 w-64", aoEsco
         }
       }}
     >
-      <button
-        ref={botao}
-        type="button"
-        aria-label="Módulos do Base30"
-        title="Módulos do Base30"
-        aria-expanded={aberto}
-        aria-controls={id}
-        onClick={() => setAberto((v) => !v)}
-        className="inline-flex size-9 cursor-pointer items-center justify-center rounded-campo border border-transparent bg-transparent text-sobre-menu-fraco transicao hover:bg-menu-ativo/60 hover:text-sobre-menu focus-visible:outline-acento aria-expanded:bg-menu-ativo aria-expanded:text-sobre-menu"
-      >
-        <Grip aria-hidden="true" focusable="false" size={18} />
-      </button>
+      <Tooltip content="Módulos do Base30" side="bottom">
+        <button
+          ref={botao}
+          type="button"
+          aria-label="Módulos do Base30"
+          aria-expanded={aberto}
+          aria-controls={id}
+          onClick={() => setAberto((v) => !v)}
+          className="inline-flex size-9 cursor-pointer items-center justify-center rounded-campo border border-transparent bg-transparent text-sobre-menu-fraco transicao hover:bg-menu-ativo/60 hover:text-sobre-menu focus-visible:outline-acento aria-expanded:bg-menu-ativo aria-expanded:text-sobre-menu"
+        >
+          <Grip aria-hidden="true" focusable="false" size={18} />
+        </button>
+      </Tooltip>
       {aberto && (
         <div
           id={id}

@@ -99,6 +99,9 @@ class Settings(BaseSettings):
     whatsapp_gateway_instancia: str = Field(default="gabinete", pattern=r"^[A-Za-z0-9_-]{1,60}$")
     whatsapp_webhook_secret: SecretStr | None = None
     whatsapp_timeout_s: float = Field(default=10, gt=0, le=60)
+    # Endereço que o GATEWAY usa para chamar esta API (rede interna do compose). O provisionamento automático (PR #64) o
+    # grava como webhook da instância. O caminho é fixo no código: só a base é configurável.
+    whatsapp_webhook_base_interna: str = Field(default="http://api:8000", pattern=r"^https?://[^/?#\s]+$")
     # Transcrição de áudio (opcional). Sem chave, o estado é honesto (`indisponivel`) e a equipe transcreve à mão.
     groq_api_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
@@ -128,6 +131,9 @@ class Settings(BaseSettings):
         "ia_audio_url",
         "ia_audio_chave",
         "ia_audio_modelo",
+        "ia_consulta_chave",
+        "ia_consulta_modelo",
+        "datajud_api_key",
         mode="before",
     )
     @classmethod
@@ -276,22 +282,32 @@ class Settings(BaseSettings):
     def google_redirect_uri(self) -> str:
         return f"{self.origem_publica}/integracoes/google/callback"
 
-    @field_validator("ia_redes_url", mode="before")
+    # --- Consulta30, APIs públicas e saúde das integrações (PR #64). Tudo nasce DESLIGADO/local: sem URL/chave/modelo
+    # a Consulta30 roda no Modo Local Analítico (custo zero). O BYOK recebe só contexto SANITIZADO (sem CPF, telefone,
+    # e-mail nem endereço). A chave do DataJud é pública do CNJ, mas fica em segredo: sem ela, `nao_configurado`.
+    ia_consulta_url: str | None = None
+    ia_consulta_chave: SecretStr | None = None
+    ia_consulta_modelo: str | None = Field(default=None, min_length=1, max_length=100)
+    ia_consulta_timeout_s: float = Field(default=20, gt=0, le=60)
+    datajud_api_key: SecretStr | None = None
+    apis_publicas_timeout_s: float = Field(default=6, gt=0, le=20)
+
+    @field_validator("ia_redes_url", "ia_consulta_url", mode="before")
     @classmethod
     def _url_da_ia(cls, valor: object) -> object:
         """Vazio = modo local. Preenchida: https, host, sem credencial, sem fragmento, sem espaço nem controle."""
         if valor is None:
             return None
         if not isinstance(valor, str):
-            raise ValueError("ia_redes_url precisa ser texto")
+            raise ValueError("a URL da IA precisa ser texto")
         url = valor.strip()
         if not url:
             return None
         if len(url) > 2048 or any(ord(c) <= 0x20 or ord(c) == 0x7F for c in url):
-            raise ValueError("ia_redes_url inválida")
+            raise ValueError("url da IA inválida")
         partes = urlsplit(url)
         if partes.scheme != "https" or not partes.hostname or partes.username or partes.password or partes.fragment:
-            raise ValueError("ia_redes_url precisa ser uma URL https:// com host, sem usuário nem fragmento")
+            raise ValueError("a URL da IA precisa ser https:// com host, sem usuário nem fragmento")
         return url
 
     @model_validator(mode="after")
@@ -307,7 +323,17 @@ class Settings(BaseSettings):
             raise ValueError("coleta_token e clipping_token precisam ser diferentes (o de clipping só lê)")
         if self.ia_redes_url is not None and (self.ia_redes_chave is None or self.ia_redes_modelo is None):
             raise ValueError("com ia_redes_url, ia_redes_chave e ia_redes_modelo são obrigatórios")
+        if self.ia_consulta_url is not None and (self.ia_consulta_chave is None or self.ia_consulta_modelo is None):
+            raise ValueError("com ia_consulta_url, ia_consulta_chave e ia_consulta_modelo são obrigatórios")
         return self
+
+    @property
+    def ia_consulta_conectada(self) -> bool:
+        return (
+            self.ia_consulta_url is not None
+            and self.ia_consulta_chave is not None
+            and self.ia_consulta_modelo is not None
+        )
 
     @property
     def ia_redes_conectada(self) -> bool:

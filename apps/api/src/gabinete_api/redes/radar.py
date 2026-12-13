@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from psycopg.rows import dict_row
 
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario, registrar_evento_seguranca
+from gabinete_api.automacoes import motor
 from gabinete_api.config import Settings
 from gabinete_api.equipe.erros import erros_do_banco, nao_encontrado
 from gabinete_api.redes.esquemas_inteligencia import CategoriaPauta, PautaEdicao, PautaNova
@@ -87,6 +88,14 @@ def cadastrar_pauta(corpo: PautaNova, ctx: Ctx) -> dict[str, Any]:
         linha = cur.fetchone()
     if linha is None:
         raise RuntimeError("INSERT ... RETURNING sem linha")
+    # PR #64: gatilho `pauta_radar_alta` (só categoria e score; o título vai ao card como referência pública do Radar).
+    motor.executar_fluxos_para_evento(
+        ctx.conn,
+        "pauta_radar_alta",
+        {"categoria": linha["categoria"], "score": linha["relevancia_score"]},
+        f"pauta:{linha['id']}",
+        linha["titulo"],
+    )
     return dict(linha)
 
 

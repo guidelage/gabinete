@@ -123,6 +123,12 @@ services:
       # http://localhost:8000/integracoes/google/callback e ponha os dois valores em infra/.env (fora do Git).
       GABINETE_GOOGLE_CLIENT_ID: ${GABINETE_GOOGLE_CLIENT_ID:-}
       GABINETE_GOOGLE_CLIENT_SECRET: ${GABINETE_GOOGLE_CLIENT_SECRET:-}
+      # Consulta30 (PR #64). Vazio = Modo Local Analítico (custo zero, nada sai da máquina). O BYOK só recebe contexto
+      # sanitizado (sem CPF, telefone, e-mail nem endereço). O DataJud exige a chave pública do CNJ; sem ela, `nao_configurado`.
+      GABINETE_IA_CONSULTA_URL: ${GABINETE_IA_CONSULTA_URL:-}
+      GABINETE_IA_CONSULTA_CHAVE: ${GABINETE_IA_CONSULTA_CHAVE:-}
+      GABINETE_IA_CONSULTA_MODELO: ${GABINETE_IA_CONSULTA_MODELO:-}
+      GABINETE_DATAJUD_API_KEY: ${GABINETE_DATAJUD_API_KEY:-}
       # Entrada automática (ADR 0015): só o formulário liga em dev local. E-mail e WhatsApp seguem desligados.
       GABINETE_FORMULARIO_PUBLICO_ATIVO: "true"
       # Disk30 Conversas (PR #63, ADR 0015 atualizado). NASCE DESLIGADO. `desligado` deixa só o simulador local (dev).

@@ -357,6 +357,43 @@ class WhatsAppGatewayQrAdapter:
     def desconectar(self) -> None:
         self._pedir("DELETE", f"/instance/logout/{self._instancia}")
 
+    def provisionar(self, webhook_url: str, segredo: str) -> dict[str, bool]:
+        """PR #64: cria a instância no gateway (se ainda não existe) e aponta o webhook com o segredo no header
+        `X-Webhook-Secret`, no lugar do `curl` manual. Idempotente. `instancia_criada` diz se foi criada agora.
+        Gateway fora do ar ou recusa: `ProvedorIndisponivel` (o segredo nunca vai a log nem a resposta)."""
+        try:
+            existe = self._http.request(
+                "GET", f"{self._base}/instance/connectionState/{self._instancia}", headers=self._cabecalho
+            )
+        except httpx2.HTTPError:
+            raise ProvedorIndisponivel from None
+        criada = False
+        if existe.status_code == 404:
+            self._pedir(
+                "POST",
+                "/instance/create",
+                json={"instanceName": self._instancia, "integration": "WHATSAPP-BAILEYS", "qrcode": True},
+            )
+            criada = True
+        elif existe.status_code >= 400:
+            log.warning("whatsapp.provedor_recusou", extra={"canal": self.canal, "status": existe.status_code})
+            raise ProvedorIndisponivel
+        self._pedir(
+            "POST",
+            f"/webhook/set/{self._instancia}",
+            json={
+                "webhook": {
+                    "enabled": True,
+                    "url": webhook_url,
+                    "byEvents": False,
+                    "base64": True,
+                    "headers": {"X-Webhook-Secret": segredo, "Content-Type": "application/json"},
+                    "events": ["MESSAGES_UPSERT", "MESSAGES_UPDATE"],
+                }
+            },
+        )
+        return {"instancia_criada": criada, "webhook_configurado": True}
+
 
 def _base64(valor: Any) -> bytes:
     if not isinstance(valor, str):

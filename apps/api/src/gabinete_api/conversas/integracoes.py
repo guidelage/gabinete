@@ -31,6 +31,7 @@ from gabinete_api.atendimento.entrada_automatica import assinatura_valida, ler_c
 from gabinete_api.atendimento.esquemas import WebhookResposta
 from gabinete_api.atendimento.rotas import _exigir_leitura
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario, registrar_evento_seguranca
+from gabinete_api.automacoes import motor
 from gabinete_api.config import Settings
 from gabinete_api.conversas import servico
 from gabinete_api.conversas.esquemas import StatusWhatsapp
@@ -120,6 +121,14 @@ def _processar(request: Request, provedor: ProvedorWhatsApp, interpretado: Inter
             duplicadas += 1
             continue
         recebidas += 1
+        if r.criada:  # PR #64: gatilho `nova_conversa_disk30`; só o canal e o id da conversa, nunca contato nem texto
+            motor.disparar_isolado(
+                cfg.database_url.get_secret_value(),
+                cfg.db_connect_timeout_s,
+                "nova_conversa_disk30",
+                {"canal": provedor.canal},
+                f"conversa:{r.conversa_id}",
+            )
         if entrada.midia is not None and anexos is not None:
             servico.guardar_midia_de_entrada(
                 cfg, lambda: _conectar(cfg), chaves, anexos.storage, anexos.antivirus, provedor, r, entrada

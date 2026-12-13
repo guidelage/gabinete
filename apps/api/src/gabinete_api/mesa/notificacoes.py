@@ -45,17 +45,20 @@ _SEM_CACHE = {"Cache-Control": "no-store"}
 # (0041) também não tem card: `compromisso_id` aponta o compromisso (o título nunca vem aqui; a tela abre a Agenda).
 # O tipo `escala_atualizada` (0042) aponta a regra por `escala_id` (nunca o tipo, o dia nem a observação; a tela abre
 # a Escala). Os tipos `mencao_conversa` e `conversa_atribuida` (0044) apontam a conversa do Disk30 por `conversa_id`
-# (nunca o texto da nota, o nome nem o telefone do cidadão; a tela abre a conversa).
+# (nunca o texto da nota, o nome nem o telefone do cidadão; a tela abre a conversa). O tipo `automacao` (0045) aponta o
+# fluxo por `fluxo_id` e `fluxo_nome` (o nome é do fluxo, nunca dado de cidadão; a tela abre #/automacoes).
 # `lida` é booleano: o instante da leitura fica no banco. `relogio` ("primeira_acao" ou "conclusao") só vem
 # preenchido nos alertas de SLA (`sla_atencao` e `sla_estourado`, gerados pelo worker, ADR 0009); nos demais é nulo.
 _NOTIFICACAO = sql.SQL(
     """SELECT n.id, n.tipo, n.contagem, n.tarefa_id, n.autor_id, a.nome AS autor_nome,
               a.avatar_versao AS autor_avatar_versao, n.comentario_id, n.criada_em, n.atualizada_em,
               n.relogio, n.mensagem_id, n.compromisso_id, n.escala_regra_id AS escala_id, n.conversa_id,
+              n.fluxo_id, af.nome AS fluxo_nome,
               (n.lida_em IS NOT NULL) AS lida, t.titulo AS tarefa_titulo
          FROM mesa.notificacao n
          LEFT JOIN mesa.tarefa t ON t.id = n.tarefa_id
-         LEFT JOIN core.pessoa a ON a.id = n.autor_id"""
+         LEFT JOIN core.pessoa a ON a.id = n.autor_id
+         LEFT JOIN core.automacao_fluxo af ON af.id = n.fluxo_id"""
 )
 
 

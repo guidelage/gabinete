@@ -1,0 +1,374 @@
+# ruff: noqa: E501
+"""Busca unificada da Consulta30 (PR #64): cada escopo roda NA TRANSAÇÃO DA SESSÃO, sob a RLS de quem perguntou.
+
+Regras que valem para todos os escopos:
+
+- **Respeita o acesso real.** Disk30 e CRM30 só entram para quem tem acesso (`app.area_disk30()`, chefia, deputado; no CRM
+  `crm.acesso()`); quem não tem recebe `acesso: false` e NENHUM dado. Card `restrito` nunca entra (`confidencialidade =
+  'interno'`), mesmo quando o próprio autor o enxerga.
+- **Zero dado de cidadão.** Disk30 e CRM30 devolvem só protocolo, tema, bairro, status e contagens, nunca nome, telefone,
+  e-mail, endereço nem o texto do relato ou das mensagens (o contato nem é lido: nada de `atendimento.ver_contato()`).
+  Por isso o estagiário recebe o mesmo, sem contato algum.
+- **Zero invenção.** Cada linha vem de um registro real e carrega um link interno; sem registro, o escopo diz que não achou.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from typing import Any, Literal
+
+import psycopg
+from psycopg.rows import dict_row
+
+from gabinete_api.auth.contexto import Contexto
+
+Escopo = Literal["flow30", "disk30", "crm30", "agenda", "redes", "territorio"]
+ESCOPOS: tuple[Escopo, ...] = ("flow30", "disk30", "crm30", "agenda", "redes", "territorio")
+ROTULO: dict[str, str] = {
+    "flow30": "Flow30",
+    "disk30": "Disk30",
+    "crm30": "CRM30",
+    "agenda": "Agenda, Escala e Mural",
+    "redes": "Redes e Radar",
+    "territorio": "Território",
+}
+_PARADAS = frozenset(
+    [
+        "a",
+        "o",
+        "as",
+        "os",
+        "um",
+        "uma",
+        "de",
+        "do",
+        "da",
+        "dos",
+        "das",
+        "em",
+        "no",
+        "na",
+        "nos",
+        "nas",
+        "por",
+        "para",
+        "com",
+        "sem",
+        "que",
+        "quais",
+        "qual",
+        "quem",
+        "como",
+        "me",
+        "meu",
+        "minha",
+        "tem",
+        "ter",
+        "ha",
+        "tudo",
+        "todos",
+        "todas",
+        "sobre",
+        "ainda",
+        "hoje",
+        "esta",
+        "este",
+        "isso",
+        "mais",
+        "menos",
+        "muito",
+        "muita",
+        "algum",
+        "alguma",
+        "onde",
+        "quando",
+        "quantos",
+        "quantas",
+        "quanto",
+        "quanta",
+        "existe",
+        "existem",
+        "tenho",
+        "temos",
+        "card",
+        "cards",
+        "demanda",
+        "demandas",
+        "protocolo",
+        "protocolos",
+        "gabinete",
+    ]
+)
+_ABERTOS = ("backlog", "a_fazer", "em_andamento", "aguardando_terceiro", "em_revisao")
+LIMITE = 8
+
+
+def dobrar(texto: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", texto.lower()) if not unicodedata.combining(c))
+
+
+def termos_da(pergunta: str) -> list[str]:
+    """Palavras úteis da pergunta (3+ letras, sem as de ligação), no máximo 6."""
+    achados = re.findall(r"[\w-]{3,}", pergunta.lower())
+    vistos: list[str] = []
+    for t in achados:
+        if dobrar(t) not in _PARADAS and t not in vistos:
+            vistos.append(t)
+    return vistos[:6]
+
+
+def _padroes(termos: list[str]) -> list[str]:
+    return ["%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%" for t in termos]
+
+
+def _vazio(escopo: str, acesso: bool = True) -> dict[str, Any]:
+    return {"escopo": escopo, "rotulo": ROTULO[escopo], "acesso": acesso, "linhas": [], "fontes": [], "contagens": {}}
+
+
+def _gestao_ou_disk30(ctx: Contexto) -> bool:
+    linha = ctx.conn.execute(
+        "SELECT app.tem_papel('chefia') OR app.tem_papel('deputado') OR app.area_disk30()"
+    ).fetchone()
+    return bool(linha and linha[0])
+
+
+def _fonte(tipo: str, rotulo: str, href: str) -> dict[str, str]:
+    return {"tipo": tipo, "rotulo": rotulo[:160], "href": href}
+
+
+def buscar_flow30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, Any]:
+    saida = _vazio("flow30")
+    p = dobrar(pergunta)
+    filtros = ["t.confidencialidade = 'interno'"]
+    params: list[Any] = []
+    foco = "recentes"
+    if re.search(r"atras|vencid|prazo", p):
+        filtros += ["t.prazo_interno < current_date", "t.status = ANY(%s)"]
+        params.append(list(_ABERTOS))
+        foco = "com prazo vencido"
+    elif re.search(r"parad|sem movimento|estagn", p):
+        filtros += [
+            "t.status IN ('em_andamento', 'aguardando_terceiro', 'em_revisao')",
+            "t.atualizado_em < now() - interval '7 days'",
+        ]
+        foco = "parados há mais de 7 dias"
+    elif re.search(r"urgent", p):
+        filtros += ["t.prioridade = 'urgente'", "t.status = ANY(%s)"]
+        params.append(list(_ABERTOS))
+        foco = "urgentes em aberto"
+    elif termos:
+        filtros.append("(t.titulo ILIKE ANY(%s) OR t.descricao ILIKE ANY(%s))")
+        pad = _padroes(termos)
+        params += [pad, pad]
+        foco = "que citam " + ", ".join(termos)
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "SELECT t.id, t.titulo, t.status, t.prioridade, a.nome AS area FROM mesa.tarefa t"  # noqa: S608
+            " JOIN core.area a ON a.id = t.area_id WHERE "
+            + " AND ".join(filtros)
+            + " ORDER BY t.atualizado_em DESC, t.id LIMIT %s",
+            [*params, LIMITE],
+        )
+        cards = cur.fetchall()
+        cur.execute(
+            "SELECT t.status, count(*)::int AS n FROM mesa.tarefa t WHERE t.confidencialidade = 'interno' GROUP BY t.status"
+        )
+        por_status = {r["status"]: r["n"] for r in cur.fetchall()}
+    saida["contagens"] = por_status
+    abertos = sum(n for s, n in por_status.items() if s in _ABERTOS)
+    saida["linhas"].append(f"Flow30: {abertos} card(s) em aberto que você pode ver ({foco}: {len(cards)} listado(s)).")
+    for c in cards:
+        saida["linhas"].append(
+            f"- {c['titulo']} · {c['area']} · {c['status'].replace('_', ' ')} · prioridade {c['prioridade']}"
+        )
+        saida["fontes"].append(_fonte("card", c["titulo"], f"#/mesa/card/{c['id']}"))
+    return saida
+
+
+def buscar_disk30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, Any]:
+    if not _gestao_ou_disk30(ctx):
+        return _vazio("disk30", acesso=False)
+    saida = _vazio("disk30")
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT o_minhas, o_fila, o_todas, o_nao_lidas FROM atendimento.conversa_contadores()")
+        c = cur.fetchone() or {}
+        saida["contagens"] = {k.removeprefix("o_"): int(v) for k, v in c.items()}
+        saida["linhas"].append(
+            f"Disk30 Conversas: {c.get('o_todas', 0)} conversa(s), {c.get('o_fila', 0)} na fila, "
+            f"{c.get('o_nao_lidas', 0)} com mensagem não lida."
+        )
+        saida["fontes"].append(_fonte("conversas", "Disk30 · Conversas", "#/disk"))
+        if termos:
+            pad = _padroes(termos)
+            cur.execute(
+                "SELECT d.id, d.protocolo, d.tema, d.bairro, d.status_publico FROM atendimento.demanda d"
+                " WHERE d.protocolo ILIKE ANY(%s) OR d.tema ILIKE ANY(%s) OR d.bairro ILIKE ANY(%s)"
+                " ORDER BY d.criada_em DESC LIMIT %s",
+                [pad, pad, pad, LIMITE],
+            )
+        else:
+            cur.execute(
+                "SELECT d.id, d.protocolo, d.tema, d.bairro, d.status_publico FROM atendimento.demanda d"
+                " WHERE d.status_publico NOT IN ('concluida', 'encerrada') ORDER BY d.criada_em DESC LIMIT %s",
+                [LIMITE],
+            )
+        protocolos = cur.fetchall()
+    for d in protocolos:
+        local = f" · {d['bairro']}" if d["bairro"] else ""
+        saida["linhas"].append(
+            f"- Protocolo {d['protocolo']} · {d['tema'] or 'sem tema'}{local} · {d['status_publico']}"
+        )
+        saida["fontes"].append(_fonte("protocolo", f"Protocolo {d['protocolo']}", f"#/disk/protocolo/{d['id']}"))
+    if not protocolos:
+        saida["linhas"].append("Nenhum protocolo bate com a pergunta.")
+    return saida
+
+
+def buscar_crm30(ctx: Contexto) -> dict[str, Any]:
+    try:
+        acesso = ctx.conn.execute("SELECT o_pode_ler FROM crm.acesso()").fetchone()
+    except psycopg.errors.InsufficientPrivilege:
+        return _vazio("crm30", acesso=False)
+    if not (acesso and acesso[0]):
+        return _vazio("crm30", acesso=False)
+    saida = _vazio("crm30")
+    r = ctx.conn.execute("SELECT * FROM crm.resumo()").fetchone()
+    if r is None:
+        return saida
+    base, novos, _retorno, _recorrentes, _protocolos, aguardando, liderancas, sem60, _whatsapp, _com_prot = (
+        int(x) for x in r
+    )
+    saida["contagens"] = {"base": base, "novos_30d": novos, "liderancas": liderancas, "sem_interacao_60d": sem60}
+    saida["linhas"].append(
+        f"CRM30: {base} pessoa(s) na base, {novos} nova(s) nos últimos 30 dias, {liderancas} liderança(s), "
+        f"{sem60} sem interação há mais de 60 dias, {aguardando} aguardando retorno."
+    )
+    saida["fontes"].append(_fonte("crm", "CRM30 · Base unificada", "#/crm"))
+    return saida
+
+
+def buscar_agenda(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, Any]:
+    saida = _vazio("agenda")
+    pad = _padroes(termos)
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        if termos:
+            cur.execute(
+                "SELECT id, titulo, inicio_em FROM equipe.compromisso WHERE titulo ILIKE ANY(%s)"
+                " ORDER BY inicio_em DESC LIMIT %s",
+                [pad, LIMITE],
+            )
+        else:
+            cur.execute(
+                "SELECT id, titulo, inicio_em FROM equipe.compromisso WHERE inicio_em >= now()"
+                " AND inicio_em < now() + interval '14 days' ORDER BY inicio_em LIMIT %s",
+                [LIMITE],
+            )
+        compromissos = cur.fetchall()
+        cur.execute(
+            "SELECT id, titulo, categoria FROM equipe.mural_aviso WHERE arquivado_em IS NULL"  # noqa: S608
+            + (" AND titulo ILIKE ANY(%s)" if termos else "")
+            + " ORDER BY fixado DESC, criado_em DESC LIMIT 5",
+            [pad] if termos else [],
+        )
+        avisos = cur.fetchall()
+        cur.execute(
+            "SELECT count(*)::int AS n FROM equipe.escala_regra WHERE ativa AND (data_fim IS NULL OR data_fim >= current_date)"
+        )
+        escalas = (cur.fetchone() or {}).get("n", 0)
+    saida["contagens"] = {"compromissos": len(compromissos), "avisos": len(avisos), "escalas_ativas": escalas}
+    saida["linhas"].append(
+        f"Agenda: {len(compromissos)} compromisso(s) listado(s); Mural: {len(avisos)} aviso(s); Escala: {escalas} regra(s) ativa(s)."
+    )
+    for c in compromissos:
+        saida["linhas"].append(f"- {c['titulo']} · {c['inicio_em']:%d/%m/%Y %H:%M}")
+        saida["fontes"].append(_fonte("compromisso", c["titulo"], "#/agenda"))
+    for a in avisos:
+        saida["linhas"].append(f"- Mural: {a['titulo']} ({a['categoria']})")
+        saida["fontes"].append(_fonte("mural", a["titulo"], "#/mural"))
+    if escalas:
+        saida["fontes"].append(_fonte("escala", "Escala da equipe", "#/agenda"))
+    return saida
+
+
+def buscar_redes(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, Any]:
+    saida = _vazio("redes")
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        if termos:
+            pad = _padroes(termos)
+            cur.execute(
+                "SELECT id, titulo, relevancia_score, categoria, fonte_nome FROM social.pauta_radar"
+                " WHERE titulo ILIKE ANY(%s) OR resumo ILIKE ANY(%s) ORDER BY relevancia_score DESC, captado_em DESC LIMIT %s",
+                [pad, pad, LIMITE],
+            )
+        else:
+            cur.execute(
+                "SELECT id, titulo, relevancia_score, categoria, fonte_nome FROM social.pauta_radar"
+                " WHERE captado_em > now() - interval '3 days' AND status IN ('nova', 'em_pauta')"
+                " ORDER BY relevancia_score DESC, captado_em DESC LIMIT %s",
+                [LIMITE],
+            )
+        pautas = cur.fetchall()
+        cur.execute("SELECT count(*)::int AS n FROM social.publicacao WHERE publicado_em > now() - interval '30 days'")
+        publicacoes = (cur.fetchone() or {}).get("n", 0)
+    saida["contagens"] = {"pautas": len(pautas), "publicacoes_30d": publicacoes}
+    saida["linhas"].append(
+        f"Redes e Radar: {len(pautas)} pauta(s) listada(s); {publicacoes} publicação(ões) nos últimos 30 dias."
+    )
+    for p in pautas:
+        saida["linhas"].append(
+            f"- Pauta [{p['relevancia_score']}/100 · {p['categoria']}] {p['titulo']} ({p['fonte_nome']})"
+        )
+        saida["fontes"].append(_fonte("pauta", p["titulo"], "#/redes"))
+    saida["fontes"].append(_fonte("redes", "Cockpit de redes", "#/redes"))
+    return saida
+
+
+def buscar_territorio(ctx: Contexto) -> dict[str, Any]:
+    if not _gestao_ou_disk30(ctx):
+        return _vazio("territorio", acesso=False)
+    saida = _vazio("territorio")
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "SELECT m.nome, count(*)::int AS n FROM atendimento.demanda d JOIN core.municipio_rj m ON m.ibge = d.municipio_ibge"
+            " GROUP BY m.nome ORDER BY n DESC, m.nome LIMIT 5"
+        )
+        top = cur.fetchall()
+    saida["contagens"] = {m["nome"]: m["n"] for m in top}
+    if top:
+        saida["linhas"].append(
+            "Território: municípios com mais protocolos: " + "; ".join(f"{m['nome']} ({m['n']})" for m in top) + "."
+        )
+    else:
+        saida["linhas"].append("Território: nenhum protocolo com município registrado ainda.")
+    saida["fontes"].append(_fonte("territorio", "Território do RJ", "#/territorio"))
+    return saida
+
+
+def executar(ctx: Contexto, pergunta: str, escopos: list[str]) -> list[dict[str, Any]]:
+    """Roda cada escopo num SAVEPOINT: um escopo que falha (ou é recusado pelo banco) não derruba os outros."""
+    termos = termos_da(pergunta)
+    alvo = list(ESCOPOS) if not escopos or "tudo" in escopos else [e for e in ESCOPOS if e in escopos]
+    saida: list[dict[str, Any]] = []
+    for e in alvo:
+        try:
+            with ctx.conn.transaction():
+                if e == "flow30":
+                    saida.append(buscar_flow30(ctx, pergunta, termos))
+                elif e == "disk30":
+                    saida.append(buscar_disk30(ctx, pergunta, termos))
+                elif e == "crm30":
+                    saida.append(buscar_crm30(ctx))
+                elif e == "agenda":
+                    saida.append(buscar_agenda(ctx, pergunta, termos))
+                elif e == "redes":
+                    saida.append(buscar_redes(ctx, pergunta, termos))
+                elif e == "territorio":
+                    saida.append(buscar_territorio(ctx))
+        except psycopg.errors.InsufficientPrivilege:
+            saida.append(_vazio(e, acesso=False))
+        except psycopg.Error:
+            vazio = _vazio(e)
+            vazio["linhas"].append(f"{ROTULO[e]}: não consegui consultar agora.")
+            saida.append(vazio)
+    return saida

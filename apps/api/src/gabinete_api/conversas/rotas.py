@@ -33,6 +33,7 @@ from gabinete_api.arquivos.storage import ObjetoNaoEncontrado, StorageIndisponiv
 from gabinete_api.atendimento.esquemas import ContatoEntrada, DemandaNova
 from gabinete_api.atendimento.rotas import _exigir_escrita, _exigir_leitura, _provedor_chaves, criar_demanda
 from gabinete_api.auth.contexto import Contexto, SessaoDeTrabalho, contexto_do_usuario, sessao_do_usuario
+from gabinete_api.automacoes import motor
 from gabinete_api.config import Settings
 from gabinete_api.conversas import ia, midia, servico
 from gabinete_api.conversas.esquemas import (
@@ -224,6 +225,10 @@ def simular_recebimento(corpo: SimuladorEntrada, request: Request, ctx: Ctx) -> 
         r = servico.registrar_entrada(ctx.conn, chaves, "simulador", telefone, corpo.nome, corpo.texto, None)
         if corpo.midia is not None:
             _anexar_amostra(request, ctx.conn, chaves, r, corpo.midia, corpo.transcricao)
+        if r.criada:  # PR #64: gatilho `nova_conversa_disk30` (só o canal; nunca contato nem texto)
+            motor.executar_fluxos_para_evento(
+                ctx.conn, "nova_conversa_disk30", {"canal": "simulador"}, f"conversa:{r.conversa_id}"
+            )
     return SimuladorResposta(conversa_id=r.conversa_id, mensagem_id=r.mensagem_id, conversa_criada=r.criada)
 
 

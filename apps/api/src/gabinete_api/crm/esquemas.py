@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -97,6 +97,7 @@ class Busca(_Entrada):
     segmento: Segmento | None = None
     municipio: Municipio | None = None
     etiqueta: str | None = Field(default=None, min_length=2, max_length=40)
+    grupo_id: UUID | None = None
     ordem: Ordem = "recente"
     pagina: int = Field(default=1, ge=1, le=10_000)
     por_pagina: int = Field(default=25, ge=1, le=100)
@@ -176,10 +177,20 @@ class CardDaPessoa(BaseModel):
     criado_em: datetime | None
 
 
+class GrupoDaPessoa(BaseModel):
+    id: UUID
+    nome: str
+    origem_tipo: str
+    data_evento: date | None
+    cor_token: str
+    arquivado: bool
+
+
 class Dossie(BaseModel):
     pessoa: PessoaCompleta
     protocolos: list[ProtocoloDaPessoa]
     cards: list[CardDaPessoa]
+    grupos: list[GrupoDaPessoa] = []
     pode_escrever: bool
 
 

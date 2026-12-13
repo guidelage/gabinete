@@ -396,7 +396,7 @@ def test_anexo_recusa_tipo_executavel_e_corpo_vazio_e_nao_deixa_objeto() -> None
     assert cliente.get(f"/atendimento/conversas/anexos/{anexo}", headers=_h(ASSESSOR_FISC)).status_code == 404
 
 
-def test_transcricao_indisponivel_manual_e_automatica_com_groq() -> None:
+def test_transcricao_indisponivel_manual_e_automatica_com_whisper_local() -> None:
     cliente, _ = _app()
     conversa = _simular(cliente)["conversa_id"]
     # Entrada de áudio do cidadão: o simulador não traz mídia, então o áudio entra como anexo de nota interna.
@@ -426,23 +426,23 @@ def test_transcricao_indisponivel_manual_e_automatica_com_groq() -> None:
     )
     assert nao.status_code == 422 and nao.json()["detail"] == "so_audio_tem_transcricao"
 
-    # Com chave do Groq: o áudio vai ao provedor (simulado) e a transcrição volta cifrada.
-    cliente2, _ = _app(groq_api_key=SecretStr(SEGREDO))
+    # Com Whisper local: o áudio vai ao serviço (simulado) e a transcrição volta cifrada.
+    cliente2, _ = _app(whisper_local_url="http://whisper-local:8000")
     conversa2 = _simular(cliente2, telefone="(21) 97777-0000")["conversa_id"]
     a2 = _enviar_arquivo(cliente2, conversa2, b"OggS" + b"\x00" * 200, "audio/ogg", "v.ogg", direcao="nota_interna")
     id2 = a2.json()["mensagem"]["anexos"][0]["id"]
     vistos: list[httpx2.Request] = []
 
-    def groq(req: httpx2.Request) -> httpx2.Response:
+    def whisper(req: httpx2.Request) -> httpx2.Response:
         vistos.append(req)
         return httpx2.Response(200, json={"text": "A rua está alagada."})
 
-    cliente2.app.state.transcricao_http = _transporte(groq)  # type: ignore[attr-defined]
+    cliente2.app.state.transcricao_http = _transporte(whisper)  # type: ignore[attr-defined]
     ok = cliente2.post(f"/atendimento/conversas/anexos/{id2}/transcrever", headers=_h(COORD_ATEND))
     assert (
-        ok.status_code == 200 and ok.json()["fonte"] == "groq_whisper" and ok.json()["texto"] == "A rua está alagada."
+        ok.status_code == 200 and ok.json()["fonte"] == "whisper_local" and ok.json()["texto"] == "A rua está alagada."
     )
-    assert vistos[0].url.host == "api.groq.com"
+    assert vistos[0].url.host == "whisper-local"
     with _su() as su:
         cifrada = su.execute(
             "SELECT transcricao_cifrada FROM atendimento.conversa_anexo WHERE id = %s", (id2,)
@@ -856,14 +856,14 @@ def test_status_do_whatsapp_nao_vaza_segredo_e_diz_o_modo_da_ia() -> None:
     assert corpo["webhook_caminho"] is None and set(corpo["variaveis_por_modo"]) == {"oficial", "gateway_qr"}
     assert cliente.get("/integracoes/whatsapp/status", headers=_h(ASSESSOR_FISC)).status_code == 404
 
-    cliente, _ = _app(**_gateway(), groq_api_key=SecretStr(SEGREDO))
+    cliente, _ = _app(**_gateway(), whisper_local_url="http://whisper-local:8000")
     cliente.app.state.whatsapp_http = _transporte(  # type: ignore[attr-defined]
         lambda req: httpx2.Response(200, json={"instance": {"state": "open"}})
     )
     corpo = cliente.get("/integracoes/whatsapp/status", headers=_h(CHEFIA)).json()
     assert corpo["modo"] == "gateway_qr" and corpo["conectado"] is True and corpo["pode_conectar_qr"] is True
     assert corpo["webhook_caminho"] == "/integracoes/whatsapp/gateway-webhook"
-    assert corpo["ia"]["transcricao"]["fonte"] == "groq_whisper"
+    assert corpo["ia"]["transcricao"]["fonte"] == "whisper_local"
     texto = json.dumps(corpo)
     for segredo in (SEGREDO, TOKEN_GW, "gateway:8080"):
         assert segredo not in texto

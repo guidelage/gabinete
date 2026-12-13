@@ -28,6 +28,15 @@ _POR_RESTRICAO = {
     "escala_regra_periodo_valido": "escala_invalida",
     "escala_regra_duracao_max": "escala_invalida",
     "escala_regra_observacao_valida": "escala_invalida",
+    # Consulta30 conversacional e Grupos do CRM30 (0046).
+    "consulta_projetos_demais": "projetos_demais",
+    "consulta_conversas_demais": "conversas_demais",
+    "consulta_mensagens_demais": "conversa_longa_demais",
+    "consulta_anexos_demais": "anexos_demais",
+    "consulta_anexo_ja_enviado": "anexo_ja_enviado",
+    "consulta_campos_invalidos": "campos_invalidos",
+    "crm_grupos_demais": "grupos_demais",
+    "crm_grupo_lote_invalido": "lote_invalido",
 }
 # Encaminhamento (0040) e escala (0042): a recusa por falta de acesso ou de papel é 403 com código fixo, nunca 422.
 _PROIBIDO = {
@@ -35,7 +44,7 @@ _PROIBIDO = {
     "encaminhar_canal_sem_acesso": "canal_sem_acesso",
     "escala_sem_permissao": "escala_sem_permissao",  # escala (0042): quem não gere a pessoa
 }
-_POR_UNICIDADE = {"canal_rede_key": "canal_duplicado"}
+_POR_UNICIDADE = {"canal_rede_key": "canal_duplicado", "grupo_nome_ativo_idx": "grupo_duplicado"}
 
 
 def nao_encontrado() -> NoReturn:

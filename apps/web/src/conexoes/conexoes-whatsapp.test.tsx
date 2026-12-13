@@ -105,10 +105,10 @@ describe("Conexões: WhatsApp (Disk30) e IA & Áudio", () => {
     expect(cartao("WhatsApp (Disk30)")!.textContent).toContain("Simulador local");
   });
 
-  it("IA & Áudio: MODO LOCAL (SEM CUSTO) sem chaves; BYOK e provedores quando conectados", async () => {
+  it("IA & Áudio: Modo Local (custo zero) sem chaves; BYOK e provedores quando conectados", async () => {
     await abrir(conversas({}));
     let ia = cartao("IA & Áudio")!;
-    expect(ia.textContent).toContain("MODO LOCAL (SEM CUSTO)");
+    expect(ia.textContent).toContain("Modo Local (custo zero)");
     expect(ia.textContent).toContain("Manual (sem provedor)");
     expect(ia.textContent).toContain("Não configurado");
     expect(ia.textContent).toContain("nunca responde ao cidadão sozinha");
@@ -116,12 +116,12 @@ describe("Conexões: WhatsApp (Disk30) e IA & Áudio", () => {
     document.body.innerHTML = "";
     await abrir(
       conversas({
-        ia: { leitura: { modo: "byok", rotulo: "BYOK" }, transcricao: { conectada: true, fonte: "groq_whisper" }, audio_ia: { conectada: true } },
+        ia: { leitura: { modo: "byok", rotulo: "BYOK" }, transcricao: { conectada: true, fonte: "whisper_local" }, audio_ia: { conectada: true } },
       }),
     );
     ia = cartao("IA & Áudio")!;
     expect(ia.textContent).toContain("BYOK conectado");
-    expect(ia.textContent).toContain("Groq Whisper");
+    expect(ia.textContent).toContain("Whisper Local (open-source no servidor)");
     expect(ia.textContent).toContain("Conectado");
   });
 

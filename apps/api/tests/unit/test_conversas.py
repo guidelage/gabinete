@@ -88,8 +88,9 @@ def test_gateway_exige_url_token_e_segredo_e_https_fora_de_dev() -> None:
 
 
 def test_variavel_vazia_do_compose_e_desligada_e_ia_exige_o_conjunto() -> None:
-    assert _cfg(groq_api_key="", whatsapp_gateway_url="").transcricao_fonte is None
-    assert _cfg(groq_api_key=SecretStr(SEGREDO)).transcricao_fonte == "groq_whisper"
+    assert _cfg(whisper_local_url="", gemini_api_key="", whatsapp_gateway_url="").transcricao_fonte is None
+    assert _cfg(whisper_local_url="http://whisper-local:8000").transcricao_fonte == "whisper_local"
+    assert _cfg(gemini_api_key=SecretStr(SEGREDO)).transcricao_fonte == "gemini"
     assert _cfg(openai_api_key=SecretStr(SEGREDO)).transcricao_fonte == "openai_whisper"
     with pytest.raises(ValidationError):
         _cfg(ia_conversas_url="https://ia.exemplo.invalid/v1")
@@ -452,16 +453,17 @@ def test_transcricao_sem_chave_e_indisponivel_e_com_chave_usa_o_provedor() -> No
         return httpx2.Response(200, json={"text": " Tem um buraco na minha rua. "})
 
     with httpx2.Client(transport=httpx2.MockTransport(tratar)) as http:
-        texto, fonte = ia.transcrever(_cfg(groq_api_key=SecretStr(SEGREDO)), b"OggS", "audio/ogg", http)
-        assert (texto, fonte) == ("Tem um buraco na minha rua.", "groq_whisper")
+        texto, fonte = ia.transcrever(_cfg(whisper_local_url="http://whisper-local:8000"), b"OggS", "audio/ogg", http)
+        assert (texto, fonte) == ("Tem um buraco na minha rua.", "whisper_local")
         _, fonte2 = ia.transcrever(_cfg(openai_api_key=SecretStr(SEGREDO)), b"OggS", "audio/ogg", http)
         assert fonte2 == "openai_whisper"
-    assert pedidos[0].url.host == "api.groq.com" and b"whisper-large-v3-turbo" in pedidos[0].content
+    assert pedidos[0].url.host == "whisper-local" and b"faster-whisper" in pedidos[0].content
+    assert "authorization" not in pedidos[0].headers
     assert pedidos[1].url.host == "api.openai.com" and b"whisper-1" in pedidos[1].content
 
     with httpx2.Client(transport=httpx2.MockTransport(lambda r: httpx2.Response(200, json={"text": "  "}))) as http:  # noqa: SIM117
         with pytest.raises(ia.IaIndisponivel):
-            ia.transcrever(_cfg(groq_api_key=SecretStr(SEGREDO)), b"OggS", "audio/ogg", http)
+            ia.transcrever(_cfg(whisper_local_url="http://whisper-local:8000"), b"OggS", "audio/ogg", http)
 
 
 def test_tts_so_com_provedor_configurado() -> None:

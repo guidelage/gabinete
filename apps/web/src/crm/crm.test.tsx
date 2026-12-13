@@ -7,12 +7,14 @@ import { clicar, digitar, falha, montar, ok } from "../mesa/teste-apoio";
 import { crmDoHash, hashDoDossie, rotaDoHash } from "../rota";
 import {
   SEGMENTOS,
+  corpoBuscaCrm,
   ehResumoCrm,
   mensagemErroCrm,
   queryCrm,
   urlExportarCrm,
   type ClienteCrm,
   type Dossie,
+  type GrupoCrm,
   type PaginaPessoas,
   type PessoaCrm,
   type ResumoCrm,
@@ -50,6 +52,8 @@ const pessoa = (p: Partial<PessoaCrm> = {}): PessoaCrm => ({
   criado_em: "2026-10-01T12:00:00Z",
   ...p,
 });
+
+const GRUPO: GrupoCrm = { id: "g1", nome: "AP - Hospitais", descricao: "Audiência sobre a rede de hospitais", origem_tipo: "audiencia_publica", data_evento: "2026-11-20", cor_token: "primaria", criado_em: "2026-11-21T10:00:00Z", arquivado: false, total: 1 };
 
 const RESUMO: ResumoCrm = {
   base_total: 1280,
@@ -95,6 +99,13 @@ function cliente(p: Parcial = {}): ClienteCrm & { [K in keyof ClienteCrm]: Retur
       ok({ ...DOSSIE.pessoa, etiquetas: (corpo.etiquetas ?? []).map((nome, i) => ({ id: `n${i}`, nome })) }),
     ),
     etiquetas: vi.fn(async () => ok({ itens: [{ id: "e1", nome: "Saúde", total: 4 }] })),
+    grupos: vi.fn(async () => ok({ itens: [GRUPO], pode_escrever: true })),
+    criarGrupo: vi.fn(async (g: { nome: string }) => ok({ ...GRUPO, id: "g2", nome: g.nome, total: 0 })),
+    editarGrupo: vi.fn(async () => ok(GRUPO)),
+    apagarGrupo: vi.fn(async () => ok({ membros_desvinculados: 1 })),
+    membrosDoGrupo: vi.fn(async () => ok({ ...PAGINA, itens: [pessoa()], total: 1 })),
+    adicionarAoGrupo: vi.fn(async () => ok({ adicionados: 1, pedidos: 1 })),
+    removerDoGrupo: vi.fn(async () => ok(null)),
     ...p,
   } as never;
 }
@@ -105,6 +116,7 @@ const renderizar = (c: ReturnType<typeof cliente>, extra: Partial<Parameters<typ
       <CrmTela cliente={c} dossieDoLink={null} aoFecharDossieDoLink={vi.fn()} aoNovoProtocolo={vi.fn()} {...extra} />
     </ProvedorAvisos>,
   );
+const botaoPor = (texto: string, raiz: ParentNode = document.body) => [...raiz.querySelectorAll("button")].find((b) => b.textContent?.trim() === texto || b.getAttribute("aria-label") === texto);
 const aba = (texto: string) => [...document.querySelectorAll("[role='tab']")].find((t) => t.textContent?.includes(texto)) as HTMLElement;
 
 describe("contrato do cliente do CRM30", () => {
@@ -245,10 +257,79 @@ describe("CrmTela — aba Segmentos", () => {
     expect(document.querySelector("article[data-segmento='sem_interacao_60d']")?.textContent).toContain("410");
 
     await clicar(document.querySelector("article[data-segmento='sem_interacao_60d'] button"));
-    expect(aba("Todos").getAttribute("aria-selected")).toBe("true");
+    expect(aba("Contatos").getAttribute("aria-selected")).toBe("true");
     expect(c.listar).toHaveBeenLastCalledWith(expect.objectContaining({ segmento: "sem_interacao_60d" }));
     // Segmento sem pílula própria vira um filtro removível.
     expect(document.body.textContent).toContain("Sem interação recente");
+  });
+});
+
+describe("CrmTela — Grupos e Listas", () => {
+  it("lista as pastas com contagem, cria o grupo 'AP - Hospitais' e abre por dentro", async () => {
+    const c = cliente();
+    tela = montar();
+    await renderizar(c);
+    await clicar(aba("Grupos e Listas"));
+    const lista = document.querySelector("ul[aria-label='Grupos']")!;
+    expect(lista.textContent).toContain("AP - Hospitais");
+    expect(lista.textContent).toContain("Audiência pública");
+    expect(lista.querySelector(".tabular-nums")?.textContent).toBe("1");
+
+    await clicar(botaoPor("Novo grupo"));
+    const d = document.querySelector("dialog[open]") as HTMLElement;
+    await digitar(d.querySelector("input"), "AP - Escolas");
+    await clicar(botaoPor("Criar grupo", d));
+    expect(c.criarGrupo).toHaveBeenCalledWith({ nome: "AP - Escolas", origem_tipo: "audiencia_publica", data_evento: null, descricao: null });
+
+    await clicar(lista.querySelector("button"));
+    expect(c.membrosDoGrupo).toHaveBeenCalledWith("g1");
+    expect(document.querySelector("ul[aria-label='Contatos do grupo']")?.textContent).toContain("Maria da Silva");
+  });
+
+  it("adiciona contatos em lote, remove um e abre o dossiê pela lista do grupo", async () => {
+    const c = cliente();
+    tela = montar();
+    await renderizar(c);
+    await clicar(aba("Grupos e Listas"));
+    await clicar(document.querySelector("ul[aria-label='Grupos'] button"));
+    await clicar(botaoPor("Adicionar contatos"));
+    const d = document.querySelector("dialog[open]") as HTMLElement;
+    await clicar(d.querySelector("input[type='checkbox']"));
+    expect(d.textContent).toContain("1 selecionados");
+    await clicar(botaoPor("Adicionar ao grupo", d));
+    expect(c.adicionarAoGrupo).toHaveBeenCalledWith("g1", [ID_MARIA]);
+
+    await clicar(botaoPor("Remover Maria da Silva do grupo"));
+    expect(c.removerDoGrupo).toHaveBeenCalledWith("g1", ID_MARIA);
+    await clicar(document.querySelector("ul[aria-label='Contatos do grupo'] li button"));
+    expect(c.dossie).toHaveBeenCalledWith(ID_MARIA);
+  });
+
+  it("quem só lê (deputado) não vê Novo grupo, Adicionar nem Remover", async () => {
+    const c = cliente({ grupos: vi.fn(async () => ok({ itens: [GRUPO], pode_escrever: false })) });
+    tela = montar();
+    await renderizar(c);
+    await clicar(aba("Grupos e Listas"));
+    expect(botaoPor("Novo grupo")).toBeUndefined();
+    await clicar(document.querySelector("ul[aria-label='Grupos'] button"));
+    expect(botaoPor("Adicionar contatos")).toBeUndefined();
+    expect(botaoPor("Remover Maria da Silva do grupo")).toBeUndefined();
+  });
+
+  it("filtro de grupo na busca vai no corpo da busca; no dossiê aparecem os chips e '+ Adicionar a um grupo'", async () => {
+    const c = cliente({ dossie: vi.fn(async () => ok({ ...DOSSIE, pode_escrever: true, grupos: [{ id: "g1", nome: "AP - Hospitais", origem_tipo: "audiencia_publica", data_evento: null, cor_token: "primaria", arquivado: false }] })) });
+    tela = montar();
+    await renderizar(c);
+    await digitar(document.querySelector("select[aria-label='Filtrar por grupo']"), "g1");
+    expect(c.listar).toHaveBeenLastCalledWith(expect.objectContaining({ grupo_id: "g1" }));
+    expect(corpoBuscaCrm({ grupo_id: "g1", q: "" })).toEqual({ grupo_id: "g1" });
+
+    await clicar(document.querySelector("li[data-pessoa='" + ID_MARIA + "'] button"));
+    expect(document.querySelector("ul[aria-label='Grupos da pessoa']")?.textContent).toContain("AP - Hospitais");
+    await clicar(botaoPor("Adicionar a um grupo"));
+    expect(c.grupos).toHaveBeenCalled();
+    const d = document.querySelector("dialog[open]:last-of-type") as HTMLElement;
+    expect(d.textContent).toContain("Adicionar a um grupo");
   });
 });
 

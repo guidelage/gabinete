@@ -24,6 +24,8 @@ import {
   type Categoria,
   type ClienteCrm,
   type Dossie,
+  type GrupoCrm,
+  type GrupoDaPessoa,
   type PessoaParaProtocolo,
   type ProtocoloDoDossie,
   type Situacao,
@@ -66,6 +68,9 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
   const [novaEtiqueta, setNovaEtiqueta] = useState("");
   const [sugestoes, setSugestoes] = useState<string[]>([]);
   const [salvando, setSalvando] = useState(false);
+  const [escolhendoGrupo, setEscolhendoGrupo] = useState(false);
+  const [gruposDaBase, setGruposDaBase] = useState<GrupoCrm[]>([]);
+  const [grupoEscolhido, setGrupoEscolhido] = useState("");
 
   const carregar = useCallback(async () => {
     const r = await cliente.dossie(pessoaId);
@@ -92,6 +97,32 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
   }, [cliente]);
 
   const pessoa = dossie?.pessoa ?? null;
+
+  async function abrirEscolhaDeGrupo() {
+    const r = await cliente.grupos();
+    if (!r.ok) return avisar(mensagemErroCrm(r.codigo, r.status), "erro");
+    const jaTem = new Set((dossie?.grupos ?? []).map((g) => g.id));
+    setGruposDaBase(r.dados.itens.filter((g) => !g.arquivado && !jaTem.has(g.id)));
+    setGrupoEscolhido("");
+    setEscolhendoGrupo(true);
+  }
+  async function colocarNoGrupo() {
+    if (!pessoa || grupoEscolhido === "") return;
+    const r = await cliente.adicionarAoGrupo(grupoEscolhido, [pessoa.id]);
+    if (!r.ok) return avisar(mensagemErroCrm(r.codigo, r.status), "erro");
+    setEscolhendoGrupo(false);
+    avisar("Adicionado ao grupo", "sucesso");
+    void carregar();
+    aoAtualizar?.();
+  }
+  async function tirarDoGrupo(g: GrupoDaPessoa) {
+    if (!pessoa) return;
+    const r = await cliente.removerDoGrupo(g.id, pessoa.id);
+    if (!r.ok) return avisar(mensagemErroCrm(r.codigo, r.status), "erro");
+    avisar("Removido do grupo", "sucesso");
+    void carregar();
+    aoAtualizar?.();
+  }
 
   /** Salva uma mudança e troca o dossiê pelo que o servidor devolveu (a verdade fica no banco). */
   async function mudar(corpo: Parameters<ClienteCrm["editar"]>[1], sucesso: string) {
@@ -133,6 +164,7 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
   const semAcesso = erro?.status === 403;
 
   return (
+    <>
     <Dialog
       aberto
       aoFechar={aoFechar}
@@ -303,6 +335,35 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
             </form>
           </Secao>
 
+          <Secao id={`${idBase}-grupos`} titulo="Grupos">
+            <ul aria-label="Grupos da pessoa" className="m-0 mb-2.5 flex list-none flex-wrap gap-1.5 p-0">
+              {(dossie.grupos ?? []).length === 0 && <li className="text-sm text-texto-fraco">Não está em nenhum grupo.</li>}
+              {(dossie.grupos ?? []).map((g) => (
+                <li key={g.id}>
+                  <Badge className="gap-1.5">
+                    {g.nome}
+                    {dossie.pode_escrever !== false && (
+                      <button
+                        type="button"
+                        aria-label={`Tirar do grupo ${g.nome}`}
+                        onClick={() => void tirarDoGrupo(g)}
+                        className="inline-flex cursor-pointer border-0 bg-transparent p-0 text-texto-fraco focus-visible:outline-2 focus-visible:outline-foco [@media(any-hover:hover)]:hover:text-perigo"
+                      >
+                        <X aria-hidden="true" focusable="false" size={12} />
+                      </button>
+                    )}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+            {dossie.pode_escrever !== false && (
+              <Button variante="secundaria" tamanho="compacto" onClick={() => void abrirEscolhaDeGrupo()}>
+                <Plus aria-hidden="true" focusable="false" size={14} />
+                Adicionar a um grupo
+              </Button>
+            )}
+          </Secao>
+
           <Secao id={`${idBase}-protocolos`} titulo={`Protocolos no Disk30 (${dossie.protocolos.length})`}>
             {dossie.protocolos.length === 0 ? (
               <p className="m-0 text-sm text-texto-fraco">Este cidadão ainda não tem protocolo.</p>
@@ -351,6 +412,36 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
         </div>
       )}
     </Dialog>
+      {escolhendoGrupo && (
+        <Dialog aberto aoFechar={() => setEscolhendoGrupo(false)} titulo="Adicionar a um grupo">
+          {gruposDaBase.length === 0 ? (
+            <p className="mt-0 text-sm text-texto-fraco">Não há grupo disponível. Crie um em “Grupos e Listas”.</p>
+          ) : (
+            <>
+              <label htmlFor={`${idBase}-grupo`} className="mb-1 block text-sm font-semibold">
+                Grupo
+              </label>
+              <Select id={`${idBase}-grupo`} value={grupoEscolhido} onChange={(e) => setGrupoEscolhido(e.target.value)}>
+                <option value="">Escolha um grupo</option>
+                {gruposDaBase.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.nome}
+                  </option>
+                ))}
+              </Select>
+            </>
+          )}
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variante="fantasma" onClick={() => setEscolhendoGrupo(false)}>
+              Cancelar
+            </Button>
+            <Button variante="primaria" disabled={grupoEscolhido === ""} onClick={() => void colocarNoGrupo()}>
+              Adicionar
+            </Button>
+          </div>
+        </Dialog>
+      )}
+    </>
   );
 }
 

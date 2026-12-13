@@ -21,8 +21,10 @@ export function tamanhoLegivel(bytes: number): string {
 }
 
 const ROTULO_FONTE: Record<string, string> = {
-  groq_whisper: "Groq Whisper",
+  whisper_local: "Whisper Local",
+  gemini: "Gemini",
   openai_whisper: "OpenAI Whisper",
+  groq_whisper: "Whisper (registro antigo)",
   manual: "Digitada pela equipe",
 };
 

@@ -124,26 +124,32 @@ def virar_demanda(consulta_id: UUID, corpo: VirarDemanda, ctx: Ctx) -> dict[str,
         c = cur.fetchone()
     if c is None:
         raise HTTPException(status_code=404, detail="não encontrado")
+    return criar_card_da_consulta(ctx, c["pergunta"], c["resposta_texto"], c["modo"], c["fontes_json"], corpo)
+
+
+def criar_card_da_consulta(
+    ctx: Contexto, pergunta: str, resposta: str, modo: str, fontes_json: Any, corpo: VirarDemanda
+) -> dict[str, Any]:
+    """O card é visível à área toda: o que veio do Disk30, do CRM30 ou do Território (acesso restrito) NÃO vai para ele."""
     area = ctx.conn.execute("SELECT id FROM core.area WHERE codigo = %s AND ativa", (corpo.area,)).fetchone()
     if area is None:
         raise HTTPException(status_code=422, detail="area_invalida")
-    fontes = [f for f in c["fontes_json"][:60] if isinstance(f, dict) and "href" in f]
-    # O card é visível à área toda: o que veio do Disk30, do CRM30 ou do Território (acesso restrito) NÃO vai para ele.
+    fontes = [f for f in fontes_json[:60] if isinstance(f, dict) and "href" in f]
     reservado = any(f.get("escopo") in ESCOPOS_RESERVADOS for f in fontes)
     links = [f"- {f['rotulo']}: {f['href']}" for f in fontes if f.get("escopo") not in ESCOPOS_RESERVADOS][:20]
     descricao = "\n".join(
         parte
         for parte in (
-            f"Pergunta: {c['pergunta']}",
+            f"Pergunta: {pergunta}",
             "Resposta omitida: usou dados do Disk30, CRM30 ou Território (acesso restrito). Refaça a consulta com o seu acesso."
             if reservado
-            else c["resposta_texto"],
+            else resposta,
             "Fontes (links internos):\n" + "\n".join(links) if links else "",
-            f"Origem: Consulta30 ({'BYOK' if c['modo'] == 'byok' else 'Modo local'}); confira nas fontes antes de decidir.",
+            f"Origem: Consulta30 ({'BYOK' if modo == 'byok' else 'Modo local'}); confira nas fontes antes de decidir.",
         )
         if parte
     )
-    titulo = corpo.titulo or f"Consulta30: {c['pergunta']}"
+    titulo = corpo.titulo or f"Consulta30: {pergunta}"
     with erros_do_banco():
         linha = ctx.conn.execute(
             "INSERT INTO mesa.tarefa (titulo, descricao, area_id, origem, rotina_descricao, rotina_administrativa,"

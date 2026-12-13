@@ -33,7 +33,7 @@ from gabinete_api.atendimento.rotas import _exigir_leitura
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario, registrar_evento_seguranca
 from gabinete_api.automacoes import motor
 from gabinete_api.config import Settings
-from gabinete_api.conversas import servico
+from gabinete_api.conversas import ia, servico
 from gabinete_api.conversas.esquemas import StatusWhatsapp
 from gabinete_api.conversas.provedores import (
     Interpretado,
@@ -321,9 +321,7 @@ def status(request: Request, response: Response, ctx: Ctx) -> StatusWhatsapp:
             "transcricao": {
                 "conectada": fonte is not None,
                 "fonte": fonte,
-                "rotulo": {"groq_whisper": "Groq Whisper", "openai_whisper": "OpenAI Whisper"}.get(
-                    fonte or "", "Indisponível (transcrição manual)"
-                ),
+                "rotulo": ia.ROTULO_TRANSCRICAO.get(fonte or "", "Indisponível (transcrição manual)"),
             },
             "audio_ia": {"conectada": cfg.ia_audio_conectada},
         },

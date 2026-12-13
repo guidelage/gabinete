@@ -75,7 +75,9 @@ interface ShellProps {
   /** O menu da conta (avatar), no fim da barra. */
   conta?: ReactNode;
   /** "larga" para o Flow30 (até 1600px, página do tamanho da janela e só o miolo rola); o resto fica na largura de leitura. */
-  largura?: "padrao" | "larga";
+  largura?: "padrao" | "larga" | "cheia";
+  /** Recolhe a sidebar (só ícones) enquanto for true e restaura o estado anterior ao voltar a false. O botão da seta segue valendo. */
+  recolherAuto?: boolean;
   children: ReactNode;
 }
 
@@ -230,11 +232,25 @@ export function Shell({
   sininho,
   conta,
   largura = "padrao",
+  recolherAuto = false,
   children,
 }: ShellProps) {
-  const limite = largura === "larga" ? "max-w-[1600px]" : "max-w-7xl";
-  const ocupa = largura === "larga";
+  const cheia = largura === "cheia";
+  const limite = cheia ? "" : largura === "larga" ? "max-w-[1600px]" : "max-w-7xl";
+  const ocupa = largura === "larga" || cheia;
   const [recolhido, setRecolhido] = useState(false);
+  const antesDoAuto = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (recolherAuto) {
+      setRecolhido((atual) => {
+        antesDoAuto.current ??= atual;
+        return true;
+      });
+    } else if (antesDoAuto.current !== null) {
+      setRecolhido(antesDoAuto.current);
+      antesDoAuto.current = null;
+    }
+  }, [recolherAuto]);
   const [gaveta, setGaveta] = useState(false);
   const idMenu = useId();
   const gavetaRef = useRef<HTMLDialogElement>(null);
@@ -301,11 +317,13 @@ export function Shell({
       {pular}
 
       {comMenu ? (
-        <div className="relative hidden shrink-0 lg:block">
+        <div className="hidden shrink-0 lg:block">
+          {/* A seta mora num contêiner `sticky` da altura da tela, junto da sidebar: não sobe quando a página rola. */}
+          <div data-seta-fixa className="sticky top-0 z-30 h-screen">
           <aside
             id={idMenu}
             className={cn(
-              "sticky top-0 flex h-screen flex-col overflow-hidden border-r border-borda bg-menu text-sobre-menu",
+              "flex h-screen flex-col overflow-hidden border-r border-borda bg-menu text-sobre-menu",
               recolhido ? "largura-menu-curto" : "largura-menu",
             )}
           >
@@ -330,6 +348,7 @@ export function Shell({
           >
             <TextoBotao aria-hidden="true" focusable="false" size={14} />
           </button>
+          </div>
         </div>
       ) : null}
 
@@ -400,8 +419,9 @@ export function Shell({
           id="conteudo"
           tabIndex={-1}
           className={cn(
-            "visao-transicao mx-auto w-full min-w-0 flex-1 px-4 py-6 outline-none lg:px-6",
-            ocupa && "flex min-h-0 flex-col overflow-y-auto py-4 lg:py-5",
+            "visao-transicao mx-auto w-full min-w-0 flex-1 outline-none",
+            cheia ? "flex min-h-0 flex-col overflow-hidden p-0" : "px-4 py-6 lg:px-6",
+            ocupa && !cheia && "flex min-h-0 flex-col overflow-y-auto py-4 lg:py-5",
             limite,
           )}
         >

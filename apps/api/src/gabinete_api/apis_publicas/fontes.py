@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
+from datetime import date
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -190,33 +192,86 @@ def normalizar_cep(dado: Any) -> dict[str, Any]:
     }
 
 
-def normalizar_pncp(dado: Any) -> dict[str, Any]:
-    itens = _chave(dado, "items", "data", "itens")
+PNCP_CAMINHO = "/api/consulta/v1/contratacoes/publicacao"
+# Códigos de modalidade do PNCP (manual da API de consulta). A API EXIGE um deles em toda consulta de publicação.
+PNCP_MODALIDADES: dict[int, str] = {
+    1: "Leilão eletrônico",
+    2: "Diálogo competitivo",
+    3: "Concurso",
+    4: "Concorrência eletrônica",
+    5: "Concorrência presencial",
+    6: "Pregão eletrônico",
+    7: "Pregão presencial",
+    8: "Dispensa",
+    9: "Inexigibilidade",
+    10: "Manifestação de interesse",
+    11: "Pré-qualificação",
+    12: "Credenciamento",
+    13: "Leilão presencial",
+}
+
+
+def params_pncp(
+    inicio: date, fim: date, modalidade: int = 6, uf: str | None = None, pagina: int = 1, tamanho: int = 50
+) -> dict[str, str | int]:
+    """Parâmetros da consulta de publicações do PNCP (`dataInicial`, `dataFinal` e `codigoModalidadeContratacao` são
+    obrigatórios; sem a modalidade a API responde 403; `tamanhoPagina` vai de 10 a 500; datas em AAAAMMDD)."""
+    params: dict[str, str | int] = {
+        "dataInicial": inicio.strftime("%Y%m%d"),
+        "dataFinal": fim.strftime("%Y%m%d"),
+        "codigoModalidadeContratacao": modalidade,
+        "pagina": pagina,
+        "tamanhoPagina": min(max(tamanho, 10), 500),
+    }
+    if uf:
+        params["uf"] = uf.upper()
+    return params
+
+
+def normalizar_pncp(dado: Any, termo: str | None = None) -> dict[str, Any]:
+    """Resposta de `/api/consulta/v1/contratacoes/publicacao` (`data`, `totalRegistros`, `totalPaginas`). A API não tem
+    busca por palavra: `termo` filtra o OBJETO da compra na página recebida (sem acento e sem caixa)."""
+    itens = _chave(dado, "data")
+    alvo = _sem_acento(termo.strip()) if termo and termo.strip() else None
     saida: list[dict[str, Any]] = []
     for it in itens if isinstance(itens, list) else []:
         if not isinstance(it, dict):
             continue
-        caminho = limpar(it.get("item_url"), 120) or ""
+        objeto = limpar(it.get("objetoCompra"), 400)
+        if alvo is not None and alvo not in _sem_acento(objeto or ""):
+            continue
+        orgao: dict[str, Any] = it["orgaoEntidade"] if isinstance(it.get("orgaoEntidade"), dict) else {}
+        unidade: dict[str, Any] = it["unidadeOrgao"] if isinstance(it.get("unidadeOrgao"), dict) else {}
+        cnpj, ano, seq = str(orgao.get("cnpj") or ""), it.get("anoCompra"), it.get("sequencialCompra")
         link = (
-            link_permitido("https://pncp.gov.br/app" + caminho) if re.fullmatch(r"/[A-Za-z0-9/_-]+", caminho) else None
+            link_permitido(f"https://pncp.gov.br/app/editais/{cnpj}/{ano}/{seq}")
+            if re.fullmatch(r"\d{14}", cnpj) and isinstance(ano, int) and isinstance(seq, int)
+            else None
         )
         saida.append(
             {
-                "titulo": limpar(it.get("title") or it.get("titulo"), 200),
-                "descricao": limpar(it.get("description") or it.get("objetoCompra"), 400),
-                "orgao": limpar(it.get("orgao_nome") or it.get("orgaoEntidade"), 160),
-                "municipio": limpar(it.get("municipio_nome"), 80),
-                "uf": limpar(it.get("uf"), 2),
-                "publicado_em": limpar(it.get("data_publicacao_pncp"), 30),
-                "valor": limpar(it.get("valor_global"), 30),
+                "titulo": limpar(it.get("modalidadeNome"), 80) or "Contratação",
+                "descricao": objeto,
+                "orgao": limpar(orgao.get("razaoSocial"), 160),
+                "municipio": limpar(unidade.get("municipioNome"), 80),
+                "uf": limpar(unidade.get("ufSigla"), 2),
+                "publicado_em": limpar(it.get("dataPublicacaoPncp"), 30),
+                "valor": limpar(it.get("valorTotalEstimado"), 30),
                 "url": link,
             }
         )
-    total = _chave(dado, "total", "totalRegistros")
+    total = _chave(dado, "totalRegistros")
     return {
         "itens": saida[:20],
-        "total": total if isinstance(total, int) and not isinstance(total, bool) else len(saida),
+        "total": len(saida)
+        if alvo is not None
+        else (total if isinstance(total, int) and not isinstance(total, bool) else len(saida)),
+        "total_no_periodo": total if isinstance(total, int) and not isinstance(total, bool) else None,
     }
+
+
+def _sem_acento(texto: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if unicodedata.category(c) != "Mn")
 
 
 def normalizar_camara(dado: Any) -> dict[str, Any]:

@@ -31,6 +31,7 @@ from gabinete_api.crm.esquemas import (
     Dossie,
     Etiquetas,
     EtiquetaTotal,
+    GrupoDaPessoa,
     Municipio,
     PaginaPessoas,
     PessoaCompleta,
@@ -60,6 +61,7 @@ Ctx = Annotated[Contexto, Depends(contexto_do_usuario)]
 _SEM_CACHE = {"Cache-Control": "no-store"}
 
 _LISTAR = "SELECT * FROM crm.listar_pessoas(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+LISTAR_GRUPO = "SELECT * FROM crm.listar_pessoas_grupo(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 
 
 def _busca(request: Request, q: str | None) -> BuscaCega | None:
@@ -131,30 +133,36 @@ def buscar(corpo: Busca, ctx: Ctx, request: Request, response: Response) -> Pagi
     a = servico.exigir_leitura(ctx.conn)
     busca = _busca(request, corpo.q)
     servico.sincronizar(ctx.conn)
-    linhas = servico.linhas_do_banco(
-        ctx.conn,
-        _LISTAR,
-        (
-            busca.telefone_hmac if busca else None,
-            busca.email_hmac if busca else None,
-            list(busca.termos) if busca and busca.termos else None,
-            corpo.categoria,
-            corpo.situacao,
-            corpo.segmento,
-            corpo.municipio,
-            corpo.etiqueta,
-            corpo.ordem,
-            corpo.por_pagina,
-            (corpo.pagina - 1) * corpo.por_pagina,
-        ),
+    filtros = (
+        busca.telefone_hmac if busca else None,
+        busca.email_hmac if busca else None,
+        list(busca.termos) if busca and busca.termos else None,
+        corpo.categoria,
+        corpo.situacao,
     )
+    resto = (corpo.municipio, corpo.etiqueta, corpo.ordem, corpo.por_pagina, (corpo.pagina - 1) * corpo.por_pagina)
+    try:
+        if corpo.grupo_id is not None:
+            # Dentro de um grupo vale a mesma busca e os mesmos filtros (o segmento fica de fora: é do CRM inteiro).
+            linhas = servico.linhas_do_banco(ctx.conn, LISTAR_GRUPO, (corpo.grupo_id, *filtros, *resto))
+        else:
+            linhas = servico.linhas_do_banco(ctx.conn, _LISTAR, (*filtros, corpo.segmento, *resto))
+    except psycopg.errors.NoDataFound:
+        raise HTTPException(status_code=404, detail="não encontrado") from None
+    return pagina_de_linhas(ctx, request, a, linhas, corpo.pagina, corpo.por_pagina)
+
+
+def pagina_de_linhas(
+    ctx: Contexto, request: Request, a: servico.AcessoCrm, linhas: list[dict[str, Any]], pagina: int, por_pagina: int
+) -> PaginaPessoas:
+    """Hidrata e decifra a página; o contato sai mascarado para quem o Disk30 já mascara (estagiário)."""
     itens = []
     if linhas:
         provedor = servico.provedor_chaves(request)
         hidratadas = servico.hidratar(ctx.conn, provedor, linhas)
         itens = [servico.para_item(r, servico.clara_da_linha(provedor, r, hidratadas), a) for r in linhas]
     return PaginaPessoas(
-        itens=itens, total=int(linhas[0]["o_total"]) if linhas else 0, pagina=corpo.pagina, por_pagina=corpo.por_pagina
+        itens=itens, total=int(linhas[0]["o_total"]) if linhas else 0, pagina=pagina, por_pagina=por_pagina
     )
 
 
@@ -253,6 +261,17 @@ def dossie(pessoa_id: UUID, ctx: Ctx, request: Request, response: Response) -> D
             for p in protocolos
         ],
         cards=cards,
+        grupos=[
+            GrupoDaPessoa(
+                id=g["o_id"],
+                nome=g["o_nome"],
+                origem_tipo=g["o_origem_tipo"],
+                data_evento=g["o_data_evento"],
+                cor_token=g["o_cor_token"],
+                arquivado=g["o_arquivado"],
+            )
+            for g in servico.linhas_do_banco(ctx.conn, "SELECT * FROM crm.grupos_da_pessoa(%s)", (pessoa_id,))
+        ],
         pode_escrever=a.pode_escrever,
     )
 

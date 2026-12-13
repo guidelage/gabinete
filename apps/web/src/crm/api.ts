@@ -153,7 +153,46 @@ export interface CardDoDossie {
   criado_em: string;
 }
 
+// --- Grupos e listas de captação (PR #65) ---------------------------------------------------------------------------
+export const ORIGENS_GRUPO = ["audiencia_publica", "evento", "campanha", "territorio", "manual", "outro"] as const;
+export type OrigemGrupo = (typeof ORIGENS_GRUPO)[number];
+export const ROTULO_ORIGEM_GRUPO: Record<OrigemGrupo, string> = {
+  audiencia_publica: "Audiência pública",
+  evento: "Evento",
+  campanha: "Campanha",
+  territorio: "Território",
+  manual: "Lista manual",
+  outro: "Outro",
+};
+export interface GrupoCrm {
+  id: string;
+  nome: string;
+  descricao: string | null;
+  origem_tipo: OrigemGrupo | string;
+  data_evento: string | null;
+  cor_token: string;
+  criado_em?: string;
+  arquivado: boolean;
+  total: number;
+}
+export interface GrupoDaPessoa {
+  id: string;
+  nome: string;
+  origem_tipo: string;
+  data_evento: string | null;
+  cor_token: string;
+  arquivado: boolean;
+}
+export interface NovoGrupo {
+  nome: string;
+  descricao?: string | null;
+  origem_tipo: OrigemGrupo;
+  data_evento?: string | null;
+}
+
 export interface Dossie {
+  grupos?: GrupoDaPessoa[];
+  pode_escrever?: boolean;
   pessoa: PessoaDossie;
   protocolos: ProtocoloDoDossie[];
   cards: CardDoDossie[];
@@ -166,6 +205,7 @@ export interface FiltrosCrm {
   segmento?: Segmento | "";
   municipio?: string;
   etiqueta?: string;
+  grupo_id?: string;
   ordem?: Ordem;
   pagina?: number;
   por_pagina?: number;
@@ -262,6 +302,16 @@ function ehDossie(v: unknown): v is Dossie {
     ehLista(v.cards, (c) => ehObj(c) && ehStr(c.id) && ehStr(c.titulo) && ehStr(c.status) && ehStrOuNull(c.area ?? null) && ehStr(c.criado_em))
   );
 }
+function ehGrupo(v: unknown): v is GrupoCrm {
+  return ehObj(v) && ehStr(v.id) && ehStr(v.nome) && ehStr(v.origem_tipo) && ehNum(v.total) && typeof v.arquivado === "boolean";
+}
+function ehGrupos(v: unknown): v is { itens: GrupoCrm[]; pode_escrever: boolean } {
+  return ehObj(v) && ehLista(v.itens, ehGrupo) && typeof v.pode_escrever === "boolean";
+}
+const ehNulo = (v: unknown): v is null => v === null;
+function ehAdicao(v: unknown): v is { adicionados: number; pedidos: number } {
+  return ehObj(v) && ehNum(v.adicionados) && ehNum(v.pedidos);
+}
 function ehEtiquetas(v: unknown): v is { itens: EtiquetaComTotal[] } {
   return ehObj(v) && ehLista(v.itens, (e) => ehObj(e) && ehStr(e.id) && ehStr(e.nome) && ehNum(e.total));
 }
@@ -277,6 +327,7 @@ export function corpoBuscaCrm(f: FiltrosCrm): Record<string, string | number> {
     segmento: f.segmento || null,
     municipio: f.municipio || null,
     etiqueta: f.etiqueta || null,
+    grupo_id: f.grupo_id || null,
     ordem: f.ordem && f.ordem !== "recente" ? f.ordem : null,
     pagina: f.pagina && f.pagina > 1 ? f.pagina : null,
     por_pagina: f.por_pagina ?? null,
@@ -368,6 +419,19 @@ export function criarClienteCrm(buscar: Buscar = fetch) {
     criar: (corpo: NovaPessoaEntrada) => criarPessoa(buscar, corpo),
     editar: (id: string, corpo: EdicaoPessoa) =>
       pedir(buscar, `/crm/pessoas/${seg(id)}`, ehPessoaDossie, { metodo: "PATCH", corpo }),
+    grupos: () => pedir(buscar, "/crm/grupos", ehGrupos),
+    criarGrupo: (corpo: NovoGrupo) => pedir(buscar, "/crm/grupos", ehGrupo, { metodo: "POST", corpo }),
+    editarGrupo: (id: string, corpo: Partial<NovoGrupo> & { arquivado?: boolean }) =>
+      pedir(buscar, `/crm/grupos/${seg(id)}`, ehGrupo, { metodo: "PATCH", corpo }),
+    apagarGrupo: (id: string) =>
+      pedir(buscar, `/crm/grupos/${seg(id)}`, (v): v is { membros_desvinculados: number } => ehObj(v) && ehNum(v.membros_desvinculados), { metodo: "DELETE" }),
+    membrosDoGrupo: (id: string, pagina = 1) => pedir(buscar, `/crm/grupos/${seg(id)}/membros?pagina=${String(pagina)}&por_pagina=50`, ehPagina),
+    adicionarAoGrupo: (id: string, pessoaIds: string[], origemNota?: string) =>
+      pedir(buscar, `/crm/grupos/${seg(id)}/membros`, ehAdicao, {
+        metodo: "POST",
+        corpo: { pessoa_ids: pessoaIds, ...(origemNota !== undefined && origemNota !== "" ? { origem_nota: origemNota } : {}) },
+      }),
+    removerDoGrupo: (id: string, pessoaId: string) => pedir(buscar, `/crm/grupos/${seg(id)}/membros/${seg(pessoaId)}`, ehNulo, { metodo: "DELETE" }),
     etiquetas: () => pedir(buscar, "/crm/etiquetas", ehEtiquetas),
   };
 }
@@ -384,6 +448,9 @@ const ERROS_CRM: Record<string, string> = {
   cifra_invalida: "Não foi possível abrir os dados desta pessoa.",
   nada_a_alterar: "Nenhuma alteração para salvar.",
   etiqueta_invalida: "Confira as etiquetas (até 40 caracteres cada).",
+  grupo_duplicado: "Já existe um grupo com esse nome.",
+  grupos_demais: "Você chegou ao limite de grupos do CRM30.",
+  lote_invalido: "Escolha de 1 a 500 contatos por vez.",
 };
 
 export function mensagemErroCrm(codigo: string, status: number): string {

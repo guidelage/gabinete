@@ -22,6 +22,7 @@ import {
   rotuloOrigem,
   urlExportarCrm,
   type ClienteCrm,
+  type GrupoCrm,
   type Ordem,
   type PaginaPessoas,
   type PessoaCrm,
@@ -31,12 +32,14 @@ import {
   type Situacao,
 } from "./api";
 import { DossieCidadao } from "./DossieCidadao";
+import { GruposCrm } from "./GruposCrm";
 import { NovoContato } from "./NovoContato";
 
-type AbaCrm = "todos" | "segmentos";
+type AbaCrm = "todos" | "grupos" | "segmentos";
 
 const ABAS: readonly OpcaoSegmento<AbaCrm>[] = [
-  { valor: "todos", rotulo: "Todos" },
+  { valor: "todos", rotulo: "Contatos" },
+  { valor: "grupos", rotulo: "Grupos e Listas" },
   { valor: "segmentos", rotulo: "Segmentos" },
 ];
 
@@ -121,6 +124,8 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
   const [segmento, setSegmento] = useState<Segmento | "">("");
   const [situacao, setSituacao] = useState<Situacao | "">("");
   const [ordem, setOrdem] = useState<Ordem>("recente");
+  const [grupoId, setGrupoId] = useState("");
+  const [gruposDaBase, setGruposDaBase] = useState<GrupoCrm[]>([]);
   const [numeroDaPagina, setNumeroDaPagina] = useState(1);
   const [incluirContato, setIncluirContato] = useState(false);
 
@@ -129,8 +134,8 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
   const pedido = useRef(0);
 
   const filtros = useMemo(
-    () => ({ q: qAplicada, segmento, situacao, ordem, pagina: numeroDaPagina, por_pagina: POR_PAGINA }),
-    [qAplicada, segmento, situacao, ordem, numeroDaPagina],
+    () => ({ q: qAplicada, segmento, situacao, grupo_id: grupoId, ordem, pagina: numeroDaPagina, por_pagina: POR_PAGINA }),
+    [qAplicada, segmento, situacao, grupoId, ordem, numeroDaPagina],
   );
 
   const carregarResumo = useCallback(async () => {
@@ -141,6 +146,15 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
   useEffect(() => {
     void carregarResumo();
   }, [carregarResumo]);
+  useEffect(() => {
+    let vivo = true;
+    void cliente.grupos().then((r) => {
+      if (vivo && r.ok) setGruposDaBase(r.dados.itens.filter((g) => !g.arquivado));
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [cliente, aba]);
 
   const carregar = useCallback(async () => {
     const meu = ++pedido.current;
@@ -337,6 +351,8 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
             </section>
           )}
 
+          {aba === "grupos" && <GruposCrm cliente={cliente} aoAbrirPessoa={setAberto} />}
+
           {aba === "todos" && (
             <>
               <section aria-label="Busca e filtros" className="space-y-3">
@@ -377,6 +393,24 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <SegmentedControl rotulo="Filtrar a base" opcoes={opcoesPilula} valor={pilulaAtiva} aoMudar={escolherPilula} />
+                  {gruposDaBase.length > 0 && (
+                    <Select
+                      aria-label="Filtrar por grupo"
+                      value={grupoId}
+                      onChange={(e) => {
+                        setGrupoId(e.target.value);
+                        setNumeroDaPagina(1);
+                      }}
+                      className="h-9 w-56 rounded-pilula text-sm"
+                    >
+                      <option value="">Todos os grupos</option>
+                      {gruposDaBase.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.nome}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
                   <Select
                     aria-label="Ordenar a lista"
                     value={ordem}

@@ -67,8 +67,9 @@ e-mail, quarentena, protocolo automático) segue como está.
    e da foto de perfil ([ADR 0007](0007-perfil-nome-de-exibicao-foto-de-avatar-e-conta-no-idp.md)). Mesma política: tipo
    pelos *magic bytes*, antivírus, objeto cifrado no storage, teto de 10 MiB (16 MiB no áudio, o limite do WhatsApp), nome
    seguro, no máximo 5 anexos por mensagem, entrega por endpoint autenticado com `no-store` e `nosniff`.
-6. **Áudio e leitura da IA.** A transcrição só roda com chave configurada (Groq Whisper `whisper-large-v3-turbo` ou OpenAI
-   Whisper); sem chave o estado é honesto (`indisponivel`) e a equipe transcreve à mão. A leitura da IA tem um **modo local
+6. **Áudio e leitura da IA.** A transcrição só roda com provedor configurado (**Whisper Local**, open-source no servidor e sem custo, serviço opcional
+   `whisper-local` do compose com `profiles: ["audio-local"]`; ou BYOK **Gemini Free / OpenAI-compatível**; o Groq foi
+   descartado no PR #65 e `groq_whisper` só resta como valor legado nos registros antigos); sem provedor o estado é honesto (`indisponivel`) e a equipe transcreve à mão. A leitura da IA tem um **modo local
    analítico** (sem rede) e um **modo BYOK opcional**, que só envia texto **depois de tirar CPF, telefone e e-mail** e com
    defesa contra prompt injection. O selo da leitura mostra qual modo gerou. IA nunca responde ao cidadão sozinha: o texto
    gerado vira rascunho, e a mensagem sai marcada `gerada_com_ia`.
@@ -111,3 +112,11 @@ e-mail, quarentena, protocolo automático) segue como está.
 - A regra 6 do `CLAUDE.md` foi atualizada para refletir conversa, resposta e mídia de entrada deste canal.
 - Pendências: comprovante do aval jurídico, prazo de guarda das conversas e das mídias (jurídico) e rotação de chave para as
   três tabelas novas junto com o ritual do ADR 0005.
+
+## Atualização do PR #65 (IA gratuita e privacidade)
+
+- **Sem Groq.** A transcrição usa `whisper_local` (container `whisper-local`, imagem fixada por digest, sem porta no host e
+  sem rede externa para o áudio) ou `gemini`/`openai_whisper` como BYOK. **Áudio de cidadão deve preferir o Whisper Local**:
+  no plano gratuito, o provedor externo pode usar o conteúdo enviado para melhorar seus produtos.
+- A leitura da IA e a Consulta30 usam o endpoint OpenAI-compatível do Gemini quando há `GABINETE_GEMINI_API_KEY`; o texto só
+  sai **depois** de tirar CPF, telefone e e-mail. Sem chave, vale o Modo Local Analítico, sem rede.

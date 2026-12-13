@@ -1,0 +1,53 @@
+import { Columns3, Compass, ContactRound, Headset, ShieldCheck } from "lucide-react";
+import type { ComponentType } from "react";
+
+export interface PropsDoIcone {
+  size?: number;
+  className?: string;
+  "aria-hidden"?: boolean | "true" | "false";
+  focusable?: boolean | "true" | "false" | "auto";
+}
+export type IconeDeModulo = ComponentType<PropsDoIcone>;
+
+/**
+ * O disco com o ponteiro: o ícone que era do Disk30 e agora é do Radar30 (o Disk30 passou a ser o headset). Traço em
+ * `currentColor`, como os ícones do lucide, para herdar a cor do contexto (menu, cartão, tema claro e escuro).
+ */
+export function IconeDisco({ size = 24, className, ...resto }: PropsDoIcone) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      {...resto}
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 12L17 7" />
+      <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** Fonte ÚNICA do ícone de cada módulo: Sidebar, Central (cartões) e seletor de módulos importam daqui. */
+export const ICONE_DO_MODULO = {
+  Flow: Columns3,
+  Disk: Headset,
+  CRM: ContactRound,
+  Fiscal: ShieldCheck,
+  Radar: IconeDisco,
+  Eixo: Compass,
+} as const satisfies Record<string, IconeDeModulo>;
+export type BaseDoModulo = keyof typeof ICONE_DO_MODULO;
+
+/** Cor da marca de cada módulo ativo (bloco do ícone na Central); os demais usam o bloco neutro. */
+export const BLOCO_DO_MODULO: Partial<Record<BaseDoModulo, string>> = {
+  Flow: "border-transparent bg-marca-azul text-sobre-menu",
+  Disk: "border-transparent bg-marca-verde text-sobre-menu",
+};

@@ -14,7 +14,7 @@ import hashlib
 import json
 import re
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -162,26 +162,23 @@ def pncp_contratacoes(
     q: Busca,
     uf: Annotated[str | None, Query(pattern=r"^[A-Za-z]{2}$")] = "RJ",
     pagina: Annotated[int, Query(ge=1, le=50)] = 1,
+    modalidade: Annotated[int, Query(ge=1, le=13)] = 6,
+    dias: Annotated[int, Query(ge=1, le=90)] = 30,
 ) -> dict[str, Any]:
+    """Publicações do PNCP dos últimos `dias` (padrão 30) numa modalidade (padrão 6, pregão eletrônico). A API oficial
+    exige período e modalidade e não tem busca por palavra: `q` filtra o objeto da compra na página recebida."""
     response.headers.update(_SEM_CACHE)
     termo = q.strip()
     estado = uf.upper() if uf else None
-    params: dict[str, str | int] = {
-        "q": termo,
-        "tipos_documento": "edital",
-        "ordenacao": "-data",
-        "pagina": pagina,
-        "tam_pagina": 10,
-    }
-    if estado:
-        params["ufs"] = estado
+    fim = datetime.now(UTC).date()
+    params = f.params_pncp(fim - timedelta(days=dias), fim, modalidade, estado, pagina)
     return consultar(
         request,
         ctx,
         "pncp",
-        ("contratacoes", termo.lower(), estado, pagina),
-        lambda c: c.get("pncp", "/api/search/", params),
-        f.normalizar_pncp,
+        ("contratacoes", termo.lower(), estado, pagina, modalidade, dias, fim.isoformat()),
+        lambda c: c.get("pncp", f.PNCP_CAMINHO, params),
+        lambda dado: f.normalizar_pncp(dado, termo),
     )
 
 

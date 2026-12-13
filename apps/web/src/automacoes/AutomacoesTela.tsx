@@ -1,4 +1,4 @@
-import { FlaskConical, Plus, Save, Trash2 } from "lucide-react";
+import { Copy, Eraser, FlaskConical, Pencil, Plus, Save, Trash2, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -90,6 +90,11 @@ export function AutomacoesTela({
   const [ocupado, setOcupado] = useState(false);
   const [novoAberto, setNovoAberto] = useState(false);
   const [confirmandoApagar, setConfirmandoApagar] = useState(false);
+  const [acaoDoFluxo, setAcaoDoFluxo] = useState<{ tipo: "renomear" | "apagar"; fluxo: Fluxo } | null>(null);
+  const [trocaPendente, setTrocaPendente] = useState<Fluxo | null>(null);
+  const [blocosAbertos, setBlocosAbertos] = useState(false);
+  const [confirmandoLimpar, setConfirmandoLimpar] = useState(false);
+  const [confirmandoDescartar, setConfirmandoDescartar] = useState(false);
   const [versao, setVersao] = useState(0);
   const podeGerir = catalogo?.pode_gerir === true;
 
@@ -122,7 +127,7 @@ export function AutomacoesTela({
 
   const recarregar = useCallback(() => setVersao((v) => v + 1), []);
 
-  const abrir = useCallback((f: Fluxo) => {
+  const abrirDireto = useCallback((f: Fluxo) => {
     setRascunho({ id: f.id, nome: f.nome, descricao: f.descricao, gatilho: f.gatilho_tipo, grafo: copia(f.grafo), ativo: f.ativo, sujo: false });
     setHistorico(historicoVazio);
     setNoAtual(null);
@@ -130,6 +135,68 @@ export function AutomacoesTela({
     setAviso(null);
     setConfirmandoApagar(false);
   }, []);
+
+  /** Trocar de fluxo com edição não salva pede confirmação (nada se perde sem a pessoa saber). */
+  function abrir(f: Fluxo) {
+    if (rascunho?.sujo === true && rascunho.id !== f.id) return setTrocaPendente(f);
+    abrirDireto(f);
+  }
+
+  async function renomear(f: Fluxo, nome: string) {
+    const r = await cliente.editar(f.id, { nome });
+    if (!r.ok) return avisar(MENSAGEM_DE_SALVAR[r.codigo] ?? mensagemDeErro(r), "erro");
+    setAcaoDoFluxo(null);
+    setFluxos((atual) => (atual ?? []).map((x) => (x.id === f.id ? r.dados : x)));
+    setRascunho((atual) => (atual !== null && atual.id === f.id ? { ...atual, nome: r.dados.nome, ativo: r.dados.ativo } : atual));
+    avisar(f.ativo ? "Fluxo renomeado. Editar pausa o fluxo: ative de novo quando quiser." : "Fluxo renomeado");
+  }
+
+  async function duplicar(f: Fluxo) {
+    setOcupado(true);
+    const r = await cliente.criar({ nome: `${f.nome} (cópia)`.slice(0, 80), descricao: f.descricao, gatilho_tipo: f.gatilho_tipo, grafo: copia(f.grafo) });
+    setOcupado(false);
+    if (!r.ok) return avisar(MENSAGEM_DE_SALVAR[r.codigo] ?? mensagemDeErro(r), "erro");
+    setFluxos((atual) => [...(atual ?? []), r.dados]);
+    abrirDireto(r.dados);
+    avisar("Fluxo duplicado. A cópia nasce pausada.");
+  }
+
+  async function apagarDaLista(f: Fluxo) {
+    const r = await cliente.apagar(f.id);
+    if (!r.ok) return avisar(mensagemDeErro(r), "erro");
+    setAcaoDoFluxo(null);
+    if (rascunho?.id === f.id) setRascunho(null);
+    avisar("Fluxo apagado");
+    recarregar();
+  }
+
+  /** Deixa só o gatilho (condições, ações e ligações saem). Entra no histórico: o Desfazer do palco volta tudo. */
+  function limparFluxo() {
+    if (rascunho === null) return;
+    setConfirmandoLimpar(false);
+    const gatilhos = rascunho.grafo.nos.filter((n) => n.tipo === "gatilho");
+    editar({ nos: gatilhos, arestas: [] }, rascunho.grafo);
+    setNoAtual(null);
+    avisar("Fluxo limpo. Use Desfazer para voltar os blocos.");
+  }
+
+  function descartarRascunho() {
+    setConfirmandoDescartar(false);
+    setRascunho(null);
+    setHistorico(historicoVazio);
+    setNoAtual(null);
+    setSimulacao(null);
+  }
+
+  function adicionarBloco(tipo: "condicao" | "acao") {
+    if (rascunho === null) return;
+    setBlocosAbertos(false);
+    const n = rascunho.grafo.nos.length;
+    const novo = adicionarNo(rascunho.grafo, tipo, { x: 40 + (n % 4) * 230, y: 40 + Math.floor(n / 4) * 120 + 150 }, rascunho.gatilho, catalogo, "notificar");
+    if (novo === null) return setAviso("O fluxo chegou ao limite de blocos.");
+    editar(novo.grafo, rascunho.grafo);
+    setNoAtual(novo.id);
+  }
 
   function editar(proximo: Grafo, antes: Grafo) {
     setHistorico((h) => empurrar(h, antes));
@@ -260,7 +327,7 @@ export function AutomacoesTela({
         </Carregando>
       )}
       {fluxos !== null && catalogo !== null && (
-        <div className="grid gap-4 lg:grid-cols-[17rem_1fr]">
+        <div className="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
           <aside aria-label="Fluxos" className="grid content-start gap-2">
             {fluxos.length === 0 ? (
               <p className="m-0 text-sm text-texto-fraco">
@@ -278,6 +345,7 @@ export function AutomacoesTela({
                       <span className="block truncate text-sm font-semibold">{f.nome}</span>
                       <span className="block truncate text-xs text-texto-fraco">{f.rotulo_gatilho}</span>
                     </button>
+                    <p className="m-0 mt-1 text-xs text-texto-fraco">{f.ativo ? "Rodando: avisa quando acontecer." : "Pausado: nada acontece até ativar."}</p>
                     <div className="mt-1.5 flex items-center justify-between gap-2">
                       {podeGerir ? (
                         <Interruptor checked={f.ativo} disabled={ocupado} onChange={(e) => void alternarAtivo(e.target.checked, f.id)} aria-label={`${f.ativo ? "Pausar" : "Ativar"} ${f.nome}`}>
@@ -288,6 +356,25 @@ export function AutomacoesTela({
                       )}
                       {f.ultima_execucao !== null && <span className="text-xs text-texto-fraco tabular-nums">Rodou {dataHora(f.ultima_execucao)}</span>}
                     </div>
+                    {podeGerir && (
+                      <div className="mt-1.5 flex gap-1">
+                        <Tooltip content="Renomear">
+                          <Button variante="fantasma" tamanho="compacto" aria-label={`Renomear ${f.nome}`} onClick={() => setAcaoDoFluxo({ tipo: "renomear", fluxo: f })}>
+                            <Pencil aria-hidden="true" focusable="false" size={14} />
+                          </Button>
+                        </Tooltip>
+                        <Tooltip content="Duplicar (a cópia nasce pausada)">
+                          <Button variante="fantasma" tamanho="compacto" aria-label={`Duplicar ${f.nome}`} disabled={ocupado} onClick={() => void duplicar(f)}>
+                            <Copy aria-hidden="true" focusable="false" size={14} />
+                          </Button>
+                        </Tooltip>
+                        <Tooltip content="Apagar">
+                          <Button variante="fantasma" tamanho="compacto" aria-label={`Apagar ${f.nome}`} onClick={() => setAcaoDoFluxo({ tipo: "apagar", fluxo: f })}>
+                            <Trash2 aria-hidden="true" focusable="false" size={14} />
+                          </Button>
+                        </Tooltip>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -314,6 +401,25 @@ export function AutomacoesTela({
                   </div>
                   {podeGerir && (
                     <>
+                      <div className="relative">
+                        <Button variante="secundaria" aria-expanded={blocosAbertos} aria-haspopup="menu" onClick={() => setBlocosAbertos((v) => !v)}>
+                          <Plus aria-hidden="true" focusable="false" size={16} />
+                          Adicionar bloco
+                        </Button>
+                        {blocosAbertos && (
+                          <div role="menu" aria-label="Tipo de bloco" className="surge-popover absolute top-full left-0 z-30 mt-1 grid w-60 gap-0.5 rounded-painel border border-borda-cartao bg-superficie p-1 shadow-cartao-alta">
+                            <button type="button" role="menuitem" disabled className="cursor-not-allowed rounded-campo border-0 bg-transparent px-3 py-2 text-left text-sm text-texto-fraco">
+                              Gatilho: o fluxo já tem o seu
+                            </button>
+                            <button type="button" role="menuitem" onClick={() => adicionarBloco("condicao")} className="cursor-pointer rounded-campo border-0 bg-transparent px-3 py-2 text-left text-sm text-texto [@media(any-hover:hover)]:hover:bg-trilho focus-visible:outline-2 focus-visible:outline-foco">
+                              Condição: “se for assim”
+                            </button>
+                            <button type="button" role="menuitem" onClick={() => adicionarBloco("acao")} className="cursor-pointer rounded-campo border-0 bg-transparent px-3 py-2 text-left text-sm text-texto [@media(any-hover:hover)]:hover:bg-trilho focus-visible:outline-2 focus-visible:outline-foco">
+                              Ação: “faça isto”
+                            </button>
+                          </div>
+                        )}
+                      </div>
                       <Button variante="primaria" disabled={ocupado || !rascunho.sujo} onClick={() => void salvar()}>
                         <Save aria-hidden="true" focusable="false" size={16} />
                         Salvar
@@ -322,31 +428,37 @@ export function AutomacoesTela({
                         <span>
                           <Button variante="secundaria" disabled={ocupado || rascunho.id === null || rascunho.sujo} onClick={() => void testar()}>
                             <FlaskConical aria-hidden="true" focusable="false" size={16} />
-                            Testar fluxo (simulação)
+                            Testar fluxo
                           </Button>
                         </span>
                       </Tooltip>
-                      {rascunho.id !== null && !confirmandoApagar && (
-                        <Button variante="fantasma" aria-label="Apagar fluxo" onClick={() => setConfirmandoApagar(true)}>
+                      <Button
+                        variante="secundaria"
+                        disabled={rascunho.grafo.nos.length <= 1}
+                        onClick={() => (rascunho.grafo.arestas.length > 0 ? setConfirmandoLimpar(true) : limparFluxo())}
+                      >
+                        <Eraser aria-hidden="true" focusable="false" size={16} />
+                        Limpar fluxo
+                      </Button>
+                      {rascunho.id !== null ? (
+                        <Button variante="fantasma" onClick={() => setConfirmandoApagar(true)}>
                           <Trash2 aria-hidden="true" focusable="false" size={16} />
+                          Apagar fluxo
+                        </Button>
+                      ) : (
+                        <Button variante="fantasma" onClick={() => setConfirmandoDescartar(true)}>
+                          <Undo2 aria-hidden="true" focusable="false" size={16} />
+                          Descartar
                         </Button>
                       )}
                     </>
                   )}
                 </div>
-                {confirmandoApagar && (
-                  <Alert variante="perigo" acoes={
-                    <>
-                      <Button variante="fantasma" tamanho="compacto" onClick={() => setConfirmandoApagar(false)}>Manter</Button>
-                      <Button variante="perigo" tamanho="compacto" onClick={() => void apagar()}>Sim, apagar</Button>
-                    </>
-                  }>
-                    Apagar este fluxo e o histórico das execuções dele?
-                  </Alert>
-                )}
                 {aviso !== null && <Alert variante="atencao" className="mb-0">{aviso}</Alert>}
                 {podeGerir && rascunho.sujo && rascunho.id !== null && (
-                  <p className="m-0 text-xs text-texto-fraco">Alterações não salvas. Ao salvar, o fluxo fica pausado até você ativar de novo.</p>
+                  <Alert variante="atencao" className="mb-0">
+                    Edição não salva. Ao salvar, o fluxo fica pausado até você ativar de novo.
+                  </Alert>
                 )}
                 {podeGerir && !temCondicao && rascunho.id === null && (
                   <div>
@@ -366,7 +478,7 @@ export function AutomacoesTela({
                     </Select>
                   </div>
                 )}
-                <div className="grid gap-3 xl:grid-cols-[1fr_18rem]">
+                <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_20rem]">
                   <PalcoDoFluxo
                     grafo={rascunho.grafo}
                     gatilho={rascunho.gatilho}
@@ -433,8 +545,108 @@ export function AutomacoesTela({
           </section>
         </div>
       )}
+      {confirmandoLimpar && (
+        <Dialog aberto aoFechar={() => setConfirmandoLimpar(false)} titulo="Limpar fluxo">
+          <p className="mt-0 text-sm">Tirar todas as condições, ações e ligações e deixar só o gatilho? Você pode voltar com Desfazer antes de salvar.</p>
+          <div className="flex justify-end gap-2">
+            <Button variante="fantasma" onClick={() => setConfirmandoLimpar(false)}>
+              Manter
+            </Button>
+            <Button variante="perigo" onClick={limparFluxo}>
+              Limpar fluxo
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {confirmandoDescartar && (
+        <Dialog aberto aoFechar={() => setConfirmandoDescartar(false)} titulo="Descartar rascunho">
+          <p className="mt-0 text-sm">Descartar este fluxo que ainda não foi salvo? O desenho se perde.</p>
+          <div className="flex justify-end gap-2">
+            <Button variante="fantasma" onClick={() => setConfirmandoDescartar(false)}>
+              Continuar editando
+            </Button>
+            <Button variante="perigo" onClick={descartarRascunho}>
+              Descartar
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {confirmandoApagar && rascunho?.id != null && (
+        <Dialog aberto aoFechar={() => setConfirmandoApagar(false)} titulo="Apagar fluxo">
+          <p className="mt-0 text-sm">Apagar “{rascunho.nome}” e o histórico das execuções dele? Isso não pode ser desfeito.</p>
+          <div className="flex justify-end gap-2">
+            <Button variante="fantasma" onClick={() => setConfirmandoApagar(false)}>
+              Manter
+            </Button>
+            <Button variante="perigo" onClick={() => void apagar()}>
+              Apagar fluxo
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {acaoDoFluxo?.tipo === "apagar" && (
+        <Dialog aberto aoFechar={() => setAcaoDoFluxo(null)} titulo="Apagar fluxo">
+          <p className="mt-0 text-sm">Apagar “{acaoDoFluxo.fluxo.nome}” e o histórico das execuções dele? Isso não pode ser desfeito.</p>
+          <div className="flex justify-end gap-2">
+            <Button variante="fantasma" onClick={() => setAcaoDoFluxo(null)}>
+              Manter
+            </Button>
+            <Button variante="perigo" onClick={() => void apagarDaLista(acaoDoFluxo.fluxo)}>
+              Apagar fluxo
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {acaoDoFluxo?.tipo === "renomear" && <DialogoRenomear fluxo={acaoDoFluxo.fluxo} aoFechar={() => setAcaoDoFluxo(null)} aoSalvar={(nome) => renomear(acaoDoFluxo.fluxo, nome)} />}
+      {trocaPendente !== null && (
+        <Dialog aberto aoFechar={() => setTrocaPendente(null)} titulo="Descartar a edição?">
+          <p className="mt-0 text-sm">Há alterações não salvas neste fluxo. Se abrir outro agora, elas se perdem.</p>
+          <div className="flex justify-end gap-2">
+            <Button variante="fantasma" onClick={() => setTrocaPendente(null)}>
+              Continuar editando
+            </Button>
+            <Button
+              variante="perigo"
+              onClick={() => {
+                abrirDireto(trocaPendente);
+                setTrocaPendente(null);
+              }}
+            >
+              Descartar e abrir
+            </Button>
+          </div>
+        </Dialog>
+      )}
       {novoAberto && catalogo !== null && <DialogoNovoFluxo catalogo={catalogo} aoFechar={() => setNovoAberto(false)} aoEscolher={novoFluxo} />}
     </div>
+  );
+}
+
+function DialogoRenomear({ fluxo, aoFechar, aoSalvar }: { fluxo: Fluxo; aoFechar: () => void; aoSalvar: (nome: string) => Promise<void> }) {
+  const [nome, setNome] = useState(fluxo.nome);
+  return (
+    <Dialog aberto aoFechar={aoFechar} titulo="Renomear fluxo">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (nome.trim() !== "") void aoSalvar(nome.trim());
+        }}
+      >
+        <label htmlFor="renomear-fluxo" className="text-sm font-semibold">
+          Nome do fluxo
+        </label>
+        <Input id="renomear-fluxo" value={nome} maxLength={80} autoFocus onChange={(e) => setNome(e.target.value)} />
+        {fluxo.ativo && <p className="mb-0 mt-2 text-xs text-texto-fraco">Renomear um fluxo ativo o pausa até você ativar de novo.</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variante="fantasma" onClick={aoFechar}>
+            Cancelar
+          </Button>
+          <Button type="submit" variante="primaria" disabled={nome.trim() === ""}>
+            Salvar nome
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 

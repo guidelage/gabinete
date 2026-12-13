@@ -22,7 +22,7 @@ from gabinete_api.apis_publicas import fontes as fp
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.config import Settings
 from gabinete_api.consulta import ia as ia_consulta
-from gabinete_api.conversas import servico
+from gabinete_api.conversas import ia, servico
 from gabinete_api.conversas.integracoes import CAMINHO_GATEWAY, _exigir_gestao
 from gabinete_api.conversas.provedores import ProvedorIndisponivel, WhatsAppGatewayQrAdapter
 
@@ -212,9 +212,7 @@ def _ia(request: Request) -> dict[str, Any]:
         _item(
             "Transcrição de áudio",
             "ok" if fonte else "desligado",
-            {"groq_whisper": "Groq Whisper", "openai_whisper": "OpenAI Whisper"}.get(
-                fonte or "", "Sem chave: transcrição manual."
-            ),
+            ia.ROTULO_TRANSCRICAO.get(fonte or "", "Sem chave: transcrição manual."),
         ),
         _item(
             "Resposta em áudio",
@@ -298,6 +296,7 @@ def _medir(rotulo: str, f: Any) -> dict[str, Any]:
 def _testar_apis(request: Request) -> list[dict[str, Any]]:
     cfg = _cfg(request)
     saida: list[dict[str, Any]] = []
+    hoje = datetime.now(UTC).date()
     with servico.cliente_http(request.app.state, "apis_publicas_http", min(cfg.apis_publicas_timeout_s, 5)) as http:
         c = fp.ClientePublico(http, cfg.datajud_api_key.get_secret_value() if cfg.datajud_api_key else None)
         sondas: list[tuple[str, Any]] = [
@@ -305,7 +304,9 @@ def _testar_apis(request: Request) -> list[dict[str, Any]]:
             (
                 "pncp",
                 lambda: c.get(
-                    "pncp", "/api/search/", {"q": "saude", "tipos_documento": "edital", "pagina": 1, "tam_pagina": 1}
+                    "pncp",
+                    fp.PNCP_CAMINHO,
+                    fp.params_pncp(hoje - timedelta(days=7), hoje, modalidade=6, uf="RJ", tamanho=10),
                 ),
             ),
             ("camara", lambda: c.get("camara", "/api/v2/proposicoes", {"itens": 1})),

@@ -148,7 +148,7 @@ function clienteConversas(sobrescrever: Partial<Record<keyof ClienteConversas, u
     mudarStatus: vi.fn(async () => ok(null)),
     leituraIa: vi.fn(async () => ok(LEITURA)),
     abrirProtocolo: vi.fn(async () => ok({ demanda_id: "d0000000-0000-4000-8000-000000000001", protocolo: "2026-000777" })),
-    transcrever: vi.fn(async () => ok({ anexo_id: "x", status: "pronta" as const, fonte: "groq_whisper", texto: "ok" })),
+    transcrever: vi.fn(async () => ok({ anexo_id: "x", status: "pronta" as const, fonte: "whisper_local", texto: "ok" })),
     transcricaoManual: vi.fn(async () => ok({ anexo_id: "x", status: "pronta" as const, fonte: "manual", texto: "ok" })),
     audioIa: vi.fn(),
     simular: vi.fn(async () => ok({ conversa_id: CID, mensagem_id: "m", conversa_criada: true })),

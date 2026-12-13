@@ -138,7 +138,14 @@ services:
       GABINETE_WHATSAPP_GATEWAY_URL: ${GABINETE_WHATSAPP_GATEWAY_URL:-}
       GABINETE_WHATSAPP_GATEWAY_TOKEN: ${GABINETE_WHATSAPP_GATEWAY_TOKEN:-}
       GABINETE_WHATSAPP_WEBHOOK_SECRET: ${GABINETE_WHATSAPP_WEBHOOK_SECRET:-}
-      GABINETE_GROQ_API_KEY: ${GABINETE_GROQ_API_KEY:-}
+      # IA 100% gratuita (PR #65). Transcrição de áudio: `GABINETE_WHISPER_LOCAL_URL=http://whisper-local:8000` com o perfil
+      # `audio-local` (open-source no seu servidor, custo zero, o áudio NÃO sai da máquina). Gemini Free (Google AI Studio):
+      # UMA chave liga o BYOK da Consulta30, da leitura do Disk30 e da Inteligência de Redes e a transcrição. No plano
+      # gratuito o Google pode usar o conteúdo enviado: para áudio de cidadão, prefira o Whisper local.
+      GABINETE_WHISPER_LOCAL_URL: ${GABINETE_WHISPER_LOCAL_URL:-}
+      GABINETE_WHISPER_LOCAL_MODELO: ${GABINETE_WHISPER_LOCAL_MODELO:-Systran/faster-whisper-small}
+      GABINETE_GEMINI_API_KEY: ${GABINETE_GEMINI_API_KEY:-}
+      GABINETE_GEMINI_MODELO: ${GABINETE_GEMINI_MODELO:-gemini-2.0-flash}
       GABINETE_OPENAI_API_KEY: ${GABINETE_OPENAI_API_KEY:-}
       # Anexos do card (ADR 0006). Sem env_file: só entra no container o que está listado aqui. O storage é o Azurite
       # (a conta "gabinete" é a do AZURITE_ACCOUNTS abaixo); o antivírus é o ClamAV, e a API não depende dele para subir
@@ -398,9 +405,27 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Whisper local (transcrição de áudio do Disk30), SÓ com `docker compose --profile audio-local up`: o `up` padrão e o CI não
+  # sobem este serviço. Servidor open-source (`speaches`, `faster-whisper`) com a API `/v1/audio/transcriptions` compatível
+  # com a da OpenAI, custo R$ 0 e 100% LGPD: o áudio do cidadão não sai da máquina. Sem porta no host: só a API fala com ele,
+  # pela rede do compose (`GABINETE_WHISPER_LOCAL_URL=http://whisper-local:8000` em infra/.env). O 1º uso baixa o modelo
+  # (`Systran/faster-whisper-small`, ~500 MB, só o modelo, nenhum dado nosso) para o volume `whispercache`.
+  whisper-local:
+    profiles: ["audio-local"]
+    image: ghcr.io/speaches-ai/speaches:0.8.3-cpu@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8
+    restart: unless-stopped
+    environment:
+      ENABLE_UI: "false"
+    volumes:
+      - whispercache:/home/ubuntu/.cache/huggingface/hub
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   pgdata:
   azuritedata:
   clamavdata:
   whatsappgwdb:
   whatsappgwdata:
+  whispercache:

@@ -41,6 +41,15 @@ def aad_conversa(anexo_id: UUID, conversa_id: UUID, arquivo_id: UUID) -> bytes:
     return _PREFIXO_AAD_CONVERSA + b"".join(struct.pack(">I", len(p)) + p for p in partes)
 
 
+# Anexo de conversa da Consulta30 (migration 0046): prefixo próprio; objeto de card ou do Disk30 nunca abre aqui.
+_PREFIXO_AAD_CONSULTA = b"gabinete:core.consulta_anexo.arquivo:v1"
+
+
+def aad_consulta(anexo_id: UUID, conversa_id: UUID, arquivo_id: UUID) -> bytes:
+    partes = (anexo_id.bytes, conversa_id.bytes, arquivo_id.bytes)
+    return _PREFIXO_AAD_CONSULTA + b"".join(struct.pack(">I", len(p)) + p for p in partes)
+
+
 def cifrar(dek: bytes, dados: bytes, associado: bytes) -> bytes:
     if not dados or len(dek) != TAMANHO_DEK:
         raise ValueError("nada a cifrar")

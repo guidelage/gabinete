@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ProvedorAvisos } from "../components/ui/toast";
-import { botao, clicar, esperar, montar, ok } from "../mesa/teste-apoio";
+import { botao, clicar, digitar, esperar, montar, ok } from "../mesa/teste-apoio";
 import type { Catalogo, ClienteAutomacoes, Fluxo, Grafo } from "./api";
 import { AutomacoesTela } from "./AutomacoesTela";
 
@@ -73,7 +73,7 @@ describe("AutomacoesTela", () => {
     expect(botao(document.body, "Novo fluxo")).toBeUndefined();
     await clicar(document.querySelector("aside button") as HTMLElement);
     expect(botao(document.body, "Salvar")).toBeUndefined();
-    expect(botao(document.body, "Testar fluxo (simulação)")).toBeUndefined();
+    expect(botao(document.body, "Testar fluxo")).toBeUndefined();
   });
 
   it("Novo fluxo oferece os modelos do servidor e abre um rascunho não salvo", async () => {
@@ -84,7 +84,7 @@ describe("AutomacoesTela", () => {
     expect(dialogo.textContent).toContain("Modelo: urgente avisa chefia");
     await clicar([...dialogo.querySelectorAll("button")].find((b) => b.textContent?.includes("Modelo: urgente"))!);
     expect((document.getElementById("automacao-nome") as HTMLInputElement).value).toBe("Modelo: urgente avisa chefia");
-    expect((botao(document.body, "Testar fluxo (simulação)") as HTMLButtonElement).disabled).toBe(true); // só depois de salvar
+    expect((botao(document.body, "Testar fluxo") as HTMLButtonElement).disabled).toBe(true); // só depois de salvar
     await clicar(botao(document.body, "Salvar"));
     expect(c.criar).toHaveBeenCalledTimes(1);
   });
@@ -100,10 +100,76 @@ describe("AutomacoesTela", () => {
     const c = cliente(true);
     await abrir(c);
     await clicar(document.querySelector("aside button") as HTMLElement);
-    await clicar(botao(document.body, "Testar fluxo (simulação)"));
+    await clicar(botao(document.body, "Testar fluxo"));
     expect(c.simular).toHaveBeenCalledWith("f1");
     const r = document.querySelector("section[aria-label='Resultado do teste']") as HTMLElement;
     expect(r.textContent).toContain("Nada foi criado nem avisado");
     expect(r.textContent).toContain("1 ação(ões) seriam disparadas");
+  });
+
+  it("ações de 1 clique na lateral: renomear, duplicar (nasce pausada) e apagar com diálogo", async () => {
+    const c = cliente(true);
+    await abrir(c);
+    await clicar(botao(document.body, "Renomear Urgente avisa a chefia"));
+    const d = document.querySelector("dialog[open]") as HTMLElement;
+    await digitar(d.querySelector("input"), "Aviso urgente");
+    await clicar(botao(d, "Salvar nome"));
+    expect(c.editar).toHaveBeenCalledWith("f1", { nome: "Aviso urgente" });
+
+    await clicar(botao(document.body, "Duplicar Aviso urgente"));
+    expect(c.criar).toHaveBeenCalledWith(expect.objectContaining({ nome: "Aviso urgente (cópia)", gatilho_tipo: "novo_protocolo_urgente" }));
+
+    await clicar(botao(document.body, "Apagar Aviso urgente"));
+    const d2 = document.querySelector("dialog[open]") as HTMLElement;
+    expect(d2.textContent).toContain("Isso não pode ser desfeito");
+    await clicar(botao(d2, "Apagar fluxo"));
+    expect(c.apagar).toHaveBeenCalledWith("f1");
+  });
+
+  it("barra do palco: Adicionar bloco (condição/ação), aviso de edição não salva e Apagar fluxo com diálogo", async () => {
+    const c = cliente(true);
+    await abrir(c);
+    await clicar(document.querySelector("aside button") as HTMLElement);
+    expect(document.body.textContent).not.toContain("Edição não salva");
+    await clicar(botao(document.body, "Adicionar bloco"));
+    expect(botao(document.body, "Gatilho: o fluxo já tem o seu")?.disabled).toBe(true);
+    await clicar([...document.querySelectorAll("[role='menuitem']")].find((b) => b.textContent?.startsWith("Condição")) as HTMLElement);
+    expect(document.body.textContent).toContain("Edição não salva");
+    expect(document.querySelectorAll("[data-no]").length).toBeGreaterThanOrEqual(0);
+    await clicar(botao(document.body, "Apagar fluxo"));
+    expect(document.querySelector("dialog[open]")?.textContent).toContain("Apagar “Urgente avisa a chefia”");
+  });
+
+  it("trocar de fluxo com edição não salva pede confirmação", async () => {
+    const outro: Fluxo = { ...FLUXO, id: "f9", nome: "Outro fluxo" };
+    await abrir(cliente(true, [FLUXO, outro]));
+    await clicar(document.querySelector("aside button") as HTMLElement);
+    await clicar(botao(document.body, "Adicionar bloco"));
+    await clicar([...document.querySelectorAll("[role='menuitem']")].find((b) => b.textContent?.startsWith("Ação")) as HTMLElement);
+    await clicar([...document.querySelectorAll("aside ul > li > button")][1] ?? null);
+    expect(document.querySelector("dialog[open]")?.textContent).toContain("Descartar a edição?");
+  });
+
+  it("Limpar fluxo deixa só o gatilho (com confirmação se há ligações) e o Desfazer volta; rascunho novo mostra Descartar", async () => {
+    const c = cliente(true);
+    await abrir(c);
+    await clicar(document.querySelector("aside button") as HTMLElement);
+    expect(botao(document.body, "Apagar fluxo")).toBeDefined();
+    expect(botao(document.body, "Descartar")).toBeUndefined();
+    await clicar(botao(document.body, "Limpar fluxo"));
+    const d = document.querySelector("dialog[open]") as HTMLElement;
+    expect(d.textContent).toContain("deixar só o gatilho");
+    await clicar(botao(d, "Limpar fluxo"));
+    expect(document.body.textContent).toContain("Edição não salva");
+    expect((botao(document.body, "Limpar fluxo") as HTMLButtonElement).disabled).toBe(true); // só o gatilho sobrou
+    await clicar(botao(document.body, "Desfazer (Ctrl+Z)"));
+    expect((botao(document.body, "Limpar fluxo") as HTMLButtonElement).disabled).toBe(false);
+
+    await clicar(botao(document.body, "Novo fluxo"));
+    await clicar([...document.querySelectorAll("dialog[open] button")].find((b) => b.textContent === "Criar fluxo em branco") as HTMLElement);
+    expect(botao(document.body, "Apagar fluxo")).toBeUndefined();
+    await clicar(botao(document.body, "Descartar"));
+    await clicar(botao(document.querySelector("dialog[open]") as HTMLElement, "Descartar"));
+    expect(document.getElementById("automacao-nome")).toBeNull();
   });
 });

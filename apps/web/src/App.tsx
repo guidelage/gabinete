@@ -1,4 +1,5 @@
 import { CalendarDays, CalendarRange, Columns3, ContactRound, Headset, Home, ListTodo, MapPinned, Megaphone, MessagesSquare, Moon, Palette, Plug, Sparkles, Sun, Table2, Tags, TrendingUp, UserRound, Users, Workflow } from "lucide-react";
+import { ICONE_DO_MODULO } from "./components/ui/icones-modulo";
 import { MotionConfig } from "motion/react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
@@ -251,11 +252,11 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         titulo: "Operação",
         itens: [
           { rotulo: "Central", href: "#/inicio", atual: rota === "inicio", icone: Home },
-          { rotulo: "Flow30", href: "#/mesa", atual: ehFlow, icone: Columns3 },
+          { rotulo: "Flow30", href: "#/mesa", atual: ehFlow, icone: ICONE_DO_MODULO.Flow },
           ...(temAcessoAtende
-            ? [{ rotulo: "Disk30", href: "#/disk", atual: rota === "disk", icone: Headset, contador: pendentesDisk }]
+            ? [{ rotulo: "Disk30", href: "#/disk", atual: rota === "disk", icone: ICONE_DO_MODULO.Disk, contador: pendentesDisk }]
             : []),
-          ...(temAcessoCrm ? [{ rotulo: "CRM30", href: "#/crm", atual: rota === "crm", icone: ContactRound }] : []),
+          ...(temAcessoCrm ? [{ rotulo: "CRM30", href: "#/crm", atual: rota === "crm", icone: ICONE_DO_MODULO.CRM }] : []),
           { rotulo: "Agenda", href: "#/agenda", atual: rota === "agenda", icone: CalendarDays },
           { rotulo: "Consulta30", href: "#/consulta", atual: rota === "consulta", icone: Sparkles },
           ...(temAcessoAtende ? [{ rotulo: "Território", href: "#/territorio", atual: rota === "territorio", icone: MapPinned }] : []),
@@ -491,7 +492,8 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     <Shell
       temaEfetivo={efetivo}
       aoAlternarTema={alternarTema}
-      largura={ehMesa ? "larga" : "padrao"}
+      largura={ehMesa || rota === "automacoes" ? "larga" : rota === "consulta" ? "cheia" : "padrao"}
+      recolherAuto={rota === "consulta"}
       comMenu
       titulo={tituloDaPagina}
       grupos={grupos}

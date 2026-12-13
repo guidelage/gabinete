@@ -20,6 +20,7 @@ Nada de texto de cidadão vai para log: só ids, contagens e códigos fixos.
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import re
@@ -29,7 +30,7 @@ from typing import Any, Literal
 
 import httpx2
 
-from gabinete_api.config import Settings
+from gabinete_api.config import URL_GEMINI_GERAR, Settings
 
 log = logging.getLogger("gabinete_api.conversas_ia")
 
@@ -370,43 +371,94 @@ def _casar_orgao(orgaos: tuple[dict[str, Any], ...], valor: object) -> dict[str,
 
 
 # --- transcrição ----------------------------------------------------------------------------------------------------
-_ENDPOINTS_WHISPER = {
-    "groq_whisper": ("https://api.groq.com/openai/v1/audio/transcriptions", "whisper-large-v3-turbo"),
-    "openai_whisper": ("https://api.openai.com/v1/audio/transcriptions", "whisper-1"),
+ROTULO_TRANSCRICAO = {
+    "whisper_local": "Whisper local (open-source no servidor)",
+    "openai_whisper": "OpenAI Whisper",
+    "gemini": "Gemini (Google AI Studio)",
 }
+_URL_OPENAI_WHISPER = "https://api.openai.com/v1/audio/transcriptions"
 LIMITE_TRANSCRICAO = 4_000
+LIMITE_AUDIO_GEMINI = 14 * 1024 * 1024  # o pedido inline do Gemini vai a ~20 MiB com o base64
+_EXTENSAO_AUDIO = {
+    "audio/ogg": "ogg",
+    "audio/mpeg": "mp3",
+    "audio/wav": "wav",
+    "audio/mp4": "m4a",
+    "audio/webm": "webm",
+}
+_MIME_GEMINI = {"audio/mp4": "audio/aac", "audio/webm": "audio/ogg"}  # o Gemini não lista mp4 nem webm
+
+
+def _endereco_transcricao(url: str) -> str:
+    base = url.rstrip("/")
+    return base if base.endswith("/audio/transcriptions") else base + "/v1/audio/transcriptions"
+
+
+def _transcrever_whisper(url: str, chave: str | None, modelo: str, audio: bytes, mime: str, http: httpx2.Client) -> str:
+    """Endpoint `/v1/audio/transcriptions` compatível com OpenAI (Whisper local `faster-whisper`/`speaches`, ou OpenAI)."""
+    resposta = http.post(
+        url,
+        headers={"Authorization": f"Bearer {chave}"} if chave else {},
+        data={"model": modelo, "language": "pt", "response_format": "json", "temperature": "0"},
+        files={"file": (f"audio.{_EXTENSAO_AUDIO.get(mime, 'ogg')}", audio, mime)},
+    )
+    resposta.raise_for_status()
+    texto = resposta.json()["text"]
+    return texto if isinstance(texto, str) else ""
+
+
+def _transcrever_gemini(cfg: Settings, audio: bytes, mime: str, http: httpx2.Client) -> str:
+    """Google AI Studio (`generateContent` com o áudio inline). A chave vai no cabeçalho, nunca na URL."""
+    if cfg.gemini_api_key is None or len(audio) > LIMITE_AUDIO_GEMINI:
+        raise IaIndisponivel
+    resposta = http.post(
+        f"{URL_GEMINI_GERAR}/{cfg.gemini_modelo}:generateContent",
+        headers={"x-goog-api-key": cfg.gemini_api_key.get_secret_value()},
+        json={
+            "contents": [
+                {
+                    "parts": [
+                        {"text": "Transcreva este áudio em português do Brasil. Responda só com a transcrição."},
+                        {
+                            "inline_data": {
+                                "mime_type": _MIME_GEMINI.get(mime, mime),
+                                "data": base64.b64encode(audio).decode("ascii"),
+                            }
+                        },
+                    ]
+                }
+            ],
+            "generationConfig": {"temperature": 0},
+        },
+    )
+    resposta.raise_for_status()
+    texto = resposta.json()["candidates"][0]["content"]["parts"][0]["text"]
+    return texto if isinstance(texto, str) else ""
 
 
 def transcrever(cfg: Settings, audio: bytes, mime: str, http: httpx2.Client) -> tuple[str, str]:
-    """Devolve `(texto, fonte)` ou levanta `IaIndisponivel`. O áudio vai ao provedor escolhido pela chave configurada;
-    sem chave, nada sai."""
+    """Devolve `(texto, fonte)` ou levanta `IaIndisponivel`. Ordem: Whisper local (o áudio não sai do servidor), OpenAI
+    Whisper e Gemini. Sem nada configurado, nada sai."""
     fonte = cfg.transcricao_fonte
     if fonte is None:
         raise IaIndisponivel
-    chave = cfg.groq_api_key if fonte == "groq_whisper" else cfg.openai_api_key
-    if chave is None:  # pragma: no cover - transcricao_fonte já conferiu
-        raise IaIndisponivel
-    url, modelo = _ENDPOINTS_WHISPER[fonte]
-    extensao = {
-        "audio/ogg": "ogg",
-        "audio/mpeg": "mp3",
-        "audio/wav": "wav",
-        "audio/mp4": "m4a",
-        "audio/webm": "webm",
-    }.get(mime, "ogg")
     try:
-        resposta = http.post(
-            url,
-            headers={"Authorization": f"Bearer {chave.get_secret_value()}"},
-            data={"model": modelo, "language": "pt", "response_format": "json", "temperature": "0"},
-            files={"file": (f"audio.{extensao}", audio, mime)},
-        )
-        resposta.raise_for_status()
-        texto = resposta.json()["text"]
-    except httpx2.HTTPError, KeyError, TypeError, ValueError:
+        if fonte == "whisper_local" and cfg.whisper_local_url is not None:
+            texto = _transcrever_whisper(
+                _endereco_transcricao(cfg.whisper_local_url), None, cfg.whisper_local_modelo, audio, mime, http
+            )
+        elif fonte == "openai_whisper" and cfg.openai_api_key is not None:
+            texto = _transcrever_whisper(
+                _URL_OPENAI_WHISPER, cfg.openai_api_key.get_secret_value(), "whisper-1", audio, mime, http
+            )
+        elif fonte == "gemini":
+            texto = _transcrever_gemini(cfg, audio, mime, http)
+        else:  # pragma: no cover - transcricao_fonte já conferiu
+            raise IaIndisponivel
+    except httpx2.HTTPError, KeyError, IndexError, TypeError, ValueError:
         log.warning("conversas_ia.transcricao_falhou", extra={"fonte": fonte})
         raise IaIndisponivel from None
-    if not isinstance(texto, str) or not texto.strip():
+    if not texto.strip():
         raise IaIndisponivel
     return texto.strip()[:LIMITE_TRANSCRICAO], fonte
 

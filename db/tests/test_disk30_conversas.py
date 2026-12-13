@@ -677,3 +677,99 @@ def test_so_o_app_api_executa_as_funcoes_de_conversa(db: psycopg.Connection) -> 
             )
         usa = um(db, "SELECT has_function_privilege('app_api', %s::regprocedure, 'EXECUTE')", (f,))
         assert usa is (not f.split(".")[1].startswith("_")), f
+
+
+# --- 0044: Sininho (menção em nota interna e atribuição) ------------------------------------------------------------
+def test_mencao_avisa_so_quem_tem_disk30_nao_o_autor_e_so_com_ponteiro(db: psycopg.Connection) -> None:
+    cid, _, _, _ = _receber(db)
+    como(db, "app_api", COORD_ATEND)
+    avisados = um(
+        db, "SELECT atendimento.conversa_mencionar(%s, %s::uuid[])", (cid, [CHEFIA, COORD_ATEND, ASSESSOR_FISC])
+    )
+    assert [str(u) for u in avisados] == [str(CHEFIA)]  # sem Disk30 e o próprio autor ficam de fora
+    como(db, "app_api", CHEFIA)
+    linhas = consulta(
+        db,
+        "SELECT tipo, conversa_id, autor_id, tarefa_id, mensagem_id, comentario_id FROM mesa.notificacao"
+        " WHERE conversa_id = %s",
+        (cid,),
+    )
+    assert len(linhas) == 1
+    tipo, conversa, autor, tarefa, mensagem, comentario = linhas[0]
+    assert (tipo, str(conversa), str(autor)) == ("mencao_conversa", cid, str(COORD_ATEND))
+    assert tarefa is None and mensagem is None and comentario is None
+    como(db, "app_api", ASSESSOR_FISC)
+    assert consulta(db, "SELECT 1 FROM mesa.notificacao WHERE conversa_id = %s", (cid,)) == []
+
+
+def test_mencao_recusa_mais_de_dez_e_conversa_inexistente(db: psycopg.Connection) -> None:
+    cid, _, _, _ = _receber(db)
+    como(db, "app_api", COORD_ATEND)
+    recusa(
+        db,
+        "SELECT atendimento.conversa_mencionar(%s, %s::uuid[])",
+        (cid, [str(uuid.uuid4()) for _ in range(11)]),
+        erro=CV,
+    )
+    recusa(db, "SELECT atendimento.conversa_mencionar(%s, %s::uuid[])", (str(uuid.uuid4()), [CHEFIA]), erro=ND)
+    como(db, "app_api", ASSESSOR_FISC)
+    recusa(db, "SELECT atendimento.conversa_mencionar(%s, %s::uuid[])", (cid, [CHEFIA]), erro=IP)
+
+
+def test_atribuir_avisa_o_responsavel_mas_nao_quem_assume_para_si(db: psycopg.Connection) -> None:
+    cid, _, _, _ = _receber(db)
+    como(db, "app_api", COORD_ATEND)
+    um(db, "SELECT atendimento.conversa_atribuir(%s, %s)", (cid, CHEFIA))
+    um(db, "SELECT atendimento.conversa_atribuir(%s, %s)", (cid, COORD_ATEND))
+    como(db, "app_api", CHEFIA)
+    assert [r[0] for r in consulta(db, "SELECT tipo FROM mesa.notificacao WHERE conversa_id = %s", (cid,))] == [
+        "conversa_atribuida"
+    ]
+    como(db, "app_api", COORD_ATEND)
+    assert consulta(db, "SELECT 1 FROM mesa.notificacao WHERE conversa_id = %s", (cid,)) == []
+
+
+def test_notificacao_de_conversa_exige_ancora_e_nao_aceita_texto(db: psycopg.Connection) -> None:
+    cid, _, _, _ = _receber(db)
+    db.execute("RESET ROLE")
+    recusa(
+        db,
+        "INSERT INTO mesa.notificacao (usuario_id, tipo, autor_id) VALUES (%s, 'mencao_conversa', %s)",
+        (CHEFIA, COORD_ATEND),
+        erro=CV,
+    )
+    recusa(
+        db,
+        "INSERT INTO mesa.notificacao (usuario_id, tipo, autor_id, conversa_id, mensagem_id)"
+        " VALUES (%s, 'conversa_atribuida', %s, %s, gen_random_uuid())",
+        (CHEFIA, COORD_ATEND, cid),
+        erro=psycopg.Error,
+    )
+
+
+def test_ler_para_acao_audita_so_o_motivo_e_exige_escrita(db: psycopg.Connection) -> None:
+    cid, _, _, _ = _receber(db)
+    como(db, "app_api", COORD_ATEND)
+    linha = consulta(db, "SELECT * FROM atendimento.conversa_ler_para_acao(%s, 'enviar')", (cid,))[0]
+    assert str(linha[0]) == cid and linha[1] == "whatsapp_oficial"
+    recusa(db, "SELECT * FROM atendimento.conversa_ler_para_acao(%s, 'xis')", (cid,), erro=CV)
+    como(db, "app_api", DEPUTADO)
+    recusa(db, "SELECT * FROM atendimento.conversa_ler_para_acao(%s, 'enviar')", (cid,), erro=IP)
+    como(db, "app_auditor")
+    detalhe = um(
+        db,
+        "SELECT detalhe::text FROM auditoria.evento WHERE acao = 'conversa.acao' AND recurso_id = %s LIMIT 1",
+        (cid,),
+    )
+    assert json.loads(detalhe) == {"motivo": "enviar"}
+
+
+def test_mencao_por_handle_resolve_no_banco_e_valida_o_formato(db: psycopg.Connection) -> None:
+    cid, _, _, _ = _receber(db)
+    db.execute("RESET ROLE")
+    # O @handle nasce sozinho com o perfil (migration 0024); o teste usa o que o banco deu.
+    handle = um(db, "INSERT INTO core.perfil (usuario_id) VALUES (%s) RETURNING handle", (CHEFIA,))
+    como(db, "app_api", COORD_ATEND)
+    avisados = um(db, "SELECT atendimento.conversa_mencionar_handles(%s, %s::text[])", (cid, [handle, "nao-existe-99"]))
+    assert [str(u) for u in avisados] == [str(CHEFIA)]
+    recusa(db, "SELECT atendimento.conversa_mencionar_handles(%s, %s::text[])", (cid, ["Maiuscula!"]), erro=CV)

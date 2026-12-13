@@ -27,11 +27,18 @@ from gabinete_api.seguranca.cifra import TAMANHO_MINIMO, TAMANHO_NONCE, VERSAO_F
 
 Parte = Literal["principal", "miniatura"]
 _PREFIXO_AAD = b"gabinete:mesa.anexo:v1"
+# Mídia da conversa do Disk30 (migration 0043): prefixo próprio; objeto de card nunca abre como mídia.
+_PREFIXO_AAD_CONVERSA = b"gabinete:atendimento.conversa_anexo.arquivo:v1"
 
 
 def aad(anexo_id: UUID, tarefa_id: UUID, chave_objeto: UUID, parte: Parte) -> bytes:
     partes = (anexo_id.bytes, tarefa_id.bytes, chave_objeto.bytes, parte.encode())
     return _PREFIXO_AAD + b"".join(struct.pack(">I", len(p)) + p for p in partes)
+
+
+def aad_conversa(anexo_id: UUID, conversa_id: UUID, arquivo_id: UUID) -> bytes:
+    partes = (anexo_id.bytes, conversa_id.bytes, arquivo_id.bytes)
+    return _PREFIXO_AAD_CONVERSA + b"".join(struct.pack(">I", len(p)) + p for p in partes)
 
 
 def cifrar(dek: bytes, dados: bytes, associado: bytes) -> bytes:

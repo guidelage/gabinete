@@ -77,8 +77,24 @@ e-mail, quarentena, protocolo automático) segue como está.
    como no Disk30 e vê o contato mascarado (a máscara é da API). Comunicação e as demais áreas ficam de fora.
 8. **Encaminhar.** `equipe.mensagem.ref_tipo` aceita `conversa`: só o ponteiro, conferido nas duas pontas por
    `app.area_disk30()` (via `_usuario_no_disk30`); a prévia mostra "Conversa do Disk30", o canal e o status, nunca dado pessoal.
-9. **Fora desta migration (próximas fatias do PR):** a camada de provedor e os webhooks, o armazenamento das mídias, o
-   Sininho para `@menção` em nota interna (a tabela `mesa.notificacao` hoje exige um card), a tela e o `#/conexoes`.
+9. **Camada de API (migration 0044 e `gabinete_api/conversas/`).** Três adaptadores atrás de um protocolo
+   (`ProvedorWhatsApp`): `WhatsAppCloudAdapter` (Meta; `GET/POST /integracoes/whatsapp/webhook`, `hub.verify_token` e
+   `X-Hub-Signature-256` em tempo constante), `WhatsAppGatewayQrAdapter` (Evolution API/ZapFlow;
+   `POST /integracoes/whatsapp/gateway-webhook` com `X-Webhook-Secret` em tempo constante; `GET .../qr` e
+   `POST .../desconectar` só para chefia e deputado; o QR sai como PNG validado, sem `blob:`) e
+   `WhatsAppSimuladorAdapter` (só em dev). O modo vem de `GABINETE_WHATSAPP_CONVERSAS_MODO` (`desligado` por padrão);
+   modo ligado sem os segredos faz a subida falhar, e webhook sem modo ou segredo responde `503`. Só os dois webhooks
+   ficam fora do CSRF. A resposta ao cidadão grava `pendente`, chama o provedor **sem transação aberta** e atualiza a
+   entrega; falha do provedor deixa a mensagem `falha`, visível. Conversa de um modo que foi desligado não sai por outro
+   número. O Sininho ganhou `mencao_conversa` e `conversa_atribuida` (0044): só `conversa_id`, nunca texto, nome nem
+   telefone; o `@handle` da nota é resolvido no banco (`conversa_mencionar_handles`). A tela e o `#/conexoes` são a
+   próxima fatia.
+10. **Pendência de verificação do gateway.** O serviço `whatsapp-gateway` do `compose` (perfil `whatsapp-qr`, imagem
+    `evoapicloud/evolution-api:v2.3.7` por digest) e os caminhos HTTP que o adaptador chama (`/message/sendText`,
+    `/message/sendMedia`, `/message/sendWhatsAppAudio`, `/instance/connect`, `/instance/connectionState`,
+    `/instance/logout`, `/chat/getBase64FromMediaMessage`) seguem a documentação pública da Evolution API v2 e **foram
+    testados só contra um transporte simulado**, nunca contra um gateway real nem um número de verdade. Conferir antes de
+    qualquer uso fora do desenvolvimento.
 
 ### Consequências
 

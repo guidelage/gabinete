@@ -85,6 +85,144 @@ class Settings(BaseSettings):
     # Número do próprio gabinete (só dígitos, com DDI): mensagem dele para ele mesmo é eco e é ignorada (anti-loop).
     whatsapp_numero_proprio: str | None = Field(default=None, pattern=r"^[0-9]{10,15}$")
 
+    # --- Disk30 Conversas (PR #63, ADR 0015 atualizado). Atendimento humano 1:1 pelo WhatsApp. NASCE DESLIGADO.
+    # `oficial` = Cloud API da Meta (usa whatsapp_app_secret e whatsapp_verify_token acima, mais o token de envio);
+    # `gateway_qr` = gateway HTTP estilo Evolution API/ZapFlow que conecta o número por QR Code (fora dos
+    # termos da Meta: só com o comprovante do aval jurídico anexado ao ADR 0015). Sem o segredo do modo escolhido,
+    # a subida falha.
+    whatsapp_conversas_modo: Literal["desligado", "oficial", "gateway_qr"] = "desligado"
+    whatsapp_token_acesso: SecretStr | None = None
+    whatsapp_phone_number_id: str | None = Field(default=None, pattern=r"^[0-9]{5,30}$")
+    whatsapp_graph_url: str = Field(default="https://graph.facebook.com/v21.0", pattern=r"^https://[^?#\s]+$")
+    whatsapp_gateway_url: str | None = Field(default=None, pattern=r"^https?://[^?#\s]+[^/?#\s]$")
+    whatsapp_gateway_token: SecretStr | None = None
+    whatsapp_gateway_instancia: str = Field(default="gabinete", pattern=r"^[A-Za-z0-9_-]{1,60}$")
+    whatsapp_webhook_secret: SecretStr | None = None
+    whatsapp_timeout_s: float = Field(default=10, gt=0, le=60)
+    # Transcrição de áudio (opcional). Sem chave, o estado é honesto (`indisponivel`) e a equipe transcreve à mão.
+    groq_api_key: SecretStr | None = None
+    openai_api_key: SecretStr | None = None
+    transcricao_timeout_s: float = Field(default=60, gt=0, le=300)
+    # Leitura da IA (BYOK opcional) e áudio IA (TTS): chat/completions e audio/speech compatíveis com OpenAI, em https.
+    # Só recebem texto DEPOIS da sanitização de CPF, telefone e e-mail. Sem isso, a leitura roda em modo local.
+    ia_conversas_url: str | None = None
+    ia_conversas_chave: SecretStr | None = None
+    ia_conversas_modelo: str | None = Field(default=None, min_length=1, max_length=100)
+    ia_audio_url: str | None = None
+    ia_audio_chave: SecretStr | None = None
+    ia_audio_modelo: str | None = Field(default=None, min_length=1, max_length=100)
+    ia_audio_voz: str = Field(default="alloy", pattern=r"^[A-Za-z0-9_-]{1,40}$")
+    ia_conversas_timeout_s: float = Field(default=30, gt=0, le=120)
+
+    @field_validator(
+        "whatsapp_token_acesso",
+        "whatsapp_phone_number_id",
+        "whatsapp_gateway_url",
+        "whatsapp_gateway_token",
+        "whatsapp_webhook_secret",
+        "groq_api_key",
+        "openai_api_key",
+        "ia_conversas_url",
+        "ia_conversas_chave",
+        "ia_conversas_modelo",
+        "ia_audio_url",
+        "ia_audio_chave",
+        "ia_audio_modelo",
+        mode="before",
+    )
+    @classmethod
+    def _conversas_vazio_e_desligado(cls, valor: object) -> object:
+        return None if isinstance(valor, str) and not valor.strip() else valor
+
+    @field_validator("ia_conversas_url", "ia_audio_url")
+    @classmethod
+    def _url_da_ia_de_conversas(cls, url: str | None) -> str | None:
+        if url is None:
+            return None
+        partes = urlsplit(url)
+        if (
+            len(url) > 2048
+            or any(ord(c) <= 0x20 or ord(c) == 0x7F for c in url)
+            or partes.scheme != "https"
+            or not partes.hostname
+            or partes.username
+            or partes.password
+            or partes.fragment
+        ):
+            raise ValueError("a URL da IA precisa ser https:// com host, sem usuário nem fragmento")
+        return url
+
+    @model_validator(mode="after")
+    def _conversas_coerentes(self) -> Self:
+        """Modo ligado sem o que ele exige é erro de subida (falha fechado), nunca um webhook aberto."""
+        if self.whatsapp_conversas_modo == "oficial" and (
+            self.whatsapp_app_secret is None
+            or self.whatsapp_verify_token is None
+            or self.whatsapp_token_acesso is None
+            or self.whatsapp_phone_number_id is None
+        ):
+            raise ValueError(
+                "com whatsapp_conversas_modo=oficial: whatsapp_app_secret, whatsapp_verify_token, "
+                "whatsapp_token_acesso e whatsapp_phone_number_id são obrigatórios"
+            )
+        if self.whatsapp_conversas_modo == "gateway_qr":
+            if (
+                self.whatsapp_gateway_url is None
+                or self.whatsapp_gateway_token is None
+                or self.whatsapp_webhook_secret is None
+            ):
+                raise ValueError(
+                    "com whatsapp_conversas_modo=gateway_qr: whatsapp_gateway_url, whatsapp_gateway_token e "
+                    "whatsapp_webhook_secret são obrigatórios"
+                )
+            if self.environment != "dev" and not self.whatsapp_gateway_url.startswith("https://"):
+                raise ValueError("whatsapp_gateway_url precisa ser https fora de dev")
+        for nome, segredo in (
+            ("whatsapp_token_acesso", self.whatsapp_token_acesso),
+            ("whatsapp_gateway_token", self.whatsapp_gateway_token),
+            ("whatsapp_webhook_secret", self.whatsapp_webhook_secret),
+            *(
+                (
+                    ("whatsapp_app_secret", self.whatsapp_app_secret),
+                    ("whatsapp_verify_token", self.whatsapp_verify_token),
+                )
+                if self.whatsapp_conversas_modo == "oficial"
+                else ()
+            ),
+        ):
+            if segredo is not None and len(segredo.get_secret_value()) < 16:
+                raise ValueError(f"{nome} precisa ter ao menos 16 caracteres")
+        if self.ia_conversas_url is not None and (self.ia_conversas_chave is None or self.ia_conversas_modelo is None):
+            raise ValueError("com ia_conversas_url, ia_conversas_chave e ia_conversas_modelo são obrigatórios")
+        if self.ia_audio_url is not None and (self.ia_audio_chave is None or self.ia_audio_modelo is None):
+            raise ValueError("com ia_audio_url, ia_audio_chave e ia_audio_modelo são obrigatórios")
+        return self
+
+    @property
+    def conversas_simulador_habilitado(self) -> bool:
+        """O simulador de conversas só existe em dev (nunca em staging nem produção)."""
+        return self.environment == "dev"
+
+    @property
+    def ia_conversas_conectada(self) -> bool:
+        return (
+            self.ia_conversas_url is not None
+            and self.ia_conversas_chave is not None
+            and self.ia_conversas_modelo is not None
+        )
+
+    @property
+    def ia_audio_conectada(self) -> bool:
+        return self.ia_audio_url is not None and self.ia_audio_chave is not None and self.ia_audio_modelo is not None
+
+    @property
+    def transcricao_fonte(self) -> Literal["groq_whisper", "openai_whisper"] | None:
+        if self.groq_api_key is not None:
+            return "groq_whisper"
+        if self.openai_api_key is not None:
+            return "openai_whisper"
+        return None
+
     # --- Inteligência de redes (PR #60). Tudo nasce DESLIGADO: sem token, a rota responde 503 (falha fechado).
     # Token do coletor diário (GitHub Actions ou CLI local): X-Coleta-Token em POST /redes/coleta-automatica e em
     # GET /redes/coleta-alvos. Comparado em tempo constante. Mínimo de 24 caracteres.

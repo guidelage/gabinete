@@ -125,6 +125,15 @@ services:
       GABINETE_GOOGLE_CLIENT_SECRET: ${GABINETE_GOOGLE_CLIENT_SECRET:-}
       # Entrada automática (ADR 0015): só o formulário liga em dev local. E-mail e WhatsApp seguem desligados.
       GABINETE_FORMULARIO_PUBLICO_ATIVO: "true"
+      # Disk30 Conversas (PR #63, ADR 0015 atualizado). NASCE DESLIGADO. `desligado` deixa só o simulador local (dev).
+      # `gateway_qr` liga o gateway do perfil `whatsapp-qr` abaixo; `oficial` usa a Cloud API da Meta (as variáveis
+      # `GABINETE_WHATSAPP_APP_SECRET`, `_VERIFY_TOKEN`, `_TOKEN_ACESSO` e `_PHONE_NUMBER_ID` vão para infra/.env e para esta lista).
+      GABINETE_WHATSAPP_CONVERSAS_MODO: ${GABINETE_WHATSAPP_CONVERSAS_MODO:-desligado}
+      GABINETE_WHATSAPP_GATEWAY_URL: ${GABINETE_WHATSAPP_GATEWAY_URL:-}
+      GABINETE_WHATSAPP_GATEWAY_TOKEN: ${GABINETE_WHATSAPP_GATEWAY_TOKEN:-}
+      GABINETE_WHATSAPP_WEBHOOK_SECRET: ${GABINETE_WHATSAPP_WEBHOOK_SECRET:-}
+      GABINETE_GROQ_API_KEY: ${GABINETE_GROQ_API_KEY:-}
+      GABINETE_OPENAI_API_KEY: ${GABINETE_OPENAI_API_KEY:-}
       # Anexos do card (ADR 0006). Sem env_file: só entra no container o que está listado aqui. O storage é o Azurite
       # (a conta "gabinete" é a do AZURITE_ACCOUNTS abaixo); o antivírus é o ClamAV, e a API não depende dele para subir
       # (sem o clamd, o envio falha fechado com 503). As chaves vêm de infra/.env, gerado por
@@ -324,7 +333,68 @@ services:
       retries: 10
       start_period: 300s
 
+  # Gateway de WhatsApp por QR Code (Evolution API v2), SÓ com `docker compose --profile whatsapp-qr up`: o `up` padrão e
+  # o CI não sobem este serviço. Não é o WhatsApp Oficial da Meta: conectar um número por QR fica fora dos termos da
+  # Meta, então só liga em produção com o comprovante do aval jurídico anexado ao ADR 0015. Atendimento 1:1 humano e
+  # reativo (a API recusa grupo, status e envio sem a pessoa ter escrito antes). Porta só em 127.0.0.1; a API fala com
+  # ele pela rede do compose (`GABINETE_WHATSAPP_GATEWAY_URL=http://whatsapp-gateway:8080`). Depois de subir, crie a
+  # instância `gabinete` e aponte o webhook dela para `http://api:8000/integracoes/whatsapp/gateway-webhook` com o
+  # header `X-Webhook-Secret` igual a `GABINETE_WHATSAPP_WEBHOOK_SECRET` (passo a passo em docs/adr/0015). Banco próprio,
+  # que não toca o banco do gabinete. Defina GABINETE_WHATSAPP_GATEWAY_TOKEN (16+ caracteres) e
+  # GABINETE_WHATSAPP_GATEWAY_DB_SENHA em infra/.env antes de subir o perfil (sem senha o Postgres recusa subir; o token
+  # é conferido de novo pela API, que não liga o modo gateway_qr com menos de 16 caracteres). Sem `:?` aqui de propósito:
+  # variável obrigatória em serviço de perfil inativo quebraria o `compose config` e o CI.
+  whatsapp-gateway-db:
+    profiles: ["whatsapp-qr"]
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: evolution
+      POSTGRES_PASSWORD: ${GABINETE_WHATSAPP_GATEWAY_DB_SENHA:-}
+      POSTGRES_DB: evolution
+    volumes:
+      - whatsappgwdb:/var/lib/postgresql
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evolution -d evolution"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  whatsapp-gateway:
+    profiles: ["whatsapp-qr"]
+    image: evoapicloud/evolution-api:v2.3.7@sha256:1bd8afc4a6cf48822e6cf02469aeae7bd35a12a6b616eacd1291926307f4d339
+    restart: unless-stopped
+    depends_on:
+      whatsapp-gateway-db:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: "8080"
+      AUTHENTICATION_API_KEY: ${GABINETE_WHATSAPP_GATEWAY_TOKEN:-}
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://evolution:${GABINETE_WHATSAPP_GATEWAY_DB_SENHA:-}@whatsapp-gateway-db:5432/evolution
+      CACHE_REDIS_ENABLED: "false"
+      CACHE_LOCAL_ENABLED: "true"
+      # Só o que a API usa: texto, mídia em base64 e status. Nada de histórico antigo nem de contatos do celular.
+      DATABASE_SAVE_DATA_HISTORIC: "false"
+      DATABASE_SAVE_DATA_CONTACTS: "false"
+      DATABASE_SAVE_DATA_CHATS: "false"
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "false"
+      WEBHOOK_GLOBAL_ENABLED: "false"
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - whatsappgwdata:/evolution/instances
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   pgdata:
   azuritedata:
   clamavdata:
+  whatsappgwdb:
+  whatsappgwdata:

@@ -45,6 +45,54 @@ export interface ItemHistorico {
   criado_em: string;
 }
 
+// --- Conversas multi-turno (PR #65) -------------------------------------------------------------------------------------
+export const CORES_PROJETO = ["primaria", "secundaria", "sucesso", "atencao", "perigo", "neutra"] as const;
+export type CorProjeto = (typeof CORES_PROJETO)[number];
+export interface Projeto {
+  id: string;
+  nome: string;
+  cor_token: CorProjeto;
+  descricao?: string | null;
+  total_conversas?: number;
+}
+export interface ConversaResumo {
+  id: string;
+  titulo: string;
+  projeto_id: string | null;
+  fixada: boolean;
+  atualizado_em: string;
+  escopos?: string[];
+  total_mensagens?: number;
+}
+export interface AnexoDaMensagem {
+  id: string;
+  nome: string;
+  mime_type: string;
+  tamanho_bytes?: number;
+  tem_texto?: boolean;
+  mensagem_id?: string | null;
+}
+export interface MensagemConsulta {
+  id: string;
+  papel: "usuario" | "assistente";
+  conteudo: string;
+  modo?: "local" | "byok" | null;
+  fontes?: FonteConsulta[] | null;
+  escopos?: EscopoResposta[];
+  anexos?: AnexoDaMensagem[];
+  criado_em?: string;
+}
+export interface ConversaCompleta extends ConversaResumo {
+  mensagens: MensagemConsulta[];
+  anexos_pendentes?: AnexoDaMensagem[];
+}
+export interface RespostaMensagem {
+  titulo: string;
+  aviso: string | null;
+  mensagem_usuario: MensagemConsulta;
+  mensagem: MensagemConsulta;
+}
+
 export type FonteApi = "brasilapi" | "pncp" | "camara" | "senado" | "datajud";
 export interface FonteDoCatalogo {
   fonte: FonteApi;
@@ -82,6 +130,17 @@ function ehHistoricoDe<T>() {
   return (v: unknown): v is { itens: T[] } => comLista("itens")(v);
 }
 
+const ehProjetos = (v: unknown): v is { itens: Projeto[] } => comLista("itens")(v);
+const ehProjeto = (v: unknown): v is Projeto => ehObjeto(v) && typeof v.id === "string" && typeof v.nome === "string";
+const ehConversas = (v: unknown): v is { itens: ConversaResumo[] } => comLista("itens")(v);
+const ehConversaResumo = (v: unknown): v is ConversaResumo => ehObjeto(v) && typeof v.id === "string" && typeof v.titulo === "string";
+const ehConversaCompleta = (v: unknown): v is ConversaCompleta => ehConversaResumo(v) && Array.isArray((v as { mensagens?: unknown }).mensagens);
+const ehRespostaMensagem = (v: unknown): v is RespostaMensagem =>
+  ehObjeto(v) && ehObjeto(v.mensagem) && ehObjeto(v.mensagem_usuario) && typeof v.titulo === "string";
+const ehAnexo = (v: unknown): v is AnexoDaMensagem => ehObjeto(v) && typeof v.id === "string" && typeof v.nome === "string";
+const ehNulo = (v: unknown): v is null => v === null;
+const ehSoltas = (v: unknown): v is { conversas_soltas: number } => ehObjeto(v) && typeof v.conversas_soltas === "number";
+
 const seg = encodeURIComponent;
 
 export function criarClienteConsulta(buscar: Buscar = fetch) {
@@ -92,6 +151,28 @@ export function criarClienteConsulta(buscar: Buscar = fetch) {
     apagarHistorico: (id: string) => pedir(buscar, `/consulta/historico/${seg(id)}`, (v): v is null => v === null, { metodo: "DELETE" }),
     virarDemanda: (id: string, corpo: { area: string; titulo?: string; prioridade?: "baixa" | "media" | "alta" }) =>
       pedir(buscar, `/consulta/historico/${seg(id)}/virar-demanda`, ehCriada, { metodo: "POST", corpo }),
+    // Projetos e conversas: privados de quem pergunta (RLS por usuário no banco).
+    projetos: () => pedir(buscar, "/consulta/projetos", ehProjetos),
+    criarProjeto: (corpo: { nome: string; cor_token: CorProjeto }) =>
+      pedir(buscar, "/consulta/projetos", ehProjeto, { metodo: "POST", corpo }),
+    editarProjeto: (id: string, corpo: { nome?: string; cor_token?: CorProjeto }) =>
+      pedir(buscar, `/consulta/projetos/${seg(id)}`, ehProjeto, { metodo: "PATCH", corpo }),
+    apagarProjeto: (id: string) => pedir(buscar, `/consulta/projetos/${seg(id)}`, ehSoltas, { metodo: "DELETE" }),
+    conversas: (q?: string) =>
+      pedir(buscar, `/consulta/conversas${q !== undefined && q.trim() !== "" ? `?q=${seg(q.trim())}` : ""}`, ehConversas),
+    criarConversa: (corpo: { titulo?: string; projeto_id?: string | null; escopos?: string[] } = {}) =>
+      pedir(buscar, "/consulta/conversas", ehConversaResumo, { metodo: "POST", corpo }),
+    conversa: (id: string) => pedir(buscar, `/consulta/conversas/${seg(id)}`, ehConversaCompleta),
+    editarConversa: (id: string, corpo: { titulo?: string; projeto_id?: string | null; fixada?: boolean }) =>
+      pedir(buscar, `/consulta/conversas/${seg(id)}`, ehConversaResumo, { metodo: "PATCH", corpo }),
+    apagarConversa: (id: string) => pedir(buscar, `/consulta/conversas/${seg(id)}`, ehNulo, { metodo: "DELETE" }),
+    enviarMensagem: (id: string, corpo: { conteudo: string; escopos: Escopo[]; anexo_ids: string[] }) =>
+      pedir(buscar, `/consulta/conversas/${seg(id)}/mensagens`, ehRespostaMensagem, { metodo: "POST", corpo }),
+    virarDemandaDaMensagem: (conversaId: string, mensagemId: string, corpo: { area: string; titulo?: string; prioridade?: "baixa" | "media" | "alta" }) =>
+      pedir(buscar, `/consulta/conversas/${seg(conversaId)}/mensagens/${seg(mensagemId)}/virar-demanda`, ehCriada, { metodo: "POST", corpo }),
+    anexar: (conversaId: string, arquivo: File) =>
+      pedir(buscar, `/consulta/conversas/${seg(conversaId)}/anexos`, ehAnexo, { metodo: "POST", arquivo }),
+    removerAnexo: (anexoId: string) => pedir(buscar, `/consulta/conversas/anexos/${seg(anexoId)}`, ehNulo, { metodo: "DELETE" }),
     catalogo: () => pedir(buscar, "/apis-publicas/catalogo", ehCatalogo),
     cnpj: (cnpj: string) => pedir(buscar, `/apis-publicas/brasilapi/cnpj/${seg(cnpj)}`, ehResultado),
     cep: (cep: string) => pedir(buscar, `/apis-publicas/brasilapi/cep/${seg(cep)}`, ehResultado),

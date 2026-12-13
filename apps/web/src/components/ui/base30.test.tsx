@@ -517,13 +517,15 @@ describe("Shell: sidebar única", () => {
     return <p>conteúdo</p>;
   }
 
-  function Casca({ filhos = <Pagina /> }: { filhos?: ReactNode }) {
+  function Casca({ filhos = <Pagina />, auto = false, largura = "padrao" }: { filhos?: ReactNode; auto?: boolean; largura?: "padrao" | "larga" | "cheia" }) {
     return (
       <ProvedorShell>
         <Shell
           temaEfetivo="claro"
           aoAlternarTema={() => undefined}
           comMenu
+          largura={largura}
+          recolherAuto={auto}
           titulo="Flow30 · Quadro"
           grupos={GRUPOS}
           atalhos={ATALHOS}
@@ -594,6 +596,42 @@ describe("Shell: sidebar única", () => {
     expect(menu.className).not.toContain("largura-menu-curto");
     await tecla(document, "b", { ctrlKey: true });
     expect(menu.className).toContain("largura-menu-curto");
+  });
+
+  it("PR #65: a seta da sidebar mora num contêiner sticky da altura da tela e não sobe com a rolagem da página", async () => {
+    tela = montar();
+    await tela.render(<Casca />);
+    const seta = document.querySelector("[aria-label='Recolher o menu (Ctrl B)']") as HTMLElement;
+    const fixo = seta.closest("[data-seta-fixa]") as HTMLElement;
+    expect(fixo.className).toContain("sticky");
+    expect(fixo.className).toContain("top-0");
+    expect(fixo.className).toContain("z-30"); // acima da topbar (z-20): o sticky cria contexto de empilhamento, o z da seta fica preso nele
+    expect(fixo.className).toContain("h-screen");
+    expect(fixo.querySelector("aside")).not.toBeNull(); // a seta e a sidebar andam juntas
+    expect(seta.parentElement?.classList.contains("sticky")).toBe(true);
+  });
+
+  it("PR #65: recolherAuto recolhe a sidebar (só ícones), deixa expandir à mão e restaura o estado anterior ao sair", async () => {
+    tela = montar();
+    await tela.render(<Casca auto={false} />);
+    const menu = () => document.querySelector("aside") as HTMLElement;
+    expect(menu().className).not.toContain("largura-menu-curto");
+    await tela.render(<Casca auto />);
+    expect(menu().className).toContain("largura-menu-curto");
+    await clicar(document.querySelector("[aria-label='Expandir o menu (Ctrl B)']")); // manual
+    expect(menu().className).not.toContain("largura-menu-curto");
+    await tela.render(<Casca auto={false} />);
+    expect(menu().className).not.toContain("largura-menu-curto"); // voltou ao que era antes de entrar
+  });
+
+  it("PR #65: largura 'cheia' tira padding e max-w do <main> e trava a rolagem na viewport", async () => {
+    tela = montar();
+    await tela.render(<Casca largura="cheia" />);
+    const main = document.querySelector("main") as HTMLElement;
+    expect(main.className).toContain("overflow-hidden");
+    expect(main.className).toContain("p-0");
+    expect(main.className).not.toContain("max-w");
+    expect(main.className).not.toContain("px-4");
   });
 
   it("Ctrl+B não recolhe enquanto a pessoa digita num campo", async () => {

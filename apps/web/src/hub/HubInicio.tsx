@@ -5,15 +5,11 @@ import {
   CheckCircle2,
   ChevronRight,
   Columns3,
-  Compass,
   ContactRound,
   ListTodo,
   Lock,
   Plus,
-  Radar,
-  ShieldCheck,
   Table2,
-  type LucideIcon,
 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -25,7 +21,7 @@ import { Badge } from "../components/ui/badge";
 import { BarraSegmentada } from "../components/ui/barra-segmentada";
 import { Button, ButtonLink } from "../components/ui/button";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
-import { MarcaDisk30, MarcaFlow30 } from "../components/ui/marca-base30";
+import { BLOCO_DO_MODULO, ICONE_DO_MODULO, type BaseDoModulo } from "../components/ui/icones-modulo";
 import { AnelDeProgresso, PilulasDaSemana } from "../components/ui/micro-graficos";
 import { NomeModulo } from "../components/ui/shell";
 import { useAvisos } from "../components/ui/toast";
@@ -33,6 +29,7 @@ import { comoChamar } from "../perfil/regras";
 import { cn } from "../lib/cn";
 import type { Area, CardLista, ClienteMesa, Falha, Membro, Prioridade } from "../mesa/api";
 import { NovoCard } from "../mesa/NovoCard";
+import { BarraDeConsulta } from "./BarraDeConsulta";
 import {
   CLASSE_PRIORIDADE,
   PONTO_PRIORIDADE,
@@ -66,9 +63,8 @@ const PESO_PRIORIDADE: Record<Prioridade, number> = {
 
 interface ModuloEcossistema {
   numero: string;
-  base: string;
+  base: BaseDoModulo;
   descricao: string;
-  icone?: LucideIcon;
   estado: "ativo" | "em_breve";
   selo: string;
 }
@@ -92,7 +88,6 @@ const MODULOS_ECOSSISTEMA: readonly ModuloEcossistema[] = [
     numero: "03",
     base: "CRM",
     descricao: "Base unificada de cidadãos e lideranças, com o histórico de todos os protocolos.",
-    icone: ContactRound,
     estado: "ativo",
     selo: "Ativo",
   },
@@ -100,7 +95,6 @@ const MODULOS_ECOSSISTEMA: readonly ModuloEcossistema[] = [
     numero: "04",
     base: "Fiscal",
     descricao: "Fiscalização, vistorias em campo e contratos.",
-    icone: ShieldCheck,
     estado: "em_breve",
     selo: "Em breve",
   },
@@ -108,7 +102,6 @@ const MODULOS_ECOSSISTEMA: readonly ModuloEcossistema[] = [
     numero: "05",
     base: "Radar",
     descricao: "Acompanhamento legislativo e pautas.",
-    icone: Radar,
     estado: "em_breve",
     selo: "Em breve",
   },
@@ -116,7 +109,6 @@ const MODULOS_ECOSSISTEMA: readonly ModuloEcossistema[] = [
     numero: "06",
     base: "Eixo",
     descricao: "Iniciativas e projetos estratégicos do mandato.",
-    icone: Compass,
     estado: "em_breve",
     selo: "Em breve",
   },
@@ -360,6 +352,8 @@ export function HubInicio({
           </ButtonLink>
         </div>
       </header>
+
+      <BarraDeConsulta />
 
       {falhaFila && (
         <Alert
@@ -632,7 +626,7 @@ export function HubInicio({
 
           <div className="flex flex-col gap-3">
             {MODULOS_ECOSSISTEMA.map((m, idx) => {
-              const Icone = m.icone;
+              const Icone = ICONE_DO_MODULO[m.base];
               const ehFlow = m.base === "Flow";
               const ehDisk = m.base === "Disk";
               const ehCrm = m.base === "CRM";
@@ -656,16 +650,14 @@ export function HubInicio({
                   <div>
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-2.5">
-                        <span className="inline-flex size-8 shrink-0 items-center justify-center">
-                          {ehFlow ? (
-                            <MarcaFlow30 variante="compacta" />
-                          ) : ehDisk ? (
-                            <MarcaDisk30 variante="compacta" />
-                          ) : Icone ? (
-                            <span className="inline-flex size-8 items-center justify-center rounded-campo border border-borda bg-superficie/70 text-texto-fraco">
-                              <Icone aria-hidden="true" focusable="false" size={17} />
-                            </span>
-                          ) : null}
+                        <span
+                          data-icone-modulo={m.base}
+                          className={cn(
+                            "inline-flex size-8 shrink-0 items-center justify-center rounded-campo border",
+                            BLOCO_DO_MODULO[m.base] ?? "border-borda bg-superficie/70 text-texto-fraco",
+                          )}
+                        >
+                          <Icone aria-hidden="true" focusable="false" size={17} />
                         </span>
                         <div>
                           <span className="block font-mono text-[0.6875rem] font-semibold tabular-nums text-texto-fraco">

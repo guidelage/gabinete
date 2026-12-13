@@ -301,6 +301,14 @@ export function dataHora(iso: string): string {
 }
 
 const MENSAGEM: Record<string, string> = {
+  projetos_demais: "Você chegou ao limite de projetos da Consulta30. Apague um que não use mais.",
+  conversas_demais: "Você chegou ao limite de conversas da Consulta30. Apague as antigas.",
+  conversa_longa_demais: "Esta conversa ficou longa demais. Comece uma nova conversa.",
+  anexos_demais: "Esta conversa já tem anexos demais.",
+  anexo_ja_enviado: "Este arquivo já foi enviado nesta conversa.",
+  grupos_demais: "Você chegou ao limite de grupos do CRM30.",
+  grupo_duplicado: "Já existe um grupo com esse nome.",
+  lote_invalido: "Escolha de 1 a 500 contatos por vez.",
   versao_desatualizada: "Este card mudou desde que você o abriu. Recarregue para ver a versão atual.",
   limite_wip: "A pessoa responsável já tem 3 cards em andamento, o limite da Mesa.",
   transicao_invalida: "Essa mudança de status não é permitida a partir do status atual.",

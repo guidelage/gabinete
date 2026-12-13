@@ -92,7 +92,9 @@ def _provedor() -> ProvedorLocal:
 _CHAVES = _provedor() if (URL and PG) else None
 
 
-def _app(storage: ProvedorEmMemoria | None = None, **extra: Any) -> tuple[TestClient, ProvedorEmMemoria, AntivirusFalso]:
+def _app(
+    storage: ProvedorEmMemoria | None = None, **extra: Any
+) -> tuple[TestClient, ProvedorEmMemoria, AntivirusFalso]:
     assert URL and _CHAVES
     storage = storage or ProvedorEmMemoria()
     av = AntivirusFalso()
@@ -136,14 +138,18 @@ def _nova_conversa(c: TestClient, usuario: UUID = CHEFIA, **corpo: Any) -> dict[
 
 def _perguntar(c: TestClient, conversa: str, texto: str, usuario: UUID = CHEFIA, **corpo: Any) -> dict[str, Any]:
     r = c.post(
-        f"/consulta/conversas/{conversa}/mensagens", json={"conteudo": texto, "escopos": ["flow30"], **corpo}, headers=_h(usuario)
+        f"/consulta/conversas/{conversa}/mensagens",
+        json={"conteudo": texto, "escopos": ["flow30"], **corpo},
+        headers=_h(usuario),
     )
     assert r.status_code == 201, r.text
     return dict(r.json())
 
 
-def _anexar(c: TestClient, conversa: str, dados: bytes, tipo: str, nome: str, usuario: UUID = CHEFIA) -> httpx2.Response:
-    return c.post(  # type: ignore[no-any-return]
+def _anexar(
+    c: TestClient, conversa: str, dados: bytes, tipo: str, nome: str, usuario: UUID = CHEFIA
+) -> httpx2.Response:
+    return c.post(
         f"/consulta/conversas/{conversa}/anexos",
         content=dados,
         headers={**_h(usuario), "Content-Type": tipo, "X-Nome-Arquivo": nome},
@@ -154,14 +160,16 @@ def _anexar(c: TestClient, conversa: str, dados: bytes, tipo: str, nome: str, us
 def test_projeto_crud_e_apagar_solta_as_conversas(cliente: TestClient) -> None:
     h = _h(CHEFIA)
     p = cliente.post("/consulta/projetos", json={"nome": "Saúde", "cor_token": "sucesso"}, headers=h)
-    assert p.status_code == 201 and p.json()["cor_token"] == "sucesso" and p.json()["total_conversas"] == 0
+    assert p.status_code == 201 and p.json()["cor_token"] == "sucesso" and p.json()["total_conversas"] == 0  # noqa: S105
     pid = p.json()["id"]
     conv = _nova_conversa(cliente, projeto_id=pid)
     assert conv["titulo"] == "Nova conversa" and conv["projeto_id"] == pid
     r = cliente.patch(f"/consulta/projetos/{pid}", json={"nome": "Saúde e Hospitais"}, headers=h)
     assert r.status_code == 200 and r.json()["nome"] == "Saúde e Hospitais" and r.json()["total_conversas"] == 1
     assert cliente.post("/consulta/projetos", json={"nome": "X", "cor_token": "#ff0000"}, headers=h).status_code == 422
-    assert cliente.get("/consulta/conversas", params={"projeto_id": pid}, headers=h).json()["itens"][0]["id"] == conv["id"]
+    assert (
+        cliente.get("/consulta/conversas", params={"projeto_id": pid}, headers=h).json()["itens"][0]["id"] == conv["id"]
+    )
     d = cliente.delete(f"/consulta/projetos/{pid}", headers=h)
     assert d.status_code == 200 and d.json() == {"conversas_soltas": 1}
     solta = cliente.get("/consulta/conversas", params={"sem_projeto": True}, headers=h).json()["itens"]
@@ -176,10 +184,15 @@ def test_conversa_e_so_de_quem_criou_nem_a_chefia_le_a_alheia(cliente: TestClien
         h = _h(ator)
         assert cliente.get(f"/consulta/conversas/{conv['id']}", headers=h).status_code == 404
         assert cliente.get("/consulta/conversas", headers=h).json()["itens"] == []
-        assert cliente.patch(f"/consulta/conversas/{conv['id']}", json={"titulo": "invasão"}, headers=h).status_code == 404
+        assert (
+            cliente.patch(f"/consulta/conversas/{conv['id']}", json={"titulo": "invasão"}, headers=h).status_code == 404
+        )
         assert cliente.delete(f"/consulta/conversas/{conv['id']}", headers=h).status_code == 404
         assert (
-            cliente.post(f"/consulta/conversas/{conv['id']}/mensagens", json={"conteudo": "oi tudo"}, headers=h).status_code == 404
+            cliente.post(
+                f"/consulta/conversas/{conv['id']}/mensagens", json={"conteudo": "oi tudo"}, headers=h
+            ).status_code
+            == 404
         )
     assert cliente.get(f"/consulta/conversas/{conv['id']}", headers=_h(COORD_ATEND)).status_code == 200
 
@@ -197,7 +210,9 @@ def test_multi_turno_titulo_automatico_busca_e_acompanhamento(cliente: TestClien
     assert [m["papel"] for m in det["mensagens"]] == ["usuario", "assistente", "usuario", "assistente"]
     # renomear, fixar, mover e buscar pelo texto das mensagens
     h = _h(ASSESSOR_FISC)
-    ed = cliente.patch(f"/consulta/conversas/{conv['id']}", json={"titulo": "Obras", "fixada": True, "escopos": ["flow30"]}, headers=h)
+    ed = cliente.patch(
+        f"/consulta/conversas/{conv['id']}", json={"titulo": "Obras", "fixada": True, "escopos": ["flow30"]}, headers=h
+    )
     assert ed.status_code == 200 and ed.json()["titulo"] == "Obras" and ed.json()["fixada"] is True
     assert cliente.patch(f"/consulta/conversas/{conv['id']}", json={}, headers=h).status_code == 422
     assert cliente.get("/consulta/conversas", params={"q": "esgoto"}, headers=h).json()["itens"][0]["id"] == conv["id"]
@@ -222,7 +237,10 @@ def test_resposta_respeita_o_acesso_da_sessao_e_nao_vaza_restrito(cliente: TestC
 def test_pergunta_curta_e_escopo_invalido_422(cliente: TestClient) -> None:
     conv = _nova_conversa(cliente)
     h = _h(CHEFIA)
-    assert cliente.post(f"/consulta/conversas/{conv['id']}/mensagens", json={"conteudo": "a"}, headers=h).status_code == 422
+    assert (
+        cliente.post(f"/consulta/conversas/{conv['id']}/mensagens", json={"conteudo": "a"}, headers=h).status_code
+        == 422
+    )
     assert (
         cliente.post(
             f"/consulta/conversas/{conv['id']}/mensagens", json={"conteudo": "teste", "escopos": ["x"]}, headers=h
@@ -251,7 +269,13 @@ def test_gemini_free_liga_o_byok_da_consulta_com_historico_anexos_e_contexto_san
     cliente.app.state.ia_consulta_http = _http(llm)  # type: ignore[attr-defined]
     _card("T65: Vazamento na Rua Delta, CPF 123.456.789-09")
     conv = _nova_conversa(cliente)
-    anexo = _anexar(cliente, conv["id"], "Ofício 12: o vazamento afeta 40 famílias na Rua Delta, 55. Contato 21 98765-4321.".encode(), "text/plain", "oficio.txt")
+    anexo = _anexar(
+        cliente,
+        conv["id"],
+        "Ofício 12: o vazamento afeta 40 famílias na Rua Delta, 55. Contato 21 98765-4321.".encode(),
+        "text/plain",
+        "oficio.txt",
+    )
     assert anexo.status_code == 201 and anexo.json()["tem_texto"] is True
     r = _perguntar(cliente, conv["id"], "vazamento delta quantas famílias", anexo_ids=[anexo.json()["id"]])
     assert r["mensagem"]["modo"] == "byok" and r["mensagem"]["conteudo"] == "Síntese do Gemini."
@@ -261,7 +285,11 @@ def test_gemini_free_liga_o_byok_da_consulta_com_historico_anexos_e_contexto_san
     for vazou in ("98765", "123.456.789"):
         assert vazou not in saiu
     # a 2ª pergunta leva a 1ª troca como histórico
-    _perguntar(cliente, conv["id"], "e o contato", )
+    _perguntar(
+        cliente,
+        conv["id"],
+        "e o contato",
+    )
     corpo2 = json.loads(pedidos[1].content)
     assert [m["role"] for m in corpo2["messages"]] == ["system", "user", "assistant", "user"]
     # provedor fora do ar: volta ao Modo Local
@@ -289,7 +317,9 @@ def _docx(texto: str) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr("[Content_Types].xml", "<Types/>")
-        z.writestr("word/document.xml", f"<w:document><w:body><w:p><w:r><w:t>{texto}</w:t></w:r></w:p></w:body></w:document>")
+        z.writestr(
+            "word/document.xml", f"<w:document><w:body><w:p><w:r><w:t>{texto}</w:t></w:r></w:p></w:body></w:document>"
+        )
     return buf.getvalue()
 
 
@@ -297,28 +327,39 @@ def test_anexos_tipos_aceitos_texto_extraido_storage_cifrado_e_download_seguro()
     cliente, storage, av = _app()
     conv = _nova_conversa(cliente)["id"]
     h = _h(CHEFIA)
-    csv = _anexar(cliente, conv, "bairro;total\nCentro;12\n".encode(), "text/csv", "dados.csv")
+    csv = _anexar(cliente, conv, b"bairro;total\nCentro;12\n", "text/csv", "dados.csv")
     docx = _anexar(cliente, conv, _docx("Reunião sobre o hospital municipal"), "application/octet-stream", "ata.docx")
     pdf = _anexar(cliente, conv, amostras.pdf(), "application/pdf", "oficio.pdf")
     png = _anexar(cliente, conv, amostras.png(), "image/png", "foto.png")
     assert [r.status_code for r in (csv, docx, pdf, png)] == [201, 201, 201, 201]
-    assert csv.json()["mime_type"] == "text/csv" and docx.json()["tem_texto"] is True and png.json()["tem_texto"] is False
+    assert (
+        csv.json()["mime_type"] == "text/csv" and docx.json()["tem_texto"] is True and png.json()["tem_texto"] is False
+    )
     assert len(storage.objetos) == 4 and all(k.startswith("consulta/") for k in storage.objetos)
-    assert all(b"hospital municipal" not in v and amostras.pdf() not in v for v in storage.objetos.values())  # só cifrado
+    assert all(
+        b"hospital municipal" not in v and amostras.pdf() not in v for v in storage.objetos.values()
+    )  # só cifrado
     assert len(av.vistos) == 4
     with _su() as su:
-        assert su.execute("SELECT texto_extraido FROM core.consulta_anexo WHERE id = %s", (docx.json()["id"],)).fetchone() == (
-            "Reunião sobre o hospital municipal",
-        )
+        assert su.execute(
+            "SELECT texto_extraido FROM core.consulta_anexo WHERE id = %s", (docx.json()["id"],)
+        ).fetchone() == ("Reunião sobre o hospital municipal",)
     # a pergunta usa o texto do arquivo (Modo Local) e o anexo fica ligado à mensagem
     r = _perguntar(cliente, conv, "hospital municipal reunião", anexo_ids=[docx.json()["id"], png.json()["id"]])
     assert "ata.docx" in r["mensagem"]["conteudo"] and "foto.png" in r["mensagem"]["conteudo"]
     assert {a["nome"] for a in r["mensagem_usuario"]["anexos"]} == {"ata.docx", "foto.png"}
     det = cliente.get(f"/consulta/conversas/{conv}", headers=h).json()
-    assert len(det["mensagens"][0]["anexos"]) == 2 and {a["nome"] for a in det["anexos_pendentes"]} == {"dados.csv", "oficio.pdf"}
+    assert len(det["mensagens"][0]["anexos"]) == 2 and {a["nome"] for a in det["anexos_pendentes"]} == {
+        "dados.csv",
+        "oficio.pdf",
+    }
     # download: imagem inline, PDF como attachment, sempre sem cache e sem sniff
     img = cliente.get(f"/consulta/conversas/anexos/{png.json()['id']}", headers=h)
-    assert img.status_code == 200 and img.headers["content-type"] == "image/png" and img.headers["content-disposition"] == "inline"
+    assert (
+        img.status_code == 200
+        and img.headers["content-type"] == "image/png"
+        and img.headers["content-disposition"] == "inline"
+    )
     assert img.headers["cache-control"] == "no-store" and img.headers["x-content-type-options"] == "nosniff"
     assert "sandbox" in img.headers["content-security-policy"]
     baixado = cliente.get(f"/consulta/conversas/anexos/{pdf.json()['id']}", headers=h)
@@ -360,7 +401,9 @@ def test_mensagem_com_anexo_de_outra_conversa_e_422() -> None:
     cliente, _, _ = _app()
     a, b = _nova_conversa(cliente)["id"], _nova_conversa(cliente)["id"]
     anexo = _anexar(cliente, a, b"conteudo do anexo", "text/plain", "a.txt").json()["id"]
-    r = cliente.post(f"/consulta/conversas/{b}/mensagens", json={"conteudo": "pergunta", "anexo_ids": [anexo]}, headers=_h(CHEFIA))
+    r = cliente.post(
+        f"/consulta/conversas/{b}/mensagens", json={"conteudo": "pergunta", "anexo_ids": [anexo]}, headers=_h(CHEFIA)
+    )
     assert r.status_code == 422 and r.json()["detail"] == "anexo_invalido"
 
 
@@ -377,14 +420,26 @@ def test_mensagem_vira_card_interno_e_o_que_e_reservado_nao_vai(cliente: TestCli
     )
     assert ok.status_code == 201 and ok.json()["href"].startswith("#/mesa/card/")
     with _su() as su:
-        assert su.execute("SELECT confidencialidade, status FROM mesa.tarefa WHERE id = %s", (ok.json()["card_id"],)).fetchone() == (
+        assert su.execute(
+            "SELECT confidencialidade, status FROM mesa.tarefa WHERE id = %s", (ok.json()["card_id"],)
+        ).fetchone() == (
             "interno",
             "backlog",
         )
     # a mensagem do usuário não vira card; outro usuário não alcança a conversa
     uid = r["mensagem_usuario"]["id"]
-    assert cliente.post(f"/consulta/conversas/{conv['id']}/mensagens/{uid}/virar-demanda", json={}, headers=_h(CHEFIA)).status_code == 404
-    assert cliente.post(f"/consulta/conversas/{conv['id']}/mensagens/{mid}/virar-demanda", json={}, headers=_h(DEPUTADO)).status_code == 404
+    assert (
+        cliente.post(
+            f"/consulta/conversas/{conv['id']}/mensagens/{uid}/virar-demanda", json={}, headers=_h(CHEFIA)
+        ).status_code
+        == 404
+    )
+    assert (
+        cliente.post(
+            f"/consulta/conversas/{conv['id']}/mensagens/{mid}/virar-demanda", json={}, headers=_h(DEPUTADO)
+        ).status_code
+        == 404
+    )
 
 
 # --- CRM30: Grupos ----------------------------------------------------------------------------------------------------
@@ -408,7 +463,12 @@ def test_grupo_ap_hospitais_membros_em_lote_filtro_dossie_e_mascara() -> None:
     h = _h(COORD_ATEND)
     g = c.post(
         "/crm/grupos",
-        json={"nome": "AP - Hospitais", "origem_tipo": "audiencia_publica", "data_evento": "2026-12-10", "descricao": "Audiência"},
+        json={
+            "nome": "AP - Hospitais",
+            "origem_tipo": "audiencia_publica",
+            "data_evento": "2026-12-10",
+            "descricao": "Audiência",
+        },
         headers=h,
     )
     assert g.status_code == 201 and g.json()["total"] == 0 and g.json()["arquivado"] is False
@@ -417,7 +477,9 @@ def test_grupo_ap_hospitais_membros_em_lote_filtro_dossie_e_mascara() -> None:
     a, b, d = (_pessoa(c, f"Zélia Grupo{i}") for i in range(3))
     r = c.post(f"/crm/grupos/{gid}/membros", json={"pessoa_ids": [a, b], "origem_nota": "Audiência 10/12"}, headers=h)
     assert r.status_code == 200 and r.json() == {"adicionados": 2, "pedidos": 2}
-    assert c.post(f"/crm/grupos/{gid}/membros", json={"pessoa_ids": [b, d]}, headers=h).json()["adicionados"] == 1  # idempotente
+    assert (
+        c.post(f"/crm/grupos/{gid}/membros", json={"pessoa_ids": [b, d]}, headers=h).json()["adicionados"] == 1
+    )  # idempotente
     assert c.get("/crm/grupos", headers=h).json()["itens"][0]["total"] == 3
     # lista de membros e filtro `grupo_id` na busca principal
     membros = c.get(f"/crm/grupos/{gid}/membros", headers=h).json()
@@ -459,7 +521,10 @@ def test_grupo_valida_entrada() -> None:
     gid = c.post("/crm/grupos", json={"nome": "Grupo ok"}, headers=h).json()["id"]
     assert c.post(f"/crm/grupos/{gid}/membros", json={"pessoa_ids": []}, headers=h).status_code == 422
     assert c.post(f"/crm/grupos/{gid}/membros", json={"pessoa_ids": ["x"]}, headers=h).status_code == 422
-    assert c.post(f"/crm/grupos/{gid}/membros", json={"pessoa_ids": [str(uuid.uuid4())]}, headers=h).json()["adicionados"] == 0
+    assert (
+        c.post(f"/crm/grupos/{gid}/membros", json={"pessoa_ids": [str(uuid.uuid4())]}, headers=h).json()["adicionados"]
+        == 0
+    )
 
 
 # --- PNCP (consulta oficial) e transcrição sem Groq -------------------------------------------------------------------
@@ -498,7 +563,11 @@ def test_pncp_usa_a_api_de_consulta_com_periodo_e_modalidade_e_filtra_pelo_objet
     assert params["codigoModalidadeContratacao"] == "6" and params["uf"] == "RJ" and int(params["tamanhoPagina"]) >= 10
     assert len(params["dataInicial"]) == 8 and len(params["dataFinal"]) == 8
     dados = r.json()["dados"]
-    assert dados["total"] == 1 and dados["total_no_periodo"] == 506 and dados["itens"][0]["url"] == "https://pncp.gov.br/app/editais/00394429000100/2026/3222"
+    assert (
+        dados["total"] == 1
+        and dados["total_no_periodo"] == 506
+        and dados["itens"][0]["url"] == "https://pncp.gov.br/app/editais/00394429000100/2026/3222"
+    )
     assert dados["itens"][0]["valor"] == "1500.5"
 
 
@@ -517,7 +586,10 @@ def test_transcricao_whisper_local_gemini_e_sem_groq() -> None:
     assert local.transcricao_fonte == "whisper_local"
     with _http(fala) as http:
         assert ia.transcrever(local, b"OggS", "audio/ogg", http) == ("Tem um buraco na rua.", "whisper_local")
-    assert str(pedidos[0].url) == "http://whisper-local:8000/v1/audio/transcriptions" and "authorization" not in pedidos[0].headers
+    assert (
+        str(pedidos[0].url) == "http://whisper-local:8000/v1/audio/transcriptions"
+        and "authorization" not in pedidos[0].headers
+    )
     gem = Settings(database_url=SecretStr("postgresql://x"), gemini_api_key=SecretStr("g" * 20))
     assert gem.transcricao_fonte == "gemini"
     with _http(fala) as http:

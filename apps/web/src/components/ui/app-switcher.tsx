@@ -1,13 +1,14 @@
-import { Compass, ContactRound, Grip, Headset, Radar, ShieldCheck, Workflow, type LucideIcon } from "lucide-react";
+import { Grip } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { cn } from "../../lib/cn";
+import { ICONE_DO_MODULO, type IconeDeModulo } from "./icones-modulo";
 import { Tooltip } from "./Tooltip";
 
 interface ModuloBase30 {
   base: string;
   descricao: string;
-  icone: LucideIcon;
+  icone: IconeDeModulo;
   href?: string;
   /** Flow30, Disk30 e CRM30 estão ativos; os demais ficam desativados com "Em breve". */
   ativo: boolean;
@@ -15,12 +16,12 @@ interface ModuloBase30 {
 
 /** O ecossistema Base30. Quem ainda não existe não vira rota: fica desativado, com "Em breve". */
 export const MODULOS_BASE30: ModuloBase30[] = [
-  { base: "Flow", descricao: "Gestão de demandas", icone: Workflow, href: "#/mesa", ativo: true },
-  { base: "Disk", descricao: "Atendimento ao cidadão", icone: Headset, href: "#/disk", ativo: true },
-  { base: "CRM", descricao: "Base de cidadãos", icone: ContactRound, href: "#/crm", ativo: true },
-  { base: "Fiscal", descricao: "Fiscalização", icone: ShieldCheck, ativo: false },
-  { base: "Radar", descricao: "Legislativo", icone: Radar, ativo: false },
-  { base: "Eixo", descricao: "Iniciativas", icone: Compass, ativo: false },
+  { base: "Flow", descricao: "Gestão de demandas", icone: ICONE_DO_MODULO.Flow, href: "#/mesa", ativo: true },
+  { base: "Disk", descricao: "Atendimento ao cidadão", icone: ICONE_DO_MODULO.Disk, href: "#/disk", ativo: true },
+  { base: "CRM", descricao: "Base de cidadãos", icone: ICONE_DO_MODULO.CRM, href: "#/crm", ativo: true },
+  { base: "Fiscal", descricao: "Fiscalização", icone: ICONE_DO_MODULO.Fiscal, ativo: false },
+  { base: "Radar", descricao: "Legislativo", icone: ICONE_DO_MODULO.Radar, ativo: false },
+  { base: "Eixo", descricao: "Iniciativas", icone: ICONE_DO_MODULO.Eixo, ativo: false },
 ];
 
 interface AppSwitcherProps {

@@ -13,6 +13,7 @@ import {
   card,
   clicar,
   clienteFalso,
+  digitar,
   esperar,
   montar,
   ok,
@@ -21,6 +22,8 @@ import {
 import type { ClienteDoSininho } from "../notificacoes/api";
 import { rotaDoHash } from "../rota";
 import { PALETAS } from "../tema";
+import { consumirPerguntaDaCentral } from "../consulta/conversas-util";
+import { CHIPS_DA_CENTRAL } from "./BarraDeConsulta";
 import { HubInicio, dataEditorialHoje, saudacaoDoHorario } from "./HubInicio";
 
 let tela: ReturnType<typeof montar> | undefined;
@@ -131,6 +134,36 @@ describe("HubInicio — dados reais, módulos e interações", () => {
       area_id: AREA_ATEND,
     }),
   ];
+
+  it("PR #65: barra 'Pergunte algo ao Base30...' com 3 chips leva a pergunta à Consulta30; ícones idênticos aos da Sidebar", async () => {
+    const cliente = clienteFalso({ minhaFila: vi.fn(async () => pagina(CARDS)) });
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <HubInicio usuario={USUARIO} cliente={cliente} clienteNotificacoes={clienteNotifFalso()} areas={[ATEND, FISC]} aoAbrirAvisos={vi.fn()} agora={AGORA} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+
+    const barra = document.querySelector("section[aria-label='Pergunte ao Base30']") as HTMLElement;
+    const campo = barra.querySelector("input") as HTMLInputElement;
+    expect(campo.placeholder).toBe("Pergunte algo ao Base30...");
+    expect([...barra.querySelectorAll("ul[aria-label='Perguntas sugeridas'] button")].map((b) => b.textContent)).toEqual([...CHIPS_DA_CENTRAL]);
+    await digitar(campo, "quais demandas estão paradas?");
+    await clicar(barra.querySelector("button[aria-label='Perguntar']"));
+    expect(window.location.hash).toBe("#/consulta");
+    expect(consumirPerguntaDaCentral()).toBe("quais demandas estão paradas?");
+    expect(consumirPerguntaDaCentral()).toBeNull(); // consumida uma única vez
+
+    // Ícone de cada módulo na Central === o da Sidebar (fonte única em icones-modulo)
+    const icone = (base: string) => document.querySelector(`[data-icone-modulo='${base}'] svg`) as SVGElement;
+    expect(icone("Flow").getAttribute("class")).toContain("lucide-columns-3");
+    expect(icone("Disk").getAttribute("class")).toContain("lucide-headset");
+    expect(icone("CRM").getAttribute("class")).toContain("lucide-contact-round");
+    expect(icone("Radar").getAttribute("class")).toBeNull(); // o disco que era do Disk30, sem classe do lucide
+    expect(icone("Radar").querySelector("circle")).not.toBeNull();
+    expect(document.documentElement.innerHTML).not.toMatch(/#[0-9a-fA-F]{6}\b/);
+  });
 
   it("renderiza cabeçalho editorial, 4 KPIs reais com WIP sem inflar convidados, 5 módulos e top 5 da fila", async () => {
     const cliente = clienteFalso({

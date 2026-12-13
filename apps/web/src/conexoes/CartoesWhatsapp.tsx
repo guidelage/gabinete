@@ -33,7 +33,12 @@ const ROTULO_MODO: Record<StatusWhatsapp["modo"], string> = {
   simulador: "Simulador local",
 };
 
-const ROTULO_FONTE: Record<string, string> = { groq_whisper: "Groq Whisper", openai_whisper: "OpenAI Whisper" };
+const ROTULO_FONTE: Record<string, string> = {
+  whisper_local: "Whisper Local (open-source no servidor)",
+  gemini: "Gemini Free / OpenAI-compatível",
+  openai_whisper: "OpenAI Whisper (compatível)",
+  groq_whisper: "Whisper (registro antigo)",
+};
 
 function situacao(s: StatusWhatsapp): { texto: string; variante: "sucesso" | "neutro" } {
   if (s.modo === "desligado") return { texto: "Desligado", variante: "neutro" };
@@ -195,7 +200,7 @@ export function CartoesWhatsapp({ cliente }: { cliente: ClienteConversas }) {
         <dl className="m-0 flex flex-col gap-1.5 text-sm">
           <div className="flex items-baseline justify-between gap-3">
             <dt className="text-texto-fraco">Leitura da IA</dt>
-            <dd className="m-0 font-semibold">{status.ia.leitura.modo === "byok" ? "BYOK conectado" : "MODO LOCAL (SEM CUSTO)"}</dd>
+            <dd className="m-0 font-semibold">{status.ia.leitura.modo === "byok" ? "BYOK conectado" : "Modo Local (custo zero)"}</dd>
           </div>
           <div className="flex items-baseline justify-between gap-3">
             <dt className="text-texto-fraco">Transcrição de áudio</dt>
@@ -216,10 +221,11 @@ export function CartoesWhatsapp({ cliente }: { cliente: ClienteConversas }) {
         </p>
         {status.pode_gerenciar && (
           <details className="rounded-campo border border-borda-cartao bg-superficie px-3 py-2 text-sm">
-            <summary className="cursor-pointer font-semibold">Chaves opcionais (BYOK)</summary>
+            <summary className="cursor-pointer font-semibold">Chaves opcionais (BYOK: Gemini Free / OpenAI-compatível)</summary>
             <ul className="m-0 mt-2 list-none p-0 text-xs text-texto-fraco">
               <li>
-                <code className="font-mono">GABINETE_GROQ_API_KEY</code> ou <code className="font-mono">GABINETE_OPENAI_API_KEY</code>: transcrição
+                <code className="font-mono">GABINETE_WHISPER_LOCAL_URL</code> (Whisper Local, sem custo, no servidor) ou{" "}
+                <code className="font-mono">GABINETE_GEMINI_API_KEY</code> (Gemini Free) e <code className="font-mono">GABINETE_OPENAI_API_KEY</code>: transcrição e leitura
               </li>
               <li>
                 <code className="font-mono">GABINETE_IA_CONVERSAS_URL</code>, <code className="font-mono">_CHAVE</code> e <code className="font-mono">_MODELO</code>: leitura

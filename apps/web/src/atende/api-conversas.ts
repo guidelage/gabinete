@@ -261,6 +261,15 @@ const ehSimulada = (v: unknown): v is SimuladorResposta =>
   ehObjeto(v) && ehTexto(v.conversa_id) && ehTexto(v.mensagem_id) && typeof v.conversa_criada === "boolean";
 
 const ehVazio = (v: unknown): v is null => v === null || v === undefined;
+export interface Provisionado {
+  instancia_criada: boolean;
+  webhook_configurado: boolean;
+  conectado: boolean | null;
+  proximo_passo: "conectado" | "ler_qr_code";
+  instancia: string;
+}
+const ehProvisionado = (v: unknown): v is Provisionado =>
+  typeof v === "object" && v !== null && "webhook_configurado" in v && "proximo_passo" in v;
 
 const ehStatusWhatsapp = (v: unknown): v is StatusWhatsapp =>
   ehObjeto(v) &&
@@ -432,6 +441,8 @@ export function criarClienteConversas(buscar: Buscar = fetch) {
       pedir(buscar, `${base}/simulador/receber`, ehSimulada, { metodo: "POST", corpo }),
     statusWhatsapp: () => pedir(buscar, "/integracoes/whatsapp/status", ehStatusWhatsapp),
     desconectarWhatsapp: () => pedir(buscar, "/integracoes/whatsapp/desconectar", ehVazio, { metodo: "POST" }),
+    /** PR #64: cria a instância no gateway e aponta o webhook (o segredo nunca chega ao navegador). Só chefia e deputado. */
+    provisionarWhatsapp: () => pedir(buscar, "/integracoes/whatsapp/provisionar", ehProvisionado, { metodo: "POST" }),
   };
 }
 

@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Migration 0045 (PR #64): Consulta30, cache das APIs públicas e Fluxograma de Automações.
 
 O que cada bloco prova:
@@ -36,7 +37,9 @@ def _grafo(acao: dict[str, Any] | None = None, extra_nos: list[dict[str, Any]] |
     return {"nos": nos, "arestas": [{"de": "g", "para": "a"}]}
 
 
-def _gravar(db: psycopg.Connection, ator: str, grafo: dict[str, Any] | None = None, gatilho: str = "pauta_radar_alta") -> str:
+def _gravar(
+    db: psycopg.Connection, ator: str, grafo: dict[str, Any] | None = None, gatilho: str = "pauta_radar_alta"
+) -> str:
     como(db, "app_api", ator)
     return str(
         um(
@@ -55,7 +58,9 @@ def _ativar(db: psycopg.Connection, ator: str, fluxo: str) -> None:
 # --- 1. histórico ---------------------------------------------------------------------------------------------------
 def test_historico_e_so_de_quem_perguntou(db: psycopg.Connection) -> None:
     como(db, "app_api", COORD_ATEND)
-    hid = str(um(db, "SELECT core.consulta_registrar('quantos cards?', 'Há 3 cards.', 'local', ARRAY['flow30'], '[]'::jsonb)"))
+    hid = str(
+        um(db, "SELECT core.consulta_registrar('quantos cards?', 'Há 3 cards.', 'local', ARRAY['flow30'], '[]'::jsonb)")
+    )
     assert consulta(db, "SELECT id FROM core.consulta_historico") == [(uuid.UUID(hid),)]
     como(db, "app_api", CHEFIA)
     assert consulta(db, "SELECT id FROM core.consulta_historico") == []  # nem a chefia lê o histórico alheio
@@ -82,9 +87,14 @@ def test_historico_nao_aceita_escrita_direta_nem_modo_invalido(db: psycopg.Conne
 
 def test_historico_audita_sem_pergunta_nem_resposta(db: psycopg.Connection) -> None:
     como(db, "app_api", CHEFIA)
-    um(db, "SELECT core.consulta_registrar('segredo-da-pergunta', 'segredo-da-resposta', 'local', ARRAY['flow30'], '[]'::jsonb)")
+    um(
+        db,
+        "SELECT core.consulta_registrar('segredo-da-pergunta', 'segredo-da-resposta', 'local', ARRAY['flow30'], '[]'::jsonb)",
+    )
     como(db, "postgres")
-    detalhes = [str(d) for (d,) in consulta(db, "SELECT detalhe FROM auditoria.evento WHERE acao = 'consulta.perguntar'")]
+    detalhes = [
+        str(d) for (d,) in consulta(db, "SELECT detalhe FROM auditoria.evento WHERE acao = 'consulta.perguntar'")
+    ]
     assert detalhes
     assert not any("segredo" in d for d in detalhes)
 
@@ -112,7 +122,9 @@ def test_cache_so_por_funcao_e_so_nao_expirado(db: psycopg.Connection) -> None:
     recusa(db, "SELECT core.api_publica_cache_gravar(%s, 'brasilapi', '{}'::jsonb, 5)", (chave,), CV)
     recusa(db, "SELECT core.api_publica_cache_gravar(%s, 'outra', '{}'::jsonb, 300)", ("b" * 64,), CV)
     como(db, "app_migrator")
-    db.execute("UPDATE core.api_publica_cache SET expira_em = now() - interval '1 second', consultado_em = now() - interval '1 hour'")
+    db.execute(
+        "UPDATE core.api_publica_cache SET expira_em = now() - interval '1 second', consultado_em = now() - interval '1 hour'"
+    )
     como(db, "app_api", ASSESSOR_FISC)
     assert consulta(db, "SELECT 1 FROM core.api_publica_cache") == []
 
@@ -132,7 +144,12 @@ def test_so_chefia_e_deputado_gerenciam_fluxos(db: psycopg.Connection) -> None:
     recusa(db, "SELECT core.automacao_fluxo_ativar(%s, true)", (fid,), IP)
     recusa(db, "SELECT core.automacao_fluxo_apagar(%s)", (fid,), IP)
     recusa(db, "SELECT core.automacao_simulacao_registrar(%s, 'x')", (fid,), IP)
-    recusa(db, "INSERT INTO core.automacao_fluxo (nome, gatilho_tipo, grafo_json, criado_por) VALUES ('x','pauta_radar_alta','{}',%s)", (CHEFIA,), IP)
+    recusa(
+        db,
+        "INSERT INTO core.automacao_fluxo (nome, gatilho_tipo, grafo_json, criado_por) VALUES ('x','pauta_radar_alta','{}',%s)",
+        (CHEFIA,),
+        IP,
+    )
 
 
 def test_membros_leem_so_os_fluxos_ativos(db: psycopg.Connection) -> None:
@@ -171,8 +188,18 @@ def test_forma_do_grafo_e_validada_no_banco(db: psycopg.Connection) -> None:
             (json.dumps(grafo),),
             CV,
         )
-    recusa(db, "SELECT core.automacao_fluxo_gravar(NULL, 'ruim', NULL, 'gatilho_novo', %s::jsonb)", (json.dumps(_grafo()),), CV)
-    recusa(db, "SELECT core.automacao_fluxo_gravar(NULL, '   ', NULL, 'pauta_radar_alta', %s::jsonb)", (json.dumps(_grafo()),), CV)
+    recusa(
+        db,
+        "SELECT core.automacao_fluxo_gravar(NULL, 'ruim', NULL, 'gatilho_novo', %s::jsonb)",
+        (json.dumps(_grafo()),),
+        CV,
+    )
+    recusa(
+        db,
+        "SELECT core.automacao_fluxo_gravar(NULL, '   ', NULL, 'pauta_radar_alta', %s::jsonb)",
+        (json.dumps(_grafo()),),
+        CV,
+    )
 
 
 def test_fluxo_sem_acao_nao_ativa_e_editar_pausa(db: psycopg.Connection) -> None:
@@ -186,7 +213,12 @@ def test_fluxo_sem_acao_nao_ativa_e_editar_pausa(db: psycopg.Connection) -> None
         (fid2, json.dumps(_grafo())),
     )
     assert um(db, "SELECT ativo FROM core.automacao_fluxo WHERE id = %s", (fid2,)) is False
-    recusa(db, "SELECT core.automacao_fluxo_gravar(%s, 'x', NULL, 'pauta_radar_alta', %s::jsonb)", (str(uuid.uuid4()), json.dumps(_grafo())), ND)
+    recusa(
+        db,
+        "SELECT core.automacao_fluxo_gravar(%s, 'x', NULL, 'pauta_radar_alta', %s::jsonb)",
+        (str(uuid.uuid4()), json.dumps(_grafo())),
+        ND,
+    )
 
 
 def test_apagar_leva_as_execucoes_e_audita_sem_conteudo(db: psycopg.Connection) -> None:
@@ -205,7 +237,9 @@ def test_execucao_e_deduplicada_por_evento(db: psycopg.Connection) -> None:
     fid = _gravar(db, CHEFIA)
     _ativar(db, CHEFIA, fid)
     como(db, "app_api", None)  # webhook: sem usuário
-    assert [str(r[0]) for r in consulta(db, "SELECT o_id FROM core.automacao_fluxos_para_disparo('pauta_radar_alta')")] == [fid]
+    assert [
+        str(r[0]) for r in consulta(db, "SELECT o_id FROM core.automacao_fluxos_para_disparo('pauta_radar_alta')")
+    ] == [fid]
     assert consulta(db, "SELECT 1 FROM core.automacao_fluxos_para_disparo('escala_vencendo')") == []
     assert um(db, "SELECT core.automacao_evento_ja_executado(%s, 'pauta:1')", (fid,)) is False
     assert um(db, "SELECT core.automacao_execucao_registrar(%s, 'ok', 'avisou 1 pessoa', 'pauta:1')", (fid,)) is True
@@ -269,13 +303,25 @@ def test_aviso_some_quando_o_fluxo_some(db: psycopg.Connection) -> None:
 
 
 def test_criar_card_vira_rotina_interna_com_autor_do_fluxo(db: psycopg.Connection) -> None:
-    fid = _gravar(db, CHEFIA, _grafo({"acao": "criar_card", "area": "comunicacao", "titulo": "Pauta quente", "prioridade": "alta"}))
+    fid = _gravar(
+        db,
+        CHEFIA,
+        _grafo({"acao": "criar_card", "area": "comunicacao", "titulo": "Pauta quente", "prioridade": "alta"}),
+    )
     _ativar(db, CHEFIA, fid)
     como(db, "app_api", None)
-    tid = str(um(db, "SELECT core.automacao_acao_criar_card(%s, 'comunicacao', 'Pauta quente', 'desc', 'alta', 'Radar 91')", (fid,)))
+    tid = str(
+        um(
+            db,
+            "SELECT core.automacao_acao_criar_card(%s, 'comunicacao', 'Pauta quente', 'desc', 'alta', 'Radar 91')",
+            (fid,),
+        )
+    )
     como(db, "app_migrator")
     linha = consulta(
-        db, "SELECT titulo, origem, confidencialidade, criado_por, prioridade, status FROM mesa.tarefa WHERE id = %s", (tid,)
+        db,
+        "SELECT titulo, origem, confidencialidade, criado_por, prioridade, status FROM mesa.tarefa WHERE id = %s",
+        (tid,),
     )[0]
     assert linha == ("Pauta quente · Radar 91", "rotina", "interno", uuid.UUID(CHEFIA), "alta", "a_fazer")
     como(db, "app_api", None)
@@ -291,7 +337,9 @@ def test_etiqueta_e_responsavel_so_em_card_interno(db: psycopg.Connection) -> No
     db.execute("SELECT core.automacao_acao_atribuir(%s, %s, %s)", (fid, tid, ASSESSOR_FISC))
     como(db, "app_migrator")
     assert str(um(db, "SELECT responsavel_id FROM mesa.tarefa WHERE id = %s", (tid,))) == ASSESSOR_FISC
-    eid = str(um(db, "INSERT INTO mesa.etiqueta (nome, cor, criado_por) VALUES ('Auto', 'azul', %s) RETURNING id", (CHEFIA,)))
+    eid = str(
+        um(db, "INSERT INTO mesa.etiqueta (nome, cor, criado_por) VALUES ('Auto', 'azul', %s) RETURNING id", (CHEFIA,))
+    )
     como(db, "app_api", None)
     db.execute("SELECT core.automacao_acao_aplicar_etiqueta(%s, %s, %s)", (fid, tid, eid))
     como(db, "app_migrator")
@@ -306,11 +354,14 @@ def test_eventos_periodicos_so_devolvem_ids_e_nunca_card_restrito(db: psycopg.Co
     fid = _gravar(db, CHEFIA)
     _ativar(db, CHEFIA, fid)
     como(db, "app_api", None)
-    tid = str(um(db, "SELECT core.automacao_acao_criar_card(%s, 'fiscalizacao', 'Parado', NULL, 'media', NULL)", (fid,)))
+    tid = str(
+        um(db, "SELECT core.automacao_acao_criar_card(%s, 'fiscalizacao', 'Parado', NULL, 'media', NULL)", (fid,))
+    )
     como(db, "postgres")  # superusuário: só ele desliga os gatilhos para envelhecer o card
     db.execute("SELECT set_config('session_replication_role', 'replica', true)")
     db.execute(
-        "UPDATE mesa.tarefa SET status = 'em_andamento', atualizado_em = now() - interval '10 days' WHERE id = %s", (tid,)
+        "UPDATE mesa.tarefa SET status = 'em_andamento', atualizado_em = now() - interval '10 days' WHERE id = %s",
+        (tid,),
     )
     db.execute("SELECT set_config('session_replication_role', 'origin', true)")
     como(db, "app_api", None)

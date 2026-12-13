@@ -74,7 +74,9 @@ apps/web/         tela (React 19 + Vite 8 + TypeScript 5.9.3 estrito + Tailwind 
   src/mesa/                       telas da Mesa (Quadro, MinhaFila, NovoCard, DetalheCard), cliente tipado das rotas /mesa e regras de exibição
   src/perfil/                     gaveta de Perfil (PainelPerfil) e Meu Perfil (MeuPerfilGaveta, PR #62: telefone, assinatura, Conta & Acesso, aviso urgente só como preferência, Aparência com o interruptor Animações e Backup da unidade para chefia e deputado), cliente tipado de /perfil, endereço da foto e regras do nome e da foto
   src/agenda/                     `#/agenda` (PR #62): grade semanal 08:00–18:30, horários disponíveis, modal de compromisso (convidados, RSVP, Meet opcional) e faixa do Google Calendar; cliente tipado de /agenda e /integracoes/google (token nunca chega ao navegador)
-  src/conexoes/                   `#/conexoes`: cartão Google Calendar & Meet, **WhatsApp (Disk30)** (modo, sessão, QR Code do gateway) e **IA & Áudio** (PR #63), e conectores planejados
+  src/consulta/                   `#/consulta` (PR #64): Consulta30 (IA unificada do gabinete, Modo Local Analítico ou BYOK) e a Biblioteca de APIs Públicas (BrasilAPI, PNCP, Câmara, Senado, DataJud)
+  src/automacoes/                 `#/automacoes` (PR #64): fluxograma visual de automações (gatilho, condição e ação tipados, simulação, anti-laço)
+  src/conexoes/                   `#/conexoes`: Painel de Saúde das Integrações (PR #64), cartão Google Calendar & Meet, **WhatsApp (Disk30)** (modo, sessão, QR Code do gateway) e **IA & Áudio** (PR #63), e conectores planejados
   public/assets/tema-inicial.js   aplica o tema antes do primeiro desenho (arquivo da mesma origem, sem script inline)
 docs/design/      IDENTIDADE.md (tokens, contraste, tipografia, tema), COMPONENTES.md (primitivas e teclado), REFERENCIAS-COMPONENTES.md (playbook de acabamento e movimento), CATALOGO-MOTION.md (presets de física `motion/react` e catálogo de 20 peças em 3 faixas), REFERENCIAS.md (curadoria)
 .claude/skills/   identidade-visual-costenaro (marca e tokens) e mandato-ui (regras de engenharia da interface) para quem mexe no apps/web

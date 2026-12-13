@@ -9,7 +9,7 @@ const PRAZO_DO_RELOGIO = { primeira_acao: "Prazo da primeira ação", conclusao:
  * Os alertas de SLA não têm autor: dizem qual prazo e em que ponto está ("em atenção" ou "estourado", como o selo).
  */
 export function textoDaNotificacao(
-  n: Pick<Notificacao, "tipo" | "contagem" | "autor_nome"> & { relogio?: Notificacao["relogio"] },
+  n: Pick<Notificacao, "tipo" | "contagem" | "autor_nome"> & { relogio?: Notificacao["relogio"]; fluxo_nome?: Notificacao["fluxo_nome"] },
 ): string {
   const quem = n.autor_nome ?? "Alguém da equipe";
   const prazo = PRAZO_DO_RELOGIO[n.relogio ?? "conclusao"];
@@ -26,6 +26,12 @@ export function textoDaNotificacao(
       return `${quem} convidou você para um compromisso`;
     case "escala_atualizada":
       return `${quem} atualizou a sua escala`;
+    case "automacao":
+      return n.fluxo_nome ? `Automação “${n.fluxo_nome}” avisou você` : "Uma automação avisou você";
+    case "mencao_conversa":
+      return `${quem} mencionou você numa conversa do Disk30`;
+    case "conversa_atribuida":
+      return `${quem} atribuiu uma conversa do Disk30 a você`;
     case "atribuicao":
       return `${quem} atribuiu um card a você`;
     case "mencao":

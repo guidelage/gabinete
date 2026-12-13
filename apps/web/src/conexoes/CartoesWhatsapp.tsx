@@ -1,4 +1,4 @@
-import { Bot, MessageSquareText, QrCode, RefreshCw } from "lucide-react";
+import { Bot, MessageSquareText, QrCode, RefreshCw, Wrench } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { urlDoQrWhatsapp, mensagemErroConversa, type ClienteConversas, type StatusWhatsapp } from "../atende/api-conversas";
@@ -85,6 +85,18 @@ export function CartoesWhatsapp({ cliente }: { cliente: ClienteConversas }) {
     }
   }, [qrAberto, status, avisar]);
 
+  async function provisionar() {
+    setOcupado(true);
+    const r = await cliente.provisionarWhatsapp();
+    setOcupado(false);
+    if (!r.ok) {
+      avisar(r.codigo === "gateway_qr_nao_configurado" ? "Falta o segredo do webhook no servidor (GABINETE_WHATSAPP_WEBHOOK_SECRET)." : r.codigo === "gateway_indisponivel" ? "O gateway não respondeu. Confira se ele está no ar." : mensagemErroConversa(r), "erro");
+      return;
+    }
+    avisar(r.dados.instancia_criada ? "Instância criada e webhook configurado. Agora leia o QR Code." : "Webhook reconfigurado.");
+    void carregar();
+  }
+
   async function desconectar() {
     setOcupado(true);
     const r = await cliente.desconectarWhatsapp();
@@ -122,6 +134,14 @@ export function CartoesWhatsapp({ cliente }: { cliente: ClienteConversas }) {
               <QrCode aria-hidden="true" focusable="false" size={14} />
               Conectar via QR Code
             </Button>
+          )}
+          {status.modo === "gateway_qr" && status.pode_gerenciar && status.conectado !== true && (
+            <Tooltip content="Cria a instância no gateway e aponta o webhook, sem copiar comando">
+              <Button variante="secundaria" tamanho="compacto" disabled={ocupado} onClick={() => void provisionar()}>
+                <Wrench aria-hidden="true" focusable="false" size={14} />
+                Configurar instância automaticamente
+              </Button>
+            </Tooltip>
           )}
           {status.pode_gerenciar && status.modo === "gateway_qr" && status.conectado === true &&
             (!confirmando ? (

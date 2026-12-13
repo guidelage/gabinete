@@ -6,7 +6,8 @@ from __future__ import annotations
 import argparse
 import io
 import json
-from datetime import UTC, datetime
+import re
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib import request as urlrequest
@@ -30,6 +31,16 @@ AGORA = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
 
 def ler(nome: str) -> bytes:
     return (FIX / nome).read_bytes()
+
+
+def ler_com_datas_recentes(nome: str) -> bytes:
+    """O mesmo feed, com as datas de publicação logo antes de agora: o radar descarta item com mais de 3 dias (IDADE_MAXIMA),
+    então uma data fixa no XML faria o teste quebrar com a passagem do tempo."""
+    recente = (datetime.now(UTC) - timedelta(hours=2)).strftime("%a, %d %b %Y %H:%M:%S GMT")
+    texto = re.sub(
+        r"<pubDate>[^<]*</pubDate>", f"<pubDate>{recente}</pubDate>", (FIX / nome).read_text(encoding="utf-8")
+    )
+    return texto.encode("utf-8")
 
 
 def validar_na_api(payload: dict[str, Any]) -> None:
@@ -624,7 +635,7 @@ def test_cli_dry_run_coleta_grava_saida_e_nao_envia(
 
     for v in ("GABINETE_BASE_URL", "GABINETE_COLETA_TOKEN", "APIFY_TOKEN", "YOUTUBE_API_KEY"):
         monkeypatch.delenv(v, raising=False)
-    monkeypatch.setattr(radar_rss_adapter, "baixar", lambda url: ler("g1_rio.xml"))
+    monkeypatch.setattr(radar_rss_adapter, "baixar", lambda url: ler_com_datas_recentes("g1_rio.xml"))
     saida = tmp_path / "payload.json"
     codigo = cli.principal(["--dry-run", "--modulos", "radar,apify", "--saida", str(saida)])
     texto = capsys.readouterr().out

@@ -16,6 +16,7 @@ from uuid import UUID
 import httpx2
 import psycopg
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from psycopg import conninfo
 from pydantic import SecretStr
@@ -23,6 +24,7 @@ from pydantic import SecretStr
 from gabinete_api.auth import sessao
 from gabinete_api.config import Settings
 from gabinete_api.main import criar_app
+from gabinete_api.seguranca.chaves import ProvedorLocal
 
 URL = os.environ.get("GABINETE_TEST_DATABASE_URL")
 PG = os.environ.get("GABINETE_TEST_PG")
@@ -68,9 +70,22 @@ def _banco_limpo() -> Iterator[None]:
     _limpar()
 
 
+def _provedor_teste() -> ProvedorLocal:
+    """Chaves de cifra só deste teste: a conversa do simulador cifra o telefone, e o CI não tem `GABINETE_CONTATO_*`."""
+    priv = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+    return ProvedorLocal(
+        perfil="api",
+        versao_chave_atual=1,
+        versao_indice_atual=1,
+        _publicas={1: priv.public_key()},
+        _privadas={1: priv},
+        _indices={1: b"\x11" * 32},
+    )
+
+
 def _app(**extra: Any) -> TestClient:
     assert URL
-    return TestClient(criar_app(Settings(database_url=SecretStr(URL), **extra)))
+    return TestClient(criar_app(Settings(database_url=SecretStr(URL), **extra), chaves=_provedor_teste()))
 
 
 def _h(usuario: UUID, **extra: str) -> dict[str, str]:

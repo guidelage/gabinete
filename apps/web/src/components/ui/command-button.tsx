@@ -15,6 +15,7 @@ import {
 import { cn } from "../../lib/cn";
 import { useShell, type Comando } from "./comandos";
 import { prepararComandos } from "./paleta-comandos";
+import { Tooltip } from "./Tooltip";
 
 const PRESS = { stiffness: 520, damping: 34, mass: 0.6 };
 const openSpring = (bounce: number) => ({
@@ -228,29 +229,30 @@ export function CommandButton({
         )}
       >
         {!aberto ? (
-          <motion.button
-            key="fechado"
-            type="button"
-            initial={reduzido ? false : { opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={transicaoTroca}
-            onClick={(e) => abrir(e.isTrusted || e.detail === 0)}
-            aria-label="Abrir busca rápida de comandos"
-            aria-expanded={false}
-            title="Buscar comandos, áreas e cards (Ctrl K)"
-            className="flex h-full cursor-pointer items-center gap-2 border-0 bg-transparent px-2.5 text-texto-fraco outline-none active:scale-[0.97] [@media(any-hover:hover)]:hover:text-texto motion-reduce:active:scale-100"
-          >
-            <Search aria-hidden="true" focusable="false" size={15} className="shrink-0" />
-            <span className="hidden font-medium sm:inline">{rotulo}</span>
-            <span aria-hidden="true" className="hidden items-center gap-1 sm:inline-flex">
-              <TeclaReativa pressionada={modPressionado} reduzido={reduzido}>
-                {ehMac ? "⌘" : "Ctrl"}
-              </TeclaReativa>
-              <TeclaReativa pressionada={kPressionado} reduzido={reduzido}>
-                K
-              </TeclaReativa>
-            </span>
-          </motion.button>
+          <Tooltip content="Buscar comandos, áreas e cards" shortcut={ehMac ? "⌘ K" : "Ctrl K"} side="bottom" className="h-full">
+            <motion.button
+              key="fechado"
+              type="button"
+              initial={reduzido ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={transicaoTroca}
+              onClick={(e) => abrir(e.isTrusted || e.detail === 0)}
+              aria-label="Abrir busca rápida de comandos"
+              aria-expanded={false}
+              className="flex h-full cursor-pointer items-center gap-2 border-0 bg-transparent px-2.5 text-texto-fraco outline-none active:scale-[0.97] [@media(any-hover:hover)]:hover:text-texto motion-reduce:active:scale-100"
+            >
+              <Search aria-hidden="true" focusable="false" size={15} className="shrink-0" />
+              <span className="hidden font-medium sm:inline">{rotulo}</span>
+              <span aria-hidden="true" className="hidden items-center gap-1 sm:inline-flex">
+                <TeclaReativa pressionada={modPressionado} reduzido={reduzido}>
+                  {ehMac ? "⌘" : "Ctrl"}
+                </TeclaReativa>
+                <TeclaReativa pressionada={kPressionado} reduzido={reduzido}>
+                  K
+                </TeclaReativa>
+              </span>
+            </motion.button>
+          </Tooltip>
         ) : (
           <motion.div
             key="aberto"

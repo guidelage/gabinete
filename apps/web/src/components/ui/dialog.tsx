@@ -2,6 +2,8 @@ import { X } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
 import { cn } from "../../lib/cn";
+import { useFecharFora } from "../../hooks/use-fechar-fora";
+import { Tooltip } from "./Tooltip";
 
 interface DialogProps {
   aberto: boolean;
@@ -46,6 +48,7 @@ export function Dialog({
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const idTitulo = useId();
+  const fecharFora = useFecharFora(aoFechar, ref);
 
   // Quem abriu o diálogo recebe o foco de volta ao fechar, inclusive quando o diálogo some da árvore (desmontado).
   useEffect(() => {
@@ -77,14 +80,7 @@ export function Dialog({
         e.preventDefault();
         aoFechar();
       }}
-      onClick={
-        // Gaveta: clicar no véu (o próprio <dialog>, fora do painel) fecha, como todo Sheet.
-        variante === "gaveta"
-          ? (e) => {
-              if (e.target === ref.current) aoFechar();
-            }
-          : undefined
-      }
+      {...fecharFora}
       className={cn(
         // Coluna flexível: cabeçalho e rodapé parados, só o miolo rola. abre-suave: surge em 150 ms (nada com
         // movimento reduzido), por @keyframes no CSS, sem biblioteca nem style= inline.
@@ -109,15 +105,16 @@ export function Dialog({
             {titulo}
           </h2>
         </div>
-        <button
-          type="button"
-          onClick={aoFechar}
-          aria-label="Fechar"
-          title="Fechar"
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-campo border border-transparent text-texto-fraco transicao cursor-pointer hover:border-borda-campo hover:text-texto"
-        >
-          <X aria-hidden="true" focusable="false" size={18} />
-        </button>
+        <Tooltip content="Fechar">
+          <button
+            type="button"
+            onClick={aoFechar}
+            aria-label="Fechar"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-campo border border-transparent text-texto-fraco transicao cursor-pointer hover:border-borda-campo hover:text-texto"
+          >
+            <X aria-hidden="true" focusable="false" size={18} />
+          </button>
+        </Tooltip>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
       {rodape !== undefined && (

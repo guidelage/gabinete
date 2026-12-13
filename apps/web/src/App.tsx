@@ -20,6 +20,7 @@ import { criarCliente, type Area, type Falha, type FiltrosQuadro } from "./mesa/
 import { Alert } from "./components/ui/alert";
 import { AtendeTela } from "./atende/AtendeTela";
 import { criarClienteAtende, usuarioTemAcessoAtende, usuarioTemAcessoCrm } from "./atende/api";
+import { criarClienteConversas } from "./atende/api-conversas";
 import { criarClienteCrm, type PessoaParaProtocolo } from "./crm/api";
 import { CrmTela } from "./crm/CrmTela";
 import { criarClienteEquipe } from "./equipe/api";
@@ -38,7 +39,7 @@ import { criarClientePerfil, type Perfil } from "./perfil/api";
 import { MeuPerfilGaveta } from "./perfil/MeuPerfilGaveta";
 import { criarClienteRedes } from "./redes/api";
 import { RedesTela } from "./redes/RedesTela";
-import { irSemTransicao, useCardNoHash, useDossieNoHash, useLinkDoPerfil, useProtocoloNoHash, useRetornoGoogle, useRota, type Rota } from "./rota";
+import { irSemTransicao, useCardNoHash, useConversaNoHash, useDossieNoHash, useLinkDoPerfil, useProtocoloNoHash, useRetornoGoogle, useRota, type Rota } from "./rota";
 import { NOME_AREA, NOME_PAPEL } from "./rotulos";
 import { Tela } from "./Tela";
 import { useTema, type PersistirAparencia } from "./useTema";
@@ -97,6 +98,8 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const { pessoaId: dossieDoLink, fechar: fecharDossieDoLink } = useDossieNoHash();
   const cliente = useMemo(() => criarCliente(), []);
   const clienteAtende = useMemo(() => criarClienteAtende(), []);
+  const clienteConversas = useMemo(() => criarClienteConversas(), []);
+  const conversaDoLink = useConversaNoHash();
   const clienteCrm = useMemo(() => criarClienteCrm(), []);
   const clienteNotificacoes = useMemo(() => criarClienteNotificacoes(), []);
   const clienteEquipe = useMemo(() => criarClienteEquipe(), []);
@@ -381,7 +384,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     ) : rota === "mural" ? (
       <CalendarioMuralTela clienteAgenda={clienteAgenda} clienteMural={clienteMural} usuarioId={usuario.id} />
     ) : rota === "conexoes" ? (
-      <ConexoesTela cliente={clienteAgenda} />
+      <ConexoesTela cliente={clienteAgenda} clienteConversas={clienteConversas} />
     ) : rota === "redes" ? (
       <RedesTela cliente={clienteRedes} />
     ) : rota === "disk" ? (
@@ -398,6 +401,11 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
           }}
           clienteCrm={clienteCrm}
           pessoaInicial={pessoaParaProtocolo}
+          clienteConversas={clienteConversas}
+          clientePerfil={clientePerfil}
+          usuarioId={usuario.id}
+          conversaDoLink={conversaDoLink}
+          podeAbrirDossie={temAcessoCrm}
         />
       ) : (
         <Alert variante="neutro">

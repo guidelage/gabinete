@@ -34,6 +34,8 @@ from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.auth.csrf import guarda_csrf
 from gabinete_api.auth.oidc import ClienteOIDC
 from gabinete_api.config import Settings, get_settings
+from gabinete_api.conversas import integracoes as conversas_integracoes
+from gabinete_api.conversas import rotas as conversas_rotas
 from gabinete_api.crm import rotas as crm_rotas
 from gabinete_api.equipe import encaminhar as equipe_encaminhar
 from gabinete_api.equipe import gestao as equipe_gestao
@@ -78,10 +80,11 @@ _CABECALHOS = {
 # `style-src-elem 'self'` bloqueia qualquer <style> inline/injetado; apenas `style-src-attr 'unsafe-inline'` é
 # liberado cirurgicamente para animações de física e layout do `motion/react`. Zero 'unsafe-eval' e zero script inline.
 # font-src 'self': as fontes (Plus Jakarta Sans, Inter e JetBrains Mono) são auto-hospedadas em /assets; nada de
-# fonte de fora nem data: URI.
+# fonte de fora nem data: URI. media-src 'self' (PR #63, ADR 0015): o player de áudio da conversa aponta para o endpoint
+# autenticado da própria API (nada de blob:, data: nem origem externa).
 CSP_TELA = (
     "default-src 'none'; script-src 'self'; style-src 'self'; style-src-elem 'self'; "
-    "style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; "
+    "style-src-attr 'unsafe-inline'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'self'; "
     "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
 _CABECALHOS_TELA = {"Content-Security-Policy": CSP_TELA, "Cross-Origin-Opener-Policy": "same-origin"}
@@ -231,6 +234,8 @@ def criar_app(
 
     app.include_router(atendimento_rotas.router)
     app.include_router(atendimento_territorio.router)
+    app.include_router(conversas_rotas.router)
+    app.include_router(conversas_integracoes.router)
     app.include_router(atendimento_publico.router)
     app.include_router(crm_rotas.router)
     app.include_router(webhooks_rotas.router)

@@ -37,7 +37,17 @@ def test_raiz_serve_o_shell_com_csp_estrita(dist: Path) -> None:
     assert "'unsafe-eval'" not in csp
     # ADR 0014: 'unsafe-inline' só existe em style-src-attr (nunca em script-src, style-src ou style-src-elem).
     diretivas = {parte.strip().split()[0]: parte.strip() for parte in csp.split(";") if parte.strip()}
-    for bloqueada in ("default-src", "script-src", "style-src", "style-src-elem", "img-src", "font-src", "connect-src"):
+    bloqueadas = (
+        "default-src",
+        "script-src",
+        "style-src",
+        "style-src-elem",
+        "img-src",
+        "media-src",
+        "font-src",
+        "connect-src",
+    )
+    for bloqueada in bloqueadas:
         assert "'unsafe-inline'" not in diretivas[bloqueada]
     assert diretivas["style-src-attr"] == "style-src-attr 'unsafe-inline'"
     # Nenhuma diretiva aceita fonte de fora, data: ou curinga: tudo da mesma origem.
@@ -49,6 +59,7 @@ def test_raiz_serve_o_shell_com_csp_estrita(dist: Path) -> None:
         "style-src-elem 'self'",
         "style-src-attr 'unsafe-inline'",
         "img-src 'self'",
+        "media-src 'self'",
         "font-src 'self'",
         "connect-src 'self'",
         "frame-ancestors 'none'",

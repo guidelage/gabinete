@@ -32,7 +32,7 @@ class MensagemNova(_Entrada):
         return self
 
 
-RefTipo = Literal["card", "protocolo", "cidadao", "pauta", "compromisso", "mural", "escala"]
+RefTipo = Literal["card", "protocolo", "cidadao", "pauta", "compromisso", "mural", "escala", "conversa"]
 TextoRecado = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 
 

@@ -25,7 +25,16 @@ METODOS_QUE_MUDAM_ESTADO = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 # formulário público, por honeypot, teto por IP e por canal no banco e corpo JSON estrito (ADR 0015).
 PREFIXOS_SEM_SESSAO = ("/webhooks/", "/publico/")
 # O coletor diário (PR #60) não tem cookie: a rota exige o header X-Coleta-Token (tempo constante); sem token, 503.
-CAMINHOS_SEM_SESSAO = frozenset({"/redes/coleta-automatica"})
+# Os dois webhooks do WhatsApp do Disk30 Conversas (PR #63) também não têm cookie: o da Meta se defende por
+# `X-Hub-Signature-256` e o do gateway QR por segredo em header, ambos em tempo constante, e os dois dão
+# 503 sem segredo.
+CAMINHOS_SEM_SESSAO = frozenset(
+    {
+        "/redes/coleta-automatica",
+        "/integracoes/whatsapp/webhook",
+        "/integracoes/whatsapp/gateway-webhook",
+    }
+)
 
 
 def motivo_da_recusa(request: Request, origem_publica: str) -> str | None:

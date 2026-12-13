@@ -17,6 +17,7 @@ export function rotaDoHash(hash: string): Rota | null {
   if (equipeDoHash(hash) !== null) return "equipe"; // pessoas, perfil e mensagens da Equipe
   if (cardDoHash(hash) !== null) return "mesa"; // o link de um card é a Mesa, com o card aberto
   if (protocoloDoHash(hash) !== null) return "disk"; // o link de um protocolo é o Disk30, com o detalhe aberto
+  if (conversaDoHash(hash) !== null) return "disk"; // o link de uma conversa é o Disk30, na aba Conversas
   if (crmDoHash(hash) !== null) return "crm"; // o link de um dossiê é o CRM30, com a gaveta aberta
   if (hash === "#/minha-fila") return "fila";
   if (hash === "#/atende") return "disk"; // alias compatível do nome antigo
@@ -173,6 +174,30 @@ export function useDossieNoHash(): { pessoaId: string | null; fechar: () => void
     setPessoaId(null);
   }, []);
   return { pessoaId, fechar };
+}
+
+/** O id da conversa de "#/disk/conversa/<uuid>" (Disk30 Conversas). Só o id vai ao endereço: nunca nome, telefone nem texto. */
+export function conversaDoHash(hash: string): string | null {
+  const m = /^#\/disk\/conversa\/([^/?#]+)$/.exec(hash);
+  return m?.[1] !== undefined && UUID.test(m[1]) ? m[1].toLowerCase() : null;
+}
+
+/** O endereço que abre uma conversa no Disk30. */
+export const hashDaConversaDisk = (id: string): string => `#/disk/conversa/${id}`;
+
+/** A conversa que o endereço pede para abrir (ou null). Quem abre a aba Conversas consome o pedido. */
+export function useConversaNoHash(): string | null {
+  const [id, setId] = useState<string | null>(() => conversaDoHash(window.location.hash));
+  useEffect(() => {
+    const mudou = () => {
+      const novo = conversaDoHash(window.location.hash);
+      if (novo !== null) setId(novo);
+      else if (rotaDoHash(window.location.hash) !== null) setId(null);
+    };
+    window.addEventListener("hashchange", mudou);
+    return () => window.removeEventListener("hashchange", mudou);
+  }, []);
+  return id;
 }
 
 /** O que o endereço da Equipe pede: a aba, a pessoa cujo perfil abre e/ou a conversa direta (outra pessoa). */

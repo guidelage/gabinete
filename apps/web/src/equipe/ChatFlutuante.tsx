@@ -1,6 +1,7 @@
 import { MessagesSquare, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { Tooltip } from "../components/ui/Tooltip";
 import { cn } from "../lib/cn";
 import { contadorCurto } from "../notificacoes/texto";
 import type { ClienteEquipe, Membro } from "./api";
@@ -40,29 +41,30 @@ interface BotaoChatProps {
 /** O botão do chat na topbar: balão com o contador de não lidas (o mesmo desenho do sininho). */
 export function BotaoChat({ aberto, naoLidas, aoAlternar, idDaJanela }: BotaoChatProps) {
   return (
-    <button
-      type="button"
-      aria-expanded={aberto}
-      aria-controls={aberto ? idDaJanela : undefined}
-      aria-label={naoLidas > 0 ? `Chat interno, ${naoLidas} ${naoLidas === 1 ? "mensagem não lida" : "mensagens não lidas"}` : "Chat interno"}
-      title="Chat interno"
-      onClick={aoAlternar}
-      className={cn(
-        "relative inline-flex size-9 cursor-pointer items-center justify-center rounded-campo border bg-superficie text-texto transicao active:scale-[0.96] motion-reduce:active:scale-100",
-        aberto ? "border-foco" : "border-borda-campo hover:border-texto",
-      )}
-    >
-      <MessagesSquare aria-hidden="true" focusable="false" size={18} />
-      {naoLidas > 0 && (
-        <span
-          aria-hidden="true"
-          data-contador
-          className="absolute -top-1.5 -right-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-campo bg-primaria px-1 text-[0.625rem] leading-none font-bold text-sobre-primaria tabular-nums"
-        >
-          {contadorCurto(naoLidas)}
-        </span>
-      )}
-    </button>
+    <Tooltip content="Chat interno" side="bottom">
+      <button
+        type="button"
+        aria-expanded={aberto}
+        aria-controls={aberto ? idDaJanela : undefined}
+        aria-label={naoLidas > 0 ? `Chat interno, ${naoLidas} ${naoLidas === 1 ? "mensagem não lida" : "mensagens não lidas"}` : "Chat interno"}
+        onClick={aoAlternar}
+        className={cn(
+          "relative inline-flex size-9 cursor-pointer items-center justify-center rounded-campo border bg-superficie text-texto transicao active:scale-[0.96] motion-reduce:active:scale-100",
+          aberto ? "border-foco" : "border-borda-campo hover:border-texto",
+        )}
+      >
+        <MessagesSquare aria-hidden="true" focusable="false" size={18} />
+        {naoLidas > 0 && (
+          <span
+            aria-hidden="true"
+            data-contador
+            className="absolute -top-1.5 -right-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-campo bg-primaria px-1 text-[0.625rem] leading-none font-bold text-sobre-primaria tabular-nums"
+          >
+            {contadorCurto(naoLidas)}
+          </span>
+        )}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -117,35 +119,36 @@ export function BotaoChatFlutuante({ naoLidas, aoAbrir, aberto }: BotaoChatFlutu
   const naAba = useNaAbaMensagens();
   if (naAba) return null;
   return (
-    <button
-      type="button"
-      data-chat-flutuante
-      aria-expanded={aberto}
-      aria-label={
-        aberto
-          ? "Fechar o chat"
-          : naoLidas > 0
-            ? `Abrir o chat, ${naoLidas} ${naoLidas === 1 ? "mensagem não lida" : "mensagens não lidas"}`
-            : "Abrir o chat"
-      }
-      title="Chat interno"
-      onClick={aoAbrir}
-      className={cn(
-        "fixed right-4 bottom-4 z-40 inline-flex size-12 cursor-pointer items-center justify-center rounded-full border border-borda-cartao bg-primaria text-sobre-primaria shadow-cartao-alta transicao focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco active:scale-[0.95] motion-reduce:active:scale-100 [@media(any-hover:hover)]:hover:scale-105",
-        aberto && "max-sm:hidden",
-      )}
-    >
-      {aberto ? <X aria-hidden="true" focusable="false" size={20} /> : <MessagesSquare aria-hidden="true" focusable="false" size={20} />}
-      {!aberto && naoLidas > 0 && (
-        <span
-          aria-hidden="true"
-          data-contador
-          className="absolute -top-1.5 -right-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-fundo bg-perigo px-1 text-[0.6875rem] leading-none font-bold text-fundo tabular-nums"
-        >
-          {contadorCurto(naoLidas)}
-        </span>
-      )}
-    </button>
+    <Tooltip content={aberto ? "Fechar o chat" : "Chat interno"}>
+      <button
+        type="button"
+        data-chat-flutuante
+        aria-expanded={aberto}
+        aria-label={
+          aberto
+            ? "Fechar o chat"
+            : naoLidas > 0
+              ? `Abrir o chat, ${naoLidas} ${naoLidas === 1 ? "mensagem não lida" : "mensagens não lidas"}`
+              : "Abrir o chat"
+        }
+        onClick={aoAbrir}
+        className={cn(
+          "fixed right-4 bottom-4 z-40 inline-flex size-12 cursor-pointer items-center justify-center rounded-full border border-borda-cartao bg-primaria text-sobre-primaria shadow-cartao-alta transicao focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foco active:scale-[0.95] motion-reduce:active:scale-100 [@media(any-hover:hover)]:hover:scale-105",
+          aberto && "max-sm:hidden",
+        )}
+      >
+        {aberto ? <X aria-hidden="true" focusable="false" size={20} /> : <MessagesSquare aria-hidden="true" focusable="false" size={20} />}
+        {!aberto && naoLidas > 0 && (
+          <span
+            aria-hidden="true"
+            data-contador
+            className="absolute -top-1.5 -right-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-fundo bg-perigo px-1 text-[0.6875rem] leading-none font-bold text-fundo tabular-nums"
+          >
+            {contadorCurto(naoLidas)}
+          </span>
+        )}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -201,14 +204,16 @@ export function ChatFlutuante({ id, cliente, usuarioId, areas, somAtivo, aoFecha
     >
       <header className="flex items-center justify-between gap-2 border-b border-borda px-3 py-2">
         <h2 className="m-0 font-display text-sm font-bold tracking-tight text-texto">Chat interno</h2>
-        <button
-          type="button"
-          aria-label="Fechar o chat"
-          onClick={aoFechar}
-          className="inline-flex size-8 cursor-pointer items-center justify-center rounded-campo border border-transparent bg-transparent text-texto-fraco transicao hover:text-texto focus-visible:outline-2 focus-visible:outline-foco"
-        >
-          <X aria-hidden="true" focusable="false" size={18} />
-        </button>
+        <Tooltip content="Fechar o chat">
+          <button
+            type="button"
+            aria-label="Fechar o chat"
+            onClick={aoFechar}
+            className="inline-flex size-8 cursor-pointer items-center justify-center rounded-campo border border-transparent bg-transparent text-texto-fraco transicao hover:text-texto focus-visible:outline-2 focus-visible:outline-foco"
+          >
+            <X aria-hidden="true" focusable="false" size={18} />
+          </button>
+        </Tooltip>
       </header>
       <ChatInterno
         cliente={cliente}

@@ -3,6 +3,7 @@ import { motion, motionValue, type MotionValue } from "motion/react";
 import type { KeyboardEvent, MouseEvent, PointerEvent as PointerReact } from "react";
 
 import { Avatar } from "../components/ui/avatar";
+import { Tooltip } from "../components/ui/Tooltip";
 import { cn } from "../lib/cn";
 import { NOME_PAPEL } from "../rotulos";
 import type { NivelDeCargo, NoOrganograma } from "./api";
@@ -152,23 +153,24 @@ export function CartaoDoNo({ no, densidade, destaque, gestorNome, podeEditar, al
           </span>
           <span className="block truncate text-xs text-texto-fraco">{cargo}</span>
           {no.areas.length > 0 && (
-            <span data-areas-do-no title={nomesDasAreas} className="mt-0.5 flex min-w-0 gap-1 overflow-hidden">
-              {no.areas.map((a) => (
-                <span key={a.codigo} className={cn("min-w-0 truncate rounded-pilula px-2 py-px text-[0.6875rem] font-medium", corDaArea(a.codigo))}>
-                  {a.nome}
-                </span>
-              ))}
-            </span>
+            <Tooltip content={nomesDasAreas} className="min-w-0">
+              <span data-areas-do-no className="mt-0.5 flex min-w-0 gap-1 overflow-hidden">
+                {no.areas.map((a) => (
+                  <span key={a.codigo} className={cn("min-w-0 truncate rounded-pilula px-2 py-px text-[0.6875rem] font-medium", corDaArea(a.codigo))}>
+                    {a.nome}
+                  </span>
+                ))}
+              </span>
+            </Tooltip>
           )}
           {detalhado && no.handle && <span className="block truncate font-mono text-[0.6875rem] text-texto-fraco">@{no.handle}</span>}
           {detalhado && <span className="block truncate text-[0.6875rem] text-texto-fraco">{NOME_DO_NIVEL[no.nivel]}</span>}
         </span>
-        <span
-          title={NOME_DO_NIVEL[no.nivel]}
-          className={cn("shrink-0 rounded-pilula border px-2 py-0.5 font-mono text-[0.6875rem] font-semibold tabular-nums", COR_DO_NIVEL[no.nivel])}
-        >
-          {SIGLA_DO_NIVEL[no.nivel]}
-        </span>
+        <Tooltip content={NOME_DO_NIVEL[no.nivel]} className="shrink-0">
+          <span className={cn("shrink-0 rounded-pilula border px-2 py-0.5 font-mono text-[0.6875rem] font-semibold tabular-nums", COR_DO_NIVEL[no.nivel])}>
+            {SIGLA_DO_NIVEL[no.nivel]}
+          </span>
+        </Tooltip>
       </button>
 
       {podeEditar && aoMenu && (
@@ -187,33 +189,35 @@ export function CartaoDoNo({ no, densidade, destaque, gestorNome, podeEditar, al
         </button>
       )}
       {editavel && aoIniciarArraste && (
-        <span
-          role="presentation"
-          data-alca-no={no.id}
-          title="Arraste para levar ao quadro"
-          onPointerDown={(e) => aoIniciarArraste(no.id, e)}
-          className="absolute top-1/2 left-0.5 inline-flex h-10 w-6 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded-campo text-texto-fraco transicao hover:bg-trilho hover:text-texto active:cursor-grabbing"
-        >
-          <GripVertical aria-hidden="true" focusable="false" size={16} />
-        </span>
+        <Tooltip content="Arraste para levar ao quadro">
+          <span
+            role="presentation"
+            data-alca-no={no.id}
+            onPointerDown={(e) => aoIniciarArraste(no.id, e)}
+            className="absolute top-1/2 left-0.5 inline-flex h-10 w-6 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded-campo text-texto-fraco transicao hover:bg-trilho hover:text-texto active:cursor-grabbing"
+          >
+            <GripVertical aria-hidden="true" focusable="false" size={16} />
+          </span>
+        </Tooltip>
       )}
       {podeEditar && aoIniciarLigacao && (
-        <motion.span
-          role="presentation"
-          data-ponto-saida={no.id}
-          title="Ligar: puxe a linha até quem passa a reportar a esta pessoa"
-          style={{ scale: inversa }}
-          onPointerDown={(e) => aoIniciarLigacao(no.id, e)}
-          className="group/ponto absolute -bottom-3 left-1/2 inline-flex size-6 -translate-x-1/2 cursor-crosshair touch-none items-center justify-center [@media(any-pointer:coarse)]:size-10"
-        >
-          <span className="size-4 rounded-full border-2 border-borda-campo bg-superficie opacity-60 transicao group-hover/cartao:opacity-100 group-hover/ponto:border-marca-ouro group-hover/ponto:bg-marca-ouro" />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 rounded-campo bg-superficie px-1.5 py-px text-[0.6875rem] font-semibold text-texto opacity-0 shadow-cartao transicao [@media(any-hover:hover)]:group-hover/ponto:opacity-100"
+        <Tooltip content="Ligar: puxe a linha até quem passa a reportar a esta pessoa">
+          <motion.span
+            role="presentation"
+            data-ponto-saida={no.id}
+            style={{ scale: inversa }}
+            onPointerDown={(e) => aoIniciarLigacao(no.id, e)}
+            className="group/ponto absolute -bottom-3 left-1/2 inline-flex size-6 -translate-x-1/2 cursor-crosshair touch-none items-center justify-center [@media(any-pointer:coarse)]:size-10"
           >
-            Ligar
-          </span>
-        </motion.span>
+            <span className="size-4 rounded-full border-2 border-borda-campo bg-superficie opacity-60 transicao group-hover/cartao:opacity-100 group-hover/ponto:border-marca-ouro group-hover/ponto:bg-marca-ouro" />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 rounded-campo bg-superficie px-1.5 py-px text-[0.6875rem] font-semibold text-texto opacity-0 shadow-cartao transicao [@media(any-hover:hover)]:group-hover/ponto:opacity-100"
+            >
+              Ligar
+            </span>
+          </motion.span>
+        </Tooltip>
       )}
       {podeEditar && (
         <span

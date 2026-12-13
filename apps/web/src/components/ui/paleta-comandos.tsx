@@ -2,6 +2,7 @@ import { CornerDownLeft, FolderKanban, Command, Eye, FileText, MoveRight, Palett
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { cn } from "../../lib/cn";
+import { useFecharFora } from "../../hooks/use-fechar-fora";
 import { useShell, type Comando } from "./comandos";
 
 /** Minúsculas e sem acento: "Atribuição" casa com "atribuicao". */
@@ -59,6 +60,7 @@ export function PaletaComandos() {
   const ref = useRef<HTMLDialogElement>(null);
   const entrada = useRef<HTMLInputElement>(null);
   const id = useId();
+  const fecharFora = useFecharFora(fecharPaleta, ref);
   const [consulta, setConsulta] = useState("");
   const [ativo, setAtivo] = useState(0);
 
@@ -130,9 +132,7 @@ export function PaletaComandos() {
         e.preventDefault();
         fecharPaleta();
       }}
-      onClick={(e) => {
-        if (e.target === ref.current) fecharPaleta(); // clique no véu
-      }}
+      {...fecharFora}
       className="surge-rapido m-0 mx-auto mt-[12vh] max-h-[70vh] w-[min(36rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-painel border border-borda-cartao bg-superficie p-0 text-texto shadow-cartao-alta open:flex backdrop:bg-veu/60"
     >
       <div className="flex items-center gap-2 border-b border-borda px-3">

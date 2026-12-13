@@ -56,6 +56,8 @@ const REDES_SERIES = ["instagram", "tiktok", "youtube", "x"] as const;
 const PARES: [string, string, number][] = [
   ["--texto", "--superficie", 4.5],
   ["--texto", "--fundo", 4.5],
+  // Tooltip: o par invertido fica explícito para o contraste ser validado nas 4 paletas × 2 modos.
+  ["--fundo", "--texto", 4.5],
   ["--texto-fraco", "--superficie", 4.5],
   ["--texto-fraco", "--fundo", 4.5],
   ["--sobre-primaria", "--primaria", 4.5],

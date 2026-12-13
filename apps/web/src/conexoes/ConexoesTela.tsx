@@ -9,6 +9,8 @@ import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { useAvisos } from "../components/ui/toast";
 import type { Falha } from "../mesa/api";
 import { dataCurta, mensagemDeErro } from "../mesa/regras";
+import type { ClienteConversas } from "../atende/api-conversas";
+import { CartoesWhatsapp } from "./CartoesWhatsapp";
 
 function Cartao({ icone, titulo, estado, children }: { icone: ReactNode; titulo: string; estado: ReactNode; children: ReactNode }) {
   return (
@@ -32,7 +34,7 @@ function Cartao({ icone, titulo, estado, children }: { icone: ReactNode; titulo:
  * conectores aparecem como "Planejado", sem botão. Conectar é uma navegação de página inteira (o BFF leva ao consentimento
  * do Google); os tokens nunca chegam ao navegador.
  */
-export function ConexoesTela({ cliente }: { cliente: ClienteAgenda }) {
+export function ConexoesTela({ cliente, clienteConversas }: { cliente: ClienteAgenda; clienteConversas?: ClienteConversas }) {
   const { avisar } = useAvisos();
   const [estado, setEstado] = useState<EstadoGoogle | null>(null);
   const [falha, setFalha] = useState<Falha | null>(null);
@@ -144,6 +146,7 @@ export function ConexoesTela({ cliente }: { cliente: ClienteAgenda }) {
               Acesso guardado cifrado no servidor; você pode revogar quando quiser.
             </p>
           </Cartao>
+          {clienteConversas !== undefined && <CartoesWhatsapp cliente={clienteConversas} />}
           <Cartao icone={<MessageCircle size={20} />} titulo="WhatsApp (alertas à equipe)" estado={<Badge>Planejado</Badge>}>
             <p className="m-0 text-sm text-texto-fraco">Alerta operacional por WhatsApp, só depois do aval jurídico e da Meta. Hoje o aviso é pelo sininho e por e-mail.</p>
           </Cartao>

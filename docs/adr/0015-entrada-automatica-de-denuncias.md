@@ -96,6 +96,15 @@ e-mail, quarentena, protocolo automático) segue como está.
     testados só contra um transporte simulado**, nunca contra um gateway real nem um número de verdade. Conferir antes de
     qualquer uso fora do desenvolvimento.
 
+11. **Tela (Fatia 3).** A aba `Conversas` do Disk30 (três colunas) e os cartões "WhatsApp (Disk30)" e "IA & Áudio" de
+    `#/conexoes` usam só o que a API já devolve. O **simulador** (só em `dev`) ganhou `midia` (`imagem`, `documento` ou `audio`)
+    e `transcricao`: o arquivo é sintético, gerado no servidor, e passa pelo mesmo preparo, antivírus, cifra e storage. O
+    **Encaminhar** aceita `conversa` (`RefTipo` da API de Equipe; o banco já resolvia a prévia na 0043). O "Áudio IA" gera a voz
+    e a envia como **arquivo**, a pedido explícito de quem atende; a IA não responde sozinha.
+12. **CSP.** O player de áudio da conversa aponta para o endpoint autenticado da própria API, e com `default-src 'none'` o
+    navegador o bloquearia. A CSP da tela ganhou **uma** diretiva, `media-src 'self'` (mesma origem; nada de `blob:`, `data:`
+    nem origem externa). Todas as outras diretivas do ADR 0014 ficam como estão, e `test_raiz_serve_o_shell_com_csp_estrita` trava o conjunto.
+
 ### Consequências
 
 - A matriz de privilégios cresceu em 15 linhas, todas `EXECUTE` do `app_api`; nenhum papel ganhou acesso a tabela.

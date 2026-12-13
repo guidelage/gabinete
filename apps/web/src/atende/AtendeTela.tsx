@@ -28,9 +28,12 @@ import { DetalheProtocolo } from "./DetalheProtocolo";
 import { nomeMunicipioRj } from "./municipios-rj";
 import { NovoProtocolo } from "./NovoProtocolo";
 import { PainelCanais } from "./PainelCanais";
+import type { ClienteConversas, Contadores } from "./api-conversas";
+import { ConversasTela } from "./ConversasTela";
+import type { criarClientePerfil } from "../perfil/api";
 
 type FiltroStatus = "todas" | StatusPublico;
-type AbaDisk = "fila" | "canais";
+type AbaDisk = "conversas" | "fila" | "canais";
 
 const ABAS_DISK: readonly OpcaoSegmento<AbaDisk>[] = [
   { valor: "fila", rotulo: "Fila" },
@@ -47,6 +50,14 @@ export interface AtendeTelaProps {
   clienteCrm?: ClienteCrm;
   /** O "Novo protocolo" abre já vinculado a esta pessoa (vem do dossiê do CRM30). */
   pessoaInicial?: PessoaParaProtocolo | null;
+  /** Disk30 Conversas (PR #63): sem o cliente, a aba Conversas não aparece (os testes antigos seguem iguais). */
+  clienteConversas?: ClienteConversas;
+  clientePerfil?: Pick<ReturnType<typeof criarClientePerfil>, "perfilCompleto">;
+  usuarioId?: string;
+  /** "#/disk/conversa/<id>": abre a aba Conversas já nessa conversa. */
+  conversaDoLink?: string | null;
+  /** Quem tem acesso ao CRM30 vê o "Abrir Dossiê 360°" no Inspetor. */
+  podeAbrirDossie?: boolean;
 }
 
 const BADGE_STATUS: Record<StatusPublico, "neutro" | "destaque" | "sucesso" | "perigo"> = {
@@ -78,6 +89,11 @@ export function AtendeTela({
   aoConsumirAbrirNovo,
   clienteCrm,
   pessoaInicial = null,
+  clienteConversas,
+  clientePerfil,
+  usuarioId = "",
+  conversaDoLink = null,
+  podeAbrirDossie = false,
 }: AtendeTelaProps) {
   const { avisar } = useAvisos();
 
@@ -101,7 +117,38 @@ export function AtendeTela({
   const [buscando, setBuscando] = useState(false);
   const [erroBusca, setErroBusca] = useState<string | null>(null);
 
-  const [aba, setAba] = useState<AbaDisk>("fila");
+  const [aba, setAba] = useState<AbaDisk>(conversaDoLink !== null && clienteConversas !== undefined ? "conversas" : "fila");
+  const [naoLidas, setNaoLidas] = useState<number | null>(null);
+  const temConversas = clienteConversas !== undefined && clientePerfil !== undefined;
+
+  // O link de uma conversa (notificação, Encaminhar) abre a aba Conversas.
+  useEffect(() => {
+    if (conversaDoLink !== null && temConversas) setAba("conversas");
+  }, [conversaDoLink, temConversas]);
+
+  // O selo de não lidas aparece na aba antes mesmo de abri-la.
+  useEffect(() => {
+    if (clienteConversas === undefined) return;
+    let vivo = true;
+    void clienteConversas.listar({ aba: "todas", limite: 1 }).then((r) => {
+      if (vivo && r.ok) setNaoLidas(r.dados.contadores.nao_lidas);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [clienteConversas]);
+
+  const abasDisk = useMemo<readonly OpcaoSegmento<AbaDisk>[]>(
+    () =>
+      temConversas
+        ? [
+            { valor: "conversas", rotulo: "Conversas", ...(naoLidas !== null ? { contador: naoLidas } : {}) },
+            { valor: "fila", rotulo: "Fila de protocolos" },
+            { valor: "canais", rotulo: "Canais" },
+          ]
+        : ABAS_DISK,
+    [temConversas, naoLidas],
+  );
   const [criando, setCriando] = useState(false);
   const [pessoaDoNovo, setPessoaDoNovo] = useState<PessoaParaProtocolo | null>(null);
   const [aberto, setAberto] = useState<{ id: string; aba: "resumo" | "resposta" } | null>(null);
@@ -206,7 +253,19 @@ export function AtendeTela({
         )}
       </header>
 
-      <SegmentedControl rotulo="Visão do Disk30" opcoes={ABAS_DISK} valor={aba} aoMudar={setAba} />
+      <SegmentedControl rotulo="Visão do Disk30" opcoes={abasDisk} valor={aba} aoMudar={setAba} />
+
+      {aba === "conversas" && temConversas && (
+        <ConversasTela
+          clienteAtende={cliente}
+          cliente={clienteConversas}
+          clientePerfil={clientePerfil}
+          usuarioId={usuarioId}
+          conversaDoLink={conversaDoLink}
+          podeAbrirDossie={podeAbrirDossie}
+          aoContadores={(c: Contadores) => setNaoLidas(c.nao_lidas)}
+        />
+      )}
 
       {aba === "canais" && <PainelCanais cliente={cliente} aoSimular={() => void carregar(null)} />}
 

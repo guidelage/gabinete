@@ -10,6 +10,8 @@ nova): o antivírus o confere, ele nunca é executado, e sai só como `attachmen
 from __future__ import annotations
 
 import hashlib
+import struct
+import zlib
 from dataclasses import dataclass, field
 from typing import Literal
 from uuid import UUID, uuid4
@@ -147,3 +149,36 @@ def abrir_midia(
 ) -> bytes:
     dek = cifra.desembrulhar(chaves, chave_versao, dek_cifrada)
     return cifra_arquivo.decifrar(dek, blob, cifra_arquivo.aad_conversa(anexo_id, conversa_id, arquivo_id))
+
+
+def _png_sintetico(largura: int, altura: int, rgb: tuple[int, int, int]) -> bytes:
+    """PNG liso, montado só com a biblioteca padrão: o decodificador de imagem (Pillow) fica restrito ao módulo de
+    arquivos (ADR 0006), e o simulador não precisa dele para gerar a amostra."""
+
+    def bloco(rotulo: bytes, dados: bytes) -> bytes:
+        corpo = rotulo + dados
+        return struct.pack(">I", len(dados)) + corpo + struct.pack(">I", zlib.crc32(corpo))
+
+    linha = b"\x00" + bytes(rgb) * largura
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + bloco(b"IHDR", struct.pack(">IIBBBBB", largura, altura, 8, 2, 0, 0, 0))
+        + bloco(b"IDAT", zlib.compress(linha * altura))
+        + bloco(b"IEND", b"")
+    )
+
+
+def amostra_simulada(tipo: TipoMidia) -> tuple[bytes, str, str]:
+    """Arquivo sintético do simulador (só dev): (bytes, mime, nome). Nenhum dado real; passa pelo mesmo caminho de
+    validação, antivírus e cifra de qualquer mídia de entrada."""
+    if tipo == "imagem":
+        return _png_sintetico(240, 160, (46, 94, 150)), "image/png", "foto-simulada.png"
+    if tipo == "documento":
+        pdf = (
+            b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+            b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>\nendobj\n"
+            b"trailer\n<< /Root 1 0 R >>\n%%EOF\n"
+        )
+        return pdf, "application/pdf", "documento-simulado.pdf"
+    return b"OggS" + b"\x00" * 200, "audio/ogg", "audio-simulado.ogg"

@@ -171,6 +171,45 @@ def listar(corpo: ListarConversas, request: Request, response: Response, ctx: Ct
 
 
 # --- simulador (só dev) ---------------------------------------------------------------------------------------------
+def _anexar_amostra(
+    request: Request,
+    conn: psycopg.Connection,
+    chaves: ProvedorDeChaves,
+    entrada: servico.ResultadoEntrada,
+    tipo: midia.TipoMidia,
+    transcricao: str | None,
+) -> None:
+    """Mídia sintética do simulador: passa pelo mesmo preparo, antivírus, cifra e storage de qualquer entrada."""
+    servico_anexos: ServicoDeAnexos = _servico(request)
+    bruto, mime, nome = midia.amostra_simulada(tipo)
+    try:
+        pronta = midia.preparar_midia(bruto, mime, nome, entrada.conversa_id, chaves, servico_anexos.antivirus)
+    except ArquivoRecusado as erro:
+        raise HTTPException(status_code=erro.status, detail=erro.codigo) from None
+    except AntivirusIndisponivel:
+        raise HTTPException(status_code=503, detail="antivirus_indisponivel") from None
+    chave = midia.chave_do_objeto(pronta.arquivo_id)
+    try:
+        servico_anexos.storage.colocar(chave, pronta.objeto)
+    except StorageIndisponivel:
+        raise HTTPException(status_code=503, detail="storage_indisponivel") from None
+    try:
+        servico.registrar_anexo(conn, entrada.mensagem_id, pronta)
+        if tipo == "audio" and transcricao is not None:
+            _, a = _anexo_do_audio(conn, pronta.anexo_id)
+            dek = cifra.desembrulhar(chaves, int(a["o_msg_chave_versao"]), bytes(a["o_msg_dek_cifrada"]))
+            conn.execute(
+                "SELECT atendimento.conversa_transcricao_gravar(%s, %s, 'pronta', 'manual')",
+                (pronta.anexo_id, cifra_conversa.cifrar_transcricao(dek, transcricao, pronta.anexo_id)),
+            )
+    except BaseException:
+        try:
+            servico_anexos.storage.remover(chave)
+        except StorageIndisponivel:
+            log.warning("conversas.storage_limpeza_falhou")
+        raise
+
+
 @router.post("/simulador/receber", response_model=SimuladorResposta, status_code=201)
 def simular_recebimento(corpo: SimuladorEntrada, request: Request, ctx: Ctx) -> SimuladorResposta:
     """Finge uma mensagem do cidadão para testar a tela sem WhatsApp. Só em `dev`; o banco ainda exige quem atende."""
@@ -180,10 +219,11 @@ def simular_recebimento(corpo: SimuladorEntrada, request: Request, ctx: Ctx) -> 
     telefone = servico.normalizar_ou_none(corpo.telefone)
     if telefone is None:
         raise HTTPException(status_code=422, detail="telefone_invalido")
+    chaves = _provedor_chaves(request)
     with erros_do_banco(), _cifra_ok():
-        r = servico.registrar_entrada(
-            ctx.conn, _provedor_chaves(request), "simulador", telefone, corpo.nome, corpo.texto, None
-        )
+        r = servico.registrar_entrada(ctx.conn, chaves, "simulador", telefone, corpo.nome, corpo.texto, None)
+        if corpo.midia is not None:
+            _anexar_amostra(request, ctx.conn, chaves, r, corpo.midia, corpo.transcricao)
     return SimuladorResposta(conversa_id=r.conversa_id, mensagem_id=r.mensagem_id, conversa_criada=r.criada)
 
 

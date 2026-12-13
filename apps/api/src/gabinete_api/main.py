@@ -80,10 +80,11 @@ _CABECALHOS = {
 # `style-src-elem 'self'` bloqueia qualquer <style> inline/injetado; apenas `style-src-attr 'unsafe-inline'` é
 # liberado cirurgicamente para animações de física e layout do `motion/react`. Zero 'unsafe-eval' e zero script inline.
 # font-src 'self': as fontes (Plus Jakarta Sans, Inter e JetBrains Mono) são auto-hospedadas em /assets; nada de
-# fonte de fora nem data: URI.
+# fonte de fora nem data: URI. media-src 'self' (PR #63, ADR 0015): o player de áudio da conversa aponta para o endpoint
+# autenticado da própria API (nada de blob:, data: nem origem externa).
 CSP_TELA = (
     "default-src 'none'; script-src 'self'; style-src 'self'; style-src-elem 'self'; "
-    "style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; "
+    "style-src-attr 'unsafe-inline'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'self'; "
     "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
 _CABECALHOS_TELA = {"Content-Security-Policy": CSP_TELA, "Cross-Origin-Opener-Policy": "same-origin"}

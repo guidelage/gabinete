@@ -450,6 +450,37 @@ def test_transcricao_indisponivel_manual_e_automatica_com_groq() -> None:
     assert cifrada is not None and b"alagada" not in bytes(cifrada[0])
 
 
+def test_simulador_com_midia_e_transcricao_e_encaminhar_conversa() -> None:
+    cliente, storage = _app()
+    for tipo in ("imagem", "documento", "audio"):
+        r = cliente.post(
+            "/atendimento/conversas/simulador/receber",
+            headers=_h(COORD_ATEND),
+            json={
+                "telefone": TELEFONE,
+                "nome": "Maria",
+                "texto": f"Segue {tipo}",
+                "midia": tipo,
+                "transcricao": "Buraco na rua",
+            },
+        )
+        assert r.status_code == 201, r.text
+    conversa = r.json()["conversa_id"]
+    anexos = [a for m in _abrir(cliente, conversa)["mensagens"] for a in m["anexos"]]
+    assert sorted(a["tipo_midia"] for a in anexos) == ["audio", "documento", "imagem"]
+    audio = next(a for a in anexos if a["tipo_midia"] == "audio")
+    assert audio["transcricao"] == "Buraco na rua" and audio["transcricao_status"] == "pronta"
+    assert len(storage.objetos) == 3 and all(v[:4] not in (b"OggS", b"%PDF") for v in storage.objetos.values())
+    # A prévia do Encaminhar aceita o tipo "conversa" (só o ponteiro; nunca nome, telefone nem texto).
+    destinos = cliente.get(
+        "/equipe/encaminhar/destinatarios", headers=_h(COORD_ATEND), params={"ref_tipo": "conversa", "ref_id": conversa}
+    )
+    assert destinos.status_code == 200, destinos.text
+    assert all(u["id"] != str(ASSESSOR_FISC) for u in destinos.json()["itens"])  # sem acesso ao Disk30: não aparece
+    com_acesso = [u["id"] for u in destinos.json()["itens"]]
+    assert str(CHEFIA) in com_acesso
+
+
 # --- Leitura da IA e protocolo --------------------------------------------------------------------
 def test_leitura_ia_local_guarda_cifrada_e_abre_protocolo_um_para_um(cliente: TestClient) -> None:
     conversa = _simular(cliente)["conversa_id"]

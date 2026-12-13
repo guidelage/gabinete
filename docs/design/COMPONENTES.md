@@ -400,3 +400,24 @@ data-organograma="co-chefia">`), cada uma com o seu ramo. No Dossiê 360° do CR
 - **Sininho:** novo tipo `convite_agenda` (ponteiro `compromisso_id`, sem título): "{autor} convidou você para um compromisso", abre `#/agenda`.
 - **Login** (`Tela.tsx`): o erro de servidor deixa de ser uma frase seca; explica em português e traz **Tentar novamente** (refaz o `/me`); a volta do login com falha troca o botão para "Tentar novamente"; **selos discretos** "Sessão protegida · Cookie HttpOnly · Proteção CSRF" nos dois cartões; o carregamento segue o esqueleto limpo.
 - **Engenharia (ADR 0014):** zero `<style>`, `<script>`, `popLayout` e hex em JSX, zero dependência npm, cores só por token; `agenda/csp.test.ts` trava isso para todos os arquivos novos.
+
+## Disk30 Conversas e Conexões do WhatsApp (PR #63)
+
+Três colunas no Disk30 (aba **Conversas**, ao lado de **Fila de protocolos** e **Canais**) e dois cartões novos em
+`#/conexoes`. Tudo com as primitivas existentes (`Dialog` com `useFecharFora`, `Tooltip`, `Combobox`, `SegmentedControl`,
+`Badge`, `Avatar`, `CampoMencoes`): nenhum componente de biblioteca novo, nenhuma dependência npm nova. Nenhum `blob:`:
+imagem, PDF, áudio e QR Code são endereços autenticados da própria API (CSP `img-src 'self'` e `media-src 'self'`).
+
+| Componente | Arquivo | Contrato |
+|---|---|---|
+| `ConversasTela` | `atende/ConversasTela.tsx` | Dona do estado: aba (Minhas, Fila, Todas), situação, busca (POST), lista, conversa aberta, colegas, assinatura do perfil e estado do WhatsApp. Atualiza a lista e a conversa aberta a cada 20 s com a aba visível. Grade `19rem / 1fr / 20rem` no desktop; abaixo de `lg` a lista some quando há conversa aberta (botão Voltar) e o Inspetor empilha embaixo |
+| `ConversasLista` | `atende/ConversasLista.tsx` | Coluna 1: `SegmentedControl` com contadores em `tabular-nums`, busca por nome ou telefone (por POST; o texto nunca vai à URL), filtro de situação, cartões com avatar, canal, situação e badge de não lidas, e **Simular entrada** (só se o servidor diz `simulador_disponivel`, ou seja, só em `dev`) |
+| `ConversaChat` | `atende/ConversaChat.tsx` | Coluna 2. Cabeçalho: contato (mascarado para estagiário, com selo), canal, responsável em `Combobox` pesquisável por nome ou `@`, **Assumir**, situação, link do protocolo e **Encaminhar** (`ModalEncaminhar`, `tipo="conversa"`, só o id). Linha do tempo: bolha do Cidadão (esquerda), do Gabinete (direita, com entrega e "assinada") e **Nota interna** em faixa amarelo-ouro (par `etiqueta-amarelo`, texto azul-marinho) com cadeado e "Nota interna — só a equipe vê". Compositor `Responder cidadão | Nota interna`: a nota usa `CampoMencoes` e **exige ao menos um `@`**; **Anexo** (PNG, JPEG, WebP, PDF ou áudio); **Assinar** (usa a assinatura de Meu Perfil, com prévia; desligado sem assinatura ou com arquivo); **Rascunho IA** (só preenche o campo, a partir da Leitura da IA; o envio marca `gerada_com_ia`); **Áudio IA** (confirmação em `Dialog`: gera a voz e envia como arquivo ao cidadão ou guarda como nota interna; sem provedor de voz o aviso é honesto e nada é gerado). `Ctrl+Enter` envia |
+| `ConversaAnexo` | `atende/ConversaAnexos.tsx` | Imagem: miniatura clicável que abre num `Dialog`. PDF: cartão com nome, tamanho e link de download direto. Áudio: `<audio controls>` com `src` do endpoint e bloco **Transcrição** recolhível (`Transcrever` pelo provedor ou digitação manual; estados Pendente, Pronta e Indisponível) |
+| `ConversaInspetor` | `atende/ConversaInspetor.tsx` | Coluna 3. **Leitura da IA**: resumo, urgência, tema, local, órgão, selo `Modo local` ou `BYOK`, **Atualizar leitura** e **Abrir protocolo no Disk30** (1:1, pré-preenchido; com protocolo vira link). **Cidadão (CRM30)**: selo Vinculado ou Sem cadastro, contagem de protocolos e **Abrir Dossiê 360°** (só para quem tem CRM30) |
+| `ModalSimular` | `atende/ModalSimular.tsx` | Só em `dev`: finge uma mensagem do cidadão (Texto, Imagem, PDF ou Áudio com transcrição). Os arquivos são sintéticos e saem do servidor |
+| `CartoesWhatsapp` | `conexoes/CartoesWhatsapp.tsx` | `#/conexoes`. **WhatsApp (Disk30)**: modo real (`WhatsApp Oficial`, `Gateway QR (estilo ZapFlow)`, `Simulador local` ou `Desligado`), sessão (Conectado, Aguardando QR, Desconectado), **Conectar via QR Code** (`Dialog` com `<img>` do endpoint `/integracoes/whatsapp/qr`, "Atualizar QR" e conferência da sessão a cada 5 s; só chefia e deputado), **Desconectar** com confirmação e os **nomes** das variáveis de ambiente que faltam (nunca valores). **IA & Áudio**: `MODO LOCAL (SEM CUSTO)` ou BYOK, transcrição (Groq, OpenAI ou manual) e voz. Quem não é do Disk30 não vê os cartões |
+
+Endereço: `#/disk/conversa/<uuid>` abre a aba Conversas já na conversa (o Encaminhar e as notificações usam esse link; só o id
+vai ao endereço). A regra do Disk30 vale na tela: só chefia, deputado, Mobilização e Articulação Política veem a aba; o deputado só lê.
+

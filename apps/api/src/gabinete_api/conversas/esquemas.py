@@ -221,11 +221,18 @@ class SimuladorEntrada(BaseModel):
     telefone: str = Field(min_length=8, max_length=40)
     nome: str | None = Field(default=None, max_length=120)
     texto: str
+    midia: Literal["imagem", "documento", "audio"] | None = None
+    transcricao: str | None = Field(default=None, max_length=4000)
 
     @field_validator("texto", mode="before")
     @classmethod
     def _texto(cls, v: object) -> str:
         return _limpar(v, 4096)
+
+    @field_validator("transcricao", mode="before")
+    @classmethod
+    def _transcricao(cls, v: object) -> object:
+        return None if isinstance(v, str) and not v.strip() else v
 
 
 class SimuladorResposta(BaseModel):

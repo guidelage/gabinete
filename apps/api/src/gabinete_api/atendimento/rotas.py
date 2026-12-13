@@ -69,6 +69,7 @@ from gabinete_api.atendimento.esquemas import (
 )
 from gabinete_api.atendimento.filtros import clausulas_demanda
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
+from gabinete_api.automacoes import motor
 from gabinete_api.crm import servico as crm
 from gabinete_api.crm.mascara import mascarar_email, mascarar_telefone
 from gabinete_api.seguranca import cifra
@@ -678,7 +679,25 @@ def _encaminhar_sql(
         raise HTTPException(status_code=422, detail="encaminhamento_invalido") from erro
     if linha is None:
         raise HTTPException(status_code=500, detail="erro_interno")
-    return UUID(str(linha[0]))
+    card_id = UUID(str(linha[0]))
+    if prioridade == "urgente":
+        _disparar_protocolo_urgente(conn, demanda_id, area_id, card_id)
+    return card_id
+
+
+def _disparar_protocolo_urgente(conn: psycopg.Connection, demanda_id: UUID, area_id: UUID, card_id: UUID) -> None:
+    """PR #64: gatilho `novo_protocolo_urgente`. O evento leva só área, prioridade, tema, o card e o protocolo:
+    nunca nome, contato nem o relato. Falha de automação não desfaz o encaminhamento (o motor nunca levanta)."""
+    dados = conn.execute(
+        "SELECT a.codigo, d.protocolo, d.tema FROM core.area a, atendimento.demanda d WHERE a.id = %s AND d.id = %s",
+        (area_id, demanda_id),
+    ).fetchone()
+    if dados is None:
+        return
+    evento: dict[str, Any] = {"area": dados[0], "prioridade": "urgente", "tarefa_id": card_id}
+    if dados[2]:
+        evento["tema"] = str(dados[2])
+    motor.executar_fluxos_para_evento(conn, "novo_protocolo_urgente", evento, f"protocolo:{demanda_id}", dados[1])
 
 
 @router.get("/demandas/{demanda_id}", response_model=DemandaDetalhe)

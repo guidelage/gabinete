@@ -6,9 +6,10 @@ import { comTransicao } from "./lib/transicao";
 // mapa do RJ do Disk30; #/crm é o CRM30 (base unificada de cidadãos, com o dossiê em #/crm/pessoa/<id>); #/equipe é a Equipe viva (pessoas, atividade e mensagens); #/redes é o cockpit de redes sociais; #/mesa é o
 // Quadro, #/tabela, #/cronograma, #/fila): o BFF só serve "/", e o hash nunca vai ao servidor. Sem biblioteca.
 // #/agenda é a Agenda da equipe (volta do Google com "?google=conectado|cancelado|erro|indisponivel"); #/mural é o Calendário & Mural da
-// equipe; #/conexoes são as integrações (Google Calendar e Meet).
+// equipe; #/conexoes são as integrações (Google Calendar e Meet) e o painel de saúde; #/consulta é a Consulta30 (IA unificada e APIs
+// públicas) e #/automacoes é o fluxograma de automações.
 // "#/eu" e "#/perfil" abrem o Perfil sobre a rota atual (useLinkDoPerfil).
-export const ROTAS = ["inicio", "equipe", "redes", "disk", "crm", "agenda", "mural", "conexoes", "territorio", "mesa", "tabela", "cronograma", "fila"] as const;
+export const ROTAS = ["inicio", "equipe", "redes", "disk", "crm", "agenda", "mural", "conexoes", "consulta", "automacoes", "territorio", "mesa", "tabela", "cronograma", "fila"] as const;
 export type Rota = (typeof ROTAS)[number];
 export const ROTA_PADRAO: Rota = "inicio";
 

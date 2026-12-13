@@ -22,6 +22,7 @@ from gabinete_api.agenda import escala_rotas as agenda_escala_rotas
 from gabinete_api.agenda import google_rotas as agenda_google_rotas
 from gabinete_api.agenda import rotas as agenda_rotas
 from gabinete_api.agenda.google import ClienteGoogle
+from gabinete_api.apis_publicas import rotas as apis_publicas_rotas
 from gabinete_api.arquivos.antivirus import Antivirus, AntivirusDesligado, ClamdAntivirus
 from gabinete_api.arquivos.erros import AntivirusIndisponivel, ArquivoRecusado
 from gabinete_api.arquivos.storage import StorageIndisponivel
@@ -33,7 +34,9 @@ from gabinete_api.auth import contexto, rotas
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.auth.csrf import guarda_csrf
 from gabinete_api.auth.oidc import ClienteOIDC
+from gabinete_api.automacoes import rotas as automacoes_rotas
 from gabinete_api.config import Settings, get_settings
+from gabinete_api.consulta import rotas as consulta_rotas
 from gabinete_api.conversas import integracoes as conversas_integracoes
 from gabinete_api.conversas import rotas as conversas_rotas
 from gabinete_api.crm import rotas as crm_rotas
@@ -43,6 +46,7 @@ from gabinete_api.equipe import mural as equipe_mural
 from gabinete_api.equipe import organograma as equipe_organograma
 from gabinete_api.equipe import rotas as equipe_rotas
 from gabinete_api.exportacao import rotas as exportacao_rotas
+from gabinete_api.integracoes import rotas as integracoes_rotas
 from gabinete_api.logs import MiddlewareDeRequisicao
 from gabinete_api.mesa import anexos as mesa_anexos
 from gabinete_api.mesa import checklists as mesa_checklists
@@ -265,6 +269,10 @@ def criar_app(
     app.include_router(relatorios_rotas.router)
     app.include_router(redes_importar_rotas.router)
     app.include_router(exportacao_rotas.router)
+    app.include_router(consulta_rotas.router)
+    app.include_router(apis_publicas_rotas.router)
+    app.include_router(automacoes_rotas.router)
+    app.include_router(integracoes_rotas.router)
 
     if cfg.oidc_habilitado:
         # Sem seguir redirect: discovery, token e JWKS respondem direto; um redirect do IdP é tratado como falha.

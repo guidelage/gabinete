@@ -11,7 +11,7 @@ import { Tooltip } from "../components/ui/Tooltip";
 import { cn } from "../lib/cn";
 import type { Falha } from "../mesa/api";
 import { CLASSE_SITUACAO_SLA, dataHora, mensagemDeErro } from "../mesa/regras";
-import { hashDaConversa, hashDoCard, hashDoMural } from "../rota";
+import { hashDaConversa, hashDaConversaDisk, hashDoCard, hashDoMural } from "../rota";
 import { ehTipoDeMensagem, ehTipoDeSla, type ClienteDoSininho, type EstadoLista, type Notificacao } from "./api";
 import { tocarAviso } from "./som";
 import { contadorCurto, rotuloDoSininho, textoDaNotificacao } from "./texto";
@@ -27,6 +27,8 @@ const POR_PAGINA = 20;
 function hrefDaNotificacao(n: Notificacao): string {
   if (n.tipo === "convite_agenda") return "#/agenda";
   if (n.tipo === "escala_atualizada") return "#/mural?escala=1";
+  if (n.tipo === "automacao") return n.tarefa_id !== null ? hashDoCard(n.tarefa_id) : "#/automacoes";
+  if ((n.tipo === "mencao_conversa" || n.tipo === "conversa_atribuida") && n.conversa_id) return hashDaConversaDisk(n.conversa_id);
   if (n.tipo === "mensagem" && n.autor_id !== null) return hashDaConversa(n.autor_id);
   if (ehTipoDeMensagem(n.tipo) || n.tarefa_id === null) return hashDoMural();
   return hashDoCard(n.tarefa_id);
@@ -366,7 +368,7 @@ export function Sininho({ cliente, aleatorio, sinalAbrir = 0 }: SininhoProps) {
                                 {textoDaNotificacao(n)}
                               </span>
                               <span className="block truncate text-sm text-texto-fraco">
-                                {n.tarefa_titulo ?? (n.tipo === "mensagem" ? "Mensagem direta" : n.tipo === "convite_agenda" ? "Agenda da equipe" : n.tipo === "escala_atualizada" ? "Escala da equipe" : "Mural da equipe")}
+                                {n.tarefa_titulo ?? (n.tipo === "mensagem" ? "Mensagem direta" : n.tipo === "convite_agenda" ? "Agenda da equipe" : n.tipo === "escala_atualizada" ? "Escala da equipe" : n.tipo === "automacao" ? "Automações" : n.tipo === "mencao_conversa" || n.tipo === "conversa_atribuida" ? "Conversa do Disk30" : "Mural da equipe")}
                               </span>
                               <time dateTime={n.atualizada_em} className="block text-xs text-texto-fraco tabular-nums">
                                 {dataHora(n.atualizada_em)}

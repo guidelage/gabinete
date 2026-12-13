@@ -421,3 +421,18 @@ imagem, PDF, áudio e QR Code são endereços autenticados da própria API (CSP 
 Endereço: `#/disk/conversa/<uuid>` abre a aba Conversas já na conversa (o Encaminhar e as notificações usam esse link; só o id
 vai ao endereço). A regra do Disk30 vale na tela: só chefia, deputado, Mobilização e Articulação Política veem a aba; o deputado só lê.
 
+
+## Consulta30, APIs Públicas, Automações e Painel de Saúde (PR #64)
+
+| Componente | Arquivo | Regra |
+|---|---|---|
+| `ConsultaTela` | `consulta/ConsultaTela.tsx` | `#/consulta`. Abas "Perguntar ao Gabinete" e "APIs Públicas" (`Abas`). Pergunta com escopos (pílulas `aria-pressed`: Tudo, Flow30, Disk30, CRM30, Agenda & Escala, Redes & Radar, Território), selo **Modo local** ou **BYOK**, fontes com link e aviso de escopo sem acesso. Histórico só do próprio usuário (apagável). **Virar demanda no Flow30**, **Encaminhar** (cria o card interno e abre o `ModalEncaminhar`, RLS nos dois lados) e **Copiar resumo** |
+| `CartaoApiPublica` | `consulta/CartaoApiPublica.tsx` | Um cartão por fonte (CNPJ e CEP na BrasilAPI, PNCP, Câmara, Senado, DataJud/TJRJ). Resultado normalizado, selo de cache, "Abrir na fonte oficial" (`rel="noopener noreferrer"`), Virar demanda e Encaminhar. DataJud sem chave mostra só o nome da variável que falta |
+| `AutomacoesTela` | `automacoes/AutomacoesTela.tsx` | `#/automacoes`. Lista de fluxos com `Interruptor` Ativo/Pausado, "Novo fluxo" (modelos do servidor ou em branco), nome editável, Salvar (editar pausa o fluxo), Apagar com confirmação e **Testar fluxo (simulação)**, que só destaca o caminho e não cria nem avisa nada. Quem não gere só lê |
+| `PalcoDoFluxo` | `automacoes/PalcoDoFluxo.tsx` | Palco de grafo livre como o `OrganogramaPalco`: pan, zoom (Ctrl+roda e botões), arrastar blocos (mola do `motion/react`), ligar pela bolinha de saída com **ímã** e curva tracejada, menu de contexto para adicionar blocos, Delete, Ctrl+Z e setas. Blocos tipados por token: gatilho (`etiqueta-azul`), condição (`etiqueta-amarelo`), ação (`etiqueta-verde`) |
+| `Inspetor` e `SeletorDePessoas` | `automacoes/Inspetor.tsx`, `automacoes/SeletorDePessoas.tsx` | Edição do bloco escolhido. Todo bloco que avisa ou atribui pessoas as marca por **@handle ou nome** (`MencaoPilula`), nunca por id |
+| `PainelSaude` | `conexoes/PainelSaude.tsx` | Faixa-resumo e um cartão por conector (Google, WhatsApp, Redes e Radar, IA e Áudio, APIs Públicas) com o estado real; **Testar conexão** (só chefia e deputado) mostra a latência de cada sonda. Nenhum segredo: só o nome do que falta |
+
+Regras que valem aqui: `<Tooltip>` no lugar de `title=`, `Dialog` com `useFecharFora`, zero `<style>` e `<script>`, `style=` só nos `motion.*`, só tokens
+de cor (nada de hex), `tabular-nums` nos números. O teste `automacoes/csp.test.ts` trava essas regras nos arquivos novos. No Disk30 > Canais há o link
+discreto "Gerenciar conexão WhatsApp" para `#/conexoes`, e em `#/conexoes` o botão "Configurar instância automaticamente" (só gateway QR, chefia e deputado).

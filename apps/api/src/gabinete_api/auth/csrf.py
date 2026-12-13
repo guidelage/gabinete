@@ -31,6 +31,7 @@ PREFIXOS_SEM_SESSAO = ("/webhooks/", "/publico/")
 CAMINHOS_SEM_SESSAO = frozenset(
     {
         "/redes/coleta-automatica",
+        "/automacoes/avaliar",  # PR #64: cron externo com o mesmo token de coleta (tempo constante; sem token, 503)
         "/integracoes/whatsapp/webhook",
         "/integracoes/whatsapp/gateway-webhook",
     }

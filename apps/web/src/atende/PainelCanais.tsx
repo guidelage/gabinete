@@ -95,7 +95,13 @@ export function PainelCanais({ cliente, aoSimular }: PainelCanaisProps) {
     <section aria-label="Canais de entrada" className="space-y-3">
       <p className="m-0 text-sm text-texto-fraco">
         As demandas que entram sozinhas, sem digitação: formulário, e-mail e WhatsApp oficial. Cada canal só recebe depois de
-        configurado.
+        configurado.{" "}
+        <a
+          href="#/conexoes"
+          className="whitespace-nowrap text-texto-fraco underline focus-visible:outline-2 focus-visible:outline-foco [@media(any-hover:hover)]:hover:text-texto"
+        >
+          Gerenciar conexão WhatsApp
+        </a>
       </p>
 
       {erro && (

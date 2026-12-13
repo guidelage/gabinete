@@ -23,6 +23,7 @@ from starlette.concurrency import run_in_threadpool
 
 from gabinete_api.atendimento.entrada_automatica import ler_corpo_limitado
 from gabinete_api.auth.contexto import registrar_evento_seguranca
+from gabinete_api.automacoes import motor
 from gabinete_api.config import Settings
 from gabinete_api.redes.esquemas_inteligencia import ColetaAutomatica
 from gabinete_api.redes.radar import token_confere
@@ -70,6 +71,19 @@ def _executar(cfg: Settings, funcao: str, argumento: object | None) -> Any:
     return linha[0]
 
 
+def _avaliar_automacoes(cfg: Settings) -> None:
+    """PR #64: com a coleta gravada, os fluxos de `pauta_radar_alta` (e os periódicos, idempotentes por dia/evento)
+    rodam sem sessão. Falha vira log: a coleta já foi gravada e não pode falhar por causa de uma automação."""
+    try:
+        with (
+            psycopg.connect(cfg.database_url.get_secret_value(), connect_timeout=cfg.db_connect_timeout_s) as conn,
+            conn.transaction(),
+        ):
+            motor.avaliar_periodicos(conn)
+    except psycopg.Error as erro:
+        log.warning("coleta.automacoes_falharam", extra={"tipo_erro": type(erro).__name__})
+
+
 @router.post("/coleta-automatica")
 async def coleta_automatica(request: Request, response: Response) -> dict[str, Any]:
     response.headers.update(_SEM_CACHE)
@@ -85,6 +99,7 @@ async def coleta_automatica(request: Request, response: Response) -> dict[str, A
             raise HTTPException(status_code=422, detail={"codigo": "payload_invalido", "campos": locais}) from None
         raise HTTPException(status_code=400, detail="json_invalido") from None
     resultado = await run_in_threadpool(_executar, cfg, "social.ingerir_coleta", coleta.model_dump(mode="json"))
+    await run_in_threadpool(_avaliar_automacoes, cfg)
     return dict(resultado)
 
 

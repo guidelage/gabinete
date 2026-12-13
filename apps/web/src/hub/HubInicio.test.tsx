@@ -344,6 +344,7 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
       "Disk30",
       "CRM30",
       "Agenda",
+      "Consulta30",
       "Território",
     ]);
     expect(menu.querySelector("a[aria-current='page']")?.textContent).toContain("Central");

@@ -11,6 +11,8 @@ import type { Falha } from "../mesa/api";
 import { dataCurta, mensagemDeErro } from "../mesa/regras";
 import type { ClienteConversas } from "../atende/api-conversas";
 import { CartoesWhatsapp } from "./CartoesWhatsapp";
+import type { ClienteSaude } from "./api-saude";
+import { PainelSaude } from "./PainelSaude";
 
 function Cartao({ icone, titulo, estado, children }: { icone: ReactNode; titulo: string; estado: ReactNode; children: ReactNode }) {
   return (
@@ -34,7 +36,7 @@ function Cartao({ icone, titulo, estado, children }: { icone: ReactNode; titulo:
  * conectores aparecem como "Planejado", sem botão. Conectar é uma navegação de página inteira (o BFF leva ao consentimento
  * do Google); os tokens nunca chegam ao navegador.
  */
-export function ConexoesTela({ cliente, clienteConversas }: { cliente: ClienteAgenda; clienteConversas?: ClienteConversas }) {
+export function ConexoesTela({ cliente, clienteConversas, clienteSaude }: { cliente: ClienteAgenda; clienteConversas?: ClienteConversas; clienteSaude?: ClienteSaude }) {
   const { avisar } = useAvisos();
   const [estado, setEstado] = useState<EstadoGoogle | null>(null);
   const [falha, setFalha] = useState<Falha | null>(null);
@@ -78,6 +80,7 @@ export function ConexoesTela({ cliente, clienteConversas }: { cliente: ClienteAg
         <h2 className="m-0 font-display text-lg font-bold">Conexões</h2>
         <p className="m-0 mt-1 text-sm text-texto-fraco">Serviços externos ligados à sua conta. Cada pessoa conecta a própria conta; nenhuma senha ou chave aparece aqui.</p>
       </header>
+      {clienteSaude !== undefined && <PainelSaude cliente={clienteSaude} />}
       {falha !== null && (
         <Alert variante="perigo" acoes={<Button variante="secundaria" tamanho="compacto" onClick={recarregar}>Tentar novamente</Button>}>
           {mensagemDeErro(falha)}
@@ -88,6 +91,7 @@ export function ConexoesTela({ cliente, clienteConversas }: { cliente: ClienteAg
           <Esqueleto className="h-40 w-full" />
         </Carregando>
       )}
+      {estado !== null && clienteSaude !== undefined && <h3 className="m-0 font-display text-base font-bold">Sua conta e o WhatsApp</h3>}
       {estado !== null && (
         <ul aria-label="Conexões do gabinete" className="m-0 grid list-none gap-4 p-0 md:grid-cols-2">
           <Cartao

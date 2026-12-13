@@ -17,6 +17,9 @@ export const TIPOS_NOTIFICACAO = [
   "mencao_mural",
   "convite_agenda",
   "escala_atualizada",
+  "mencao_conversa",
+  "conversa_atribuida",
+  "automacao",
 ] as const;
 export type TipoNotificacao = (typeof TIPOS_NOTIFICACAO)[number];
 export const ehTipoDeMensagem = (t: TipoNotificacao): t is "mensagem" | "mencao_mural" =>
@@ -36,6 +39,11 @@ export interface Notificacao {
   mensagem_id: string | null;
   /** Âncora do compromisso (só no convite de agenda). Nunca o título. */
   compromisso_id?: string | null;
+  /** Âncora da conversa do Disk30 (só em `mencao_conversa` e `conversa_atribuida`). Nunca nome, telefone nem texto. */
+  conversa_id?: string | null;
+  /** Fluxo de Automações que gerou o aviso (só em `automacao`) e o nome dele. Nunca dado de cidadão. */
+  fluxo_id?: string | null;
+  fluxo_nome?: string | null;
   /** Âncora da regra de escala (só em `escala_atualizada`; um único aviso por lançamento, sem RSVP). */
   escala_id?: string | null;
   /** Quem fez o evento mais recente (nulo: o sistema, ou a pessoa foi removida). */
@@ -83,7 +91,14 @@ export function ehNotificacao(v: unknown): v is Notificacao {
     // Coerência do banco (CHECK): mensagem da equipe aponta para a mensagem e não para um card; todo outro tipo, o inverso.
     (v.compromisso_id === undefined || ehTextoOuNulo(v.compromisso_id)) &&
     (v.escala_id === undefined || ehTextoOuNulo(v.escala_id)) &&
-    (v.tipo === "mensagem" || v.tipo === "mencao_mural"
+    (v.conversa_id === undefined || ehTextoOuNulo(v.conversa_id)) &&
+    (v.fluxo_id === undefined || ehTextoOuNulo(v.fluxo_id)) &&
+    (v.fluxo_nome === undefined || ehTextoOuNulo(v.fluxo_nome)) &&
+    (v.tipo === "automacao"
+      ? v.mensagem_id === null && typeof v.fluxo_id === "string"
+      : v.tipo === "mencao_conversa" || v.tipo === "conversa_atribuida"
+        ? v.tarefa_id === null && v.mensagem_id === null && typeof v.conversa_id === "string"
+        : v.tipo === "mensagem" || v.tipo === "mencao_mural"
       ? v.tarefa_id === null && v.mensagem_id !== null && v.autor_id !== null
       : v.tipo === "convite_agenda"
         ? v.tarefa_id === null && v.mensagem_id === null && typeof v.compromisso_id === "string" && v.autor_id !== null

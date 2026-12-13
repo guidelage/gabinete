@@ -1,11 +1,16 @@
-import { CalendarDays, CalendarRange, Columns3, ContactRound, Headset, Home, ListTodo, MapPinned, Megaphone, MessagesSquare, Moon, Palette, Plug, Sun, Table2, Tags, TrendingUp, UserRound, Users } from "lucide-react";
+import { CalendarDays, CalendarRange, Columns3, ContactRound, Headset, Home, ListTodo, MapPinned, Megaphone, MessagesSquare, Moon, Palette, Plug, Sparkles, Sun, Table2, Tags, TrendingUp, UserRound, Users, Workflow } from "lucide-react";
 import { MotionConfig } from "motion/react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { AgendaTela } from "./agenda/AgendaTela";
 import { criarClienteAgenda } from "./agenda/api";
 import { buscarUsuario, modoDeMovimento, sair, type Aviso, type Estado } from "./api";
+import { AutomacoesTela } from "./automacoes/AutomacoesTela";
+import { criarClienteAutomacoes } from "./automacoes/api";
 import { ConexoesTela } from "./conexoes/ConexoesTela";
+import { criarClienteSaude } from "./conexoes/api-saude";
+import { ConsultaTela } from "./consulta/ConsultaTela";
+import { criarClienteConsulta } from "./consulta/api";
 import { useRegistrarComandos, ProvedorShell, type Comando } from "./components/ui/comandos";
 import { MenuConta } from "./components/ui/menu-conta";
 import { PaletaComandos } from "./components/ui/paleta-comandos";
@@ -106,6 +111,9 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const clienteRedes = useMemo(() => criarClienteRedes(), []);
   const clienteAgenda = useMemo(() => criarClienteAgenda(), []);
   const clienteMural = useMemo(() => criarClienteMural(), []);
+  const clienteConsulta = useMemo(() => criarClienteConsulta(), []);
+  const clienteAutomacoes = useMemo(() => criarClienteAutomacoes(), []);
+  const clienteSaude = useMemo(() => criarClienteSaude(), []);
 
   // Volta do consentimento do Google ("#/agenda?google=..."): um aviso curto e o endereço limpo.
   useRetornoGoogle(
@@ -249,6 +257,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
             : []),
           ...(temAcessoCrm ? [{ rotulo: "CRM30", href: "#/crm", atual: rota === "crm", icone: ContactRound }] : []),
           { rotulo: "Agenda", href: "#/agenda", atual: rota === "agenda", icone: CalendarDays },
+          { rotulo: "Consulta30", href: "#/consulta", atual: rota === "consulta", icone: Sparkles },
           ...(temAcessoAtende ? [{ rotulo: "Território", href: "#/territorio", atual: rota === "territorio", icone: MapPinned }] : []),
         ],
       },
@@ -276,6 +285,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
                 },
               ]
             : []),
+          { rotulo: "Automações", href: "#/automacoes", atual: rota === "automacoes", icone: Workflow },
           { rotulo: "Conexões", href: "#/conexoes", atual: rota === "conexoes", icone: Plug },
           { rotulo: "Temas", icone: Palette, aoClicar: () => setTemasAberto(true) },
         ],
@@ -295,7 +305,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     [podeCriarDemanda, temAcessoAtende],
   );
   const tituloDaPagina =
-    { inicio: "Central", mesa: "Flow30 · Quadro", tabela: "Flow30 · Tabela", cronograma: "Flow30 · Cronograma", fila: "Flow30 · Minha fila", disk: "Disk30", crm: "CRM30", territorio: "Território", equipe: "Equipe", redes: "Redes", agenda: "Agenda", mural: "Calendário & Mural", conexoes: "Conexões" }[
+    { inicio: "Central", mesa: "Flow30 · Quadro", tabela: "Flow30 · Tabela", cronograma: "Flow30 · Cronograma", fila: "Flow30 · Minha fila", disk: "Disk30", crm: "CRM30", territorio: "Território", equipe: "Equipe", redes: "Redes", agenda: "Agenda", mural: "Calendário & Mural", conexoes: "Conexões", consulta: "Consulta30", automacoes: "Automações" }[
       rota as string
     ] ?? "Base30";
 
@@ -318,6 +328,8 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
             { id: "ir-agenda", rotulo: "Ir para a Agenda (compromissos e Google Meet)", grupo: "Ir para", icone: CalendarDays, palavras: "agenda compromissos reunião horário semana meet google calendário convite", executar: () => { window.location.hash = "#/agenda"; } },
             { id: "ir-mural", rotulo: "Ir para o Calendário & Mural da equipe", grupo: "Ir para", icone: Megaphone, palavras: "calendário equipe escala mural avisos comunicados plantão folga treinamento", executar: () => { window.location.hash = "#/mural"; } },
             { id: "ir-conexoes", rotulo: "Ir para Conexões (Google Calendar e Meet)", grupo: "Ir para", icone: Plug, palavras: "conexões integrações google calendar meet conectar", executar: () => { window.location.hash = "#/conexoes"; } },
+            { id: "ir-consulta", rotulo: "Ir para a Consulta30 (IA do gabinete e APIs públicas)", grupo: "Ir para", icone: Sparkles, palavras: "consulta consulta30 ia pergunta gabinete apis publicas cnpj cep pncp camara senado datajud licitacao proposicao processo", executar: () => { window.location.hash = "#/consulta"; } },
+            { id: "ir-automacoes", rotulo: "Ir para Automações (fluxograma)", grupo: "Ir para", icone: Workflow, palavras: "automacoes automacao fluxo fluxograma gatilho regra alerta", executar: () => { window.location.hash = "#/automacoes"; } },
             { id: "ir-mensagens", rotulo: "Abrir o chat interno (mural e conversas)", grupo: "Ir para", icone: MessagesSquare, palavras: "mensagens chat conversa mural recado direta equipe whatsapp", executar: () => setChatAberto(true) },
             { id: "ir-redes", rotulo: "Ir para Redes (cockpit das redes sociais)", grupo: "Ir para", icone: TrendingUp, palavras: "redes sociais instagram tiktok youtube x twitter impressoes alcance seguidores engajamento cockpit comunicacao", executar: () => { window.location.hash = "#/redes"; } },
             { id: "ir-quadro", rotulo: "Ir para o Quadro", grupo: "Ir para", icone: Columns3, palavras: "mesa flow kanban", executar: () => { window.location.hash = "#/mesa"; } },
@@ -384,7 +396,11 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     ) : rota === "mural" ? (
       <CalendarioMuralTela clienteAgenda={clienteAgenda} clienteMural={clienteMural} usuarioId={usuario.id} />
     ) : rota === "conexoes" ? (
-      <ConexoesTela cliente={clienteAgenda} clienteConversas={clienteConversas} />
+      <ConexoesTela cliente={clienteAgenda} clienteConversas={clienteConversas} clienteSaude={clienteSaude} />
+    ) : rota === "consulta" ? (
+      <ConsultaTela cliente={clienteConsulta} />
+    ) : rota === "automacoes" ? (
+      <AutomacoesTela cliente={clienteAutomacoes} clienteEquipe={clienteEquipe} clienteMesa={cliente} areas={areas ?? []} />
     ) : rota === "redes" ? (
       <RedesTela cliente={clienteRedes} />
     ) : rota === "disk" ? (

@@ -8,10 +8,11 @@
 --    O arquivo do anexo fica no storage cifrado (AES-256-GCM, uma DEK por anexo, mesmo pipeline e antivírus da mídia da
 --    conversa do Disk30); aqui ficam só os metadados, a DEK embrulhada e o TEXTO EXTRAÍDO (teto de 20 mil caracteres),
 --    que vira contexto da conversa.
+-- C) transcrição de áudio sem Groq: aceita as fontes `whisper_local` e `gemini` (ver o fim do arquivo).
 -- B) crm.grupo / crm.grupo_membro: pastas de captação do CRM30 (audiência pública, evento, campanha...). Mesmas regras do
 --    CRM30 (ADR 0016): nenhuma permissão direta de tabela, tudo por função que confere `crm._exigir_leitura()` e
---    `crm._exigir_escrita()` (chefia, deputado e as áreas do Disk30; estagiário lê com contato mascarado na API e não
---    escreve), com auditoria sem nome de cidadão.
+--    `crm._exigir_escrita()` (chefia, deputado e as áreas do Disk30; a estagiária escreve e vê contato mascarado na API;
+--    o deputado só lê), com auditoria sem nome de cidadão.
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- A) Consulta30
@@ -48,7 +49,7 @@ CREATE TABLE core.consulta_mensagem (
   modo        text CHECK (modo IS NULL OR modo IN ('local', 'byok')),
   fontes_json jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(fontes_json) = 'array'
                                                      AND jsonb_array_length(fontes_json) <= 60),
-  criado_em   timestamptz NOT NULL DEFAULT now(),
+  criado_em   timestamptz NOT NULL DEFAULT clock_timestamp(),  -- não now(): várias mensagens na mesma transação precisam de ordem
   CHECK ((papel = 'assistente') = (modo IS NOT NULL))
 );
 CREATE INDEX consulta_mensagem_conversa_idx ON core.consulta_mensagem (conversa_id, criado_em, id);
@@ -69,7 +70,7 @@ CREATE TABLE core.consulta_anexo (
   texto_extraido      text CHECK (texto_extraido IS NULL OR char_length(texto_extraido) <= 20000),
   dek_cifrada         bytea,
   chave_versao        integer,
-  criado_em           timestamptz NOT NULL DEFAULT now(),
+  criado_em           timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT consulta_anexo_arquivo_coerente CHECK (
     (arquivo_id IS NULL) = (dek_cifrada IS NULL) AND (arquivo_id IS NULL) = (chave_versao IS NULL)
     AND (arquivo_id IS NULL) = (sha256 IS NULL))
@@ -575,3 +576,22 @@ BEGIN
   END LOOP;
 END
 $grants$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- C) Transcrição de áudio sem Groq: Whisper local (open-source no servidor) e Gemini (Google AI Studio)
+-- ---------------------------------------------------------------------------------------------------------------------
+-- 'groq_whisper' continua aceito só para as transcrições antigas; o código novo não grava mais essa fonte.
+DO $fonte$
+DECLARE v_nome text;
+BEGIN
+  SELECT c.conname INTO v_nome FROM pg_constraint c
+   WHERE c.conrelid = 'atendimento.conversa_anexo'::regclass AND c.contype = 'c'
+     AND pg_get_constraintdef(c.oid) LIKE '%transcricao_fonte = ANY%' AND pg_get_constraintdef(c.oid) NOT LIKE '%transcricao_status%';
+  IF v_nome IS NULL THEN
+    RAISE EXCEPTION 'CHECK da fonte de transcrição não encontrado';
+  END IF;
+  EXECUTE format('ALTER TABLE atendimento.conversa_anexo DROP CONSTRAINT %I', v_nome);
+  ALTER TABLE atendimento.conversa_anexo ADD CONSTRAINT conversa_anexo_transcricao_fonte_check
+    CHECK (transcricao_fonte IN ('groq_whisper', 'openai_whisper', 'whisper_local', 'gemini', 'manual', 'simulador'));
+END
+$fonte$;

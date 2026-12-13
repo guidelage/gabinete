@@ -13,6 +13,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # Só assinatura assimétrica no ID token: nunca "none" nem HS* (o segredo do cliente não pode virar chave de assinatura).
 ALGORITMOS_PERMITIDOS = frozenset({"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "EdDSA"})
 
+URL_GEMINI_CHAT = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+URL_GEMINI_GERAR = "https://generativelanguage.googleapis.com/v1beta/models"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="GABINETE_", extra="ignore")
@@ -102,9 +105,17 @@ class Settings(BaseSettings):
     # Endereço que o GATEWAY usa para chamar esta API (rede interna do compose). O provisionamento automático (PR #64) o
     # grava como webhook da instância. O caminho é fixo no código: só a base é configurável.
     whatsapp_webhook_base_interna: str = Field(default="http://api:8000", pattern=r"^https?://[^/?#\s]+$")
-    # Transcrição de áudio (opcional). Sem chave, o estado é honesto (`indisponivel`) e a equipe transcreve à mão.
-    groq_api_key: SecretStr | None = None
+    # Transcrição de áudio (opcional). Sem nada configurado, o estado é honesto (`indisponivel`) e a equipe transcreve à
+    # mão. Ordem de preferência: Whisper local (open-source no seu servidor, custo zero, o áudio NÃO sai da máquina),
+    # OpenAI Whisper e, por último, Gemini (Google AI Studio, plano gratuito: o Google pode usar o conteúdo enviado no
+    # plano gratuito; por isso o áudio de cidadão só deve ir ao Gemini com ciência da equipe).
+    whisper_local_url: str | None = Field(default=None, pattern=r"^https?://[^?#\s]+$", max_length=2048)
+    whisper_local_modelo: str = Field(default="Systran/faster-whisper-small", pattern=r"^[A-Za-z0-9._/-]{1,100}$")
     openai_api_key: SecretStr | None = None
+    # Google AI Studio (Gemini, plano gratuito): UMA chave liga o BYOK da Consulta30, da leitura do Disk30 e da
+    # Inteligência de Redes (endpoint compatível com OpenAI) e a transcrição de áudio. Só recebe texto sanitizado.
+    gemini_api_key: SecretStr | None = None
+    gemini_modelo: str = Field(default="gemini-2.0-flash", pattern=r"^[A-Za-z0-9._-]{1,60}$")
     transcricao_timeout_s: float = Field(default=60, gt=0, le=300)
     # Leitura da IA (BYOK opcional) e áudio IA (TTS): chat/completions e audio/speech compatíveis com OpenAI, em https.
     # Só recebem texto DEPOIS da sanitização de CPF, telefone e e-mail. Sem isso, a leitura roda em modo local.
@@ -123,7 +134,8 @@ class Settings(BaseSettings):
         "whatsapp_gateway_url",
         "whatsapp_gateway_token",
         "whatsapp_webhook_secret",
-        "groq_api_key",
+        "whisper_local_url",
+        "gemini_api_key",
         "openai_api_key",
         "ia_conversas_url",
         "ia_conversas_chave",
@@ -222,11 +234,13 @@ class Settings(BaseSettings):
         return self.ia_audio_url is not None and self.ia_audio_chave is not None and self.ia_audio_modelo is not None
 
     @property
-    def transcricao_fonte(self) -> Literal["groq_whisper", "openai_whisper"] | None:
-        if self.groq_api_key is not None:
-            return "groq_whisper"
+    def transcricao_fonte(self) -> Literal["whisper_local", "openai_whisper", "gemini"] | None:
+        if self.whisper_local_url is not None:
+            return "whisper_local"
         if self.openai_api_key is not None:
             return "openai_whisper"
+        if self.gemini_api_key is not None:
+            return "gemini"
         return None
 
     # --- Inteligência de redes (PR #60). Tudo nasce DESLIGADO: sem token, a rota responde 503 (falha fechado).
@@ -325,6 +339,20 @@ class Settings(BaseSettings):
             raise ValueError("com ia_redes_url, ia_redes_chave e ia_redes_modelo são obrigatórios")
         if self.ia_consulta_url is not None and (self.ia_consulta_chave is None or self.ia_consulta_modelo is None):
             raise ValueError("com ia_consulta_url, ia_consulta_chave e ia_consulta_modelo são obrigatórios")
+        return self
+
+    @model_validator(mode="after")
+    def _gemini_preenche_o_que_falta(self) -> Self:
+        """Com `gemini_api_key`, cada IA de texto que NÃO foi configurada à mão passa a usar o Gemini (endpoint
+        compatível com OpenAI do Google AI Studio). Quem configurou URL, chave ou modelo próprios, de qualquer provedor
+        (NVIDIA NIM, OpenRouter, OmniRoute...), não é tocado."""
+        if self.gemini_api_key is None:
+            return self
+        for prefixo in ("ia_consulta", "ia_redes", "ia_conversas"):
+            if all(getattr(self, f"{prefixo}_{campo}") is None for campo in ("url", "chave", "modelo")):
+                setattr(self, f"{prefixo}_url", URL_GEMINI_CHAT)
+                setattr(self, f"{prefixo}_chave", self.gemini_api_key)
+                setattr(self, f"{prefixo}_modelo", self.gemini_modelo)
         return self
 
     @property

@@ -558,9 +558,10 @@ def test_transcricao_do_audio_e_leitura_da_ia(db: psycopg.Connection) -> None:
     assert linha[0] == "pronta" and linha[1] == "groq_whisper" and bytes(linha[2]) == BLOB
     recusa(db, "SELECT atendimento.conversa_transcricao_gravar(%s, NULL, 'pronta', 'manual')", (aud,), erro=CV)
     recusa(db, "SELECT atendimento.conversa_transcricao_gravar(%s, %s, 'indisponivel', 'manual')", (aud, BLOB), erro=CV)
-    recusa(
-        db, "SELECT atendimento.conversa_transcricao_gravar(%s, %s, 'pronta', 'whisper_local')", (aud, BLOB), erro=CV
-    )
+    recusa(db, "SELECT atendimento.conversa_transcricao_gravar(%s, %s, 'pronta', 'fonte_inventada')", (aud, BLOB), erro=CV)
+    # PR #65: Whisper local e Gemini entram; 'groq_whisper' fica só para o que já foi gravado.
+    for fonte in ("whisper_local", "gemini"):
+        um(db, "SELECT atendimento.conversa_transcricao_gravar(%s, %s, 'pronta', %s)", (aud, BLOB, fonte))
     um(db, "SELECT atendimento.conversa_transcricao_gravar(%s, NULL, 'indisponivel', NULL)", (aud,))
     assert consulta(
         db, "SELECT o_transcricao_status, o_transcricao_cifrada FROM atendimento.conversa_anexos(%s)", (cid,)

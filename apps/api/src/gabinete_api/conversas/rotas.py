@@ -290,7 +290,7 @@ def _anexo_do_audio(conn: psycopg.Connection, anexo_id: UUID) -> tuple[dict[str,
 
 @router.post("/anexos/{anexo_id}/transcrever", response_model=TranscricaoResposta)
 def transcrever_audio(anexo_id: UUID, request: Request, response: Response, sessao: Sessao) -> TranscricaoResposta:
-    """Transcreve o áudio (Groq Whisper `whisper-large-v3-turbo` ou OpenAI Whisper). Sem chave: estado honesto
+    """Transcreve o áudio (Whisper local, OpenAI Whisper ou Gemini). Sem chave: estado honesto
     `indisponivel` (a equipe transcreve à mão em `PATCH .../transcricao`). O áudio só sai com a chave configurada."""
     response.headers.update(_SEM_CACHE)
     cfg = _cfg(request)

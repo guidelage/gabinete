@@ -27,7 +27,7 @@ jobs:
   qualidade-e-testes:
     name: lint, tipos e testes (Postgres 18)
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20  # folga: o job leva ~7 min (a suíte da API sozinha ~4 min); 10 cancelava no fim
     permissions:
       contents: read
     services:

@@ -101,8 +101,8 @@ CATALOGO: dict[str, Chave] = {
     "gemini_modelo": Chave(
         "ia",
         "Modelo(s) do Gemini",
-        "Separe por vírgula: o primeiro é o principal e os demais são o fallback (429, erro 5xx ou fora do ar). "
-        "Padrão: gemini-2.5-flash,gemini-2.5-flash-lite.",
+        "Separe por vírgula: o primeiro é o principal e os demais são o fallback (404, 429, erro 5xx ou fora do ar). "
+        "Padrão: gemini-3.6-flash,gemini-3.5-flash-lite,gemini-3.8-flash.",
         False,
         1,
         "modelos",

@@ -117,7 +117,7 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     # Lista separada por vírgula: o primeiro modelo é o principal e os demais são o fallback em cascata (ia_http.py).
     gemini_modelo: str = Field(
-        default="gemini-2.5-flash,gemini-2.5-flash-lite",
+        default="gemini-3.6-flash,gemini-3.5-flash-lite,gemini-3.8-flash",
         pattern=r"^[A-Za-z0-9._-]{1,60}(\s*,\s*[A-Za-z0-9._-]{1,60}){0,3}$",
     )
     transcricao_timeout_s: float = Field(default=60, gt=0, le=300)

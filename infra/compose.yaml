@@ -150,7 +150,7 @@ services:
       GABINETE_WHISPER_LOCAL_URL: ${GABINETE_WHISPER_LOCAL_URL:-}
       GABINETE_WHISPER_LOCAL_MODELO: ${GABINETE_WHISPER_LOCAL_MODELO:-Systran/faster-whisper-small}
       GABINETE_GEMINI_API_KEY: ${GABINETE_GEMINI_API_KEY:-}
-      GABINETE_GEMINI_MODELO: ${GABINETE_GEMINI_MODELO:-gemini-2.5-flash,gemini-2.5-flash-lite}
+      GABINETE_GEMINI_MODELO: ${GABINETE_GEMINI_MODELO:-gemini-3.6-flash,gemini-3.5-flash-lite,gemini-3.8-flash}
       GABINETE_OPENAI_API_KEY: ${GABINETE_OPENAI_API_KEY:-}
       # Anexos do card (ADR 0006). Sem env_file: só entra no container o que está listado aqui. O storage é o Azurite
       # (a conta "gabinete" é a do AZURITE_ACCOUNTS abaixo); o antivírus é o ClamAV, e a API não depende dele para subir

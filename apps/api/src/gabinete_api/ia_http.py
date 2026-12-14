@@ -16,6 +16,7 @@ Nada aqui registra chave, corpo ou texto: só o modelo tentado e o código de st
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -57,6 +58,20 @@ def _vale_tentar_outro(erro: Exception) -> bool:
     return isinstance(erro, httpx2.TransportError)  # tempo esgotado, conexão recusada, DNS...
 
 
+TIMEOUT_TENTATIVA_GEMINI_S = 12.0  # um modelo congestionado não prende a cascata: estourou, passa para o próximo
+
+
+def _esforco_de_raciocinio(modelo: str) -> dict[str, Any]:
+    """Gemini 3 em diante aceita `thinkingLevel` (o `thinkingBudget` dá 400 `INVALID_ARGUMENT` em `3.5-flash-lite`; `minimal`
+    não vale em todos, `low` vale em todos). Gemini 2.5 Flash usa `thinkingBudget: 0`. Outras versões: nada (padrão)."""
+    achou = re.match(r"gemini-(\d+)(?:\.(\d+))?-flash", modelo)
+    if achou is None:
+        return {}
+    if int(achou.group(1)) >= 3:
+        return {"thinkingLevel": "low"}
+    return {"thinkingBudget": 0} if achou.group(2) == "5" else {}
+
+
 def _para_gemini(corpo: dict[str, Any], modelo: str) -> dict[str, Any]:
     """`chat/completions` -> `generateContent`. Só texto: sem ferramenta, sem arquivo."""
     sistema: list[str] = []
@@ -74,8 +89,11 @@ def _para_gemini(corpo: dict[str, Any], modelo: str) -> dict[str, Any]:
         geracao["maxOutputTokens"] = corpo["max_tokens"]
     if (corpo.get("response_format") or {}).get("type") == "json_object":
         geracao["responseMimeType"] = "application/json"
-    if "flash" in modelo:
-        geracao["thinkingConfig"] = {"thinkingBudget": 0}  # o raciocínio interno comeria o limite de saída
+    esforco = _esforco_de_raciocinio(modelo)
+    if esforco:
+        geracao["thinkingConfig"] = (
+            esforco  # o raciocínio interno comeria o limite de saída e deixaria a resposta lenta
+        )
     pedido: dict[str, Any] = {"contents": conteudos, "generationConfig": geracao}
     if sistema:
         pedido["systemInstruction"] = {"parts": [{"text": "\n\n".join(sistema)}]}
@@ -94,8 +112,29 @@ def _do_gemini(dados: Any) -> dict[str, Any]:
     return {"choices": [{"message": {"content": texto}}]}
 
 
-def motivo_http(codigo: int) -> str:
+_RAZOES_DE_CHAVE = frozenset(
+    {"API_KEY_INVALID", "API_KEY_SERVICE_BLOCKED", "API_KEY_HTTP_REFERRER_BLOCKED", "SERVICE_DISABLED"}
+)
+
+
+def razoes_do_google(resposta: httpx2.Response | None) -> frozenset[str]:
+    """As `error.details[*].reason` do Google que estão na lista fechada acima. Nada de texto livre: o corpo do erro pode
+    ter eco do pedido e a mensagem nunca é repetida."""
+    if resposta is None:
+        return frozenset()
+    try:
+        detalhes = resposta.json()["error"]["details"]
+        return frozenset(d["reason"] for d in detalhes if isinstance(d, dict) and d.get("reason") in _RAZOES_DE_CHAVE)
+    except ValueError, KeyError, TypeError:
+        return frozenset()
+
+
+def motivo_http(codigo: int, resposta: httpx2.Response | None = None) -> str:
     """Motivo curto, em português, para a tela de diagnóstico. Nunca repete o corpo do erro (pode ter eco do pedido)."""
+    if codigo == 400:
+        if razoes_do_google(resposta):
+            return "chave recusada ou API Gemini desativada no projeto"
+        return "pedido inválido"
     if codigo in (401, 403):
         return "chave recusada"
     if codigo == 404:
@@ -125,7 +164,10 @@ def chat_em_cascata(
         try:
             if gemini:
                 r = http.post(
-                    f"{URL_GEMINI_GERAR}/{nome}:generateContent", json=_para_gemini(corpo, nome), headers=cabecalho
+                    f"{URL_GEMINI_GERAR}/{nome}:generateContent",
+                    json=_para_gemini(corpo, nome),
+                    headers=cabecalho,
+                    timeout=TIMEOUT_TENTATIVA_GEMINI_S,
                 )
                 r.raise_for_status()
                 return _do_gemini(r.json())

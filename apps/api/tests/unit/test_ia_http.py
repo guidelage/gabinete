@@ -187,7 +187,7 @@ def _cfg(**extra: object) -> Settings:
 
 def test_padrao_do_gemini_e_flash_com_fallback_lite_e_a_consulta_herda() -> None:
     cfg = _cfg()
-    assert cfg.gemini_modelo == "gemini-2.5-flash,gemini-2.5-flash-lite"
+    assert cfg.gemini_modelo == "gemini-3.6-flash,gemini-3.5-flash-lite,gemini-3.8-flash"
     assert cfg.ia_consulta_modelo == cfg.gemini_modelo and cfg.ia_consulta_url == URL_GEMINI_CHAT
 
 
@@ -198,11 +198,11 @@ def test_consulta_cai_do_principal_para_o_lite_e_depois_o_chamador_usa_o_modo_lo
     def so_o_lite(req: httpx2.Request) -> httpx2.Response:
         modelo = _modelo(req)
         tentados.append(modelo)
-        return httpx2.Response(429) if modelo == "gemini-2.5-flash" else httpx2.Response(200, json=OK)
+        return httpx2.Response(429) if modelo == "gemini-3.6-flash" else httpx2.Response(200, json=OK)
 
     with _cliente(so_o_lite) as http:
         assert ia_consulta.chamar_llm(cfg, "pergunta", "contexto", http) == "Resposta do modelo."
-    assert tentados == ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+    assert tentados == ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
 
     # os dois fora do ar: a exceção sobe e é o que faz a Consulta30 responder em Modo Local (testado no banco)
     with _cliente(lambda r: httpx2.Response(503)) as http, pytest.raises(httpx2.HTTPStatusError):
@@ -230,9 +230,61 @@ def test_cofre_efetivo_refaz_as_ias_do_gemini_com_o_modelo_novo() -> None:
     assert com_chave.ia_consulta_conectada and com_chave.ia_redes_conectada and com_chave.ia_conversas_conectada
 
 
+def test_cada_tentativa_do_gemini_tem_timeout_curto_e_estourar_passa_para_o_proximo() -> None:
+    timeouts: list[object] = []
+
+    def tratar(req: httpx2.Request) -> httpx2.Response:
+        timeouts.append(req.extensions.get("timeout"))
+        if len(timeouts) == 1:
+            raise httpx2.ReadTimeout("lento", request=req)
+        return httpx2.Response(200, json=OK)
+
+    with _cliente(tratar) as http:
+        assert chat_em_cascata(http, URL_GEMINI_CHAT, CHAVE, "m1,m2", {}) == TEXTO
+    assert len(timeouts) == 2 and all(
+        t == {"connect": 12.0, "read": 12.0, "write": 12.0, "pool": 12.0} for t in timeouts
+    )
+
+
 def test_motivos_curtos_do_diagnostico() -> None:
     from gabinete_api.ia_http import motivo_http
 
     assert motivo_http(401) == motivo_http(403) == "chave recusada"
     assert motivo_http(404) == "modelo indisponível" and motivo_http(429) == "limite de uso atingido"
-    assert motivo_http(503) == "provedor fora do ar" and motivo_http(400) == "pedido recusado"
+    assert motivo_http(503) == "provedor fora do ar" and motivo_http(409) == "pedido recusado"
+
+
+@pytest.mark.parametrize(
+    ("modelo", "esperado"),
+    [
+        ("gemini-3.8-flash", {"thinkingLevel": "low"}),
+        ("gemini-3.5-flash-lite", {"thinkingLevel": "low"}),  # thinkingBudget aqui dava 400 INVALID_ARGUMENT
+        ("gemini-2.5-flash", {"thinkingBudget": 0}),
+        ("gemini-2.5-pro", {}),
+        ("gemini-flash-latest", {}),
+    ],
+)
+def test_raciocinio_depende_da_versao_do_modelo(modelo: str, esperado: dict[str, object]) -> None:
+    from gabinete_api.ia_http import _para_gemini
+
+    ger = _para_gemini({"messages": [{"role": "user", "content": "oi"}]}, modelo)["generationConfig"]
+    assert ger.get("thinkingConfig", {}) == esperado
+    assert "thinkingBudget" not in ger.get("thinkingConfig", {}) or modelo.startswith("gemini-2.5")
+
+
+def test_400_do_google_distingue_chave_ou_projeto_de_pedido_invalido_sem_eco() -> None:
+    from gabinete_api.ia_http import motivo_http
+
+    def resp(corpo: object) -> httpx2.Response:
+        return httpx2.Response(400, json=corpo)
+
+    chave = resp({"error": {"status": "INVALID_ARGUMENT", "details": [{"reason": "API_KEY_INVALID"}]}})
+    bloqueada = resp({"error": {"details": [{"reason": "API_KEY_SERVICE_BLOCKED"}]}})
+    payload = resp({"error": {"status": "INVALID_ARGUMENT", "message": "tem a chave AQ.segredo no texto"}})
+    assert (
+        motivo_http(400, chave) == motivo_http(400, bloqueada) == "chave recusada ou API Gemini desativada no projeto"
+    )
+    assert motivo_http(400, payload) == "pedido inválido" and "segredo" not in motivo_http(400, payload)
+    assert motivo_http(400, httpx2.Response(400, text="<html>Error 400</html>")) == "pedido inválido"
+    assert motivo_http(400) == "pedido inválido"
+    assert motivo_http(400, resp({"error": {"details": [{"reason": "TEXTO LIVRE"}]}})) == "pedido inválido"

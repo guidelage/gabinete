@@ -306,7 +306,7 @@ def _medir(rotulo: str, f: Any) -> dict[str, Any]:
         estado, detalhe = f()
     except httpx2.HTTPStatusError as erro:  # código e motivo curto; nunca o corpo nem a URL (que pode ter chave)
         codigo = erro.response.status_code
-        estado, detalhe = "erro", f"HTTP {codigo} — {motivo_http(codigo)}."
+        estado, detalhe = "erro", f"HTTP {codigo} — {motivo_http(codigo, erro.response)}."
     except httpx2.TimeoutException:
         estado, detalhe = "erro", "Tempo esgotado — o provedor não respondeu."
     except (ProvedorIndisponivel, fp.FonteIndisponivel, httpx2.HTTPError, ValueError, KeyError, RuntimeError) as erro:

@@ -413,7 +413,7 @@ def _transcrever_gemini(cfg: Settings, audio: bytes, mime: str, http: httpx2.Cli
     if cfg.gemini_api_key is None or len(audio) > LIMITE_AUDIO_GEMINI:
         raise IaIndisponivel
     resposta = http.post(
-        f"{URL_GEMINI_GERAR}/{(lista_de_modelos(cfg.gemini_modelo) or ['gemini-2.5-flash'])[0]}:generateContent",
+        f"{URL_GEMINI_GERAR}/{(lista_de_modelos(cfg.gemini_modelo) or ['gemini-3.6-flash'])[0]}:generateContent",
         headers={"x-goog-api-key": cfg.gemini_api_key.get_secret_value()},
         json={
             "contents": [

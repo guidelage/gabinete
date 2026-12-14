@@ -23,7 +23,7 @@ METODOS_QUE_MUDAM_ESTADO = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 # Rotas SEM cookie e SEM sessão: não há credencial ambiente para um site de fora abusar, então não há CSRF a barrar.
 # Cada uma se defende por outro meio: os webhooks, por assinatura HMAC do corpo cru (e chave desligada por padrão); o
 # formulário público, por honeypot, teto por IP e por canal no banco e corpo JSON estrito (ADR 0015).
-PREFIXOS_SEM_SESSAO = ("/webhooks/", "/publico/")
+PREFIXOS_SEM_SESSAO = ("/webhooks/", "/publico/", "/integracoes/agendamentos/interno/")
 # O coletor diário (PR #60) não tem cookie: a rota exige o header X-Coleta-Token (tempo constante); sem token, 503.
 # Os dois webhooks do WhatsApp do Disk30 Conversas (PR #63) também não têm cookie: o da Meta se defende por
 # `X-Hub-Signature-256` e o do gateway QR por segredo em header, ambos em tempo constante, e os dois dão

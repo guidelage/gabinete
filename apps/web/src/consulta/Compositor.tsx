@@ -1,4 +1,4 @@
-import { ArrowUp, Paperclip } from "lucide-react";
+import { ArrowUp, FolderOpen, Paperclip } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { Select } from "../components/ui/campos";
@@ -14,6 +14,8 @@ interface Props {
   anexos: AnexoDaMensagem[];
   aoAnexar: (arquivo: File) => Promise<void>;
   aoRemoverAnexo: (id: string) => void;
+  /** Abre o seletor da Pasta Raiz do Drive (PR #66). Sem a prop, o botão não aparece. */
+  aoAnexarDoDrive?: (() => void) | undefined;
   aoEnviar: (texto: string) => Promise<boolean>;
 }
 
@@ -23,7 +25,7 @@ const ACEITA = ".pdf,.txt,.csv,.docx,image/png,image/jpeg,image/webp";
  * Compositor flutuante: textarea que cresce com o texto (`field-sizing`, sem JS nem estilo inline), Enter envia e
  * Shift+Enter quebra a linha, anexo com chip removível e escolha de onde procurar.
  */
-export function Compositor({ enviando, escopo, aoMudarEscopo, anexos, aoAnexar, aoRemoverAnexo, aoEnviar }: Props) {
+export function Compositor({ enviando, escopo, aoMudarEscopo, anexos, aoAnexar, aoRemoverAnexo, aoAnexarDoDrive, aoEnviar }: Props) {
   const id = useId();
   const [texto, setTexto] = useState("");
   const [anexando, setAnexando] = useState(false);
@@ -97,6 +99,20 @@ export function Compositor({ enviando, escopo, aoMudarEscopo, anexos, aoAnexar, 
               <Paperclip aria-hidden="true" focusable="false" size={16} />
             </button>
           </Tooltip>
+          {aoAnexarDoDrive !== undefined && (
+            <Tooltip content="Anexar documento da Pasta Raiz do Drive">
+              <button
+                type="button"
+                aria-label="Anexar do Drive"
+                disabled={anexos.length >= 5}
+                onClick={aoAnexarDoDrive}
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-campo border border-borda-campo bg-superficie px-2.5 text-xs text-texto-fraco transicao active:scale-90 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-foco [@media(any-hover:hover)]:hover:text-texto"
+              >
+                <FolderOpen aria-hidden="true" focusable="false" size={15} />
+                Do Drive
+              </button>
+            </Tooltip>
+          )}
           <label className="flex min-w-0 items-center gap-2 text-xs text-texto-fraco">
             <span className="shrink-0">Procurar em</span>
             <Select value={escopo} onChange={(e) => aoMudarEscopo(e.target.value as Escopo)} className="h-9 min-w-0 py-0 text-sm">

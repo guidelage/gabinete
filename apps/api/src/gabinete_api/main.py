@@ -28,6 +28,7 @@ from gabinete_api.arquivos.erros import AntivirusIndisponivel, ArquivoRecusado
 from gabinete_api.arquivos.storage import StorageIndisponivel
 from gabinete_api.arquivos.storage_azure import ProvedorAzureBlob
 from gabinete_api.atendimento import publico as atendimento_publico
+from gabinete_api.atendimento import respostas_rapidas as atendimento_respostas_rapidas
 from gabinete_api.atendimento import rotas as atendimento_rotas
 from gabinete_api.atendimento import territorio as atendimento_territorio
 from gabinete_api.auth import contexto, rotas
@@ -41,6 +42,7 @@ from gabinete_api.consulta import rotas as consulta_rotas
 from gabinete_api.conversas import integracoes as conversas_integracoes
 from gabinete_api.conversas import rotas as conversas_rotas
 from gabinete_api.crm import grupos as crm_grupos
+from gabinete_api.crm import importar_csv as crm_importar_csv
 from gabinete_api.crm import rotas as crm_rotas
 from gabinete_api.equipe import encaminhar as equipe_encaminhar
 from gabinete_api.equipe import gestao as equipe_gestao
@@ -48,6 +50,9 @@ from gabinete_api.equipe import mural as equipe_mural
 from gabinete_api.equipe import organograma as equipe_organograma
 from gabinete_api.equipe import rotas as equipe_rotas
 from gabinete_api.exportacao import rotas as exportacao_rotas
+from gabinete_api.integracoes import agendador as integracoes_agendador
+from gabinete_api.integracoes import cofre as integracoes_cofre
+from gabinete_api.integracoes import drive as integracoes_drive
 from gabinete_api.integracoes import rotas as integracoes_rotas
 from gabinete_api.logs import MiddlewareDeRequisicao
 from gabinete_api.mesa import anexos as mesa_anexos
@@ -61,6 +66,7 @@ from gabinete_api.mesa import rotas as mesa_rotas
 from gabinete_api.mesa.anexos import ServicoDeAnexos
 from gabinete_api.redes import coleta as redes_coleta
 from gabinete_api.redes import concorrentes as redes_concorrentes
+from gabinete_api.redes import fontes as redes_fontes
 from gabinete_api.redes import ia as redes_ia
 from gabinete_api.redes import importar_rotas as redes_importar_rotas
 from gabinete_api.redes import radar as redes_radar
@@ -155,13 +161,16 @@ def criar_app(
     app.state.chaves = provedor_chaves
     app.state.anexos = anexos if anexos is not None else _servico_de_anexos(cfg, provedor_chaves)
     # Google Calendar/Meet (ADR 0017): sem credenciais, não há cliente e as rotas respondem 503 (a Agenda segue local).
-    app.state.google = (
-        ClienteGoogle(
-            cfg, httpx2.Client(timeout=cfg.google_timeout_s, follow_redirects=False, transport=transporte_google)
-        )
+    app.state.settings_base = cfg  # o ambiente; `settings` passa a ser o efetivo (Cofre por cima), ver config_cofre.py
+    app.state.cofre_valores = {}
+    app.state.cofre_aviso = None
+    app.state.transporte_google = transporte_google
+    app.state.google_http = (
+        httpx2.Client(timeout=cfg.google_timeout_s, follow_redirects=False, transport=transporte_google)
         if cfg.google_configurado
         else None
     )
+    app.state.google = ClienteGoogle(cfg, app.state.google_http) if app.state.google_http is not None else None
     contexto.instalar(app)
     _instalar_tratadores_de_arquivo(app)
     # A guarda de CSRF entra antes dos cabeçalhos: o middleware registrado por último é o de fora, então a recusa da
@@ -245,6 +254,7 @@ def criar_app(
     app.include_router(atendimento_publico.router)
     app.include_router(crm_rotas.router)
     app.include_router(crm_grupos.router)
+    app.include_router(crm_importar_csv.router)
     app.include_router(webhooks_rotas.router)
     app.include_router(mesa_rotas.router)
     app.include_router(mesa_colaboracao.router)
@@ -277,6 +287,11 @@ def criar_app(
     app.include_router(apis_publicas_rotas.router)
     app.include_router(automacoes_rotas.router)
     app.include_router(integracoes_rotas.router)
+    app.include_router(integracoes_cofre.router)
+    app.include_router(integracoes_drive.router)
+    app.include_router(integracoes_agendador.router)
+    app.include_router(atendimento_respostas_rapidas.router)
+    app.include_router(redes_fontes.router)
 
     if cfg.oidc_habilitado:
         # Sem seguir redirect: discovery, token e JWKS respondem direto; um redirect do IdP é tratado como falha.

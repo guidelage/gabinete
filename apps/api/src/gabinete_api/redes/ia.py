@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends, Request, Response
 
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.config import Settings
+from gabinete_api.ia_http import chat_em_cascata
 from gabinete_api.redes.concorrentes import montar_comparativo
 from gabinete_api.redes.esquemas_inteligencia import Pergunta
 from gabinete_api.redes.radar import listar_pautas
@@ -343,7 +344,6 @@ def chamar_llm(cfg: Settings, pergunta: str, contexto: str) -> str:
     if cfg.ia_redes_url is None or cfg.ia_redes_chave is None or cfg.ia_redes_modelo is None:
         raise RuntimeError("LLM não configurado")
     corpo = {
-        "model": cfg.ia_redes_modelo,
         "temperature": 0.2,
         "max_tokens": 700,
         "messages": [
@@ -355,11 +355,10 @@ def chamar_llm(cfg: Settings, pergunta: str, contexto: str) -> str:
         ],
     }
     with httpx2.Client(timeout=cfg.ia_redes_timeout_s, follow_redirects=False) as http:
-        r = http.post(
-            cfg.ia_redes_url, json=corpo, headers={"Authorization": f"Bearer {cfg.ia_redes_chave.get_secret_value()}"}
+        dados = chat_em_cascata(
+            http, cfg.ia_redes_url, cfg.ia_redes_chave.get_secret_value(), cfg.ia_redes_modelo, corpo
         )
-    r.raise_for_status()
-    texto = r.json()["choices"][0]["message"]["content"]
+    texto = dados["choices"][0]["message"]["content"]
     if not isinstance(texto, str) or not texto.strip():
         raise ValueError("resposta vazia")
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", texto).strip()[:LIMITE_RESPOSTA]

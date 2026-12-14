@@ -1,11 +1,13 @@
 import { PanelLeftClose, PanelLeftOpen, Sparkles } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Dialog } from "../components/ui/dialog";
 import { Tooltip } from "../components/ui/Tooltip";
 import { cn } from "../lib/cn";
 import { useAvisos } from "../components/ui/toast";
+import { criarClienteDrive, type ClienteDrive, type ItemDrive } from "../drive/api-drive";
+import { SeletorDrive } from "../drive/SeletorDrive";
 import { ModalEncaminhar } from "../equipe/ModalEncaminhar";
 import type { Resultado } from "../mesa/api";
 import { mensagemDeErro } from "../mesa/regras";
@@ -49,8 +51,9 @@ export interface PedidoDeDemanda {
  * ver no Base30 e cita os registros; sem chave de IA o servidor responde em "Modo local analítico". As fontes públicas
  * (BrasilAPI, PNCP, Câmara, Senado, DataJud) abrem num diálogo, não mais numa aba.
  */
-export function ConsultaTela({ cliente }: { cliente: ClienteConsulta }) {
+export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsulta; clienteDrive?: ClienteDrive }) {
   const { avisar } = useAvisos();
+  const [seletorDrive, setSeletorDrive] = useState(false);
   const [recolhida, setRecolhida] = useState(false);
   const [projetos, setProjetos] = useState<Projeto[]>([]);
   const [conversas, setConversas] = useState<ConversaResumo[] | null>(null);
@@ -162,6 +165,18 @@ export function ConsultaTela({ cliente }: { cliente: ClienteConsulta }) {
       return;
     }
     setAnexos((atuais) => [...atuais, r.dados]);
+  }
+  const drive = useMemo<ClienteDrive>(() => clienteDrive ?? criarClienteDrive(), [clienteDrive]);
+  async function anexarDoDrive(item: ItemDrive): Promise<boolean> {
+    const conversaId = await garantirConversa();
+    if (conversaId === null) return false;
+    const r = await drive.anexarNaConsulta(conversaId, item.id);
+    if (!r.ok) {
+      avisar(mensagemDeErro(r), "erro");
+      return false;
+    }
+    setAnexos((atuais) => [...atuais, r.dados]);
+    return true;
   }
   async function removerAnexo(id: string) {
     const r = await cliente.removerAnexo(id);
@@ -370,6 +385,7 @@ export function ConsultaTela({ cliente }: { cliente: ClienteConsulta }) {
             anexos={anexos}
             aoAnexar={anexar}
             aoRemoverAnexo={(id) => void removerAnexo(id)}
+            aoAnexarDoDrive={() => setSeletorDrive(true)}
             aoEnviar={enviar}
           />
         </div>
@@ -381,6 +397,7 @@ export function ConsultaTela({ cliente }: { cliente: ClienteConsulta }) {
         </Dialog>
       )}
 
+      <SeletorDrive aberto={seletorDrive} aoFechar={() => setSeletorDrive(false)} cliente={drive} titulo="Anexar documento do Drive" rotuloDaAcao="Anexar" aoEscolher={anexarDoDrive} />
       <DialogoDeConversa acao={acaoConversa} projetos={projetos} aoFechar={() => setAcaoConversa(null)} aoRenomear={renomear} aoMover={mover} aoApagar={apagarConversa} />
       <DialogoDeProjeto acao={acaoProjeto} aoFechar={() => setAcaoProjeto(null)} aoSalvar={salvarProjeto} aoApagar={apagarProjeto} />
       <ApisPublicasDialogo cliente={cliente} aberto={fontesAbertas} aoFechar={() => setFontesAbertas(false)} aoPedirDemanda={(p) => { setFontesAbertas(false); setPedido(p); }} />

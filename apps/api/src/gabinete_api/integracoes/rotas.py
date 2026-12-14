@@ -18,6 +18,7 @@ import httpx2
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from psycopg.rows import dict_row
 
+from gabinete_api.agenda.google import ESCOPO_DRIVE_LEITURA
 from gabinete_api.apis_publicas import fontes as fp
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.config import Settings
@@ -25,6 +26,7 @@ from gabinete_api.consulta import ia as ia_consulta
 from gabinete_api.conversas import ia, servico
 from gabinete_api.conversas.integracoes import CAMINHO_GATEWAY, _exigir_gestao
 from gabinete_api.conversas.provedores import ProvedorIndisponivel, WhatsAppGatewayQrAdapter
+from gabinete_api.ia_http import motivo_http
 
 router = APIRouter(prefix="/integracoes", tags=["integracoes"])
 Ctx = Annotated[Contexto, Depends(contexto_do_usuario)]
@@ -79,15 +81,16 @@ def _google(request: Request, ctx: Contexto) -> dict[str, Any]:
     chaves = getattr(request.app.state, "chaves", None)
     if not cfg.google_configurado or chaves is None:
         falta = (
-            "GABINETE_GOOGLE_CLIENT_ID e GABINETE_GOOGLE_CLIENT_SECRET"
+            "Client ID e Client Secret (Conexões > Google Calendar & Drive > Configurar chaves, ou as variáveis de ambiente)"
             if not cfg.google_configurado
             else "chave de cifra"
         )
         itens = [_item("Credenciais do servidor", "nao_configurado", f"Falta configurar: {falta}.")]
         return {"estado": "nao_configurado", "detalhe": "Agenda em modo local (sem Google).", "itens": itens}
     linha = ctx.conn.execute(
-        "SELECT conectado_em FROM core.integracao_google WHERE usuario_id = app.usuario_atual()"
+        "SELECT conectado_em, escopo FROM core.integracao_google WHERE usuario_id = app.usuario_atual()"
     ).fetchone()
+    com_drive = bool(linha and ESCOPO_DRIVE_LEITURA in str(linha[1]).split())
     itens = [
         _item("Credenciais do servidor", "ok", "Cliente OAuth configurado."),
         _item(
@@ -95,6 +98,18 @@ def _google(request: Request, ctx: Contexto) -> dict[str, Any]:
             "ok" if linha else "atencao",
             "Conta conectada." if linha else "Você ainda não conectou sua conta (Agenda > Conectar Google).",
             linha[0] if linha else None,
+        ),
+        _item(
+            "Pasta Raiz do Drive",
+            "ok" if cfg.drive_pasta_raiz_id else "nao_configurado",
+            "Documentos limitados a esta pasta."
+            if cfg.drive_pasta_raiz_id
+            else "Informe a pasta em Configurar chaves.",
+        ),
+        _item(
+            "Drive na sua conta",
+            "ok" if com_drive else "nao_configurado",
+            "Leitura autorizada." if com_drive else "Opcional: use Autorizar Drive para anexar documentos.",
         ),
     ]
     return {
@@ -160,7 +175,7 @@ def _whatsapp(request: Request) -> dict[str, Any]:
     }
 
 
-def _redes(ctx: Contexto) -> dict[str, Any]:
+def _redes(ctx: Contexto, cfg: Settings) -> dict[str, Any]:
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         cur.execute("SELECT o_modulo, o_status, o_itens, o_executado_em FROM core.integracoes_ultima_coleta()")
         execucoes = {r["o_modulo"].lower(): r for r in cur.fetchall()}
@@ -169,7 +184,14 @@ def _redes(ctx: Contexto) -> dict[str, Any]:
     for chave, rotulo in MODULOS_COLETA:
         r = next((v for k, v in execucoes.items() if k == chave or k.startswith(chave)), None)
         if r is None:
-            itens.append(_item(rotulo, "nao_configurado", "Nenhuma coleta registrada ainda."))
+            # Chave ou token já salvos (Cofre ou ambiente) e nenhuma execução ainda: pronto, só falta a primeira coleta.
+            salva = (chave == "youtube" and cfg.youtube_api_key is not None) or (
+                chave == "instagram" and cfg.apify_token is not None
+            )
+            if salva:
+                itens.append(_item(rotulo, "ok", "Pronto (aguardando 1ª coleta)."))
+            else:
+                itens.append(_item(rotulo, "nao_configurado", "Nenhuma coleta registrada ainda."))
             continue
         quando: datetime = r["o_executado_em"]
         velha = agora - quando > timedelta(hours=LIMITE_COLETA_HORAS)
@@ -247,7 +269,7 @@ def montar(request: Request, ctx: Contexto) -> list[dict[str, Any]]:
     montados = {
         "google": _google(request, ctx),
         "whatsapp": _whatsapp(request),
-        "redes": _redes(ctx),
+        "redes": _redes(ctx, _cfg(request)),
         "ia": _ia(request),
         "apis_publicas": _apis(request, ctx),
     }
@@ -282,6 +304,11 @@ def _medir(rotulo: str, f: Any) -> dict[str, Any]:
     t0 = time.perf_counter()
     try:
         estado, detalhe = f()
+    except httpx2.HTTPStatusError as erro:  # código e motivo curto; nunca o corpo nem a URL (que pode ter chave)
+        codigo = erro.response.status_code
+        estado, detalhe = "erro", f"HTTP {codigo} — {motivo_http(codigo)}."
+    except httpx2.TimeoutException:
+        estado, detalhe = "erro", "Tempo esgotado — o provedor não respondeu."
     except (ProvedorIndisponivel, fp.FonteIndisponivel, httpx2.HTTPError, ValueError, KeyError, RuntimeError) as erro:
         motivo = getattr(erro, "motivo", type(erro).__name__)
         estado, detalhe = "erro", f"Falhou: {motivo}."
@@ -376,9 +403,9 @@ def _testar_whatsapp(request: Request) -> list[dict[str, Any]]:
         return [_medir("Gateway QR", sonda)]
 
 
-def _testar_redes(ctx: Contexto) -> list[dict[str, Any]]:
+def _testar_redes(ctx: Contexto, cfg: Settings) -> list[dict[str, Any]]:
     def sonda() -> tuple[str, str]:
-        estado = _redes(ctx)
+        estado = _redes(ctx, cfg)
         return estado["estado"], estado["detalhe"]
 
     return [_medir("Última coleta", sonda)]
@@ -417,7 +444,7 @@ def testar(conector: Conector, request: Request, response: Response, ctx: Ctx) -
     elif conector == "whatsapp":
         testes = _testar_whatsapp(request)
     elif conector == "redes":
-        testes = _testar_redes(ctx)
+        testes = _testar_redes(ctx, _cfg(request))
     elif conector == "ia":
         testes = _testar_ia(request)
     else:

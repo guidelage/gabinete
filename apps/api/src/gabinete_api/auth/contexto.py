@@ -28,6 +28,7 @@ import psycopg
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from gabinete_api import config_cofre
 from gabinete_api.auth import sessao
 from gabinete_api.config import Settings
 
@@ -98,6 +99,7 @@ def _abrir_contexto(request: Request, renovar: bool) -> Iterator[Contexto]:
         with conn.transaction():
             conn.execute("SELECT set_config('app.usuario_id', %s, true)", (str(usuario),))
             _gravar_request_id(conn, request)
+            config_cofre.garantir_fresco(request.app, conn)  # Cofre de Integrações por cima do ambiente (ADR 0018)
             yield Contexto(conn=conn, usuario_id=usuario)
 
 

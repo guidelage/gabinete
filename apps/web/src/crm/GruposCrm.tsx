@@ -1,4 +1,4 @@
-import { ArrowLeft, FolderPlus, Plus, Search, Trash2, UserMinus, UserPlus } from "lucide-react";
+import { ArrowLeft, FolderPlus, Plus, Search, Trash2, Upload, UserMinus, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -20,6 +20,7 @@ import {
   type GrupoCrm,
   type OrigemGrupo,
   type PessoaCrm,
+  type ResultadoImportacao,
 } from "./api";
 
 const numero = (n: number) => n.toLocaleString("pt-BR");
@@ -210,6 +211,7 @@ function GrupoAberto({
   const [total, setTotal] = useState(grupo.total);
   const [adicionando, setAdicionando] = useState(false);
   const [apagando, setApagando] = useState(false);
+  const [importando, setImportando] = useState(false);
 
   const carregar = useCallback(async () => {
     const r = await cliente.membrosDoGrupo(grupo.id);
@@ -252,6 +254,10 @@ function GrupoAberto({
         </div>
         {podeEscrever && (
           <div className="flex gap-2">
+            <Button variante="secundaria" onClick={() => setImportando(true)}>
+              <Upload aria-hidden="true" focusable="false" size={15} />
+              Importar CSV
+            </Button>
             <Button variante="primaria" onClick={() => setAdicionando(true)}>
               <Plus aria-hidden="true" focusable="false" size={16} />
               Adicionar contatos
@@ -314,6 +320,17 @@ function GrupoAberto({
           }}
         />
       )}
+      {importando && (
+        <ImportarCsvDialogo
+          cliente={cliente}
+          grupo={grupo}
+          aoFechar={() => setImportando(false)}
+          aoImportou={() => {
+            void carregar();
+            aoMudou();
+          }}
+        />
+      )}
       {apagando && (
         <Dialog aberto aoFechar={() => setApagando(false)} titulo="Apagar grupo">
           <p className="mt-0 text-sm">Apagar “{grupo.nome}”? Só o grupo some: os {numero(total)} contatos continuam no CRM30.</p>
@@ -328,6 +345,99 @@ function GrupoAberto({
         </Dialog>
       )}
     </section>
+  );
+}
+
+const MOTIVO: Record<string, string> = {
+  sem_nome: "sem nome",
+  sem_contato: "sem telefone nem e-mail",
+  telefone_invalido: "telefone inválido",
+  email_invalido: "e-mail inválido",
+  nome_invalido: "nome inválido",
+  duplicada_no_arquivo: "repetida no arquivo",
+};
+
+/**
+ * Importar CSV para o grupo (PR #66): colunas nome + telefone e/ou e-mail (categoria e etiquetas opcionais), até 2000 linhas
+ * e 2 MB. O arquivo vai cru no corpo (nada de multipart), é lido na memória do servidor, cada contato é cifrado e o texto não
+ * fica guardado. A tela só mostra a contagem do resultado, nunca o conteúdo.
+ */
+function ImportarCsvDialogo({ cliente, grupo, aoFechar, aoImportou }: { cliente: ClienteCrm; grupo: GrupoCrm; aoFechar: () => void; aoImportou: () => void }) {
+  const id = useId();
+  const [arquivo, setArquivo] = useState<File | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [resultado, setResultado] = useState<ResultadoImportacao | null>(null);
+
+  async function enviar() {
+    if (arquivo === null || ocupado) return;
+    setOcupado(true);
+    setErro(null);
+    const r = await cliente.importarCsv(grupo.id, arquivo);
+    setOcupado(false);
+    if (!r.ok) return setErro(mensagemErroCrm(r.codigo, r.status));
+    setResultado(r.dados);
+    setArquivo(null);
+    aoImportou();
+  }
+
+  return (
+    <Dialog
+      aberto
+      aoFechar={aoFechar}
+      titulo={`Importar CSV em ${grupo.nome}`}
+      rodape={
+        <>
+          <Button variante="fantasma" onClick={aoFechar}>
+            Fechar
+          </Button>
+          <Button variante="primaria" disabled={arquivo === null || ocupado} onClick={() => void enviar()}>
+            {ocupado ? "Importando…" : "Importar"}
+          </Button>
+        </>
+      }
+    >
+      <p className="m-0 mb-3 text-sm text-texto-fraco">
+        Um arquivo CSV com a coluna <strong>nome</strong> e ao menos <strong>telefone</strong> ou <strong>email</strong>. Até 2000 linhas e 2 MB. Quem já existe na base é reaproveitado; ninguém é duplicado.
+      </p>
+      <label htmlFor={`${id}-csv`} className="mb-1 block text-sm font-semibold">
+        Arquivo CSV
+      </label>
+      <input
+        id={`${id}-csv`}
+        type="file"
+        accept=".csv,text/csv"
+        onChange={(e) => {
+          setArquivo(e.target.files?.[0] ?? null);
+          setResultado(null);
+          setErro(null);
+        }}
+        className="block w-full text-sm"
+      />
+      {erro !== null && (
+        <div className="mt-3">
+          <Alert variante="perigo">{erro}</Alert>
+        </div>
+      )}
+      {resultado !== null && (
+        <div role="status" className="mt-3 rounded-campo border border-borda-cartao bg-superficie p-3 text-sm tabular-nums">
+          <p className="m-0 font-semibold">
+            {numero(resultado.vinculados_agora)} no grupo agora · {numero(resultado.linhas)} linhas lidas
+          </p>
+          <ul className="m-0 mt-1 list-none p-0 text-texto-fraco">
+            <li>{numero(resultado.importados)} contatos novos</li>
+            <li>{numero(resultado.atualizados)} já existiam na base</li>
+            <li>{numero(resultado.ja_no_grupo)} já estavam no grupo</li>
+            <li>{numero(resultado.ignorados)} ignoradas</li>
+            {Object.entries(resultado.motivos).map(([m, n]) => (
+              <li key={m} className="pl-3">
+                {numero(n)} {MOTIVO[m] ?? m}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Dialog>
   );
 }
 

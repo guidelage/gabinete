@@ -31,6 +31,7 @@ from typing import Any, Literal
 import httpx2
 
 from gabinete_api.config import URL_GEMINI_GERAR, Settings
+from gabinete_api.ia_http import cabecalho_ia, chat_em_cascata, lista_de_modelos
 
 log = logging.getLogger("gabinete_api.conversas_ia")
 
@@ -310,7 +311,6 @@ def leitura_byok(cfg: Settings, textos: list[str], ref: Referencias, http: httpx
         :LIMITE_TEXTO_LEITURA
     ]
     pedido = {
-        "model": cfg.ia_conversas_modelo,
         "temperature": 0,
         "max_tokens": 500,
         "messages": [
@@ -320,13 +320,14 @@ def leitura_byok(cfg: Settings, textos: list[str], ref: Referencias, http: httpx
         "response_format": {"type": "json_object"},
     }
     try:
-        resposta = http.post(
+        resposta = chat_em_cascata(
+            http,
             _endereco_chat(cfg.ia_conversas_url),
-            json=pedido,
-            headers={"Authorization": f"Bearer {cfg.ia_conversas_chave.get_secret_value()}"},
+            cfg.ia_conversas_chave.get_secret_value(),
+            cfg.ia_conversas_modelo,
+            pedido,
         )
-        resposta.raise_for_status()
-        bruto = resposta.json()["choices"][0]["message"]["content"]
+        bruto = resposta["choices"][0]["message"]["content"]
         dados = json.loads(bruto) if isinstance(bruto, str) else None
     except httpx2.HTTPError, KeyError, IndexError, TypeError, ValueError:
         log.warning("conversas_ia.byok_falhou")
@@ -412,7 +413,7 @@ def _transcrever_gemini(cfg: Settings, audio: bytes, mime: str, http: httpx2.Cli
     if cfg.gemini_api_key is None or len(audio) > LIMITE_AUDIO_GEMINI:
         raise IaIndisponivel
     resposta = http.post(
-        f"{URL_GEMINI_GERAR}/{cfg.gemini_modelo}:generateContent",
+        f"{URL_GEMINI_GERAR}/{(lista_de_modelos(cfg.gemini_modelo) or ['gemini-2.5-flash'])[0]}:generateContent",
         headers={"x-goog-api-key": cfg.gemini_api_key.get_secret_value()},
         json={
             "contents": [
@@ -476,7 +477,7 @@ def sintetizar(cfg: Settings, texto: str, http: httpx2.Client) -> tuple[bytes, s
     try:
         resposta = http.post(
             url,
-            headers={"Authorization": f"Bearer {cfg.ia_audio_chave.get_secret_value()}"},
+            headers=cabecalho_ia(cfg.ia_audio_url, cfg.ia_audio_chave.get_secret_value()),
             json={
                 "model": cfg.ia_audio_modelo,
                 "voice": cfg.ia_audio_voz,

@@ -29,6 +29,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 from uuid import UUID
 
+import httpx2
 import procrastinate
 from procrastinate import jobs
 
@@ -200,6 +201,44 @@ def criar_app(settings: WorkerSettings, provedor: ProvedorDeEmail | None = None)
                 },
             )
 
+    def _chamar_api(rotina: str, token: str) -> tuple[str, str]:
+        """Pede à API que execute a rotina. Devolve `(status, resumo)`; falha de rede ou de HTTP vira `erro` com motivo
+        FIXO (nunca o corpo da resposta nem a URL)."""
+        try:
+            with httpx2.Client(timeout=settings.agendador_timeout_s, follow_redirects=False) as http:
+                resposta = http.post(
+                    f"{settings.api_url.rstrip('/')}/integracoes/agendamentos/interno/{rotina}",
+                    headers={"X-Agendador-Token": token},
+                )
+        except httpx2.HTTPError:
+            return "erro", "API indisponível"
+        if resposta.status_code != 200:
+            return "erro", f"API respondeu {resposta.status_code}"
+        try:
+            corpo = resposta.json()
+            status, resumo = str(corpo["status"]), str(corpo.get("resumo", ""))
+        except ValueError, KeyError, TypeError, AttributeError:
+            return "erro", "resposta da API inválida"
+        return (status if status in ("ok", "parcial", "erro", "ignorado") else "erro"), resumo[:300]
+
+    async def rodar_agendador() -> None:
+        """O relógio: reserva as rotinas vencidas, pede a execução à API e conclui. Idempotente: o banco reserva com
+        SKIP LOCKED e lease, então duas réplicas não rodam a mesma rotina. Sem token, nada é reservado."""
+        if settings.agendador_token is None:
+            return
+        token = settings.agendador_token.get_secret_value()
+        reservadas: list[dict[str, Any]] = await app.connector.execute_query_all_async(
+            "SELECT core.agendamento_reservar() AS rotina"
+        )
+        for linha in reservadas:
+            rotina = str(linha["rotina"])
+            inicio = time.perf_counter()
+            status, resumo = await asyncio.to_thread(_chamar_api, rotina, token)
+            await app.connector.execute_query_one_async(
+                "SELECT core.agendamento_concluir(%(r)s, %(s)s, %(m)s) AS ok", r=rotina, s=status, m=resumo
+            )
+            log.info("worker.rotina_agendada", extra={"rotina": rotina, "status": status, "duracao_ms": _ms(inicio)})
+
     async def limpar_jobs() -> None:
         inicio = time.perf_counter()
         await app.job_manager.delete_old_jobs(
@@ -238,6 +277,11 @@ def criar_app(settings: WorkerSettings, provedor: ProvedorDeEmail | None = None)
     @app.task(name="enviar_saidas", queue=FILA_NOTIFICADOR, queueing_lock="enviar_saidas")
     async def enviar_saidas(timestamp: int) -> None:
         await executar("enviar_saidas", enviar_saidas_externas)
+
+    @app.periodic(cron="* * * * *", periodic_id="agendador_interno")
+    @app.task(name="agendador_interno", queue=FILA_NOTIFICADOR, queueing_lock="agendador_interno")
+    async def agendador_interno(timestamp: int) -> None:
+        await executar("agendador_interno", rodar_agendador)
 
     @app.periodic(cron="0 */6 * * *", periodic_id="retencao_notificacoes")
     @app.task(name="retencao_notificacoes", queue=FILA_MANUTENCAO, queueing_lock="retencao_notificacoes")

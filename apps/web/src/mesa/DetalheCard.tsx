@@ -22,6 +22,7 @@ import { AnexosCard } from "./AnexosCard";
 import { ChecklistCard } from "./ChecklistCard";
 import { ComentariosCard } from "./ComentariosCard";
 import { ConvitesCard } from "./ConvitesCard";
+import { DocumentosDrive } from "./DocumentosDrive";
 import { MarcarPessoas, convidarMarcadas, marcarPessoa, membroComoMencionavel } from "./MarcarPessoas";
 import { EtiquetasCard } from "./EtiquetasCard";
 import { LinksCard } from "./LinksCard";
@@ -493,6 +494,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                 restrito={card.confidencialidade === "restrito"}
                 aoMudar={aoMudar}
               />
+              <DocumentosDrive cardId={card.id} podeEditar={podeEscrever} aoMudar={aoMudar} />
               <Separator />
               <ComentariosCard
                 cliente={cliente}

@@ -57,7 +57,11 @@ def test_roundtrip_normaliza_e_nao_vaza_em_repr(api: ProvedorLocal) -> None:
     assert volta.telefone == "+5521987654321"
     assert volta.email == "maria.sentinela@exemplo.invalid"
     assert volta.endereco == CLARA.endereco and volta.observacao == CLARA.observacao
-    assert "Sentinela" not in repr(volta) and "Sentinela" not in repr(c) and "987" not in repr(c)
+    assert repr(volta) == "PessoaClara(<oculto>)"
+    # O repr da cifrada só traz o id (UUID aleatório) e a versão da chave: comparar o texto exato é determinístico;
+    # procurar "987" aqui batia por acaso em UUIDs que contêm essa sequência (flaky).
+    assert repr(c) == f"PessoaCifrada(id={c.id}, chave_versao={c.chave_versao})"
+    assert "Sentinela" not in repr(volta) and "Sentinela" not in repr(c)
     assert c.nome_cifrado is not None and b"Sentinela" not in c.nome_cifrado
     assert len(c.termos) >= 4 and c.telefone_hmac and c.email_hmac
     assert len(c.como_parametros()) == 12

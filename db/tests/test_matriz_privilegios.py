@@ -178,17 +178,20 @@ def test_notificador_so_executa_as_funcoes_do_worker_e_mexe_na_fila(db: psycopg.
         for linha in matriz
         if "procrastinate" not in linha and not linha.startswith(("schema public", "funcao pg_catalog"))
     ]
-    # Seis funções SECURITY DEFINER de `mesa` (as duas da 0019 e as quatro do outbox, 0020, ADR 0010): quem decide o
-    # que lê,
-    # grava e audita é o corpo delas. Nada em `core` (nem as preferências, nem o e-mail): o endereço só sai de
-    # `mesa.saida_preparar`, e só para o item que o worker reservou.
+    # Seis funções SECURITY DEFINER de `mesa` (as duas da 0019 e as quatro do outbox, 0020, ADR 0010) e DUAS de `core`
+    # do agendador interno (0047, ADR 0018: reservar a rotina vencida e concluir com status e resumo): quem decide o que
+    # lê, grava e audita é o corpo delas. Nenhuma tabela de `core` (nem as preferências, nem o e-mail, nem o Cofre): o
+    # endereço só sai de `mesa.saida_preparar`, e só para o item que o worker reservou.
     assert fora_da_fila == [
+        "funcao core.agendamento_concluir(p_rotina text, p_status text, p_resumo text): EXECUTE",
+        "funcao core.agendamento_reservar(): EXECUTE",
         "funcao mesa.resumo_enfileirar(p_limite integer): EXECUTE",
         "funcao mesa.retencao_manter(p_limite integer): EXECUTE",
         "funcao mesa.saida_concluir(p_id uuid, p_token uuid, p_ok boolean): EXECUTE",
         "funcao mesa.saida_preparar(p_id uuid, p_token uuid): EXECUTE",
         "funcao mesa.saida_reservar(p_limite integer, p_lease_s integer): EXECUTE",
         "funcao mesa.sla_alertas_gerar(p_limite integer): EXECUTE",
+        "schema core: USAGE",
         "schema mesa: USAGE",
     ], fora_da_fila
     # Nenhuma tabela da aplicação, nenhuma função de auditoria, nenhuma política: ele só chama as funções acima.

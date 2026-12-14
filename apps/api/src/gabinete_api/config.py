@@ -313,6 +313,10 @@ class Settings(BaseSettings):
     ia_consulta_timeout_s: float = Field(default=20, gt=0, le=60)
     datajud_api_key: SecretStr | None = None
     apis_publicas_timeout_s: float = Field(default=6, gt=0, le=20)
+    # Busca na web da Consulta30 (PR #68): SearXNG na rede INTERNA do compose (sem porta no host). Vazio = o modo
+    # "Gabinete + Web" cai para "IA livre". Só `http(s)://host[:porta]`, sem usuário, caminho, consulta nem fragmento.
+    searxng_url: str | None = None
+    searxng_timeout_s: float = Field(default=6, gt=0, le=20)
 
     # --- Cofre de Integrações, Google Drive e Agendador interno (PR #66, ADR 0018). Cada chave abaixo também pode
     # vir do Cofre (valor no Cofre vale mais que a variável de ambiente). Tudo nasce DESLIGADO: sem a pasta raiz,
@@ -344,6 +348,31 @@ class Settings(BaseSettings):
         partes = urlsplit(url)
         if partes.scheme != "https" or not partes.hostname or partes.username or partes.password or partes.fragment:
             raise ValueError("a URL da IA precisa ser https:// com host, sem usuário nem fragmento")
+        return url
+
+    @field_validator("searxng_url", mode="before")
+    @classmethod
+    def _url_do_searxng(cls, valor: object) -> object:
+        if valor is None:
+            return None
+        if not isinstance(valor, str):
+            raise ValueError("a URL do SearXNG precisa ser texto")
+        url = valor.strip().rstrip("/")
+        if not url:
+            return None
+        if len(url) > 200 or any(ord(c) <= 0x20 or ord(c) == 0x7F for c in url):
+            raise ValueError("url do SearXNG inválida")
+        partes = urlsplit(url)
+        if (
+            partes.scheme not in ("http", "https")
+            or not partes.hostname
+            or partes.username
+            or partes.password
+            or partes.path
+            or partes.query
+            or partes.fragment
+        ):
+            raise ValueError("a URL do SearXNG precisa ser http(s)://host[:porta], sem usuário, caminho nem consulta")
         return url
 
     @model_validator(mode="after")

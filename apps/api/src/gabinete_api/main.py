@@ -255,6 +255,7 @@ def criar_app(
     app.include_router(crm_rotas.router)
     app.include_router(crm_grupos.router)
     app.include_router(crm_importar_csv.router)
+    app.include_router(crm_importar_csv.router_geral)
     app.include_router(webhooks_rotas.router)
     app.include_router(mesa_rotas.router)
     app.include_router(mesa_colaboracao.router)

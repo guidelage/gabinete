@@ -10,17 +10,21 @@ from __future__ import annotations
 import hashlib
 import hmac
 from collections.abc import Iterator
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
+import httpx2
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, ConfigDict, Field
 
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario, registrar_evento_seguranca
 from gabinete_api.automacoes import motor
 from gabinete_api.config import Settings
 from gabinete_api.equipe.erros import erros_do_banco, nao_encontrado
+from gabinete_api.redes import extracao
 from gabinete_api.redes.esquemas_inteligencia import CategoriaPauta, PautaEdicao, PautaNova
 
 router = APIRouter(prefix="/redes", tags=["redes"])
@@ -29,8 +33,16 @@ _SEM_CACHE = {"Cache-Control": "no-store"}
 STATUS = ("nova", "em_pauta", "virou_card", "arquivada")
 COLUNAS = (
     "id, titulo, resumo, fonte_nome, fonte_url, publicado_em, categoria, relevancia_score, palavras_chave, status,"
-    " tarefa_id, captado_em"
+    " tarefa_id, captado_em, resumo_ia, relevancia_motivos, extracao_status, (texto_extraido IS NOT NULL) AS tem_texto"
 )
+
+
+class PautasLote(BaseModel):
+    """Ação em lote: até 200 pautas por pedido (o banco confere de novo e audita só a contagem)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    acao: Literal["arquivar", "em_pauta", "apagar"]
+    ids: Annotated[list[UUID], Field(min_length=1, max_length=200)]
 
 
 def token_confere(enviado: str | None, esperado: str) -> bool:
@@ -166,6 +178,68 @@ def virar_demanda(pauta_id: UUID, ctx: Ctx) -> dict[str, Any]:
         )
         atualizada = cur.fetchone()
     return {"pauta": atualizada, "card_id": card["id"], "href": f"#/mesa/card/{card['id']}"}
+
+
+@router.get("/radar/pautas/{pauta_id}")
+def abrir_pauta(pauta_id: UUID, ctx: Ctx, response: Response) -> dict[str, Any]:
+    """Leitura rápida: a pauta com o texto extraído da matéria (texto puro, sem HTML; a tela mostra como texto)."""
+    response.headers.update(_SEM_CACHE)
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"SELECT {COLUNAS}, texto_extraido FROM social.pauta_radar WHERE id = %s",  # noqa: S608
+            (pauta_id,),
+        )
+        linha = cur.fetchone()
+    if linha is None:
+        nao_encontrado()
+    return dict(linha or {})
+
+
+@router.post("/radar/pautas/lote")
+def acao_em_lote(corpo: PautasLote, ctx: Ctx, response: Response) -> dict[str, Any]:
+    """Arquiva, marca em pauta ou APAGA várias pautas. Quem pode: o banco decide (apagar: chefia, deputado e
+    coordenação da Comunicação). Devolve só a contagem do que mudou; card já criado não é arquivado."""
+    response.headers.update(_SEM_CACHE)
+    ids = list(dict.fromkeys(corpo.ids))
+    with erros_do_banco():
+        linha = ctx.conn.execute("SELECT social.radar_pautas_lote(%s, %s::uuid[])", (corpo.acao, ids)).fetchone()
+    return {"acao": corpo.acao, "pedidas": len(ids), "afetadas": int(linha[0]) if linha else 0}
+
+
+@router.delete("/radar/pautas/{pauta_id}", status_code=204)
+def apagar_pauta(pauta_id: UUID, ctx: Ctx) -> Response:
+    with erros_do_banco():
+        linha = ctx.conn.execute("SELECT social.radar_pautas_lote('apagar', %s::uuid[])", ([pauta_id],)).fetchone()
+    if not linha or not linha[0]:
+        nao_encontrado()
+    return Response(status_code=204)
+
+
+@router.post("/radar/pautas/{pauta_id}/enriquecer")
+def enriquecer_pauta(pauta_id: UUID, request: Request, ctx: Ctx, response: Response) -> dict[str, Any]:
+    """Lê a matéria agora (anti-SSRF, tempo e bytes limitados), extrai o texto e gera o resumo. Sob demanda."""
+    response.headers.update(_SEM_CACHE)
+    cfg: Settings = request.app.state.settings
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "SELECT id, titulo, resumo, fonte_url, categoria FROM social.pauta_radar WHERE id = %s", (pauta_id,)
+        )
+        pauta = cur.fetchone()
+    if pauta is None:
+        _negar_ou_404(ctx)
+        return {}
+    http = getattr(request.app.state, "http_agendador", None)
+    cliente = http or httpx2.Client(timeout=extracao.TIMEOUT_S, follow_redirects=False)
+    try:
+        pronto = extracao.enriquecer_pauta(
+            cliente, cfg, dict(pauta), resolver=getattr(request.app.state, "resolvedor_dns", None)
+        )
+    finally:
+        if http is None:
+            cliente.close()
+    with erros_do_banco():
+        ctx.conn.execute("SELECT social.radar_enriquecer(%s)", (Jsonb([pronto]),))
+    return abrir_pauta(pauta_id, ctx, response)
 
 
 def _contexto_ou_token(request: Request) -> Iterator[Contexto | None]:

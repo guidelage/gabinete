@@ -251,14 +251,50 @@ def parse_feed(dados: bytes) -> list[dict[str, Any]]:
     return itens
 
 
-def pontuar(titulo: str, resumo: str | None, publicado_em: str | None, agora: datetime) -> tuple[int, list[str]]:
+ROTULOS: dict[str, str] = {
+    "alerj": "ALERJ",
+    "assembleia legislativa": "Assembleia Legislativa",
+    "zona oeste": "Zona Oeste",
+    "fiscalizacao": "Fiscalização",
+    "orcamento": "Orçamento",
+    "governo do estado": "Governo do Estado",
+    "deputado estadual": "Deputado estadual",
+    "saude": "Saúde",
+    "seguranca": "Segurança",
+    "transporte": "Transporte",
+    "hospital": "Hospital",
+    "policia": "Polícia",
+    "baixada": "Baixada",
+    "rio de janeiro": "Rio de Janeiro",
+    "onibus": "Ônibus",
+    "metro": "Metrô",
+    "barcas": "Barcas",
+}
+
+
+def pontuar_com_motivos(
+    titulo: str, resumo: str | None, publicado_em: str | None, agora: datetime
+) -> tuple[int, list[str], list[dict[str, Any]]]:
+    """Nota (0 a 100), palavras-chave e os MOTIVOS dela: `[{"fator": "ALERJ", "pontos": 30}, ...]`. A soma dos pontos é a
+    nota; se passar de 100, o corte entra como um fator negativo (`Teto de 100`), para a conta sempre fechar."""
     texto = " " + dobrar(f"{titulo} {resumo or ''}") + " "
     achados = [(t, p) for t, p in TERMOS if t in texto]
-    nota = sum(p for _, p in achados)
+    motivos: list[dict[str, Any]] = [{"fator": ROTULOS.get(t, t.capitalize()), "pontos": p} for t, p in achados]
     if publicado_em:
         idade = agora - datetime.fromisoformat(publicado_em)
-        nota += 10 if idade <= timedelta(hours=24) else 5 if idade <= timedelta(hours=72) else 0
-    return min(100, nota), [t for t, _ in achados][:10]
+        if idade <= timedelta(hours=24):
+            motivos.append({"fator": "Publicada hoje", "pontos": 10})
+        elif idade <= timedelta(hours=72):
+            motivos.append({"fator": "Publicada nos últimos 3 dias", "pontos": 5})
+    bruta = sum(int(m["pontos"]) for m in motivos)
+    if bruta > 100:
+        motivos.append({"fator": "Teto de 100", "pontos": 100 - bruta})
+    return min(100, bruta), [t for t, _ in achados][:10], motivos[:20]
+
+
+def pontuar(titulo: str, resumo: str | None, publicado_em: str | None, agora: datetime) -> tuple[int, list[str]]:
+    nota, termos, _ = pontuar_com_motivos(titulo, resumo, publicado_em, agora)
+    return nota, termos
 
 
 def categorizar(titulo: str, resumo: str | None, padrao: str) -> str:
@@ -282,9 +318,11 @@ def montar_pautas(
             quando = item["publicado_em"]
             if quando and momento - datetime.fromisoformat(quando) > IDADE_MAXIMA:
                 continue
-            nota, termos = pontuar(item["titulo"], item["resumo"], quando, momento)
+            nota, termos, motivos = pontuar_com_motivos(item["titulo"], item["resumo"], quando, momento)
             if tendencia:
-                nota = max(nota, 10)
+                if nota < 10:
+                    motivos = [*motivos, {"fator": "Tendência", "pontos": 10 - nota}]
+                    nota = 10
             elif nota < NOTA_MINIMA:
                 continue
             pauta = {
@@ -296,6 +334,7 @@ def montar_pautas(
                 "categoria": categorizar(item["titulo"], item["resumo"], feed["categoria"]),
                 "relevancia_score": nota,
                 "palavras_chave": termos,
+                "relevancia_motivos": motivos,
             }
             chave_url, chave_titulo = _chave_de_url(item["link"]), dobrar(item["titulo"])
             atual = por_url.get(chave_url) or por_titulo.get(chave_titulo)

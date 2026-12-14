@@ -2,7 +2,9 @@
 
 - `GET /status`: sempre responde. `disponivel` = o servidor tem credenciais e chaves de cifra;
   `conectado` = esta pessoa.
-- `GET /autorizar`: sem credenciais, 503 `google_indisponivel` (falha fechado). Com elas, 303 ao consentimento do Google
+- `GET /autorizar[?drive=1]`: com `drive=1`, o consentimento soma `drive.readonly` e `drive.file` (opcional, ADR 0018).
+  Sem
+  credenciais, 503 `google_indisponivel` (falha fechado). Com elas, 303 ao consentimento do Google
   com um `state` preso à SESSÃO (HMAC com o hash do cookie de sessão) e o mesmo valor num cookie `__Host-` (HttpOnly,
   Secure, SameSite=Lax, 10 min).
 - `GET /callback`: confere o `state` (cookie == URL, emitido para esta sessão, dentro do prazo) antes de qualquer outra
@@ -27,6 +29,7 @@ from fastapi.responses import RedirectResponse
 from gabinete_api.agenda import tokens as selo
 from gabinete_api.agenda.google import (
     COOKIE_STATE,
+    ESCOPO_DRIVE_LEITURA,
     VIDA_STATE_S,
     ClienteGoogle,
     GoogleFalhou,
@@ -45,6 +48,7 @@ router = APIRouter(prefix="/integracoes/google", tags=["integracoes"])
 Sessao = Annotated[SessaoDeTrabalho, Depends(sessao_do_usuario)]
 _PARAM_MAX = 2048
 DESTINO = "/#/agenda?google="
+DESTINO_DRIVE = "/#/conexoes?google="  # fixo; só quando o Google confirma que concedeu o Drive (nunca vem do pedido)
 
 
 def _cliente(request: Request) -> ClienteGoogle | None:
@@ -78,18 +82,18 @@ def status(request: Request, sessao: Sessao) -> dict[str, Any]:
 
 
 @router.get("/autorizar", response_model=None)
-def autorizar(request: Request, _: Sessao) -> Response:
+def autorizar(request: Request, _: Sessao, drive: bool = False) -> Response:
     cliente = _cliente(request)
     if cliente is None or _chaves(request) is None:
         raise _indisponivel()
     state = novo_state(request.cookies.get(sessao_cookie.COOKIE, ""))
-    resposta = RedirectResponse(cliente.url_autorizacao(state), status_code=303)
+    resposta = RedirectResponse(cliente.url_autorizacao(state, drive=drive), status_code=303)
     resposta.set_cookie(COOKIE_STATE, state, max_age=VIDA_STATE_S, path="/", secure=True, httponly=True, samesite="lax")
     return resposta
 
 
-def _volta(resultado: str, apagar_cookie: bool = True) -> Response:
-    resposta = RedirectResponse(f"{DESTINO}{resultado}", status_code=303)
+def _volta(resultado: str, apagar_cookie: bool = True, destino: str = DESTINO) -> Response:
+    resposta = RedirectResponse(f"{destino}{resultado}", status_code=303)
     if apagar_cookie:
         resposta.delete_cookie(COOKIE_STATE, path="/", secure=True, httponly=True, samesite="lax")
     return resposta
@@ -102,10 +106,12 @@ def _sessao_opcional(request: Request) -> SessaoDeTrabalho | None:
         return None
 
 
-def _concluir(sessao: SessaoDeTrabalho, cliente: ClienteGoogle, chaves: ProvedorDeChaves, code: str) -> None:
+def _concluir(sessao: SessaoDeTrabalho, cliente: ClienteGoogle, chaves: ProvedorDeChaves, code: str) -> bool:
+    """Grava a conexão. Devolve se o Google concedeu o Drive (decide só a volta: `/#/conexoes` em vez da Agenda)."""
     tokens = cliente.trocar_codigo(code)
     email = cliente.email_da_conta(tokens.access_token)
     selo.gravar_conexao(sessao, chaves, email, tokens)
+    return ESCOPO_DRIVE_LEITURA in tokens.escopo.split()
 
 
 @router.get("/callback", response_model=None)
@@ -132,7 +138,7 @@ async def callback(
         registrar_evento_seguranca(cfg, request, "integracao.google_falha", "sem_code", sessao.usuario_id)
         return _volta("erro")
     try:
-        await run_in_threadpool(_concluir, sessao, cliente, chaves, code)
+        com_drive = await run_in_threadpool(_concluir, sessao, cliente, chaves, code)
     except GoogleFalhou as falha:
         registrar_evento_seguranca(cfg, request, "integracao.google_falha", falha.codigo, sessao.usuario_id)
         return _volta("erro")
@@ -140,7 +146,7 @@ async def callback(
         log.error("google.conexao_falhou", exc_info=True)
         registrar_evento_seguranca(cfg, request, "integracao.google_falha", "gravar", sessao.usuario_id)
         return _volta("erro")
-    return _volta("conectado")
+    return _volta("conectado", destino=DESTINO_DRIVE if com_drive else DESTINO)
 
 
 @router.delete("")

@@ -31,6 +31,11 @@ COOKIE_STATE = "__Host-gabinete_google"
 VIDA_STATE_S = 600
 ESCOPO_CALENDARIO = "https://www.googleapis.com/auth/calendar.events"
 ESCOPOS = f"openid email {ESCOPO_CALENDARIO}"
+# Drive (PR #66, ADR 0018): consentimento OPCIONAL, pedido só com `?drive=1`.
+# Leitura da Pasta Raiz e arquivos que o app criar.
+ESCOPO_DRIVE_LEITURA = "https://www.googleapis.com/auth/drive.readonly"
+ESCOPO_DRIVE_ARQUIVO = "https://www.googleapis.com/auth/drive.file"
+ESCOPOS_COM_DRIVE = f"{ESCOPOS} {ESCOPO_DRIVE_LEITURA} {ESCOPO_DRIVE_ARQUIVO}"
 URL_AUTORIZACAO = "https://accounts.google.com/o/oauth2/v2/auth"
 URL_TOKEN = "https://oauth2.googleapis.com/token"  # noqa: S105 - endereço público, não é senha
 URL_REVOGAR = "https://oauth2.googleapis.com/revoke"
@@ -101,12 +106,12 @@ class ClienteGoogle:
         self._segredo = cfg.google_client_secret
 
     # --- consentimento
-    def url_autorizacao(self, state: str) -> str:
+    def url_autorizacao(self, state: str, drive: bool = False) -> str:
         parametros = {
             "client_id": self._id,
             "redirect_uri": self._cfg.google_redirect_uri,
             "response_type": "code",
-            "scope": ESCOPOS,
+            "scope": ESCOPOS_COM_DRIVE if drive else ESCOPOS,
             "access_type": "offline",  # refresh_token
             "prompt": "consent",  # o Google só devolve refresh_token de novo com consentimento
             "include_granted_scopes": "false",

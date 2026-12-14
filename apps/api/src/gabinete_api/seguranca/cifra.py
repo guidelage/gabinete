@@ -37,6 +37,9 @@ _PREFIXO_AAD_PESSOA = b"gabinete:crm.pessoa:v1"
 # Conexão Google (migration 0041): envelope PRÓPRIO por pessoa, com o mesmo desenho do ADR 0005. O prefixo muda,
 # então um token nunca abre como campo de contato ou de pessoa do CRM (e vice-versa).
 _PREFIXO_AAD_GOOGLE = b"gabinete:core.integracao_google:v1"
+# Cofre de Integrações (migration 0047): envelope PRÓPRIO por chave. O prefixo e o nome da chave entram no AAD: o valor
+# de uma chave nunca abre como o de outra, nem como token do Google ou campo de contato.
+_PREFIXO_AAD_COFRE = b"gabinete:core.integracao_config:v1"
 COLUNAS_GOOGLE = ("access_token_cifrado", "refresh_token_cifrado")
 COLUNAS_PESSOA = (
     "nome_cifrado",
@@ -84,6 +87,14 @@ def aad_google(usuario_id: UUID, coluna: str) -> bytes:
         raise ValueError("coluna desconhecida")
     partes = (usuario_id.bytes, coluna.encode())
     return _PREFIXO_AAD_GOOGLE + b"".join(struct.pack(">I", len(p)) + p for p in partes)
+
+
+def aad_cofre(chave: str) -> bytes:
+    """AAD do Cofre: `gabinete:core.integracao_config:v1` + nome da chave, com o tamanho em 4 bytes na frente."""
+    if not chave or len(chave) > 64:
+        raise ValueError("chave inválida")
+    parte = chave.encode()
+    return _PREFIXO_AAD_COFRE + struct.pack(">I", len(parte)) + parte
 
 
 def nova_dek() -> bytes:
@@ -162,6 +173,25 @@ def decifrar_campo_google(dek: bytes, blob: bytes, usuario_id: UUID, coluna: str
     nonce, cifrado = blob[1 : 1 + TAMANHO_NONCE], blob[1 + TAMANHO_NONCE :]
     try:
         claro = AESGCM(dek).decrypt(nonce, cifrado, aad_google(usuario_id, coluna))
+        return claro.decode("utf-8")
+    except InvalidTag, UnicodeDecodeError, ValueError:
+        raise CifraInvalida() from None
+
+
+def cifrar_campo_cofre(dek: bytes, texto: str, chave: str) -> bytes:
+    if not texto or not texto.strip():
+        raise ValueError("campo vazio não é cifrado")
+    nonce = os.urandom(TAMANHO_NONCE)
+    cifrado = AESGCM(dek).encrypt(nonce, texto.encode("utf-8"), aad_cofre(chave))
+    return bytes([VERSAO_FORMATO]) + nonce + cifrado
+
+
+def decifrar_campo_cofre(dek: bytes, blob: bytes, chave: str) -> str:
+    if len(blob) < TAMANHO_MINIMO or blob[0] != VERSAO_FORMATO or len(dek) != TAMANHO_DEK:
+        raise CifraInvalida()
+    nonce, cifrado = blob[1 : 1 + TAMANHO_NONCE], blob[1 + TAMANHO_NONCE :]
+    try:
+        claro = AESGCM(dek).decrypt(nonce, cifrado, aad_cofre(chave))
         return claro.decode("utf-8")
     except InvalidTag, UnicodeDecodeError, ValueError:
         raise CifraInvalida() from None

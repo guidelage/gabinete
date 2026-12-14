@@ -18,6 +18,7 @@ import httpx2
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from psycopg.rows import dict_row
 
+from gabinete_api.agenda.google import ESCOPO_DRIVE_LEITURA
 from gabinete_api.apis_publicas import fontes as fp
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.config import Settings
@@ -79,15 +80,16 @@ def _google(request: Request, ctx: Contexto) -> dict[str, Any]:
     chaves = getattr(request.app.state, "chaves", None)
     if not cfg.google_configurado or chaves is None:
         falta = (
-            "GABINETE_GOOGLE_CLIENT_ID e GABINETE_GOOGLE_CLIENT_SECRET"
+            "Client ID e Client Secret (Conexões > Google Calendar & Drive > Configurar chaves, ou as variáveis de ambiente)"
             if not cfg.google_configurado
             else "chave de cifra"
         )
         itens = [_item("Credenciais do servidor", "nao_configurado", f"Falta configurar: {falta}.")]
         return {"estado": "nao_configurado", "detalhe": "Agenda em modo local (sem Google).", "itens": itens}
     linha = ctx.conn.execute(
-        "SELECT conectado_em FROM core.integracao_google WHERE usuario_id = app.usuario_atual()"
+        "SELECT conectado_em, escopo FROM core.integracao_google WHERE usuario_id = app.usuario_atual()"
     ).fetchone()
+    com_drive = bool(linha and ESCOPO_DRIVE_LEITURA in str(linha[1]).split())
     itens = [
         _item("Credenciais do servidor", "ok", "Cliente OAuth configurado."),
         _item(
@@ -95,6 +97,18 @@ def _google(request: Request, ctx: Contexto) -> dict[str, Any]:
             "ok" if linha else "atencao",
             "Conta conectada." if linha else "Você ainda não conectou sua conta (Agenda > Conectar Google).",
             linha[0] if linha else None,
+        ),
+        _item(
+            "Pasta Raiz do Drive",
+            "ok" if cfg.drive_pasta_raiz_id else "nao_configurado",
+            "Documentos limitados a esta pasta."
+            if cfg.drive_pasta_raiz_id
+            else "Informe a pasta em Configurar chaves.",
+        ),
+        _item(
+            "Drive na sua conta",
+            "ok" if com_drive else "nao_configurado",
+            "Leitura autorizada." if com_drive else "Opcional: use Autorizar Drive para anexar documentos.",
         ),
     ]
     return {

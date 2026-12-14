@@ -146,6 +146,10 @@ class Settings(BaseSettings):
         "ia_consulta_chave",
         "ia_consulta_modelo",
         "datajud_api_key",
+        "drive_pasta_raiz_id",
+        "youtube_api_key",
+        "apify_token",
+        "agendador_token",
         mode="before",
     )
     @classmethod
@@ -306,6 +310,15 @@ class Settings(BaseSettings):
     datajud_api_key: SecretStr | None = None
     apis_publicas_timeout_s: float = Field(default=6, gt=0, le=20)
 
+    # --- Cofre de Integrações, Google Drive e Agendador interno (PR #66, ADR 0018). Cada chave abaixo também pode
+    # vir do Cofre (valor no Cofre vale mais que a variável de ambiente). Tudo nasce DESLIGADO: sem a pasta raiz,
+    # o Drive não lista nada; sem o token, o endpoint interno do agendador responde 503 (falha fechado).
+    drive_pasta_raiz_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{10,200}$")
+    youtube_api_key: SecretStr | None = None
+    apify_token: SecretStr | None = None
+    # Token do endpoint interno `POST /integracoes/agendamentos/interno/{rotina}` (só o worker o chama). Mínimo de 24.
+    agendador_token: SecretStr | None = None
+
     @field_validator("ia_redes_url", "ia_consulta_url", mode="before")
     @classmethod
     def _url_da_ia(cls, valor: object) -> object:
@@ -335,6 +348,8 @@ class Settings(BaseSettings):
             and (self.coleta_token.get_secret_value() == self.clipping_token.get_secret_value())
         ):
             raise ValueError("coleta_token e clipping_token precisam ser diferentes (o de clipping só lê)")
+        if self.agendador_token is not None and len(self.agendador_token.get_secret_value()) < 24:
+            raise ValueError("agendador_token precisa ter ao menos 24 caracteres")
         if self.ia_redes_url is not None and (self.ia_redes_chave is None or self.ia_redes_modelo is None):
             raise ValueError("com ia_redes_url, ia_redes_chave e ia_redes_modelo são obrigatórios")
         if self.ia_consulta_url is not None and (self.ia_consulta_chave is None or self.ia_consulta_modelo is None):

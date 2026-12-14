@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -64,6 +65,15 @@ class WorkerSettings(BaseSettings):
     lote_saidas: int = Field(default=5, ge=1, le=20)
     lease_saida_s: int = Field(default=300, ge=30, le=900)
 
+    # --- agendador interno (PR #66, ADR 0018) ------------------------------------------------------------------------
+    # O worker é o RELÓGIO: a cada minuto reserva no banco as rotinas vencidas (`core.agendamento_reservar`) e pede
+    # à API que as execute (`X-Agendador-Token`). Sem token o relógio fica parado (nada é reservado).
+    # O token nunca vai para o log.
+    agendador_token: SecretStr | None = Field(default=None, min_length=24)
+    # Origem da API na rede interna (compose: `http://api:8000`). Sem credencial na URL, e sem caminho.
+    api_url: str = "http://api:8000"
+    agendador_timeout_s: float = Field(default=300, ge=5, le=540)
+
     @property
     def email_ligado(self) -> bool:
         if self.email_ativo is None:  # sem valor: só liga sozinho em dev, e só se o SMTP (Mailpit) estiver configurado
@@ -90,6 +100,21 @@ class WorkerSettings(BaseSettings):
             senha=self.smtp_senha.get_secret_value() if self.smtp_senha is not None else None,
             timeout_s=self.smtp_timeout_s,
         )
+
+    @model_validator(mode="after")
+    def _api_url_simples(self) -> WorkerSettings:
+        partes = urlsplit(self.api_url)
+        if (
+            partes.scheme not in ("http", "https")
+            or not partes.hostname
+            or partes.username
+            or partes.password
+            or partes.path not in ("", "/")
+            or partes.query
+            or partes.fragment
+        ):
+            raise ValueError("api_url deve ser só a origem (esquema e host), sem credencial nem caminho")
+        return self
 
     @model_validator(mode="after")
     def _morto_depois_de_varios_batimentos(self) -> WorkerSettings:

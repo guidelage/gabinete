@@ -138,6 +138,11 @@ services:
       GABINETE_WHATSAPP_GATEWAY_URL: ${GABINETE_WHATSAPP_GATEWAY_URL:-}
       GABINETE_WHATSAPP_GATEWAY_TOKEN: ${GABINETE_WHATSAPP_GATEWAY_TOKEN:-}
       GABINETE_WHATSAPP_WEBHOOK_SECRET: ${GABINETE_WHATSAPP_WEBHOOK_SECRET:-}
+      # Agendador interno (PR #66, ADR 0018): o mesmo token do worker. Sem ele a rota interna responde 503 (falha fechado).
+      GABINETE_AGENDADOR_TOKEN: ${GABINETE_AGENDADOR_TOKEN:-dev-agendador-token-nao-usar-fora-daqui}
+      # Cofre de Integrações (PR #66): chaves salvas na tela Conexões ficam cifradas no banco e valem mais que estas variáveis.
+      GABINETE_DRIVE_PASTA_RAIZ_ID: ${GABINETE_DRIVE_PASTA_RAIZ_ID:-}
+      GABINETE_YOUTUBE_API_KEY: ${GABINETE_YOUTUBE_API_KEY:-}
       # IA 100% gratuita (PR #65). Transcrição de áudio: `GABINETE_WHISPER_LOCAL_URL=http://whisper-local:8000` com o perfil
       # `audio-local` (open-source no seu servidor, custo zero, o áudio NÃO sai da máquina). Gemini Free (Google AI Studio):
       # UMA chave liga o BYOK da Consulta30, da leitura do Disk30 e da Inteligência de Redes e a transcrição. No plano
@@ -205,6 +210,10 @@ services:
       GABINETE_SMTP_HOSTS_PERMITIDOS: mailpit
       GABINETE_EMAIL_REMETENTE: flow30@gabinete.invalid
       GABINETE_URL_PUBLICA: http://localhost:8000
+      # Agendador interno (PR #66, ADR 0018): o worker é o relógio e pede à API que execute as rotinas, com este token (público
+      # de DEV; fora de dev vem do Key Vault). Não é a credencial do banco da API: só abre a rota interna do agendador.
+      GABINETE_AGENDADOR_TOKEN: ${GABINETE_AGENDADOR_TOKEN:-dev-agendador-token-nao-usar-fora-daqui}
+      GABINETE_API_URL: http://api:8000
     command: ["python", "-m", "gabinete_api.worker"]
     volumes:
       - ../apps/api/src:/app/apps/api/src:ro

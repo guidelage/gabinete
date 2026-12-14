@@ -526,7 +526,7 @@ def test_coleta_alvos_so_devolve_dado_publico_e_transcricoes_prontas(db: psycopg
     assert {c["handle"] for c in alvos["concorrentes"]} == {"alvo1"}
     assert {c["rede"] for c in alvos["canais"]} == {"instagram", "tiktok", "youtube", "x"}  # os handles vêm da 0035
     assert alvos["transcricoes_prontas"] == ["youtube:pronto"]
-    assert set(alvos) == {"canais", "concorrentes", "transcricoes_prontas"}
+    assert set(alvos) == {"canais", "concorrentes", "fontes_radar", "transcricoes_prontas"}  # 0047 somou os feeds
 
 
 def test_clipping_enxuto_e_so_de_pautas_vivas(db: psycopg.Connection) -> None:

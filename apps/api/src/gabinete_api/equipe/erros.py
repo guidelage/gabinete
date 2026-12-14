@@ -37,6 +37,12 @@ _POR_RESTRICAO = {
     "consulta_campos_invalidos": "campos_invalidos",
     "crm_grupos_demais": "grupos_demais",
     "crm_grupo_lote_invalido": "lote_invalido",
+    # Cofre, Drive no card, respostas rápidas e fontes do Radar (0047).
+    "cofre_chave_desconhecida": "chave_desconhecida",
+    "card_drive_teto_por_card": "documentos_demais",
+    "resposta_rapida_teto": "respostas_demais",
+    "fonte_radar_teto": "fontes_demais",
+    "agendamento_status_invalido": "status_invalido",
 }
 # Encaminhamento (0040) e escala (0042): a recusa por falta de acesso ou de papel é 403 com código fixo, nunca 422.
 _PROIBIDO = {
@@ -44,7 +50,13 @@ _PROIBIDO = {
     "encaminhar_canal_sem_acesso": "canal_sem_acesso",
     "escala_sem_permissao": "escala_sem_permissao",  # escala (0042): quem não gere a pessoa
 }
-_POR_UNICIDADE = {"canal_rede_key": "canal_duplicado", "grupo_nome_ativo_idx": "grupo_duplicado"}
+_POR_UNICIDADE = {
+    "canal_rede_key": "canal_duplicado",
+    "grupo_nome_ativo_idx": "grupo_duplicado",
+    "resposta_rapida_atalho_key": "atalho_duplicado",
+    "fonte_radar_url_idx": "fonte_duplicada",
+    "card_drive_anexo_tarefa_id_drive_file_id_key": "documento_ja_vinculado",
+}
 
 
 def nao_encontrado() -> NoReturn:

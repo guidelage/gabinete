@@ -35,8 +35,9 @@ TAREFAS = {
     "retencao_notificacoes",
     "limpar_jobs",
     "encerrar_jobs_parados",
+    "agendador_interno",
 }
-NOTIFICADOR = {"alertas_sla", "enfileirar_resumos", "enviar_saidas"}
+NOTIFICADOR = {"alertas_sla", "enfileirar_resumos", "enviar_saidas", "agendador_interno"}
 BUILTIN = "procrastinate.builtin_tasks.remove_old_jobs"
 
 
@@ -110,6 +111,7 @@ def test_as_tarefas_periodicas_sao_agendadas_pelo_proprio_worker() -> None:
         "retencao_notificacoes": "0 */6 * * *",
         "limpar_jobs": "30 3 * * *",
         "encerrar_jobs_parados": "*/5 * * * *",
+        "agendador_interno": "* * * * *",
     }
 
 
@@ -223,3 +225,80 @@ def test_healthcheck_sem_url_sai_com_1(monkeypatch: pytest.MonkeyPatch, capsys: 
     monkeypatch.delenv("GABINETE_NOTIFICADOR_DATABASE_URL", raising=False)
     assert saude.main() == 1
     assert "ValidationError" in capsys.readouterr().err
+
+
+# --- agendador interno (PR #66, ADR 0018) -----------------------------------------------------------------------------
+TOKEN_AGENDADOR = "SENTINELA-TOKEN-DO-AGENDADOR-0123456789"  # noqa: S105
+
+
+class _ConectorDoRelogio:
+    def __init__(self, rotinas: list[str]) -> None:
+        self.rotinas = rotinas
+        self.chamadas: list[tuple[str, dict[str, Any]]] = []
+
+    async def execute_query_all_async(self, consulta: str, **params: Any) -> list[dict[str, Any]]:
+        self.chamadas.append((consulta, params))
+        return [{"rotina": r} for r in self.rotinas]
+
+    async def execute_query_one_async(self, consulta: str, **params: Any) -> dict[str, Any]:
+        self.chamadas.append((consulta, params))
+        return {"ok": None}
+
+
+def test_o_relogio_sem_token_nao_reserva_nada() -> None:
+    app = criar_app(_settings())
+    conector = _ConectorDoRelogio(["radar_rss"])
+    app.connector = conector  # type: ignore[assignment]
+    asyncio.run(app.tasks["agendador_interno"].func(timestamp=0))
+    assert conector.chamadas == []
+
+
+def test_o_relogio_reserva_pede_a_api_e_conclui_sem_vazar_o_token(
+    monkeypatch: pytest.MonkeyPatch, saida: io.StringIO
+) -> None:
+    import httpx2
+
+    pedidos: list[httpx2.Request] = []
+
+    def api(pedido: httpx2.Request) -> httpx2.Response:
+        pedidos.append(pedido)
+        if pedido.url.path.endswith("/radar_rss"):
+            return httpx2.Response(
+                200, json={"rotina": "radar_rss", "status": "parcial", "resumo": "3/4 feeds; 9 pautas"}
+            )
+        return httpx2.Response(500, text="SENTINELA-CORPO-DE-ERRO")
+
+    original = httpx2.Client
+    monkeypatch.setattr(
+        "gabinete_api.worker.app.httpx2.Client", lambda **kw: original(transport=httpx2.MockTransport(api), **kw)
+    )
+    app = criar_app(_settings(agendador_token=SecretStr(TOKEN_AGENDADOR), api_url="http://api:8000"))
+    conector = _ConectorDoRelogio(["radar_rss", "coleta_redes"])
+    app.connector = conector  # type: ignore[assignment]
+    asyncio.run(app.tasks["agendador_interno"].func(timestamp=0))
+    assert [str(p.url) for p in pedidos] == [
+        "http://api:8000/integracoes/agendamentos/interno/radar_rss",
+        "http://api:8000/integracoes/agendamentos/interno/coleta_redes",
+    ]
+    assert all(p.headers["x-agendador-token"] == TOKEN_AGENDADOR for p in pedidos)
+    concluidas = [params for consulta, params in conector.chamadas if "agendamento_concluir" in consulta]
+    assert concluidas == [
+        {"r": "radar_rss", "s": "parcial", "m": "3/4 feeds; 9 pautas"},
+        {"r": "coleta_redes", "s": "erro", "m": "API respondeu 500"},
+    ]
+    texto = saida.getvalue()
+    assert TOKEN_AGENDADOR not in texto and "SENTINELA-CORPO-DE-ERRO" not in texto
+    assert texto.count("worker.rotina_agendada") == 2
+
+
+@pytest.mark.parametrize(
+    "api_url", ["ftp://api", "http://u:p@api:8000", "http://api:8000/x", "http://api:8000/?q=1", "api:8000", ""]
+)
+def test_a_url_da_api_do_worker_e_so_a_origem(api_url: str) -> None:
+    with pytest.raises(ValidationError):
+        _settings(api_url=api_url)
+
+
+def test_o_token_do_agendador_tem_no_minimo_24_caracteres() -> None:
+    with pytest.raises(ValidationError):
+        _settings(agendador_token=SecretStr("curto"))

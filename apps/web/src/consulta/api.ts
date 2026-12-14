@@ -11,8 +11,8 @@ export const ROTULO_ESCOPO: Record<Escopo, string> = {
   flow30: "Flow30",
   disk30: "Disk30",
   crm30: "CRM30",
-  agenda: "Agenda & Escala",
-  redes: "Redes & Radar",
+  agenda: "Agenda",
+  redes: "Redes",
   territorio: "Território",
 };
 
@@ -72,12 +72,53 @@ export interface AnexoDaMensagem {
   tem_texto?: boolean;
   mensagem_id?: string | null;
 }
+/** Como o servidor pesquisa (PR #68). A tela nunca mostra estes nomes: a pessoa marca caixas em "Fontes". */
+export const MODOS_PESQUISA = ["gabinete", "ia_livre", "web"] as const;
+export type ModoPesquisa = (typeof MODOS_PESQUISA)[number];
+
+/** O que está marcado no popover "Fontes" do compositor. */
+export interface FontesDaPesquisa {
+  /** Base do gabinete (os módulos do Base30, nos escopos escolhidos). */
+  gabinete: boolean;
+  /** Conhecimento geral da IA conectada. */
+  geral: boolean;
+  /** Pesquisa na web (SearXNG interno); marcar liga também o conhecimento geral. */
+  web: boolean;
+  escopos: Escopo[];
+}
+export const FONTES_PADRAO: FontesDaPesquisa = { gabinete: true, geral: false, web: false, escopos: ["tudo"] };
+
+/** Caixas marcadas -> modo do servidor + `usar_gabinete`. Web manda sempre "web"; conhecimento geral, "ia_livre". */
+export function pedidoDasFontes(f: FontesDaPesquisa): { modo_pesquisa: ModoPesquisa; usar_gabinete: boolean; escopos: Escopo[] } {
+  const modo_pesquisa: ModoPesquisa = f.web ? "web" : f.geral ? "ia_livre" : "gabinete";
+  return { modo_pesquisa, usar_gabinete: f.gabinete || modo_pesquisa === "gabinete", escopos: f.escopos.length > 0 ? f.escopos : ["tudo"] };
+}
+
+/** Quantas fontes estão ligadas (o contador do botão "Fontes"). */
+export const totalDeFontes = (f: FontesDaPesquisa): number => Number(f.gabinete) + Number(f.geral || f.web) + Number(f.web);
+
+/** Escolha de escopo nos chips: "Tudo" é exclusivo; tirar o último volta para "Tudo". */
+export function alternarEscopo(atuais: readonly Escopo[], e: Escopo): Escopo[] {
+  if (e === "tudo") return ["tudo"];
+  const sem = atuais.filter((x) => x !== "tudo");
+  const proximo = sem.includes(e) ? sem.filter((x) => x !== e) : [...sem, e];
+  return proximo.length > 0 ? proximo : ["tudo"];
+}
+/** Fonte achada na web: o servidor só devolve https e o trecho já vem como texto puro. */
+export interface FonteWeb {
+  titulo: string;
+  url: string;
+  dominio: string;
+  trecho: string;
+}
 export interface MensagemConsulta {
   id: string;
   papel: "usuario" | "assistente";
   conteudo: string;
   modo?: "local" | "byok" | null;
   fontes?: FonteConsulta[] | null;
+  modo_pesquisa?: ModoPesquisa | null;
+  fontes_web?: FonteWeb[] | null;
   escopos?: EscopoResposta[];
   anexos?: AnexoDaMensagem[];
   criado_em?: string;
@@ -86,6 +127,8 @@ export interface ConversaCompleta extends ConversaResumo {
   mensagens: MensagemConsulta[];
   anexos_pendentes?: AnexoDaMensagem[];
 }
+/** Edição de mensagem: o servidor apaga o que veio depois, gera a nova resposta e devolve a conversa inteira. */
+export type ConversaEditada = ConversaCompleta & { aviso: string | null };
 export interface RespostaMensagem {
   titulo: string;
   aviso: string | null;
@@ -135,6 +178,7 @@ const ehProjeto = (v: unknown): v is Projeto => ehObjeto(v) && typeof v.id === "
 const ehConversas = (v: unknown): v is { itens: ConversaResumo[] } => comLista("itens")(v);
 const ehConversaResumo = (v: unknown): v is ConversaResumo => ehObjeto(v) && typeof v.id === "string" && typeof v.titulo === "string";
 const ehConversaCompleta = (v: unknown): v is ConversaCompleta => ehConversaResumo(v) && Array.isArray((v as { mensagens?: unknown }).mensagens);
+const ehConversaEditada = (v: unknown): v is ConversaEditada => ehConversaCompleta(v) && ehObjeto(v) && (v.aviso === null || typeof v.aviso === "string");
 const ehRespostaMensagem = (v: unknown): v is RespostaMensagem =>
   ehObjeto(v) && ehObjeto(v.mensagem) && ehObjeto(v.mensagem_usuario) && typeof v.titulo === "string";
 const ehAnexo = (v: unknown): v is AnexoDaMensagem => ehObjeto(v) && typeof v.id === "string" && typeof v.nome === "string";
@@ -166,10 +210,15 @@ export function criarClienteConsulta(buscar: Buscar = fetch) {
     editarConversa: (id: string, corpo: { titulo?: string; projeto_id?: string | null; fixada?: boolean }) =>
       pedir(buscar, `/consulta/conversas/${seg(id)}`, ehConversaResumo, { metodo: "PATCH", corpo }),
     apagarConversa: (id: string) => pedir(buscar, `/consulta/conversas/${seg(id)}`, ehNulo, { metodo: "DELETE" }),
-    enviarMensagem: (id: string, corpo: { conteudo: string; escopos: Escopo[]; anexo_ids: string[] }) =>
+    enviarMensagem: (id: string, corpo: { conteudo: string; escopos: Escopo[]; anexo_ids: string[]; modo_pesquisa: ModoPesquisa; usar_gabinete?: boolean }) =>
       pedir(buscar, `/consulta/conversas/${seg(id)}/mensagens`, ehRespostaMensagem, { metodo: "POST", corpo }),
+    editarMensagem: (id: string, mensagemId: string, corpo: { conteudo: string; escopos: Escopo[]; modo_pesquisa: ModoPesquisa; usar_gabinete?: boolean }) =>
+      pedir(buscar, `/consulta/conversas/${seg(id)}/mensagens/${seg(mensagemId)}`, ehConversaEditada, { metodo: "PATCH", corpo }),
     virarDemandaDaMensagem: (conversaId: string, mensagemId: string, corpo: { area: string; titulo?: string; prioridade?: "baixa" | "media" | "alta" }) =>
       pedir(buscar, `/consulta/conversas/${seg(conversaId)}/mensagens/${seg(mensagemId)}/virar-demanda`, ehCriada, { metodo: "POST", corpo }),
+    /** A conversa inteira (título, perguntas, respostas e fontes) vira um card `interno`; base do "Encaminhar conversa". */
+    virarDemandaDaConversa: (conversaId: string, corpo: { area: string; titulo?: string; prioridade?: "baixa" | "media" | "alta" }) =>
+      pedir(buscar, `/consulta/conversas/${seg(conversaId)}/virar-demanda`, ehCriada, { metodo: "POST", corpo }),
     anexar: (conversaId: string, arquivo: File) =>
       pedir(buscar, `/consulta/conversas/${seg(conversaId)}/anexos`, ehAnexo, { metodo: "POST", arquivo }),
     removerAnexo: (anexoId: string) => pedir(buscar, `/consulta/conversas/anexos/${seg(anexoId)}`, ehNulo, { metodo: "DELETE" }),

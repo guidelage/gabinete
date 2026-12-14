@@ -1,8 +1,9 @@
-import { PanelLeftClose, PanelLeftOpen, Sparkles } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, Send, Sparkles, Workflow } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Dialog } from "../components/ui/dialog";
+import { MenuAcoes } from "../components/ui/menu-acoes";
 import { Tooltip } from "../components/ui/Tooltip";
 import { cn } from "../lib/cn";
 import { useAvisos } from "../components/ui/toast";
@@ -13,12 +14,13 @@ import type { Resultado } from "../mesa/api";
 import { mensagemDeErro } from "../mesa/regras";
 import { NOME_AREA } from "../rotulos";
 import {
-  ROTULO_ESCOPO,
+  FONTES_PADRAO,
+  pedidoDasFontes,
   type AnexoDaMensagem,
   type ClienteConsulta,
   type ConversaResumo,
   type DemandaCriada,
-  type Escopo,
+  type FontesDaPesquisa,
   type MensagemConsulta,
   type Projeto,
 } from "./api";
@@ -62,7 +64,7 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
   const [atualId, setAtualId] = useState<string | null>(null);
   const [mensagens, setMensagens] = useState<MensagemConsulta[]>([]);
   const [anexos, setAnexos] = useState<AnexoDaMensagem[]>([]);
-  const [escopo, setEscopo] = useState<Escopo>("tudo");
+  const [fontes, setFontes] = useState<FontesDaPesquisa>(FONTES_PADRAO);
   const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [acaoConversa, setAcaoConversa] = useState<AcaoDeConversa | null>(null);
@@ -114,14 +116,14 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
   /** Garante uma conversa (cria na primeira mensagem ou no primeiro anexo) e devolve o id. */
   const garantirConversa = useCallback(async (): Promise<string | null> => {
     if (atualId !== null) return atualId;
-    const r = await cliente.criarConversa({ projeto_id: projetoFiltro, escopos: [escopo] });
+    const r = await cliente.criarConversa({ projeto_id: projetoFiltro, escopos: pedidoDasFontes(fontes).escopos });
     if (!r.ok) {
       avisar(mensagemDeErro(r), "erro");
       return null;
     }
     setAtualId(r.dados.id);
     return r.dados.id;
-  }, [atualId, avisar, cliente, escopo, projetoFiltro]);
+  }, [atualId, avisar, cliente, fontes, projetoFiltro]);
 
   const enviar = useCallback(
     async (texto: string): Promise<boolean> => {
@@ -131,7 +133,7 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
       setMensagens((atuais) => [...atuais, provisorio]);
       setEnviando(true);
       setAviso(null);
-      const r = await cliente.enviarMensagem(conversaId, { conteudo: texto, escopos: [escopo], anexo_ids: anexos.map((a) => a.id) });
+      const r = await cliente.enviarMensagem(conversaId, { conteudo: texto, anexo_ids: anexos.map((a) => a.id), ...pedidoDasFontes(fontes) });
       setEnviando(false);
       if (!r.ok) {
         setMensagens((atuais) => atuais.filter((m) => m.id !== provisorio.id));
@@ -145,7 +147,27 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
       void recarregarProjetos();
       return true;
     },
-    [anexos, avisar, cliente, escopo, garantirConversa, mensagens.length, recarregarConversas, recarregarProjetos],
+    [anexos, avisar, cliente, fontes, garantirConversa, mensagens.length, recarregarConversas, recarregarProjetos],
+  );
+
+  /** Edita uma mensagem já enviada: o servidor apaga o que veio depois e gera a nova resposta (devolve a conversa inteira). */
+  const editar = useCallback(
+    async (m: MensagemConsulta, texto: string): Promise<boolean> => {
+      if (atualId === null) return false;
+      setEnviando(true);
+      setAviso(null);
+      const r = await cliente.editarMensagem(atualId, m.id, { conteudo: texto, ...pedidoDasFontes(fontes) });
+      setEnviando(false);
+      if (!r.ok) {
+        avisar(mensagemDeErro(r), "erro");
+        return false;
+      }
+      setMensagens(r.dados.mensagens);
+      setAviso(r.dados.aviso);
+      void recarregarConversas();
+      return true;
+    },
+    [atualId, avisar, cliente, fontes, recarregarConversas],
   );
 
   // Pergunta que veio da barra da Central: abre uma conversa nova e envia uma única vez.
@@ -253,6 +275,19 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
       criar: (d) => cliente.virarDemandaDaMensagem(conversaId, m.id, { area: d.area, titulo: d.titulo, prioridade: d.prioridade }),
     });
   }
+  /** A conversa inteira (título, turnos e fontes) vira um card; "Encaminhar" abre o mesmo fluxo e depois o Encaminhar do card. */
+  function pedirDemandaDaConversa(encaminhar: boolean) {
+    if (atualId === null) return;
+    const conversaId = atualId;
+    const titulo = conversas?.find((c) => c.id === conversaId)?.titulo ?? "Conversa";
+    setPedido({
+      titulo: encaminhar ? "Encaminhar a conversa inteira" : "Virar demanda com a conversa inteira",
+      areaInicial: "legislativo",
+      tituloInicial: `Consulta30: ${titulo}`.slice(0, 160),
+      encaminhar,
+      criar: (d) => cliente.virarDemandaDaConversa(conversaId, { area: d.area, titulo: d.titulo, prioridade: d.prioridade }),
+    });
+  }
   const confirmar = useCallback(
     async (dados: DadosDaDemanda) => {
       if (pedido === null) return;
@@ -345,7 +380,16 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
               {projetoAtual.nome}
             </Badge>
           )}
-          <Badge className="ml-auto shrink-0">{ROTULO_ESCOPO[escopo]}</Badge>
+          {atualId !== null && mensagens.some((m) => m.papel === "assistente") && (
+            <MenuAcoes
+              rotulo="Ações da conversa"
+              className="ml-auto shrink-0"
+              acoes={[
+                { rotulo: "Virar demanda (conversa inteira)", Icone: Workflow, aoEscolher: () => pedirDemandaDaConversa(false), desabilitada: enviando },
+                { rotulo: "Encaminhar conversa inteira", Icone: Send, aoEscolher: () => pedirDemandaDaConversa(true), desabilitada: enviando },
+              ]}
+            />
+          )}
         </header>
 
         <div data-consulta-mensagens className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
@@ -372,7 +416,7 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
                 </ul>
               </div>
             ) : (
-              <Mensagens mensagens={mensagens} enviando={enviando} aviso={aviso} aoCopiar={(m) => void copiar(m)} aoVirarDemanda={pedirDemanda} />
+              <Mensagens mensagens={mensagens} enviando={enviando} aviso={aviso} fontes={fontes} aoCopiar={(m) => void copiar(m)} aoVirarDemanda={pedirDemanda} aoEditar={editar} />
             )}
           </div>
         </div>
@@ -380,13 +424,14 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
         <div data-consulta-compositor className="shrink-0 px-6 pt-2 pb-4">
           <Compositor
             enviando={enviando}
-            escopo={escopo}
-            aoMudarEscopo={setEscopo}
             anexos={anexos}
             aoAnexar={anexar}
             aoRemoverAnexo={(id) => void removerAnexo(id)}
             aoAnexarDoDrive={() => setSeletorDrive(true)}
             aoEnviar={enviar}
+            fontes={fontes}
+            aoMudarFontes={setFontes}
+            semIa={aviso === "ia_nao_configurada"}
           />
         </div>
       </section>

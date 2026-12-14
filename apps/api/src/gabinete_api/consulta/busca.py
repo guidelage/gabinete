@@ -103,6 +103,23 @@ _PARADAS = frozenset(
 _ABERTOS = ("backlog", "a_fazer", "em_andamento", "aguardando_terceiro", "em_revisao")
 LIMITE = 8
 
+# Fontes que são RESUMO de módulo (não um registro): só entram quando a pergunta fala daquele módulo.
+TIPOS_DE_RESUMO = frozenset({"conversas", "crm", "redes", "territorio", "escala"})
+# Palavras que mostram que a pergunta é SOBRE o módulo (sem acento, como `dobrar` devolve).
+_ASSUNTO_DO_ESCOPO: dict[str, re.Pattern[str]] = {
+    "flow30": re.compile(r"\b(flow30|flow|cards?|demandas?|tarefas?|kanban|prazos?|atrasad|vencid|urgent|parad)"),
+    "disk30": re.compile(r"\b(disk30|disk|protocolos?|atendimentos?|conversas? do disk|fila|relatos?|denuncias?)"),
+    "crm30": re.compile(r"\b(crm30|crm|cidadaos?|liderancas?|contatos?|base unificada|eleitor)"),
+    "agenda": re.compile(r"\b(agenda|compromissos?|reunio|reuniao|escalas?|plantao|mural|avisos?|evento)"),
+    "redes": re.compile(r"\b(redes|radar|pautas?|publicac|instagram|post|engajamento|noticias? do radar)"),
+    "territorio": re.compile(r"\b(territorio|municipios?|bairros?|regiao|regioes|mapa)"),
+}
+
+
+def mencionou(pergunta: str, escopo: str) -> bool:
+    padrao = _ASSUNTO_DO_ESCOPO.get(escopo)
+    return bool(padrao and padrao.search(dobrar(pergunta)))
+
 
 def dobrar(texto: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", texto.lower()) if not unicodedata.combining(c))
@@ -123,7 +140,16 @@ def _padroes(termos: list[str]) -> list[str]:
 
 
 def _vazio(escopo: str, acesso: bool = True) -> dict[str, Any]:
-    return {"escopo": escopo, "rotulo": ROTULO[escopo], "acesso": acesso, "linhas": [], "fontes": [], "contagens": {}}
+    """`casou`: a busca filtrou pela pergunta (termos ou foco como "atrasados") e achou registro."""
+    return {
+        "escopo": escopo,
+        "rotulo": ROTULO[escopo],
+        "acesso": acesso,
+        "linhas": [],
+        "fontes": [],
+        "contagens": {},
+        "casou": False,
+    }
 
 
 def _gestao_ou_disk30(ctx: Contexto) -> bool:
@@ -176,6 +202,7 @@ def buscar_flow30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
         )
         por_status = {r["status"]: r["n"] for r in cur.fetchall()}
     saida["contagens"] = por_status
+    saida["casou"] = foco != "recentes" and bool(cards)
     abertos = sum(n for s, n in por_status.items() if s in _ABERTOS)
     saida["linhas"].append(f"Flow30: {abertos} card(s) em aberto que você pode ver ({foco}: {len(cards)} listado(s)).")
     for c in cards:
@@ -214,6 +241,7 @@ def buscar_disk30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
                 [LIMITE],
             )
         protocolos = cur.fetchall()
+    saida["casou"] = bool(termos) and bool(protocolos)
     for d in protocolos:
         local = f" · {d['bairro']}" if d["bairro"] else ""
         saida["linhas"].append(
@@ -277,6 +305,7 @@ def buscar_agenda(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
         )
         escalas = (cur.fetchone() or {}).get("n", 0)
     saida["contagens"] = {"compromissos": len(compromissos), "avisos": len(avisos), "escalas_ativas": escalas}
+    saida["casou"] = bool(termos) and bool(compromissos or avisos)
     saida["linhas"].append(
         f"Agenda: {len(compromissos)} compromisso(s) listado(s); Mural: {len(avisos)} aviso(s); Escala: {escalas} regra(s) ativa(s)."
     )
@@ -312,6 +341,7 @@ def buscar_redes(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, A
         cur.execute("SELECT count(*)::int AS n FROM social.publicacao WHERE publicado_em > now() - interval '30 days'")
         publicacoes = (cur.fetchone() or {}).get("n", 0)
     saida["contagens"] = {"pautas": len(pautas), "publicacoes_30d": publicacoes}
+    saida["casou"] = bool(termos) and bool(pautas)
     saida["linhas"].append(
         f"Redes e Radar: {len(pautas)} pauta(s) listada(s); {publicacoes} publicação(ões) nos últimos 30 dias."
     )
@@ -371,4 +401,25 @@ def executar(ctx: Contexto, pergunta: str, escopos: list[str]) -> list[dict[str,
             vazio = _vazio(e)
             vazio["linhas"].append(f"{ROTULO[e]}: não consegui consultar agora.")
             saida.append(vazio)
+    for item in saida:
+        item["mencionado"] = mencionou(pergunta, item["escopo"])
+        item["pertinente"] = bool(item["acesso"] and (item["casou"] or item["mencionado"]))
     return saida
+
+
+def fontes_relevantes(resultado: list[dict[str, Any]], so_pertinentes: bool) -> list[dict[str, str]]:
+    """Fontes internas sem ruído: o cartão de RESUMO de um módulo ("Disk30 · Conversas", "CRM30 · Base unificada",
+    "Cockpit de redes", "Território do RJ") só entra quando a pergunta fala daquele módulo; com `so_pertinentes` (modos
+    IA e Web), só entram os escopos que casaram com a pergunta, e nada do gabinete casando, a lista volta vazia."""
+    fontes: list[dict[str, str]] = []
+    vistas: set[str] = set()
+    for e in resultado:
+        if so_pertinentes and not e.get("pertinente", False):
+            continue
+        for fonte in e["fontes"]:
+            if fonte["tipo"] in TIPOS_DE_RESUMO and not e.get("mencionado", False):
+                continue
+            if fonte["href"] + fonte["rotulo"] not in vistas:
+                vistas.add(fonte["href"] + fonte["rotulo"])
+                fontes.append({**fonte, "escopo": e["escopo"]})
+    return fontes[:60]

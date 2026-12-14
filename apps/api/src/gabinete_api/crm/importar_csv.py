@@ -1,5 +1,7 @@
 # ruff: noqa: E501
-"""Importação de contatos por CSV para um Grupo do CRM30 (PR #66): `POST /crm/grupos/{grupo_id}/importar-csv`.
+"""Importação de contatos por CSV no CRM30 (PR #66 e #68): `POST /crm/grupos/{grupo_id}/importar-csv` (para um grupo) e
+`POST /crm/importar-csv` (direto na base geral; `?grupo_id=` põe num grupo existente e `?novo_grupo_nome=` cria o grupo na
+hora; sem nenhum dos dois, só a base geral; os dois juntos são recusados).
 
 Corpo CRU `text/csv` (bytes do arquivo; UTF-8 com ou sem BOM, senão Latin-1), até 2 MiB e 2000 linhas. Cabeçalho obrigatório
 com `nome` e ao menos um de `telefone` ou `email` (aceita também `celular`, `whatsapp`, `e-mail`, `bairro`, `observacao`).
@@ -23,7 +25,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 from gabinete_api.atendimento.entrada_automatica import ler_corpo_limitado
@@ -35,6 +37,7 @@ from gabinete_api.seguranca.indice import ValorInvalido
 from gabinete_api.seguranca.pessoa import PessoaClara, PessoaInvalida, cifrar_pessoa
 
 router = APIRouter(prefix="/crm/grupos", tags=["crm"])
+router_geral = APIRouter(prefix="/crm", tags=["crm"])
 Ctx = Annotated[Contexto, Depends(contexto_do_usuario)]
 LIMITE_BYTES = 2 * 1024 * 1024
 LIMITE_LINHAS = 2000
@@ -107,9 +110,23 @@ def ler_linhas(bruto: bytes) -> list[dict[str, str]]:
 
 
 def _importar(
-    ctx: Contexto, request: Request, grupo_id: UUID, linhas: list[dict[str, str]], nota: str
+    ctx: Contexto,
+    request: Request,
+    grupo_id: UUID | None,
+    linhas: list[dict[str, str]],
+    nota: str,
+    novo_grupo_nome: str | None = None,
 ) -> dict[str, Any]:
     servico.exigir_escrita(ctx.conn)
+    grupo_criado = False
+    if novo_grupo_nome is not None:
+        with erros_do_banco():
+            criado = ctx.conn.execute(
+                "SELECT crm.grupo_salvar(NULL, %s, NULL, 'manual', NULL, 'primaria', NULL)", (novo_grupo_nome,)
+            ).fetchone()
+        if criado is None:
+            raise RuntimeError("crm.grupo_salvar sem resposta")
+        grupo_id, grupo_criado = UUID(str(criado[0])), True
     provedor = servico.provedor_chaves(request)
     novas: list[UUID] = []
     existentes: list[UUID] = []
@@ -182,12 +199,15 @@ def _importar(
             total += int(linha_db[0]) if linha_db else 0
         return total
 
-    adicionadas_novas = vincular(novas) if novas else 0
-    atualizados = vincular(existentes) if existentes else 0
+    adicionadas_novas = vincular(novas) if novas and grupo_id is not None else 0
+    atualizados = vincular(existentes) if existentes and grupo_id is not None else 0
     return {
         "importados": len(novas),
         "atualizados": atualizados,
-        "ja_no_grupo": len(existentes) - atualizados,
+        "ja_no_grupo": (len(existentes) - atualizados) if grupo_id is not None else 0,
+        "ja_existiam": len(existentes),
+        "grupo_id": grupo_id,
+        "grupo_criado": grupo_criado,
         "ignorados": sum(motivos.values()),
         "motivos": motivos,
         "linhas": len(linhas),
@@ -204,3 +224,26 @@ async def importar_csv(grupo_id: UUID, request: Request, response: Response, ctx
     if not linhas:
         raise HTTPException(status_code=422, detail="csv_sem_linhas")
     return await run_in_threadpool(_importar, ctx, request, grupo_id, linhas, "Importação de CSV")
+
+
+@router_geral.post("/importar-csv")
+async def importar_csv_geral(
+    request: Request,
+    response: Response,
+    ctx: Ctx,
+    grupo_id: UUID | None = None,
+    novo_grupo_nome: Annotated[str | None, Query(min_length=2, max_length=80)] = None,
+) -> dict[str, Any]:
+    """Importa direto na base geral do CRM30. Destino do grupo (opcional): `grupo_id` existente OU `novo_grupo_nome` (criado
+    na hora). Mesma sanitização de fórmula (`= + - @`), mesma cifra e a mesma deduplicação por índice cego do cadastro."""
+    response.headers.update(_SEM_CACHE)
+    nome = " ".join(novo_grupo_nome.split()) if novo_grupo_nome else None
+    if grupo_id is not None and nome:
+        raise HTTPException(status_code=422, detail="grupo_ambiguo")
+    if novo_grupo_nome is not None and (nome is None or len(nome) < 2):
+        raise HTTPException(status_code=422, detail="grupo_nome_invalido")
+    bruto = await ler_corpo_limitado(request, LIMITE_BYTES)
+    linhas = ler_linhas(bruto)
+    if not linhas:
+        raise HTTPException(status_code=422, detail="csv_sem_linhas")
+    return await run_in_threadpool(_importar, ctx, request, grupo_id, linhas, "Importação de CSV", nome)

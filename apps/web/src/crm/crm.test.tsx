@@ -3,6 +3,8 @@ import { usuarioTemAcessoCrm, usuarioTemAcessoAtende } from "../atende/api";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ProvedorAvisos } from "../components/ui/toast";
+import { act } from "react";
+
 import { clicar, digitar, falha, montar, ok } from "../mesa/teste-apoio";
 import { crmDoHash, hashDoDossie, rotaDoHash } from "../rota";
 import {
@@ -87,6 +89,8 @@ const DOSSIE: Dossie = {
   cards: [{ id: ID_CARD, titulo: "2026-000123 — Saúde", status: "em_andamento", area: "Fiscalização", criado_em: "2026-11-03T12:00:00Z" }],
 };
 
+const IMPORTACAO = { importados: 3, atualizados: 0, ja_no_grupo: 0, ja_existiam: 2, grupo_id: null, grupo_criado: false, ignorados: 1, motivos: { sem_contato: 1 }, linhas: 6, vinculados_agora: 0 };
+
 type Parcial = Partial<{ [K in keyof ClienteCrm]: ReturnType<typeof vi.fn> }>;
 function cliente(p: Parcial = {}): ClienteCrm & { [K in keyof ClienteCrm]: ReturnType<typeof vi.fn> } {
   return {
@@ -106,6 +110,7 @@ function cliente(p: Parcial = {}): ClienteCrm & { [K in keyof ClienteCrm]: Retur
     membrosDoGrupo: vi.fn(async () => ok({ ...PAGINA, itens: [pessoa()], total: 1 })),
     adicionarAoGrupo: vi.fn(async () => ok({ adicionados: 1, pedidos: 1 })),
     removerDoGrupo: vi.fn(async () => ok(null)),
+    importarCsvGeral: vi.fn(async () => ok(IMPORTACAO)),
     ...p,
   } as never;
 }
@@ -452,5 +457,93 @@ describe("acesso ao CRM30", () => {
     expect(usuarioTemAcessoCrm(u(["atendimento"]))).toBe(true);
     expect(usuarioTemAcessoCrm(u([], ["chefia"]))).toBe(true);
     expect(usuarioTemAcessoCrm(u(["comunicacao"]))).toBe(false);
+  });
+});
+
+describe("Importar CSV geral na aba Contatos (PR #68)", () => {
+  const escolherArquivo = async (d: HTMLElement) => {
+    const entrada = d.querySelector("input[type='file']") as HTMLInputElement;
+    const arquivo = new File(["nome,telefone\nFulana Teste,21999990000\n"], "contatos.csv", { type: "text/csv" });
+    Object.defineProperty(entrada, "files", { value: [arquivo], configurable: true });
+    await act(async () => void entrada.dispatchEvent(new Event("change", { bubbles: true })));
+    return arquivo;
+  };
+  const abrirDialogo = async (c: ReturnType<typeof cliente>) => {
+    tela = montar();
+    await renderizar(c);
+    await clicar(botaoPor("Importar CSV"));
+    return document.querySelector("dialog[open]") as HTMLElement;
+  };
+
+  it("o botão fica na barra da aba Contatos e não na aba Grupos e Listas", async () => {
+    tela = montar();
+    await renderizar(cliente());
+    expect(botaoPor("Importar CSV")).toBeDefined();
+    await clicar(aba("Grupos e Listas"));
+    expect(document.querySelector("ul[aria-label='Grupos']")).not.toBeNull();
+    expect([...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Importar CSV")).toHaveLength(0);
+  });
+
+  it("destino padrão é só a base geral: sem grupo na chamada, resultado em contagem", async () => {
+    const c = cliente();
+    const d = await abrirDialogo(c);
+    const destino = d.querySelector("select[id$='-destino']") as HTMLSelectElement;
+    expect([...destino.options].map((o) => o.textContent)).toEqual(["Sem grupo (só base geral)", "Grupo existente", "+ Criar novo grupo na importação"]);
+    expect(botaoPor("Importar", d)?.hasAttribute("disabled")).toBe(true);
+    const arquivo = await escolherArquivo(d);
+    await clicar(botaoPor("Importar", d));
+    expect(c.importarCsvGeral).toHaveBeenCalledWith({}, arquivo);
+    const r = d.querySelector("[data-resultado-importacao]")!;
+    expect(r.textContent).toContain("3 contatos novos");
+    expect(r.textContent).toContain("2 já existiam na base");
+    expect(r.textContent).toContain("1 sem telefone nem e-mail");
+  });
+
+  it("grupo existente exige a escolha do grupo; vai grupo_id", async () => {
+    const c = cliente();
+    const d = await abrirDialogo(c);
+    await digitar(d.querySelector("select[id$='-destino']"), "existente");
+    await escolherArquivo(d);
+    expect(botaoPor("Importar", d)?.hasAttribute("disabled")).toBe(true);
+    await digitar(d.querySelector("select[id$='-grupo']"), "g1");
+    await clicar(botaoPor("Importar", d));
+    expect(c.importarCsvGeral).toHaveBeenCalledWith({ grupo_id: "g1" }, expect.any(File));
+  });
+
+  it("novo grupo cria na importação (nome de 2 a 80) e recarrega os grupos do filtro", async () => {
+    const c = cliente({ importarCsvGeral: vi.fn(async () => ok({ ...IMPORTACAO, grupo_id: "g9", grupo_criado: true, vinculados_agora: 5 })) });
+    const d = await abrirDialogo(c);
+    await digitar(d.querySelector("select[id$='-destino']"), "novo");
+    await escolherArquivo(d);
+    expect(botaoPor("Importar", d)?.hasAttribute("disabled")).toBe(true);
+    await digitar(d.querySelector("input[id$='-nome']"), "  Plenária   da Baixada ");
+    const antes = c.grupos.mock.calls.length;
+    await clicar(botaoPor("Importar", d));
+    expect(c.importarCsvGeral).toHaveBeenCalledWith({ novo_grupo_nome: "Plenária da Baixada" }, expect.any(File));
+    expect(d.querySelector("[data-resultado-importacao]")?.textContent).toContain("5 no grupo agora (grupo criado agora)");
+    expect(c.grupos.mock.calls.length).toBeGreaterThan(antes);
+  });
+
+  it("erro do servidor vira texto claro, sem expor o conteúdo", async () => {
+    const c = cliente({ importarCsvGeral: vi.fn(async () => falha(422, "cabecalho_invalido")) });
+    const d = await abrirDialogo(c);
+    await escolherArquivo(d);
+    await clicar(botaoPor("Importar", d));
+    expect(d.textContent).toContain("A primeira linha precisa ter a coluna nome");
+  });
+
+  it("monta a URL certa: sem destino, grupo existente ou grupo novo", async () => {
+    const buscar = vi.fn(async () => new Response(JSON.stringify({ ...IMPORTACAO }), { status: 200 }));
+    const { criarClienteCrm } = await import("./api");
+    const real = criarClienteCrm(buscar as never);
+    const f = new File(["x"], "a.csv");
+    await real.importarCsvGeral({}, f);
+    await real.importarCsvGeral({ grupo_id: "a/b" }, f);
+    await real.importarCsvGeral({ novo_grupo_nome: "Baixada & Cia" }, f);
+    expect(buscar.mock.calls.map((c) => (c as unknown as [string])[0])).toEqual([
+      "/crm/importar-csv",
+      "/crm/importar-csv?grupo_id=a%2Fb",
+      "/crm/importar-csv?novo_grupo_nome=Baixada+%26+Cia",
+    ]);
   });
 });

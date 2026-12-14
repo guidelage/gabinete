@@ -31,6 +31,9 @@ dependencies = [
   # publicados há mais de 7 dias (fpdf2 em 29/10/2026, python-pptx em 07/08/2024; conferido em 09/12/2026).
   "fpdf2==2.9.0",
   "python-pptx==1.0.2",
+  # Radar de pautas (PR #68): extrai o texto limpo da matéria (sem HTML nem script). Publicada em 23/11/2026 (mais de 7 dias,
+  # conferido em 14/12/2026). O download é nosso (anti-SSRF); o trafilatura só recebe o HTML já baixado.
+  "trafilatura==2.4.0",
 ]
 
 [dependency-groups]

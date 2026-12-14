@@ -160,6 +160,11 @@ describe("HubInicio — dados reais, módulos e interações", () => {
     expect(icone("Flow").getAttribute("class")).toContain("lucide-columns-3");
     expect(icone("Disk").getAttribute("class")).toContain("lucide-headset");
     expect(icone("CRM").getAttribute("class")).toContain("lucide-contact-round");
+    // o bloco do CRM30 ganhou cor de marca só com tokens (como Flow30 e Disk30), sem hex e sem o cinza neutro dos "Em breve"
+    const blocoCrm = document.querySelector("[data-icone-modulo='CRM']") as HTMLElement;
+    expect(blocoCrm.className).toContain("bg-marca-grafite");
+    expect(blocoCrm.className).toContain("text-marca-ouro");
+    expect(blocoCrm.className).not.toContain("text-texto-fraco");
     expect(icone("Radar").getAttribute("class")).toBeNull(); // o disco que era do Disk30, sem classe do lucide
     expect(icone("Radar").querySelector("circle")).not.toBeNull();
     expect(document.documentElement.innerHTML).not.toMatch(/#[0-9a-fA-F]{6}\b/);

@@ -1,9 +1,9 @@
-# ruff: noqa: S105
+# ruff: noqa: E501, S105
 """Consulta30 conversacional (PR #65): projetos, conversas multi-turno, mensagens e anexos. `/consulta/*`.
 
 - Tudo é PESSOAL (`FORCE RLS` por `usuario_id`; nem a chefia lê a conversa alheia). A busca nos módulos do gabinete roda
   na MESMA transação da sessão, sob a RLS de cada schema (a resposta nunca passa do acesso de quem perguntou).
-- Resposta em Modo Local Analítico (padrão, custo zero) ou BYOK (Gemini Free / OpenAI-compatível), sempre com contexto
+- Resposta em Modo Local Analítico (padrão, custo zero) ou com a IA conectada (Gemini Free / OpenAI-compatível), sempre com contexto
   SANITIZADO (CPF, telefone, e-mail, CEP e endereço viram marcadores) e com o texto dos anexos tratado como DADO.
 - Anexos (PDF, DOCX, TXT, CSV, PNG, JPEG, WebP): corpo bruto, tipo pelo conteúdo, antivírus em falha fechada, cifra por
   anexo e storage com prefixo `consulta/`. O arquivo só sai por `GET /consulta/conversas/anexos/{id}` (autenticado, sem
@@ -36,8 +36,14 @@ from gabinete_api.arquivos.storage import ObjetoNaoEncontrado, StorageIndisponiv
 from gabinete_api.arquivos.tipos import LIMITE_BYTES
 from gabinete_api.atendimento.rotas import _provedor_chaves
 from gabinete_api.auth.contexto import Contexto, SessaoDeTrabalho, contexto_do_usuario, sessao_do_usuario
-from gabinete_api.consulta import arquivos_texto, busca, ia
-from gabinete_api.consulta.rotas import EscopoPedido, VirarDemanda, criar_card_da_consulta
+from gabinete_api.consulta import arquivos_texto, busca, ia, web
+from gabinete_api.consulta.rotas import (
+    EscopoPedido,
+    VirarDemanda,
+    criar_card_da_consulta,
+    descricao_da_conversa,
+    inserir_card,
+)
 from gabinete_api.equipe.erros import erros_do_banco
 from gabinete_api.mesa.anexos import ServicoDeAnexos, _servico
 from gabinete_api.seguranca.chaves import SemPermissaoParaDecifrar
@@ -52,6 +58,7 @@ log = logging.getLogger("gabinete_api.consulta")
 
 # Cores do projeto: só TOKENS da identidade (a tela traduz para a variável CSS da paleta ativa; nunca hex).
 CorToken = Literal["primaria", "secundaria", "sucesso", "atencao", "perigo", "neutra"]
+ModoPesquisa = Literal["gabinete", "ia_livre", "web"]
 TITULO_PADRAO = "Nova conversa"
 MENSAGENS_NA_CONVERSA = 200
 
@@ -92,6 +99,21 @@ class MensagemNova(BaseModel):
     conteudo: Annotated[str, Field(min_length=2, max_length=4000)]
     escopos: Annotated[list[EscopoPedido] | None, Field(min_length=1, max_length=7)] = None
     anexo_ids: Annotated[list[UUID], Field(max_length=5)] = []
+    # PR #68: "gabinete" (só o que o Base30 tem), "ia_livre" (gabinete + conhecimento geral) ou "web" (gabinete + SearXNG).
+    modo_pesquisa: ModoPesquisa = "gabinete"
+    # "Base do gabinete" desmarcada no popover de Fontes: responde só com o conhecimento geral (e a web), sem consultar
+    # os módulos. Só vale com IA ("ia_livre" ou "web"); no modo "gabinete" a base é sempre consultada.
+    usar_gabinete: bool = True
+
+
+class MensagemEdicao(BaseModel):
+    """Edita uma mensagem já enviada e regera a resposta a partir dela (o modo e os escopos só mudam se vierem)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    conteudo: Annotated[str, Field(min_length=2, max_length=4000)]
+    escopos: Annotated[list[EscopoPedido] | None, Field(min_length=1, max_length=7)] = None
+    modo_pesquisa: ModoPesquisa | None = None
+    usar_gabinete: bool = True
 
 
 def _cfg(request: Request) -> Any:
@@ -296,20 +318,24 @@ def baixar_anexo(anexo_id: UUID, request: Request, sessao: Sessao, baixar: bool 
     )
 
 
-@router.get("/conversas/{conversa_id}")
-def abrir_conversa(conversa_id: UUID, response: Response, ctx: Ctx) -> dict[str, Any]:
-    response.headers.update(_SEM_CACHE)
-    conversa = _conversa(ctx.conn, conversa_id)
+def _conversa_completa(conn: psycopg.Connection, conversa_id: UUID) -> dict[str, Any]:
+    conversa = _conversa(conn, conversa_id)
     mensagens = _linhas(
-        ctx.conn,
-        "SELECT id, papel, conteudo, modo, fontes_json AS fontes, criado_em"
+        conn,
+        "SELECT id, papel, conteudo, modo, modo_pesquisa, fontes_json AS fontes, fontes_web_json AS fontes_web, criado_em"
         " FROM core.consulta_mensagem WHERE conversa_id = %s ORDER BY criado_em, id",
         (conversa_id,),
     )
-    anexos = _anexos_da_conversa(ctx.conn, conversa_id)
+    anexos = _anexos_da_conversa(conn, conversa_id)
     for m in mensagens:
         m["anexos"] = [a for a in anexos if a["mensagem_id"] == m["id"]]
     return {**conversa, "mensagens": mensagens, "anexos_pendentes": [a for a in anexos if a["mensagem_id"] is None]}
+
+
+@router.get("/conversas/{conversa_id}")
+def abrir_conversa(conversa_id: UUID, response: Response, ctx: Ctx) -> dict[str, Any]:
+    response.headers.update(_SEM_CACHE)
+    return _conversa_completa(ctx.conn, conversa_id)
 
 
 @router.patch("/conversas/{conversa_id}")
@@ -376,12 +402,127 @@ def _compor_local(pergunta: str, escopos: list[dict[str, Any]], anexos: list[tup
     return "\n\n".join(partes)[:8000]
 
 
+def _anexos_para_resposta(conn: psycopg.Connection, conversa_id: UUID, novos: list[UUID]) -> list[dict[str, Any]]:
+    achados = _linhas(
+        conn,
+        "SELECT id, mensagem_id, nome_arquivo_seguro AS nome, texto_extraido FROM core.consulta_anexo"
+        " WHERE conversa_id = %s ORDER BY criado_em DESC, id LIMIT 30",
+        (conversa_id,),
+    )
+    if {a["id"] for a in achados if a["id"] in novos and a["mensagem_id"] is None} != set(novos):
+        raise HTTPException(status_code=422, detail="anexo_invalido")
+    # Os novos primeiro; depois os que a conversa já tinha (a resposta continua podendo citá-los).
+    return sorted(achados, key=lambda a: (a["id"] not in novos, 0))
+
+
+def _responder(
+    ctx: Contexto,
+    request: Request,
+    pergunta: str,
+    historico: list[tuple[str, str]],
+    anexos: list[tuple[str, str | None]],
+    escopos_pedidos: list[str],
+    modo_pesquisa: str,
+    usar_gabinete: bool = True,
+) -> dict[str, Any]:
+    """Monta a resposta de UM turno nos três modos (PR #68), sempre sob a RLS da sessão:
+
+    - `gabinete`: só os registros do gabinete e os anexos (comportamento de sempre);
+    - `ia_livre`: conhecimento geral do modelo, em texto corrido, com os registros pertinentes do gabinete como contexto;
+    - `web`: idem, MAIS até 5 resultados do SearXNG interno, devolvidos em `fontes_web`, separados das fontes internas.
+    Sem IA configurada, o pedido cai para `gabinete` (`aviso: ia_nao_configurada`); com a busca fora do ar, para `ia_livre`
+    (`aviso: web_indisponivel`). Nada disso quebra o chat.
+
+    Nos modos com IA, as fontes internas e o contexto do modelo levam SÓ os escopos que casaram com a pergunta (nada do
+    gabinete casando, `fontes` volta `[]`); `usar_gabinete=False` nem consulta os módulos."""
+    cfg = _cfg(request)
+    efetivo = modo_pesquisa
+    aviso: str | None = None
+    if efetivo != "gabinete" and not cfg.ia_consulta_conectada:
+        efetivo, aviso = "gabinete", "ia_nao_configurada"
+    consultar_base = usar_gabinete or efetivo == "gabinete"
+    resultado = busca.executar(ctx, _busca_texto(pergunta, historico), escopos_pedidos) if consultar_base else []
+    texto, modo = _compor_local(pergunta, resultado, anexos), "local"
+    fontes_web: list[dict[str, str]] = []
+    contexto_da_web = ""
+    if efetivo == "web":
+        try:
+            fontes_web = web.buscar(
+                cfg, _busca_texto(pergunta, historico), getattr(request.app.state, "searxng_http", None)
+            )
+            contexto_da_web = web.contexto_web(fontes_web)
+        except web.WebIndisponivel as erro:
+            efetivo = "ia_livre"
+            aviso = "web_sem_resultados" if erro.codigo == "sem_resultado" else "web_indisponivel"
+    tem_base = any(e["acesso"] and e["linhas"] for e in resultado) or any(t for _, t in anexos)
+    if cfg.ia_consulta_conectada and (efetivo != "gabinete" or tem_base):
+        try:
+            texto = ia.chamar_llm(
+                cfg,
+                pergunta,
+                ia.contexto_para_llm(resultado, so_pertinentes=efetivo != "gabinete"),
+                getattr(request.app.state, "ia_consulta_http", None),
+                historico=historico,
+                anexos="\n\n".join(f"[{n}]\n{t}" for n, t in anexos if t),
+                modo_pesquisa=efetivo,
+                web=contexto_da_web,
+            )
+            modo = "byok"
+        except (httpx2.HTTPError, KeyError, IndexError, TypeError, ValueError, RuntimeError) as erro:
+            log.warning("consulta.llm_falhou", extra={"tipo_erro": type(erro).__name__})
+            aviso, efetivo, fontes_web = "llm_indisponivel", "gabinete", []
+            if not consultar_base:  # sem a IA, a resposta só pode vir do gabinete
+                resultado = busca.executar(ctx, _busca_texto(pergunta, historico), escopos_pedidos)
+                texto = _compor_local(pergunta, resultado, anexos)
+    return {
+        "texto": texto,
+        "modo": modo,
+        "aviso": aviso,
+        "modo_pesquisa": efetivo,
+        "fontes": busca.fontes_relevantes(resultado, so_pertinentes=modo == "byok" and efetivo != "gabinete"),
+        "fontes_web": fontes_web,
+        "escopos": [
+            {"escopo": e["escopo"], "rotulo": e["rotulo"], "acesso": e["acesso"], "registros": len(e["fontes"])}
+            for e in resultado
+        ],
+    }
+
+
+def _registrar_resposta(ctx: Contexto, conversa_id: UUID, r: dict[str, Any]) -> Any:
+    linha = ctx.conn.execute(
+        "SELECT core.consulta_mensagem_registrar(%s, 'assistente', %s, %s, %s::jsonb, %s, %s::jsonb)",
+        (
+            conversa_id,
+            r["texto"],
+            r["modo"],
+            json.dumps(r["fontes"]),
+            r["modo_pesquisa"],
+            json.dumps(r["fontes_web"]),
+        ),
+    ).fetchone()
+    if linha is None:
+        raise RuntimeError("consulta_mensagem_registrar sem resposta")
+    return linha[0]
+
+
+def _mensagem_da_resposta(id_mensagem: Any, r: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": id_mensagem,
+        "papel": "assistente",
+        "conteudo": r["texto"],
+        "modo": r["modo"],
+        "modo_pesquisa": r["modo_pesquisa"],
+        "fontes": r["fontes"],
+        "fontes_web": r["fontes_web"],
+        "escopos": r["escopos"],
+    }
+
+
 @router.post("/conversas/{conversa_id}/mensagens", status_code=201)
 def enviar_mensagem(
     conversa_id: UUID, corpo: MensagemNova, request: Request, response: Response, ctx: Ctx
 ) -> dict[str, Any]:
     response.headers.update(_SEM_CACHE)
-    cfg = _cfg(request)
     conversa = _conversa(ctx.conn, conversa_id)
     pergunta = corpo.conteudo.strip()
     historico = [
@@ -396,42 +537,10 @@ def enviar_mensagem(
         )
     ]
     novos = list(dict.fromkeys(corpo.anexo_ids))
-    achados = _linhas(
-        ctx.conn,
-        "SELECT id, mensagem_id, nome_arquivo_seguro AS nome, texto_extraido FROM core.consulta_anexo"
-        " WHERE conversa_id = %s ORDER BY criado_em DESC, id LIMIT 30",
-        (conversa_id,),
-    )
-    if {a["id"] for a in achados if a["id"] in novos and a["mensagem_id"] is None} != set(novos):
-        raise HTTPException(status_code=422, detail="anexo_invalido")
-    # Os novos primeiro; depois os que a conversa já tinha (a resposta continua podendo citá-los).
-    ordem = sorted(achados, key=lambda a: (a["id"] not in novos, 0))
+    ordem = _anexos_para_resposta(ctx.conn, conversa_id, novos)
     anexos = [(str(a["nome"]), a["texto_extraido"]) for a in ordem][:8]
     escopos_pedidos = list(dict.fromkeys(corpo.escopos or conversa["escopos"]))
-    resultado = busca.executar(ctx, _busca_texto(pergunta, historico), escopos_pedidos)
-    texto, modo, aviso = _compor_local(pergunta, resultado, anexos), "local", None
-    if cfg.ia_consulta_conectada and (any(e["acesso"] and e["linhas"] for e in resultado) or any(t for _, t in anexos)):
-        try:
-            contexto_anexos = "\n\n".join(f"[{n}]\n{t}" for n, t in anexos if t)
-            texto = ia.chamar_llm(
-                cfg,
-                pergunta,
-                ia.contexto_para_llm(resultado),
-                getattr(request.app.state, "ia_consulta_http", None),
-                historico=historico,
-                anexos=contexto_anexos,
-            )
-            modo = "byok"
-        except (httpx2.HTTPError, KeyError, IndexError, TypeError, ValueError, RuntimeError) as erro:
-            log.warning("consulta.llm_falhou", extra={"tipo_erro": type(erro).__name__})
-            aviso = "llm_indisponivel"
-    fontes: list[dict[str, str]] = []
-    vistas: set[str] = set()
-    for e in resultado:
-        for fonte in e["fontes"]:
-            if fonte["href"] + fonte["rotulo"] not in vistas:
-                vistas.add(fonte["href"] + fonte["rotulo"])
-                fontes.append({**fonte, "escopo": e["escopo"]})
+    r = _responder(ctx, request, pergunta, historico, anexos, escopos_pedidos, corpo.modo_pesquisa, corpo.usar_gabinete)
     with erros_do_banco():
         if (
             ctx.conn.execute(
@@ -441,7 +550,8 @@ def enviar_mensagem(
         )[0] >= MENSAGENS_NA_CONVERSA:
             raise HTTPException(status_code=422, detail="conversa_longa_demais")
         m_usuario = ctx.conn.execute(
-            "SELECT core.consulta_mensagem_registrar(%s, 'usuario', %s, NULL, '[]'::jsonb)", (conversa_id, pergunta)
+            "SELECT core.consulta_mensagem_registrar(%s, 'usuario', %s, NULL, '[]'::jsonb, %s)",
+            (conversa_id, pergunta, corpo.modo_pesquisa),
         ).fetchone()
         if m_usuario is None:
             raise RuntimeError("consulta_mensagem_registrar sem resposta")
@@ -449,12 +559,7 @@ def enviar_mensagem(
             ctx.conn.execute(
                 "SELECT core.consulta_anexo_vincular(%s, %s, %s::uuid[])", (conversa_id, m_usuario[0], novos)
             )
-        m_assistente = ctx.conn.execute(
-            "SELECT core.consulta_mensagem_registrar(%s, 'assistente', %s, %s, %s::jsonb)",
-            (conversa_id, texto, modo, json.dumps(fontes[:60])),
-        ).fetchone()
-        if m_assistente is None:
-            raise RuntimeError("consulta_mensagem_registrar sem resposta")
+        m_assistente = _registrar_resposta(ctx, conversa_id, r)
         titulo = conversa["titulo"]
         if titulo == TITULO_PADRAO and not historico:
             titulo = ia.titulo_automatico(pergunta)
@@ -463,25 +568,64 @@ def enviar_mensagem(
             )
     return {
         "titulo": titulo,
-        "aviso": aviso,
+        "aviso": r["aviso"],
         "mensagem_usuario": {
             "id": m_usuario[0],
             "papel": "usuario",
             "conteudo": pergunta,
+            "modo_pesquisa": corpo.modo_pesquisa,
             "anexos": [a for a in _anexos_da_conversa(ctx.conn, conversa_id) if a["id"] in novos],
         },
-        "mensagem": {
-            "id": m_assistente[0],
-            "papel": "assistente",
-            "conteudo": texto,
-            "modo": modo,
-            "fontes": fontes[:60],
-            "escopos": [
-                {"escopo": e["escopo"], "rotulo": e["rotulo"], "acesso": e["acesso"], "registros": len(e["fontes"])}
-                for e in resultado
-            ],
-        },
+        "mensagem": _mensagem_da_resposta(m_assistente, r),
     }
+
+
+@router.patch("/conversas/{conversa_id}/mensagens/{mensagem_id}")
+def editar_mensagem(
+    conversa_id: UUID,
+    mensagem_id: UUID,
+    corpo: MensagemEdicao,
+    request: Request,
+    response: Response,
+    sessao: Sessao,
+) -> dict[str, Any]:
+    """Edita uma mensagem do PRÓPRIO usuário, apaga tudo o que veio depois dela e gera já a nova resposta. O banco confere o
+    dono da conversa e o papel `usuario` (404 para o resto); o anexo da própria mensagem fica, e os arquivos dos anexos das
+    mensagens apagadas saem do storage DEPOIS do commit."""
+    response.headers.update(_SEM_CACHE)
+    pergunta = corpo.conteudo.strip()
+    with sessao.transacao() as ctx, erros_do_banco():
+        conversa = _conversa(ctx.conn, conversa_id)
+        todas = _linhas(
+            ctx.conn,
+            "SELECT id, papel, conteudo, modo_pesquisa FROM core.consulta_mensagem WHERE conversa_id = %s"
+            " ORDER BY criado_em, id",
+            (conversa_id,),
+        )
+        pos = next((i for i, m in enumerate(todas) if m["id"] == mensagem_id), None)
+        if pos is None or todas[pos]["papel"] != "usuario":
+            raise _nao_achou()
+        historico = [(str(m["papel"]), str(m["conteudo"])) for m in todas[max(0, pos - 8) : pos]]
+        modo_pesquisa = corpo.modo_pesquisa or str(todas[pos]["modo_pesquisa"])
+        linha = ctx.conn.execute(
+            "SELECT core.editar_mensagem_e_truncar_posteriores(%s, %s, %s, %s)",
+            (conversa_id, mensagem_id, pergunta, modo_pesquisa),
+        ).fetchone()
+        arquivos = [UUID(str(a)) for a in ((linha[0] if linha else None) or [])]
+        ordem = _anexos_para_resposta(ctx.conn, conversa_id, [])
+        anexos = [(str(a["nome"]), a["texto_extraido"]) for a in ordem][:8]
+        escopos_pedidos = list(dict.fromkeys(corpo.escopos or conversa["escopos"]))
+        r = _responder(ctx, request, pergunta, historico, anexos, escopos_pedidos, modo_pesquisa, corpo.usar_gabinete)
+        _registrar_resposta(ctx, conversa_id, r)
+        completa = _conversa_completa(ctx.conn, conversa_id)
+    servico_anexos: ServicoDeAnexos | None = getattr(request.app.state, "anexos", None)
+    if servico_anexos is not None:
+        for arquivo in arquivos:
+            try:
+                servico_anexos.storage.remover(arquivos_texto.chave_do_objeto(arquivo))
+            except StorageIndisponivel:
+                log.warning("consulta.storage_limpeza_falhou")
+    return {**completa, "aviso": r["aviso"]}
 
 
 @router.post("/conversas/{conversa_id}/mensagens/{mensagem_id}/virar-demanda", status_code=201)
@@ -491,7 +635,7 @@ def mensagem_virar_demanda(conversa_id: UUID, mensagem_id: UUID, corpo: VirarDem
     _conversa(ctx.conn, conversa_id)
     achados = _linhas(
         ctx.conn,
-        "SELECT papel, conteudo, modo, fontes_json, criado_em, id FROM core.consulta_mensagem"
+        "SELECT papel, conteudo, modo, fontes_json, fontes_web_json, criado_em, id FROM core.consulta_mensagem"
         " WHERE conversa_id = %s ORDER BY criado_em, id",
         (conversa_id,),
     )
@@ -500,8 +644,27 @@ def mensagem_virar_demanda(conversa_id: UUID, mensagem_id: UUID, corpo: VirarDem
         raise _nao_achou()
     m = achados[pos]
     card: dict[str, Any] = criar_card_da_consulta(
-        ctx, achados[pos - 1]["conteudo"], m["conteudo"], m["modo"], m["fontes_json"], corpo
+        ctx, achados[pos - 1]["conteudo"], m["conteudo"], m["modo"], m["fontes_json"], corpo, m["fontes_web_json"]
     )
+    return card
+
+
+@router.post("/conversas/{conversa_id}/virar-demanda", status_code=201)
+def conversa_virar_demanda(conversa_id: UUID, corpo: VirarDemanda, ctx: Ctx) -> dict[str, Any]:
+    """A conversa INTEIRA vira um card `interno` (título + cada pergunta e resposta + fontes). Mesmas regras do card de
+    uma resposta: só o dono alcança a conversa (RLS, 404 para os demais), resposta que usou Disk30, CRM30 ou Território
+    sai omitida e a RLS do Flow30 decide se a pessoa cria card na área. O `Encaminhar` usa este card."""
+    conversa = _conversa(ctx.conn, conversa_id)
+    mensagens = _linhas(
+        ctx.conn,
+        "SELECT papel, conteudo, modo, fontes_json, fontes_web_json FROM core.consulta_mensagem"
+        " WHERE conversa_id = %s ORDER BY criado_em, id",
+        (conversa_id,),
+    )
+    if not any(m["papel"] == "assistente" for m in mensagens):
+        raise HTTPException(status_code=422, detail="conversa_sem_resposta")
+    titulo = corpo.titulo or f"Consulta30: {conversa['titulo']}"
+    card: dict[str, Any] = inserir_card(ctx, titulo, descricao_da_conversa(str(conversa["titulo"]), mensagens), corpo)
     return card
 
 

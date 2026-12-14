@@ -43,6 +43,11 @@ _POR_RESTRICAO = {
     "resposta_rapida_teto": "respostas_demais",
     "fonte_radar_teto": "fontes_demais",
     "agendamento_status_invalido": "status_invalido",
+    # Radar enriquecido e Consulta30 em três modos (0049).
+    "radar_lote_acao": "lote_invalido",
+    "radar_lote_ids": "lote_invalido",
+    "radar_enriquecer_lista": "lote_invalido",
+    "consulta_mensagem_conteudo": "texto_invalido",
 }
 # Encaminhamento (0040) e escala (0042): a recusa por falta de acesso ou de papel é 403 com código fixo, nunca 422.
 _PROIBIDO = {

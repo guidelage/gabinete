@@ -438,6 +438,21 @@ export function criarClienteCrm(buscar: Buscar = fetch) {
         arquivo: new File([arquivo], "contatos.csv", { type: "text/csv" }),
         semNomeDoArquivo: true,
       }),
+    /**
+     * Importar CSV geral (PR #68): sem `grupo_id` nem `novo_grupo_nome`, só entra na base; com um deles, também vai para o
+     * grupo existente ou para um grupo criado na hora. Os dois juntos o servidor recusa (`grupo_ambiguo`).
+     */
+    importarCsvGeral: (destino: { grupo_id?: string; novo_grupo_nome?: string }, arquivo: File) => {
+      const q = new URLSearchParams();
+      if (destino.grupo_id !== undefined) q.set("grupo_id", destino.grupo_id);
+      if (destino.novo_grupo_nome !== undefined) q.set("novo_grupo_nome", destino.novo_grupo_nome);
+      const texto = q.toString();
+      return pedir(buscar, `/crm/importar-csv${texto === "" ? "" : `?${texto}`}`, ehImportacao, {
+        metodo: "POST",
+        arquivo: new File([arquivo], "contatos.csv", { type: "text/csv" }),
+        semNomeDoArquivo: true,
+      });
+    },
     removerDoGrupo: (id: string, pessoaId: string) => pedir(buscar, `/crm/grupos/${seg(id)}/membros/${seg(pessoaId)}`, ehNulo, { metodo: "DELETE" }),
     etiquetas: () => pedir(buscar, "/crm/etiquetas", ehEtiquetas),
   };
@@ -453,6 +468,10 @@ export interface ResultadoImportacao {
   motivos: Record<string, number>;
   linhas: number;
   vinculados_agora: number;
+  /** Só na importação geral (PR #68): quantos já estavam na base, com ou sem grupo. */
+  ja_existiam?: number;
+  grupo_id?: string | null;
+  grupo_criado?: boolean;
 }
 const ehImportacao = (v: unknown): v is ResultadoImportacao =>
   typeof v === "object" &&
@@ -463,6 +482,7 @@ const ehImportacao = (v: unknown): v is ResultadoImportacao =>
 
 const ERROS_CRM: Record<string, string> = {
   csv_vazio: "O arquivo está vazio.",
+  grupo_ambiguo: "Escolha um grupo existente OU um nome de grupo novo, não os dois.",
   csv_invalido: "Não foi possível ler o CSV. Salve como CSV (vírgula ou ponto e vírgula).",
   cabecalho_invalido: "A primeira linha precisa ter a coluna nome e ao menos telefone ou e-mail.",
   csv_linhas_demais: "O arquivo passa de 2000 linhas. Divida em arquivos menores.",

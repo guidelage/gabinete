@@ -37,7 +37,7 @@ from gabinete_api.auth.contexto import (
 from gabinete_api.automacoes import motor
 from gabinete_api.config import Settings
 from gabinete_api.equipe.erros import erros_do_banco, nao_encontrado
-from gabinete_api.redes import coleta_api, radar_rss
+from gabinete_api.redes import coleta_api, extracao, radar_rss
 from gabinete_api.redes.esquemas_inteligencia import ColetaAutomatica
 from gabinete_api.redes.radar import token_confere
 
@@ -87,6 +87,29 @@ def _alvos(cfg: Settings) -> dict[str, Any]:
 
 
 # --- as três rotinas ---------------------------------------------------------------------------------------------------
+def _enriquecer_radar(
+    app: Any, cfg: Settings, http: httpx2.Client, motivos_por_url: dict[str, list[dict[str, Any]]]
+) -> int:
+    """Depois da ingestão: grava os motivos do score de todas as pautas e lê o corpo das mais relevantes ainda `pendente`
+    (até `extracao.LOTE_MAXIMO` por rodada, com orçamento de tempo). Devolve quantas matérias foram lidas."""
+    with _conectar(cfg) as conn, conn.transaction():
+        if motivos_por_url:
+            itens = [{"fonte_url": u, "relevancia_motivos": m} for u, m in list(motivos_por_url.items())[:300]]
+            conn.execute("SELECT social.radar_enriquecer(%s)", (Jsonb(itens),))
+        linhas = conn.execute("SELECT * FROM social.radar_pendentes(%s)", (extracao.LOTE_MAXIMO,)).fetchall()
+    pendentes = [
+        {"id": r[0], "fonte_url": r[1], "titulo": r[2], "resumo": r[3], "categoria": r[4], "score": r[5]}
+        for r in linhas
+    ]
+    if not pendentes:
+        return 0
+    prontos = extracao.enriquecer_lote(http, cfg, pendentes, resolver=getattr(app.state, "resolvedor_dns", None))
+    if prontos:
+        with _conectar(cfg) as conn, conn.transaction():
+            conn.execute("SELECT social.radar_enriquecer(%s)", (Jsonb(prontos),))
+    return sum(1 for p in prontos if p.get("extracao_status") == "ok")
+
+
 def _rotina_radar(app: Any, cfg: Settings) -> Resultado:
     feeds = [
         {"nome": str(f["nome"]), "url": str(f["url"]), "categoria": str(f["categoria"])}
@@ -98,26 +121,36 @@ def _rotina_radar(app: Any, cfg: Settings) -> Resultado:
     http = _http(app, cfg)
     try:
         pautas, falhas = radar_rss.coletar(http, feeds, resolver=getattr(app.state, "resolvedor_dns", None))
+        # Os motivos do score não fazem parte do contrato da ingestão (`PautaColeta`): voltam pela função de enriquecimento.
+        motivos = {str(p["fonte_url"]): list(p.pop("relevancia_motivos", [])) for p in pautas}
+        status = "erro" if falhas == len(feeds) else "parcial" if falhas else "ok"
+        coleta = ColetaAutomatica.model_validate(
+            {
+                "origem": "manual",
+                "modulos": [
+                    {
+                        "nome": "radar_rss",
+                        "status": status,
+                        "itens": len(pautas),
+                        "resumo": f"{len(feeds) - falhas}/{len(feeds)} feeds; {len(pautas)} pautas",
+                    }
+                ],
+                "pautas": pautas,
+            }
+        )
+        _ingerir(cfg, coleta)
+        try:
+            lidas = _enriquecer_radar(app, cfg, http, motivos)
+        except (
+            psycopg.Error,
+            httpx2.HTTPError,
+        ) as erro:  # a ingestão já valeu; o enriquecimento tenta de novo na próxima
+            log.warning("radar.enriquecer_falhou", extra={"tipo_erro": type(erro).__name__})
+            lidas = 0
     finally:
         if getattr(app.state, "http_agendador", None) is None:
             http.close()
-    status = "erro" if falhas == len(feeds) else "parcial" if falhas else "ok"
-    coleta = ColetaAutomatica.model_validate(
-        {
-            "origem": "manual",
-            "modulos": [
-                {
-                    "nome": "radar_rss",
-                    "status": status,
-                    "itens": len(pautas),
-                    "resumo": f"{len(feeds) - falhas}/{len(feeds)} feeds; {len(pautas)} pautas",
-                }
-            ],
-            "pautas": pautas,
-        }
-    )
-    _ingerir(cfg, coleta)
-    return status, f"{len(feeds) - falhas}/{len(feeds)} feeds; {len(pautas)} pautas"
+    return status, f"{len(feeds) - falhas}/{len(feeds)} feeds; {len(pautas)} pautas; {lidas} matérias lidas"
 
 
 def _dia_local(iso: str) -> str:

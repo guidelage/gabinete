@@ -50,4 +50,7 @@ export type BaseDoModulo = keyof typeof ICONE_DO_MODULO;
 export const BLOCO_DO_MODULO: Partial<Record<BaseDoModulo, string>> = {
   Flow: "border-transparent bg-marca-azul text-sobre-menu",
   Disk: "border-transparent bg-marca-verde text-sobre-menu",
+  // CRM30 (PR #68): o mesmo glifo da Sidebar, agora com bloco próprio como Flow30 e Disk30. Grafite com o ícone em ouro:
+  // contraste muito acima de 3:1 nas quatro paletas, e o contorno `borda` mantém o bloco visível no tema escuro.
+  CRM: "border-borda bg-marca-grafite text-marca-ouro",
 };

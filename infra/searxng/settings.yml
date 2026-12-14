@@ -1,0 +1,31 @@
+# SearXNG interno do Base30 (PR #68, Consulta30 "Gabinete + Web"). Só a API do compose alcança (rede interna, sem porta no
+# host). Metabuscador: a API manda UMA consulta já sem CPF, telefone nem e-mail e recebe título, link e trecho.
+# O segredo de cookie NÃO fica aqui: o compose gera um por subida (SEARXNG_SECRET), não há valor fixo no repositório.
+use_default_settings: true
+
+general:
+  instance_name: "Base30 busca"
+  debug: false
+  enable_metrics: false
+
+search:
+  safe_search: 1
+  autocomplete: ""
+  default_lang: "pt-BR"
+  formats:
+    - html
+    - json
+
+server:
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  method: "GET"
+
+outgoing:
+  request_timeout: 4.0
+  max_request_timeout: 6.0
+  useragent_suffix: "base30"
+
+ui:
+  static_use_hash: true

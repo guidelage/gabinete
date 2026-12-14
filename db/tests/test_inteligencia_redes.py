@@ -16,6 +16,7 @@ O que cada bloco prova:
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import date, timedelta
 from typing import Any
@@ -110,7 +111,10 @@ def test_nao_ha_ttl_nem_funcao_de_expurgo_sobre_as_tabelas_novas(db: psycopg.Con
         "SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace"
         " WHERE n.nspname IN ('social', 'mesa', 'core') AND p.prosrc ~* 'DELETE\\s+FROM\\s+social\\.'",
     )
-    assert achados == []
+    # PR #68 (0049): a ÚNICA exceção é a ação em lote do Radar, e só sobre `pauta_radar` (auditada, com alçada).
+    assert achados == [("radar_pautas_lote",)]
+    corpo = um(db, "SELECT prosrc FROM pg_proc WHERE proname = 'radar_pautas_lote'")
+    assert re.findall(r"DELETE\s+FROM\s+(social\.\w+)", corpo, flags=re.IGNORECASE) == ["social.pauta_radar"]
 
 
 # --- 2. leitura e escrita ------------------------------------------------------------------------------------------

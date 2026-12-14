@@ -129,6 +129,8 @@ services:
       GABINETE_IA_CONSULTA_CHAVE: ${GABINETE_IA_CONSULTA_CHAVE:-}
       GABINETE_IA_CONSULTA_MODELO: ${GABINETE_IA_CONSULTA_MODELO:-}
       GABINETE_DATAJUD_API_KEY: ${GABINETE_DATAJUD_API_KEY:-}
+      # Consulta30 "Gabinete + Web" (PR #68): SearXNG interno. Fora do ar, o modo cai para "IA livre".
+      GABINETE_SEARXNG_URL: http://searxng:8080
       # Entrada automática (ADR 0015): só o formulário liga em dev local. E-mail e WhatsApp seguem desligados.
       GABINETE_FORMULARIO_PUBLICO_ATIVO: "true"
       # Disk30 Conversas (PR #63, ADR 0015 atualizado). NASCE DESLIGADO. `desligado` deixa só o simulador local (dev).
@@ -430,6 +432,31 @@ services:
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
+
+  # Busca na web da Consulta30 (PR #68, modo "Gabinete + Web"). SearXNG só na rede interna do compose: SEM porta no host,
+  # só a API o alcança (`GABINETE_SEARXNG_URL`). A API manda UMA consulta já sem CPF, telefone nem e-mail. O segredo de
+  # cookie é gerado a cada subida (nenhum valor fixo no repositório). Tag com mais de 7 dias, fixada por digest.
+  searxng:
+    image: searxng/searxng:2026.12.6-410179429@sha256:649ac027b32c7175cd21f7dfb52d2aac208a4366d8fdb5df9861320b8c377581
+    restart: unless-stopped
+    entrypoint:
+      - sh
+      - -c
+      - export SEARXNG_SECRET="$$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' ')"; exec /usr/local/searxng/entrypoint.sh
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+    tmpfs:
+      - /tmp
+      - /var/cache/searxng
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+      start_period: 15s
 
 volumes:
   pgdata:

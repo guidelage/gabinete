@@ -26,6 +26,7 @@ import {
   type StatusConversa,
 } from "./api-conversas";
 import { ConversaAnexo } from "./ConversaAnexos";
+import { consultaDeAtalho, filtrarRespostas, GerirRespostasDialogo, PopoverDeRespostas, useClienteRespostas, useRespostasRapidas, type RespostaRapida } from "./RespostasRapidas";
 import { CampoMencoes } from "./CampoMencoes";
 import { rotuloDaConversa } from "./ConversasLista";
 import { primeiroNomeDe, rascunhoDaLeitura, temMencao } from "./rascunho-ia";
@@ -127,6 +128,16 @@ export function ConversaChat({ detalhe, cliente, pessoas, usuarioId, assinatura,
   const [enviando, setEnviando] = useState(false);
   const [encaminhando, setEncaminhando] = useState(false);
   const [audioAberto, setAudioAberto] = useState(false);
+  const clienteRespostas = useClienteRespostas();
+  const [gerindoRespostas, setGerindoRespostas] = useState(false);
+  const [indiceResposta, setIndiceResposta] = useState(0);
+  const consultaAtalho = modo === "responder" ? consultaDeAtalho(texto) : null;
+  const { lista: respostas, recarregar: recarregarRespostas } = useRespostasRapidas(clienteRespostas, consultaAtalho !== null);
+  const sugestoes = consultaAtalho !== null && respostas !== null ? filtrarRespostas(respostas.itens, consultaAtalho) : [];
+  function inserirResposta(r: RespostaRapida) {
+    setTexto(r.conteudo);
+    setIndiceResposta(0);
+  }
   const fim = useRef<HTMLDivElement>(null);
   const entrada = useRef<HTMLInputElement>(null);
   const ultimaMensagem = detalhe.mensagens.at(-1)?.id ?? null;
@@ -389,6 +400,15 @@ export function ConversaChat({ detalhe, cliente, pessoas, usuarioId, assinatura,
                   <label htmlFor={`${base}-texto`} className="sr-only">
                     Mensagem ao cidadão
                   </label>
+                  {consultaAtalho !== null && respostas !== null && (
+                    <PopoverDeRespostas
+                      itens={sugestoes}
+                      indice={Math.min(indiceResposta, Math.max(sugestoes.length - 1, 0))}
+                      aoEscolher={inserirResposta}
+                      aoGerir={() => setGerindoRespostas(true)}
+                      podeGerir={respostas.pode_gerir}
+                    />
+                  )}
                   <Textarea
                     id={`${base}-texto`}
                     rows={3}
@@ -397,7 +417,22 @@ export function ConversaChat({ detalhe, cliente, pessoas, usuarioId, assinatura,
                     placeholder="Escreva a resposta ao cidadão"
                     onChange={(e) => {
                       setTexto(e.target.value);
+                      setIndiceResposta(0);
                       if (e.target.value === "") setGeradaComIa(false);
+                    }}
+                    onKeyDown={(e) => {
+                      if (consultaAtalho === null || sugestoes.length === 0) return;
+                      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                        e.preventDefault();
+                        setIndiceResposta((i) => (i + (e.key === "ArrowDown" ? 1 : -1) + sugestoes.length) % sugestoes.length);
+                      } else if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+                        e.preventDefault();
+                        const r = sugestoes[Math.min(indiceResposta, sugestoes.length - 1)];
+                        if (r !== undefined) inserirResposta(r);
+                      } else if (e.key === "Escape") {
+                        e.stopPropagation();
+                        setTexto("");
+                      }
                     }}
                   />
                 </>
@@ -467,6 +502,7 @@ export function ConversaChat({ detalhe, cliente, pessoas, usuarioId, assinatura,
       </footer>
 
       {encaminhando && <ModalEncaminhar aberto aoFechar={() => setEncaminhando(false)} tipo="conversa" itemId={conversa.id} rotulo="Conversa do Disk30" />}
+      {gerindoRespostas && <GerirRespostasDialogo aberto aoFechar={() => setGerindoRespostas(false)} cliente={clienteRespostas} lista={respostas} aoMudar={recarregarRespostas} />}
       {audioAberto && (
         <AudioIaDialog
           cliente={cliente}

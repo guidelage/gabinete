@@ -431,6 +431,13 @@ export function criarClienteCrm(buscar: Buscar = fetch) {
         metodo: "POST",
         corpo: { pessoa_ids: pessoaIds, ...(origemNota !== undefined && origemNota !== "" ? { origem_nota: origemNota } : {}) },
       }),
+    /** CSV cru no corpo (text/csv), sem multipart: o servidor lê, neutraliza fórmulas e cifra cada contato (PR #66). */
+    importarCsv: (id: string, arquivo: File) =>
+      pedir(buscar, `/crm/grupos/${seg(id)}/importar-csv`, ehImportacao, {
+        metodo: "POST",
+        arquivo: new File([arquivo], "contatos.csv", { type: "text/csv" }),
+        semNomeDoArquivo: true,
+      }),
     removerDoGrupo: (id: string, pessoaId: string) => pedir(buscar, `/crm/grupos/${seg(id)}/membros/${seg(pessoaId)}`, ehNulo, { metodo: "DELETE" }),
     etiquetas: () => pedir(buscar, "/crm/etiquetas", ehEtiquetas),
   };
@@ -438,7 +445,29 @@ export function criarClienteCrm(buscar: Buscar = fetch) {
 
 export type ClienteCrm = ReturnType<typeof criarClienteCrm>;
 
+export interface ResultadoImportacao {
+  importados: number;
+  atualizados: number;
+  ja_no_grupo: number;
+  ignorados: number;
+  motivos: Record<string, number>;
+  linhas: number;
+  vinculados_agora: number;
+}
+const ehImportacao = (v: unknown): v is ResultadoImportacao =>
+  typeof v === "object" &&
+  v !== null &&
+  typeof (v as ResultadoImportacao).importados === "number" &&
+  typeof (v as ResultadoImportacao).ignorados === "number" &&
+  typeof (v as ResultadoImportacao).motivos === "object";
+
 const ERROS_CRM: Record<string, string> = {
+  csv_vazio: "O arquivo está vazio.",
+  csv_invalido: "Não foi possível ler o CSV. Salve como CSV (vírgula ou ponto e vírgula).",
+  cabecalho_invalido: "A primeira linha precisa ter a coluna nome e ao menos telefone ou e-mail.",
+  csv_linhas_demais: "O arquivo passa de 2000 linhas. Divida em arquivos menores.",
+  csv_sem_linhas: "O arquivo só tem o cabeçalho.",
+  corpo_grande_demais: "O arquivo passa de 2 MB. Divida em arquivos menores.",
   telefone_invalido: "Informe um telefone brasileiro válido com DDD (ex.: (21) 99999-9999).",
   email_invalido: "Informe um endereço de e-mail válido.",
   nome_invalido: "Informe o nome (até 200 caracteres).",

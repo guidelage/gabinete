@@ -26,7 +26,7 @@ from pydantic import SecretStr
 
 from gabinete_api.arquivos.storage import ProvedorEmMemoria
 from gabinete_api.auth import sessao
-from gabinete_api.config import URL_GEMINI_CHAT, Settings
+from gabinete_api.config import URL_GEMINI_CHAT, URL_GEMINI_GERAR, Settings
 from gabinete_api.main import criar_app
 from gabinete_api.mesa.anexos import ServicoDeAnexos
 from gabinete_api.seguranca.chaves import ProvedorLocal
@@ -263,7 +263,7 @@ def test_gemini_free_liga_o_byok_da_consulta_com_historico_anexos_e_contexto_san
 
     def llm(req: httpx2.Request) -> httpx2.Response:
         pedidos.append(req)
-        return httpx2.Response(200, json={"choices": [{"message": {"content": "Síntese do Gemini."}}]})
+        return httpx2.Response(200, json={"candidates": [{"content": {"parts": [{"text": "Síntese do Gemini."}]}}]})
 
     cliente, _, _ = _app(gemini_api_key=SecretStr("g" * 20))
     cliente.app.state.ia_consulta_http = _http(llm)  # type: ignore[attr-defined]
@@ -279,7 +279,11 @@ def test_gemini_free_liga_o_byok_da_consulta_com_historico_anexos_e_contexto_san
     assert anexo.status_code == 201 and anexo.json()["tem_texto"] is True
     r = _perguntar(cliente, conv["id"], "vazamento delta quantas famílias", anexo_ids=[anexo.json()["id"]])
     assert r["mensagem"]["modo"] == "byok" and r["mensagem"]["conteudo"] == "Síntese do Gemini."
-    assert str(pedidos[0].url) == URL_GEMINI_CHAT and pedidos[0].headers["authorization"] == "Bearer " + "g" * 20
+    assert (
+        str(pedidos[0].url) == f"{URL_GEMINI_GERAR}/gemini-2.5-flash:generateContent"
+        and pedidos[0].headers["x-goog-api-key"] == "g" * 20
+        and "authorization" not in pedidos[0].headers
+    )
     saiu = pedidos[0].content.decode()
     assert "40 famílias" in saiu and "<anexos>" in saiu
     for vazou in ("98765", "123.456.789"):
@@ -291,11 +295,28 @@ def test_gemini_free_liga_o_byok_da_consulta_com_historico_anexos_e_contexto_san
         "e o contato",
     )
     corpo2 = json.loads(pedidos[1].content)
-    assert [m["role"] for m in corpo2["messages"]] == ["system", "user", "assistant", "user"]
+    assert [m["role"] for m in corpo2["contents"]] == ["user", "model", "user"] and "systemInstruction" in corpo2
     # provedor fora do ar: volta ao Modo Local
     cliente.app.state.ia_consulta_http = _http(lambda req: httpx2.Response(500))  # type: ignore[attr-defined]
     r3 = _perguntar(cliente, conv["id"], "vazamento delta de novo")
     assert r3["mensagem"]["modo"] == "local" and r3["aviso"] == "llm_indisponivel"
+    # 429 no principal: o segundo modelo responde; os dois em 429: Modo Local, sem quebrar a tela
+    modelos: list[str] = []
+
+    def cascata(req: httpx2.Request) -> httpx2.Response:
+        modelo = req.url.path.rsplit("/models/", 1)[1].split(":", 1)[0]
+        modelos.append(modelo)
+        if modelo == "gemini-2.5-flash":
+            return httpx2.Response(429)
+        return httpx2.Response(200, json={"candidates": [{"content": {"parts": [{"text": "Veio do lite."}]}}]})
+
+    cliente.app.state.ia_consulta_http = _http(cascata)  # type: ignore[attr-defined]
+    r4 = _perguntar(cliente, conv["id"], "vazamento delta pelo lite")
+    assert r4["mensagem"]["modo"] == "byok" and r4["mensagem"]["conteudo"] == "Veio do lite."
+    assert modelos == ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+    cliente.app.state.ia_consulta_http = _http(lambda req: httpx2.Response(429))  # type: ignore[attr-defined]
+    r5 = _perguntar(cliente, conv["id"], "vazamento delta sem cota")
+    assert r5["mensagem"]["modo"] == "local" and r5["aviso"] == "llm_indisponivel"
 
 
 def test_openai_compativel_proprio_nao_e_sobrescrito_pelo_gemini() -> None:

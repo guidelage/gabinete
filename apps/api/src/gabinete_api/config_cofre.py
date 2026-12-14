@@ -56,7 +56,7 @@ class Chave:
     dica: str
     sensivel: bool
     minimo: int = 1
-    tipo: Literal["texto", "url", "url_https", "pasta_drive", "id", "modelo"] = "texto"
+    tipo: Literal["texto", "url", "url_https", "pasta_drive", "id", "modelo", "modelos"] = "texto"
 
 
 CATALOGO: dict[str, Chave] = {
@@ -98,6 +98,15 @@ CATALOGO: dict[str, Chave] = {
         True,
         8,
     ),
+    "gemini_modelo": Chave(
+        "ia",
+        "Modelo(s) do Gemini",
+        "Separe por vírgula: o primeiro é o principal e os demais são o fallback (429, erro 5xx ou fora do ar). "
+        "Padrão: gemini-2.5-flash,gemini-2.5-flash-lite.",
+        False,
+        1,
+        "modelos",
+    ),
     "ia_consulta_url": Chave(
         "ia", "URL da IA própria (BYOK)", "Endereço https compatível com OpenAI.", False, 12, "url_https"
     ),
@@ -112,7 +121,13 @@ CATALOGO: dict[str, Chave] = {
         "ia", "URL do Whisper local", "Transcrição no seu servidor: o áudio não sai da máquina.", False, 8, "url"
     ),
     "youtube_api_key": Chave("redes", "Chave da YouTube Data API", "Gratuita, só leitura pública.", True, 8),
-    "apify_token": Chave("redes", "Token do Apify", "Coleta do Instagram pelo coletor externo.", True, 8),
+    "apify_token": Chave(
+        "redes",
+        "Token do Apify",
+        "Coleta pública do Instagram direto pelo agendador (até 10 perfis e 10 posts por perfil).",
+        True,
+        8,
+    ),
     "datajud_api_key": Chave(
         "apis_publicas", "Chave do DataJud (CNJ)", "Chave pública do CNJ, guardada em segredo.", True, 8
     ),
@@ -159,6 +174,10 @@ def validar_valor(chave: str, bruto: str) -> str:
         ):
             raise ValorInvalido("url_invalida")
         valor = valor.rstrip("/")
+    elif d.tipo == "modelos":
+        valor = ",".join(p.strip() for p in valor.split(",") if p.strip())
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,60}(,[A-Za-z0-9._-]{1,60}){0,3}", valor):
+            raise ValorInvalido("formato_invalido")
     elif d.tipo == "modelo":
         if not re.fullmatch(r"[A-Za-z0-9._/-]{1,100}", valor):
             raise ValorInvalido("formato_invalido")
@@ -220,7 +239,7 @@ def efetiva(base: Settings, valores: dict[str, str]) -> Settings:
     if not valores:
         return base
     dados: dict[str, Any] = {nome: getattr(base, nome) for nome in Settings.model_fields}
-    if "gemini_api_key" in valores:
+    if "gemini_api_key" in valores or "gemini_modelo" in valores:
         # As IAs que o Gemini preencheu sozinho (e só elas) voltam a ficar vazias para o validador refazer o preenchimento.
         for prefixo in ("ia_consulta", "ia_redes", "ia_conversas"):
             if dados[f"{prefixo}_url"] in (None, URL_GEMINI_CHAT):

@@ -20,6 +20,7 @@ from typing import Any
 import httpx2
 
 from gabinete_api.config import Settings
+from gabinete_api.ia_http import chat_em_cascata
 
 log = logging.getLogger("gabinete_api.consulta")
 
@@ -96,7 +97,6 @@ def chamar_llm(
     if cfg.ia_consulta_url is None or cfg.ia_consulta_chave is None or cfg.ia_consulta_modelo is None:
         raise RuntimeError("LLM não configurado")
     corpo = {
-        "model": cfg.ia_consulta_modelo,
         "temperature": 0.1,
         "max_tokens": 600,
         "messages": [
@@ -112,14 +112,13 @@ def chamar_llm(
             },
         ],
     }
-    cabecalho = {"Authorization": f"Bearer {cfg.ia_consulta_chave.get_secret_value()}"}
+    chave = cfg.ia_consulta_chave.get_secret_value()
     if http is not None:
-        r = http.post(cfg.ia_consulta_url, json=corpo, headers=cabecalho)
+        dados = chat_em_cascata(http, cfg.ia_consulta_url, chave, cfg.ia_consulta_modelo, corpo)
     else:
         with httpx2.Client(timeout=cfg.ia_consulta_timeout_s, follow_redirects=False) as cliente:
-            r = cliente.post(cfg.ia_consulta_url, json=corpo, headers=cabecalho)
-    r.raise_for_status()
-    texto = r.json()["choices"][0]["message"]["content"]
+            dados = chat_em_cascata(cliente, cfg.ia_consulta_url, chave, cfg.ia_consulta_modelo, corpo)
+    texto = dados["choices"][0]["message"]["content"]
     if not isinstance(texto, str) or not texto.strip():
         raise ValueError("resposta vazia")
     return sanitizar(texto).strip()[:LIMITE_RESPOSTA]

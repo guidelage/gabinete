@@ -452,3 +452,19 @@ discreto "Gerenciar conexão WhatsApp" para `#/conexoes`, e em `#/conexoes` o bo
 | `AutomacoesTela` | `automacoes/AutomacoesTela.tsx` | Lateral com nome, gatilho em linguagem simples e status; ações de 1 clique: Ativar/Pausar, Renomear, Duplicar (a cópia nasce pausada) e Apagar (`Dialog`). Barra do palco: nome editável, **Adicionar bloco** (Condição ou Ação; o gatilho já existe), Testar fluxo, Salvar, Apagar fluxo e o aviso "Edição não salva" (trocar de fluxo com edição pendente pede confirmação) |
 
 Os testes `consulta/csp.test.ts` e `ConsultaTela.test.tsx` travam essas regras (sem `<style>`, `<script>`, `style=`, hex, `blob:`, `title=` nativo e armazenamento do navegador).
+
+## Cofre, Agendador, Drive, Respostas rápidas, Importar CSV e gestão de Redes (PR #66)
+
+| Componente | Arquivo | Regra |
+|---|---|---|
+| `CofreDialogo` | `conexoes/CofreDialogo.tsx` | "Configurar chaves" de um conector (botão em cada cartão do `PainelSaude`, só chefia e deputado). Campo sensível é `type="password"`, mostra origem (**Cofre**, **.env** ou **Não configurado**) e máscara com os 4 últimos caracteres; o valor NUNCA volta do servidor. Só os campos preenchidos são enviados; o digitado some da memória da tela depois de salvar. "Salvar e testar" grava e chama a sonda do conector. Remover pede confirmação e volta ao valor do `.env`, se houver |
+| `AgendadorPainel` | `conexoes/AgendadorPainel.tsx` | "Agendador automático" em `#/conexoes`: por rotina (coleta de redes, Radar de pautas, gatilhos das automações) `Interruptor` Ligada/Pausada, frequência, última execução e resultado, próxima e "Executar agora". Avisa quando o relógio do worker não está ativo. Quem não gere (403) não vê o painel |
+| Cartão "Google Drive (Pasta Raiz)" | `conexoes/ConexoesTela.tsx` | Estado da Pasta Raiz e do acesso ao Drive; "Autorizar Drive" (consentimento extra, opcional) e "Informar a Pasta Raiz" (abre o Cofre do Google) |
+| `SeletorDrive` | `drive/SeletorDrive.tsx` | Navegador da Pasta Raiz (trilha, subpastas, busca por nome ou conteúdo). Só existe o que está DENTRO da Pasta Raiz; erro de autorização leva a "Autorizar Drive" ou "Abrir Conexões". Usado pela Consulta30 ("Do Drive", anexa o texto extraído à conversa) e pelo card |
+| `DocumentosDrive` | `mesa/DocumentosDrive.tsx` | Bloco "Documentos do Drive" no detalhe do card do Flow30: vincular e desvincular (só quem escreve na área); só guarda nome e link `drive.google.com`/`docs.google.com` (`noopener noreferrer`); some em silêncio se o ambiente não tem Drive |
+| Respostas rápidas | `atende/RespostasRapidas.tsx` | No campo de resposta do Disk30, digitar `/` abre a lista (setas, Enter insere, Esc limpa); o texto vai para o campo e a pessoa revisa e envia, nada sai sozinho. "Gerenciar respostas rápidas" (criar, editar, pausar, apagar) só para quem pode gerir. Conteúdo do gabinete, nunca dado de cidadão |
+| `ImportarCsvDialogo` | `crm/GruposCrm.tsx` | "Importar CSV" dentro do grupo (nome + telefone e/ou e-mail; até 2000 linhas e 2 MB). O arquivo vai cru como `text/csv` (sem multipart) e a tela mostra só contagens: importados, já existiam, já no grupo e ignoradas por motivo |
+| `GerirPerfisDialogo` e `GerirFontesDialogo` | `redes/GerirMonitoramento.tsx` | Em Redes: "Gerenciar perfis monitorados" (handle dos 4 canais; concorrentes pausam e reativam, nada é apagado) e "Gerenciar fontes do Radar" (feeds RSS só https público, categoria, pausar e apagar). Os erros 422 da URL saem em português |
+
+Regras que valem aqui: as mesmas do bloco anterior, mais **zero `blob:`**. O `pr66-csp.test.ts` trava `<style>`, `<script>`, `blob:`, `style=`, hex, emoji,
+`title=`, armazenamento do navegador e cor que não seja token nos arquivos novos; a dependência do pacote não mudou.

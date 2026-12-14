@@ -115,7 +115,11 @@ class Settings(BaseSettings):
     # Google AI Studio (Gemini, plano gratuito): UMA chave liga o BYOK da Consulta30, da leitura do Disk30 e da
     # Inteligência de Redes (endpoint compatível com OpenAI) e a transcrição de áudio. Só recebe texto sanitizado.
     gemini_api_key: SecretStr | None = None
-    gemini_modelo: str = Field(default="gemini-2.0-flash", pattern=r"^[A-Za-z0-9._-]{1,60}$")
+    # Lista separada por vírgula: o primeiro modelo é o principal e os demais são o fallback em cascata (ia_http.py).
+    gemini_modelo: str = Field(
+        default="gemini-2.5-flash,gemini-2.5-flash-lite",
+        pattern=r"^[A-Za-z0-9._-]{1,60}(\s*,\s*[A-Za-z0-9._-]{1,60}){0,3}$",
+    )
     transcricao_timeout_s: float = Field(default=60, gt=0, le=300)
     # Leitura da IA (BYOK opcional) e áudio IA (TTS): chat/completions e audio/speech compatíveis com OpenAI, em https.
     # Só recebem texto DEPOIS da sanitização de CPF, telefone e e-mail. Sem isso, a leitura roda em modo local.
@@ -316,6 +320,11 @@ class Settings(BaseSettings):
     drive_pasta_raiz_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{10,200}$")
     youtube_api_key: SecretStr | None = None
     apify_token: SecretStr | None = None
+    # Actor do Apify do perfil público do Instagram (`usuario~nome`). A saída é de terceiros: o parser só
+    # aceita campos conhecidos (redes/coleta_api.py).
+    apify_actor_instagram: str = Field(
+        default="apify~instagram-profile-scraper", pattern=r"^[A-Za-z0-9_.-]{1,60}~[A-Za-z0-9_.-]{1,80}$"
+    )
     # Token do endpoint interno `POST /integracoes/agendamentos/interno/{rotina}` (só o worker o chama). Mínimo de 24.
     agendador_token: SecretStr | None = None
 

@@ -7,7 +7,7 @@
 - Interno: `POST /integracoes/agendamentos/interno/{rotina}`, SEM cookie e SEM CSRF (o worker não tem sessão). A defesa é o
   header `X-Agendador-Token`, comparado em tempo constante contra `GABINETE_AGENDADOR_TOKEN` (mínimo de 24 caracteres);
   sem token configurado: 503 (falha fechado). Token errado: 401 e evento `auth.acesso_negado` (motivo, nunca o token).
-- Rotinas: `coleta_redes` (inscritos do YouTube pela Data API, chave do Cofre; Instagram, TikTok e X seguem com o coletor
+- Rotinas: `coleta_redes` (YouTube pela Data API e Instagram pelo Apify, chaves do Cofre; TikTok e X seguem com o coletor
   externo), `radar_rss` (feeds de `social.fonte_radar`) e `automacoes_avaliar` (gatilhos periódicos). Cada uma devolve
   `(status, resumo curto)`; o resumo nunca leva URL com credencial, chave nem texto de terceiros.
 """
@@ -37,7 +37,7 @@ from gabinete_api.auth.contexto import (
 from gabinete_api.automacoes import motor
 from gabinete_api.config import Settings
 from gabinete_api.equipe.erros import erros_do_banco, nao_encontrado
-from gabinete_api.redes import radar_rss
+from gabinete_api.redes import coleta_api, radar_rss
 from gabinete_api.redes.esquemas_inteligencia import ColetaAutomatica
 from gabinete_api.redes.radar import token_confere
 
@@ -48,8 +48,6 @@ Sessao = Annotated[SessaoDeTrabalho, Depends(sessao_do_usuario)]
 Rotina = Literal["coleta_redes", "radar_rss", "automacoes_avaliar"]
 ROTINAS: tuple[str, ...] = ("coleta_redes", "radar_rss", "automacoes_avaliar")
 _SEM_CACHE = {"Cache-Control": "no-store"}
-YOUTUBE_API = "https://www.googleapis.com/youtube/v3"
-MAX_PERFIS_YOUTUBE = 30
 try:
     _FUSO: tzinfo = ZoneInfo("America/Sao_Paulo")
 except ZoneInfoNotFoundError:  # sem tzdata: o Brasil está em UTC-3 (sem horário de verão desde 2019)
@@ -122,82 +120,72 @@ def _rotina_radar(app: Any, cfg: Settings) -> Resultado:
     return status, f"{len(feeds) - falhas}/{len(feeds)} feeds; {len(pautas)} pautas"
 
 
-def _inscritos_youtube(http: httpx2.Client, chave: str, handle: str) -> int | None:
-    """Inscritos do canal pelo @handle (YouTube Data API v3). A chave vai no header, nunca na URL nem no log."""
-    try:
-        resposta = http.get(
-            f"{YOUTUBE_API}/channels",
-            params={"part": "statistics", "forHandle": "@" + handle.lstrip("@")},
-            headers={"x-goog-api-key": chave},
-        )
-    except httpx2.HTTPError:
-        return None
-    if resposta.status_code != 200:
-        return None
-    try:
-        itens = resposta.json().get("items") or []
-        estat = itens[0]["statistics"]
-    except ValueError, KeyError, IndexError, TypeError, AttributeError:
-        return None
-    if estat.get("hiddenSubscriberCount") is True:
-        return None
-    contagem = estat.get("subscriberCount")
-    return int(contagem) if isinstance(contagem, str) and contagem.isdigit() else None
+def _dia_local(iso: str) -> str:
+    """Data (no fuso do gabinete) de um instante ISO 8601 com fuso."""
+    return datetime.fromisoformat(iso).astimezone(_FUSO).date().isoformat()
 
 
 def _rotina_coleta(app: Any, cfg: Settings) -> Resultado:
-    if cfg.youtube_api_key is None:
-        return "ignorado", "sem chave do YouTube no Cofre"
-    chave = cfg.youtube_api_key.get_secret_value()
+    """YouTube (canal + vídeos recentes, pela Data API) e Instagram (Apify), cada um só se a chave estiver no Cofre ou no
+    ambiente. TikTok e X seguem com o coletor externo. Tudo entra por `social.ingerir_coleta`."""
+    if cfg.youtube_api_key is None and cfg.apify_token is None:
+        return "ignorado", "sem chave do YouTube nem token do Apify no Cofre"
     alvos = _alvos(cfg)
-    canais = [c for c in alvos.get("canais", []) if isinstance(c, dict) and c.get("rede") == "youtube"]
-    concorrentes = [c for c in alvos.get("concorrentes", []) if isinstance(c, dict) and c.get("rede") == "youtube"]
-    hoje = datetime.now(UTC).astimezone(_FUSO).date()
+    dia = datetime.now(UTC).astimezone(_FUSO).date().isoformat()
     http = _http(app, cfg)
-    metricas_canal: list[dict[str, Any]] = []
-    metricas_concorrente: list[dict[str, Any]] = []
-    falhas = 0
+    modulos: list[dict[str, Any]] = []
+    lotes: list[coleta_api.Coletado] = []
+    partes: list[str] = []
     try:
-        for c in canais[:MAX_PERFIS_YOUTUBE]:
-            n = _inscritos_youtube(http, chave, str(c.get("handle", "")))
-            if n is None:
-                falhas += 1
-            else:
-                metricas_canal.append({"rede": "youtube", "data": hoje.isoformat(), "seguidores": n})
-        for c in concorrentes[:MAX_PERFIS_YOUTUBE]:
-            n = _inscritos_youtube(http, chave, str(c.get("handle", "")))
-            if n is None:
-                falhas += 1
-            else:
-                metricas_concorrente.append(
-                    {
-                        "rede": "youtube",
-                        "handle": str(c["handle"]).lstrip("@"),
-                        "data": hoje.isoformat(),
-                        "seguidores": n,
-                    }
+        if cfg.youtube_api_key is not None:
+            yt = coleta_api.coletar_youtube(http, cfg.youtube_api_key.get_secret_value(), alvos, dia, _dia_local)
+            lotes.append(yt)
+            if yt.perfis:
+                lidos = yt.perfis - yt.falhas
+                resumo = f"{lidos}/{yt.perfis} perfis; {len(yt.videos)} vídeos"
+                modulos.append(
+                    {"nome": "youtube", "status": yt.status, "itens": len(yt.videos) + lidos, "resumo": resumo}
                 )
+                partes.append(f"YouTube: {resumo}")
+        if cfg.apify_token is not None:
+            ig = coleta_api.coletar_instagram(
+                http, cfg.apify_token.get_secret_value(), alvos, dia, _dia_local, cfg.apify_actor_instagram
+            )
+            lotes.append(ig)
+            if ig.perfis:
+                lidos = ig.perfis - ig.falhas
+                posts = len(ig.publicacoes_canal) + len(ig.concorrentes_publicacoes)
+                resumo = f"{lidos}/{ig.perfis} perfis; {posts} posts"
+                modulos.append(
+                    {"nome": "instagram_apify", "status": ig.status, "itens": posts + lidos, "resumo": resumo}
+                )
+                partes.append(f"Instagram: {resumo}")
     finally:
         if getattr(app.state, "http_agendador", None) is None:
             http.close()
-    total = len(canais) + len(concorrentes)
-    if total == 0:
-        return "ignorado", "nenhum perfil do YouTube cadastrado"
-    lidos = len(metricas_canal) + len(metricas_concorrente)
-    status = "erro" if lidos == 0 else "parcial" if falhas else "ok"
-    coleta = ColetaAutomatica.model_validate(
-        {
-            "origem": "manual",
-            "modulos": [
-                {"nome": "youtube_inscritos", "status": status, "itens": lidos, "resumo": f"{lidos}/{total} perfis"}
-            ],
-            "metricas_canal": metricas_canal,
-            "concorrentes_metricas": metricas_concorrente,
-        }
+    if not modulos:
+        return "ignorado", "nenhum perfil de YouTube ou Instagram cadastrado"
+    status_geral = (
+        "erro"
+        if all(m["status"] == "erro" for m in modulos)
+        else "ok"
+        if all(m["status"] == "ok" for m in modulos)
+        else "parcial"
     )
-    if lidos:
+    if any(m["status"] != "erro" for m in modulos):
+        coleta = ColetaAutomatica.model_validate(
+            {
+                "origem": "manual",
+                "modulos": modulos,
+                "metricas_canal": [m for lote in lotes for m in lote.metricas_canal],
+                "publicacoes_canal": [m for lote in lotes for m in lote.publicacoes_canal],
+                "concorrentes_metricas": [m for lote in lotes for m in lote.concorrentes_metricas],
+                "concorrentes_publicacoes": [m for lote in lotes for m in lote.concorrentes_publicacoes],
+                "videos": [m for lote in lotes for m in lote.videos],
+            }
+        )
         _ingerir(cfg, coleta)
-    return status, f"YouTube: {lidos}/{total} perfis"
+    return status_geral, "; ".join(partes)
 
 
 def _rotina_automacoes(app: Any, cfg: Settings) -> Resultado:

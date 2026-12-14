@@ -1,4 +1,4 @@
-import { FileUp, Plus } from "lucide-react";
+import { FileUp, Plus, Rss, Users } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -15,6 +15,8 @@ import { AbaIa } from "./AbaIa";
 import { AbaRadar } from "./AbaRadar";
 import { AbaVideos } from "./AbaVideos";
 import { dataHoraBr } from "./formato";
+import { GerirFontesDialogo, GerirPerfisDialogo } from "./GerirMonitoramento";
+import { criarClienteGestao } from "./gestao";
 import { criarClienteInteligencia, type ClienteInteligencia } from "./inteligencia";
 import { ImportarInstagram } from "./ImportarInstagram";
 import { criarClienteImportacao, type ClienteImportacao } from "./importar";
@@ -198,7 +200,10 @@ export function RedesTela({
   inteligencia?: ClienteInteligencia;
 }) {
   const clienteInteligencia = useMemo(() => inteligencia ?? criarClienteInteligencia(), [inteligencia]);
+  const clienteGestao = useMemo(() => criarClienteGestao(), []);
   const [aba, setAba] = useState<AbaRedes>("visao");
+  const [gerindo, setGerindo] = useState<"perfis" | "fontes" | null>(null);
+  const [versaoGestao, setVersaoGestao] = useState(0);
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -208,12 +213,24 @@ export function RedesTela({
           aoMudar={setAba}
           opcoes={ABAS_REDES.map((a) => ({ valor: a, rotulo: ROTULO_ABA[a] }))}
         />
-        <SeloUltimaColeta cliente={clienteInteligencia} />
+        <div className="flex flex-wrap items-center gap-3">
+          <SeloUltimaColeta cliente={clienteInteligencia} />
+          <Button variante="secundaria" tamanho="compacto" onClick={() => setGerindo("perfis")}>
+            <Users aria-hidden="true" focusable="false" size={14} />
+            Gerenciar perfis monitorados
+          </Button>
+          <Button variante="secundaria" tamanho="compacto" onClick={() => setGerindo("fontes")}>
+            <Rss aria-hidden="true" focusable="false" size={14} />
+            Gerenciar fontes do Radar
+          </Button>
+        </div>
       </div>
       {aba === "visao" && <VisaoGeral cliente={cliente} {...(importacao !== undefined ? { importacao } : {})} />}
-      {aba === "concorrentes" && <AbaConcorrentes cliente={clienteInteligencia} />}
+      {aba === "concorrentes" && <AbaConcorrentes key={versaoGestao} cliente={clienteInteligencia} />}
       {aba === "videos" && <AbaVideos cliente={clienteInteligencia} />}
-      {aba === "radar" && <AbaRadar cliente={clienteInteligencia} />}
+      {aba === "radar" && <AbaRadar key={versaoGestao} cliente={clienteInteligencia} />}
+      <GerirPerfisDialogo aberto={gerindo === "perfis"} aoFechar={() => setGerindo(null)} cliente={clienteGestao} aoMudar={() => setVersaoGestao((n) => n + 1)} />
+      <GerirFontesDialogo aberto={gerindo === "fontes"} aoFechar={() => setGerindo(null)} cliente={clienteGestao} aoMudar={() => setVersaoGestao((n) => n + 1)} />
       {aba === "ia" && <AbaIa cliente={clienteInteligencia} />}
     </div>
   );

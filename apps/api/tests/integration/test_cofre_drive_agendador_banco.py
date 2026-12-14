@@ -16,6 +16,7 @@ O Google, o YouTube e os feeds são SEMPRE simulados (`httpx2.MockTransport`): n
 from __future__ import annotations
 
 import io
+import json
 import logging
 import os
 import uuid
@@ -329,6 +330,35 @@ def test_cofre_valor_vale_mais_que_o_ambiente_e_remover_volta_ao_ambiente(
     assert c.delete("/integracoes/cofre/google/drive_pasta_raiz_id", headers=_h(CHEFIA)).status_code == 404
 
 
+def test_cofre_gemini_vale_na_hora_sem_reiniciar(ambiente: dict[str, str], google: GoogleFalso) -> None:
+    """Salvar a chave e o(s) modelo(s) no Cofre liga a IA e troca o modelo na mesma hora, sem reiniciar o processo."""
+    c = _app(ambiente, google)
+    cfg = c.app.state.settings  # type: ignore[attr-defined]
+    assert cfg.gemini_api_key is None and not cfg.ia_consulta_conectada
+    r = c.put(
+        "/integracoes/cofre/ia",
+        headers=_h(CHEFIA),
+        json={
+            "valores": {
+                "gemini_api_key": "AQ.chave-nova-0123456789",
+                "gemini_modelo": "gemini-2.5-flash, gemini-2.5-flash-lite",
+            }
+        },
+    )
+    assert r.status_code == 200, r.text
+    cfg = c.app.state.settings  # type: ignore[attr-defined]
+    assert cfg.ia_consulta_conectada and cfg.ia_redes_conectada and cfg.ia_conversas_conectada
+    assert cfg.ia_consulta_modelo == "gemini-2.5-flash,gemini-2.5-flash-lite"
+    campo = _campo(r.json(), "gemini_modelo")
+    assert campo["origem"] == "cofre" and campo["mascara"] == "gemini-2.5-flash,gemini-2.5-flash-lite"
+    assert "AQ.chave" not in r.text  # a chave nunca volta
+    r = c.put("/integracoes/cofre/ia", headers=_h(CHEFIA), json={"valores": {"gemini_modelo": "gemini-2.5-pro"}})
+    assert r.status_code == 200 and c.app.state.settings.ia_redes_modelo == "gemini-2.5-pro"  # type: ignore[attr-defined]
+    c.delete("/integracoes/cofre/ia/gemini_api_key", headers=_h(CHEFIA))
+    c.delete("/integracoes/cofre/ia/gemini_modelo", headers=_h(CHEFIA))
+    assert not c.app.state.settings.ia_consulta_conectada  # type: ignore[attr-defined]
+
+
 def test_cofre_recusa_chave_fora_do_conector_valor_ruim_e_corpo_vazio(cliente: TestClient) -> None:
     h = _h(CHEFIA)
     assert (
@@ -550,24 +580,67 @@ def test_rotina_radar_feed_que_falha_vira_parcial_e_xml_com_entidade_e_recusado(
     assert all(u.startswith("https://") for u in chamadas)
 
 
-def test_rotina_coleta_sem_chave_ignora_e_com_chave_le_inscritos_sem_vazar_a_chave(
+def _youtube_falso(pedidos: list[httpx2.Request]) -> Any:
+    hoje = datetime.now(UTC).replace(microsecond=0).isoformat()
+
+    def youtube(req: httpx2.Request) -> httpx2.Response:
+        pedidos.append(req)
+        caminho = req.url.path
+        if caminho.endswith("/channels"):
+            return httpx2.Response(
+                200,
+                json={
+                    "items": [
+                        {
+                            "statistics": {"subscriberCount": "12345", "videoCount": "40"},
+                            "contentDetails": {"relatedPlaylists": {"uploads": "UUabc"}},
+                        }
+                    ]
+                },
+            )
+        if caminho.endswith("/playlistItems"):
+            return httpx2.Response(
+                200, json={"items": [{"contentDetails": {"videoId": "vid1"}}, {"contentDetails": {"videoId": "vid2"}}]}
+            )
+        if caminho.endswith("/videos"):
+            return httpx2.Response(
+                200,
+                json={
+                    "items": [
+                        {
+                            "id": "vid1",
+                            "snippet": {"title": "Short de hoje", "publishedAt": hoje},
+                            "statistics": {"viewCount": "1000", "likeCount": "80", "commentCount": "20"},
+                            "contentDetails": {"duration": "PT45S"},
+                        },
+                        {
+                            "id": "vid2",
+                            "snippet": {"title": "Vídeo antigo", "publishedAt": "2026-01-02T10:00:00Z"},
+                            "statistics": {"viewCount": "50000", "likeCount": "900", "commentCount": "100"},
+                            "contentDetails": {"duration": "PT10M"},
+                        },
+                    ]
+                },
+            )
+        return httpx2.Response(404)
+
+    return youtube
+
+
+def test_rotina_coleta_sem_chave_ignora_e_com_chave_le_inscritos_e_videos_sem_vazar_a_chave(
     ambiente: dict[str, str], google: GoogleFalso, saida: io.StringIO
 ) -> None:
     c = _app_com_feeds(ambiente, google)
     assert _interno(c, "coleta_redes").json() == {
         "rotina": "coleta_redes",
         "status": "ignorado",
-        "resumo": "sem chave do YouTube no Cofre",
+        "resumo": "sem chave do YouTube nem token do Apify no Cofre",
     }
     pedidos: list[httpx2.Request] = []
-
-    def youtube(req: httpx2.Request) -> httpx2.Response:
-        pedidos.append(req)
-        return httpx2.Response(200, json={"items": [{"statistics": {"subscriberCount": "12345"}}]})
-
     with _su() as su:
         su.execute("UPDATE social.canal SET handle = 'canalteste' WHERE rede = 'youtube'")
-    c2 = _app_com_feeds(ambiente, google, youtube)
+        su.execute("DELETE FROM social.publicacao WHERE chave_externa IN ('vid1', 'vid2')")
+    c2 = _app_com_feeds(ambiente, google, _youtube_falso(pedidos))
     assert (
         c2.put(
             "/integracoes/cofre/redes", headers=_h(CHEFIA), json={"valores": {"youtube_api_key": SEGREDO_YT}}
@@ -575,16 +648,162 @@ def test_rotina_coleta_sem_chave_ignora_e_com_chave_le_inscritos_sem_vazar_a_cha
         == 200
     )
     r = _interno(c2, "coleta_redes")
-    assert r.status_code == 200 and r.json()["status"] == "ok" and r.json()["resumo"] == "YouTube: 1/1 perfis"
-    assert pedidos[0].headers["x-goog-api-key"] == SEGREDO_YT and SEGREDO_YT not in str(pedidos[0].url)
+    assert r.status_code == 200 and r.json()["status"] == "ok", r.text
+    assert r.json()["resumo"] == "YouTube: 1/1 perfis; 2 vídeos"
+    assert [p.url.path.rsplit("/", 1)[1] for p in pedidos] == ["channels", "playlistItems", "videos"]
+    assert all(p.headers["x-goog-api-key"] == SEGREDO_YT and SEGREDO_YT not in str(p.url) for p in pedidos)
     assert pedidos[0].url.params["forHandle"] == "@canalteste"
+    assert pedidos[1].url.params["maxResults"] == "15"
     assert SEGREDO_YT not in r.text and SEGREDO_YT not in saida.getvalue()
     with _su() as su:
-        linha = su.execute(
-            "SELECT seguidores FROM social.metrica_diaria md JOIN social.canal c ON c.id = md.canal_id WHERE c.rede = 'youtube'"
+        metrica = su.execute(
+            "SELECT seguidores, visualizacoes, interacoes FROM social.metrica_diaria md"
+            " JOIN social.canal c ON c.id = md.canal_id WHERE c.rede = 'youtube' ORDER BY md.data DESC LIMIT 1"
+        ).fetchone()
+        pubs = su.execute(
+            "SELECT chave_externa, formato, curtidas, comentarios FROM social.publicacao"
+            " WHERE chave_externa IN ('vid1', 'vid2') ORDER BY chave_externa"
+        ).fetchall()
+        videos = su.execute(
+            "SELECT count(*) FROM social.video_acervo WHERE chave_externa IN ('vid1', 'vid2')"
+        ).fetchone()
+        execucao = su.execute(
+            "SELECT status FROM social.coleta_execucao WHERE rede_ou_modulo = 'youtube' ORDER BY executado_em DESC LIMIT 1"
         ).fetchone()
         su.execute("UPDATE social.canal SET handle = NULL WHERE rede = 'youtube'")
-    assert linha == (12345,)
+    # só o que foi publicado HOJE entra na métrica do dia (1000 views; 80 + 20 interações), não o acumulado do vídeo antigo
+    assert metrica == (12345, 1000, 100)
+    assert pubs == [("vid1", "short", 80, 20), ("vid2", "video", 900, 100)]
+    assert videos == (2,) and execucao == ("ok",)
+
+
+def _apify_falso(pedidos: list[httpx2.Request], itens: Any = None) -> Any:
+    def apify(req: httpx2.Request) -> httpx2.Response:
+        pedidos.append(req)
+        if itens is not None:
+            return httpx2.Response(201, json=itens)
+        posts = [
+            {
+                "shortCode": f"C{i}x",
+                "type": "Video" if i == 0 else "Image",
+                "caption": f"Post {i}\nlinha 2",
+                "timestamp": "2026-12-10T12:00:00.000Z",
+                "likesCount": 100 + i,
+                "commentsCount": 10,
+                "videoViewCount": 5000 if i == 0 else None,
+            }
+            for i in range(12)
+        ]
+        return httpx2.Response(201, json=[{"followersCount": 54321, "postsCount": 800, "latestPosts": posts}])
+
+    return apify
+
+
+def test_rotina_coleta_instagram_pelo_apify_le_o_token_do_cofre_com_teto_e_sem_vazar(
+    ambiente: dict[str, str], google: GoogleFalso, saida: io.StringIO
+) -> None:
+    token = "apify_api_" + "Z" * 30
+    pedidos: list[httpx2.Request] = []
+    with _su() as su:
+        su.execute("UPDATE social.canal SET handle = 'costenarorj' WHERE rede = 'instagram'")
+    c = _app_com_feeds(ambiente, google, _apify_falso(pedidos))
+    assert (
+        c.put("/integracoes/cofre/redes", headers=_h(CHEFIA), json={"valores": {"apify_token": token}}).status_code
+        == 200
+    )
+    r = _interno(c, "coleta_redes")
+    assert r.status_code == 200 and r.json()["status"] == "ok", r.text
+    assert r.json()["resumo"] == "Instagram: 1/1 perfis; 10 posts"  # teto de 10 posts por perfil
+    assert len(pedidos) == 1 and pedidos[0].url.path.endswith(
+        "/acts/apify~instagram-profile-scraper/run-sync-get-dataset-items"
+    )
+    assert pedidos[0].headers["authorization"] == f"Bearer {token}" and token not in str(pedidos[0].url)
+    assert json.loads(pedidos[0].content) == {"usernames": ["costenarorj"]}
+    assert token not in r.text and token not in saida.getvalue()
+    with _su() as su:
+        seguidores = su.execute(
+            "SELECT seguidores FROM social.metrica_diaria md JOIN social.canal c ON c.id = md.canal_id"
+            " WHERE c.rede = 'instagram' ORDER BY md.data DESC LIMIT 1"
+        ).fetchone()
+        posts = su.execute(
+            "SELECT count(*) FROM social.publicacao p JOIN social.canal c ON c.id = p.canal_id"
+            " WHERE c.rede = 'instagram' AND p.url_externa LIKE 'https://www.instagram.com/p/C%x/'"
+        ).fetchone()
+        execucao = su.execute(
+            "SELECT status FROM social.coleta_execucao WHERE rede_ou_modulo = 'instagram_apify' ORDER BY executado_em DESC LIMIT 1"
+        ).fetchone()
+        su.execute("UPDATE social.canal SET handle = NULL WHERE rede = 'instagram'")
+    assert seguidores == (54321,) and posts == (10,) and execucao == ("ok",)
+
+
+def test_rotina_coleta_instagram_resposta_irreconhecivel_ou_recusada_nao_inventa_numero(
+    ambiente: dict[str, str], google: GoogleFalso
+) -> None:
+    with _su() as su:
+        su.execute("UPDATE social.canal SET handle = 'costenarorj' WHERE rede = 'instagram'")
+    try:
+        for resposta in ([{"algo": "estranho"}], []):
+            c = _app_com_feeds(ambiente, google, _apify_falso([], resposta))
+            c.put(
+                "/integracoes/cofre/redes",
+                headers=_h(CHEFIA),
+                json={"valores": {"apify_token": "apify_api_" + "Y" * 30}},
+            )
+            r = _interno(c, "coleta_redes")
+            assert r.json()["status"] == "erro" and "0/1 perfis" in r.json()["resumo"]
+        recusa = _app_com_feeds(ambiente, google, lambda req: httpx2.Response(401, json={"error": "token"}))
+        recusa.put(
+            "/integracoes/cofre/redes", headers=_h(CHEFIA), json={"valores": {"apify_token": "apify_api_" + "Y" * 30}}
+        )
+        assert _interno(recusa, "coleta_redes").json()["status"] == "erro"
+    finally:
+        with _su() as su:
+            su.execute("UPDATE social.canal SET handle = NULL WHERE rede = 'instagram'")
+
+
+def test_conexoes_mostra_pronto_aguardando_primeira_coleta_com_chave_salva(
+    ambiente: dict[str, str], google: GoogleFalso
+) -> None:
+    c = _app_com_feeds(ambiente, google)
+    c.put("/integracoes/cofre/redes", headers=_h(CHEFIA), json={"valores": {"apify_token": "apify_api_" + "X" * 30}})
+    with _su() as su:
+        su.execute("ALTER TABLE social.coleta_execucao DISABLE TRIGGER coleta_execucao_append_only")
+        su.execute("DELETE FROM social.coleta_execucao WHERE rede_ou_modulo ILIKE 'instagram%'")
+        su.execute("ALTER TABLE social.coleta_execucao ENABLE TRIGGER coleta_execucao_append_only")
+    painel = c.get("/integracoes/saude", headers=_h(CHEFIA)).json()
+    redes = next(x for x in painel["conectores"] if x["id"] == "redes")
+    ig = next(i for i in redes["itens"] if i["rotulo"] == "Instagram (Apify)")
+    assert ig["estado"] == "ok" and ig["detalhe"] == "Pronto (aguardando 1ª coleta)."
+    tiktok = next(i for i in redes["itens"] if i["rotulo"] == "TikTok")
+    assert tiktok["estado"] == "nao_configurado"
+
+
+def test_testar_conexao_da_ia_mostra_http_e_motivo_curto_sem_a_chave(
+    ambiente: dict[str, str], google: GoogleFalso
+) -> None:
+    chave = "AQ.chave-secreta-de-teste-0123456789"
+    for codigo, esperado in (
+        (401, "HTTP 401 — chave recusada."),
+        (404, "HTTP 404 — modelo indisponível."),
+        (503, "HTTP 503 — provedor fora do ar."),
+    ):
+        c = _app(ambiente, google, gemini_api_key=SecretStr(chave))
+        c.app.state.ia_consulta_http = httpx2.Client(  # type: ignore[attr-defined]
+            transport=httpx2.MockTransport(lambda req, codigo=codigo: httpx2.Response(codigo, json={"error": chave}))
+        )
+        r = c.post("/integracoes/saude/testar/ia", headers=_h(CHEFIA))
+        assert r.status_code == 200, r.text
+        byok = next(t for t in r.json()["testes"] if t["rotulo"] == "Consulta30 BYOK")
+        assert byok["estado"] == "erro" and byok["detalhe"] == esperado
+        assert chave not in r.text
+    ok = _app(ambiente, google, gemini_api_key=SecretStr(chave))
+    ok.app.state.ia_consulta_http = httpx2.Client(  # type: ignore[attr-defined]
+        transport=httpx2.MockTransport(
+            lambda req: httpx2.Response(200, json={"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
+        )
+    )
+    teste = ok.post("/integracoes/saude/testar/ia", headers=_h(CHEFIA)).json()["testes"][-1]
+    assert teste["estado"] == "ok"
 
 
 def test_agendador_gestao_so_chefia_e_deputado_e_lease_contra_execucao_dupla(

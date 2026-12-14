@@ -9,6 +9,7 @@ import { buscarUsuario, modoDeMovimento, sair, type Aviso, type Estado } from ".
 import { AutomacoesTela } from "./automacoes/AutomacoesTela";
 import { criarClienteAutomacoes } from "./automacoes/api";
 import { ConexoesTela } from "./conexoes/ConexoesTela";
+import { criarClienteCofre } from "./conexoes/api-cofre";
 import { criarClienteSaude } from "./conexoes/api-saude";
 import { ConsultaTela } from "./consulta/ConsultaTela";
 import { criarClienteConsulta } from "./consulta/api";
@@ -115,6 +116,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const clienteConsulta = useMemo(() => criarClienteConsulta(), []);
   const clienteAutomacoes = useMemo(() => criarClienteAutomacoes(), []);
   const clienteSaude = useMemo(() => criarClienteSaude(), []);
+  const clienteCofre = useMemo(() => criarClienteCofre(), []);
 
   // Volta do consentimento do Google ("#/agenda?google=..."): um aviso curto e o endereço limpo.
   useRetornoGoogle(
@@ -397,7 +399,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     ) : rota === "mural" ? (
       <CalendarioMuralTela clienteAgenda={clienteAgenda} clienteMural={clienteMural} usuarioId={usuario.id} />
     ) : rota === "conexoes" ? (
-      <ConexoesTela cliente={clienteAgenda} clienteConversas={clienteConversas} clienteSaude={clienteSaude} />
+      <ConexoesTela cliente={clienteAgenda} clienteConversas={clienteConversas} clienteSaude={clienteSaude} clienteCofre={clienteCofre} />
     ) : rota === "consulta" ? (
       <ConsultaTela cliente={clienteConsulta} />
     ) : rota === "automacoes" ? (

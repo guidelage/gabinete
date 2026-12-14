@@ -1,4 +1,4 @@
-import { Activity, BrainCircuit, CalendarDays, Landmark, MessageSquareText, RadioTower } from "lucide-react";
+import { Activity, BrainCircuit, CalendarDays, KeyRound, Landmark, MessageSquareText, RadioTower } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -8,6 +8,8 @@ import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { useAvisos } from "../components/ui/toast";
 import type { Falha } from "../mesa/api";
 import { dataHora, mensagemDeErro } from "../mesa/regras";
+import type { ClienteCofre } from "./api-cofre";
+import { CofreDialogo } from "./CofreDialogo";
 import type { ClienteSaude, Conector, EstadoDaSaude, IdDoConector, PainelDeSaude, TesteDeConector } from "./api-saude";
 
 const ROTULO_ESTADO: Record<EstadoDaSaude, string> = {
@@ -39,12 +41,13 @@ export const SinalDeEstado = ({ estado }: { estado: EstadoDaSaude }) => <Badge v
  * Radar, IA e áudio, APIs públicas) com o estado REAL lido do servidor. "Testar conexão" (só chefia e deputado) faz um teste
  * de verdade, com a latência de cada sonda. Nada de chave ou segredo na tela: só o nome do que falta configurar.
  */
-export function PainelSaude({ cliente }: { cliente: ClienteSaude }) {
+export function PainelSaude({ cliente, clienteCofre }: { cliente: ClienteSaude; clienteCofre?: ClienteCofre }) {
   const { avisar } = useAvisos();
   const [painel, setPainel] = useState<PainelDeSaude | null>(null);
   const [falha, setFalha] = useState<Falha | null>(null);
   const [testando, setTestando] = useState<IdDoConector | null>(null);
   const [testes, setTestes] = useState<Partial<Record<IdDoConector, TesteDeConector>>>({});
+  const [configurando, setConfigurando] = useState<IdDoConector | null>(null);
 
   const carregar = useCallback(async () => {
     const r = await cliente.painel();
@@ -144,16 +147,33 @@ export function PainelSaude({ cliente }: { cliente: ClienteSaude }) {
                       ))}
                     </ul>
                   )}
-                  {c.pode_testar && (
-                    <Button variante="secundaria" tamanho="compacto" className="w-fit" disabled={testando !== null} onClick={() => void testar(c)}>
-                      {testando === c.id ? "Testando…" : "Testar conexão"}
-                    </Button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {c.pode_testar && (
+                      <Button variante="secundaria" tamanho="compacto" className="w-fit" disabled={testando !== null} onClick={() => void testar(c)}>
+                        {testando === c.id ? "Testando…" : "Testar conexão"}
+                      </Button>
+                    )}
+                    {clienteCofre !== undefined && painel.pode_gerir && (
+                      <Button variante="fantasma" tamanho="compacto" className="w-fit" onClick={() => setConfigurando(c.id)}>
+                        <KeyRound aria-hidden="true" focusable="false" size={14} />
+                        Configurar chaves
+                      </Button>
+                    )}
+                  </div>
                 </li>
               );
             })}
           </ul>
         </>
+      )}
+      {clienteCofre !== undefined && (
+        <CofreDialogo
+          conector={configurando}
+          aoFechar={() => setConfigurando(null)}
+          aoMudar={() => void carregar()}
+          cliente={clienteCofre}
+          clienteSaude={cliente}
+        />
       )}
     </section>
   );

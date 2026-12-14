@@ -59,7 +59,9 @@ function cliente(p: Partial<Record<keyof ClienteConsulta, unknown>> = {}): C & C
     editarConversa: vi.fn(async () => ok(CONVERSA)),
     apagarConversa: vi.fn(async () => ok(null)),
     enviarMensagem: vi.fn(async () => ok(RESPOSTA)),
+    editarMensagem: vi.fn(),
     virarDemandaDaMensagem: vi.fn(async () => ok({ card_id: "20000000-0000-4000-8000-000000000002", href: "#/mesa/card/20000000-0000-4000-8000-000000000002" })),
+    virarDemandaDaConversa: vi.fn(async () => ok({ card_id: "40000000-0000-4000-8000-000000000004", href: "#/mesa/card/40000000-0000-4000-8000-000000000004" })),
     anexar: vi.fn(async () => ok({ id: "an1", nome: "foto.png", mime_type: "image/png", tamanho_bytes: 10, mensagem_id: null })),
     removerAnexo: vi.fn(async () => ok(null)),
     perguntar: vi.fn(),
@@ -102,7 +104,11 @@ async function perguntar(texto = "demandas paradas de esgoto") {
 describe("Consulta30 · conversas e projetos", () => {
   it("sem aba de APIs Públicas; estado vazio com 4 cartões; coluna esquerda com projetos e conversas por faixa", async () => {
     await abrir(cliente());
+    // nenhuma aba: nem "APIs Públicas" nem os antigos 3 botões de modo; o compositor tem só o botão "Fontes"
     expect(document.querySelectorAll("[role='tab']")).toHaveLength(0);
+    expect(document.querySelector("[data-botao-fontes]")).not.toBeNull();
+    expect(document.querySelector("form[aria-label='Enviar mensagem'] select")).toBeNull();
+    expect(document.body.textContent).not.toContain("BYOK");
     expect(document.body.textContent).toContain("Como posso ajudar?");
     expect(document.querySelectorAll("ul[aria-label='Sugestões'] > li")).toHaveLength(4);
     const nav = document.querySelector("nav[aria-label='Conversas da Consulta30']") as HTMLElement;
@@ -121,7 +127,7 @@ describe("Consulta30 · conversas e projetos", () => {
     expect(faixaDe({ fixada: false, atualizado_em: "lixo" }, agora)).toBe("Anteriores");
   });
 
-  it("Enter envia, Shift+Enter só quebra a linha; resposta com selo Modo local, fonte clicável e escopo sem acesso", async () => {
+  it("Enter envia, Shift+Enter só quebra a linha; resposta limpa, origem na dica do ícone e fontes recolhidas", async () => {
     const c = cliente();
     await abrir(c);
     await digitar(compositor(), "demandas paradas de esgoto");
@@ -129,11 +135,24 @@ describe("Consulta30 · conversas e projetos", () => {
     expect(c.enviarMensagem).not.toHaveBeenCalled();
     await teclar(compositor(), "Enter");
     expect(c.criarConversa).toHaveBeenCalledTimes(1);
-    expect(c.enviarMensagem).toHaveBeenCalledWith("novo", { conteudo: "demandas paradas de esgoto", escopos: ["tudo"], anexo_ids: [] });
+    expect(c.enviarMensagem).toHaveBeenCalledWith("novo", { conteudo: "demandas paradas de esgoto", escopos: ["tudo"], anexo_ids: [], modo_pesquisa: "gabinete", usar_gabinete: true });
     const art = document.querySelector("article[aria-label='Resposta do Base30']") as HTMLElement;
-    expect(art.textContent).toContain("Modo local");
     expect(art.textContent).toContain("Encontrei 1 demanda parada");
-    expect(art.textContent).toContain("Sem acesso: Disk30");
+    // pediu só o gabinete: nenhum selo pesado (nem "Modo local", nem "BYOK", nem "Sem acesso"); a origem vai na dica
+    expect(art.querySelector("[data-caiu-modo-local]")).toBeNull();
+    expect(art.textContent).not.toContain("Modo local");
+    expect(art.textContent).not.toContain("Sem acesso");
+    const origem = document.querySelector("[data-origem]") as HTMLElement;
+    expect(origem.getAttribute("data-origem")).toBe("local");
+    expect(origem.getAttribute("aria-label")).toBe("Origem da resposta: Modo local (sem IA externa) · sem acesso a Disk30");
+    // fontes recolhidas por padrão: só a pílula com o total; o cartão aparece ao abrir
+    const pilula = art.querySelector("[data-pilula-fontes='gabinete']") as HTMLElement;
+    expect(pilula.textContent).toBe("Fontes do gabinete (1)");
+    expect(pilula.getAttribute("aria-expanded")).toBe("false");
+    expect(art.querySelector("a")).toBeNull();
+    expect(art.querySelector("[data-pilula-fontes='web']")).toBeNull();
+    await clicar(pilula);
+    expect(pilula.getAttribute("aria-expanded")).toBe("true");
     expect(art.querySelector("a")?.getAttribute("href")).toBe("#/mesa/card/10000000-0000-4000-8000-000000000001");
     expect(compositor().value).toBe("");
   });
@@ -142,18 +161,26 @@ describe("Consulta30 · conversas e projetos", () => {
     const c = cliente();
     await abrir(c);
     await perguntar();
-    await digitar(document.querySelector("form[aria-label='Enviar mensagem'] select"), "flow30");
+    await clicar(document.querySelector("[data-botao-fontes]"));
+    await clicar(document.querySelector("[data-escopo='flow30']"));
+    await teclar(document.body, "Escape");
     await perguntar("e as de saneamento?");
     expect(c.criarConversa).toHaveBeenCalledTimes(1);
-    expect(c.enviarMensagem).toHaveBeenLastCalledWith("novo", { conteudo: "e as de saneamento?", escopos: ["flow30"], anexo_ids: [] });
+    expect(c.enviarMensagem).toHaveBeenLastCalledWith("novo", { conteudo: "e as de saneamento?", escopos: ["flow30"], anexo_ids: [], modo_pesquisa: "gabinete", usar_gabinete: true });
     expect(document.querySelectorAll("article[aria-label='Resposta do Base30']")).toHaveLength(2);
   });
 
-  it("selo BYOK e aviso quando a IA externa não respondeu; falha da API vira aviso e tira a mensagem provisória", async () => {
-    await abrir(cliente({ enviarMensagem: vi.fn(async () => ok({ ...RESPOSTA, aviso: "llm_indisponivel", mensagem: { ...RESPOSTA.mensagem, modo: "byok" } })) }));
+  it("resposta da IA sem jargão; aviso discreto quando a IA não respondeu; falha da API tira a mensagem provisória", async () => {
+    await abrir(cliente({ enviarMensagem: vi.fn(async () => ok({ ...RESPOSTA, mensagem: { ...RESPOSTA.mensagem, modo: "byok" } })) }));
     await perguntar();
-    expect(document.querySelector("article")?.textContent).toContain("BYOK");
-    expect(document.body.textContent).toContain("A IA configurada não respondeu");
+    expect(document.querySelector("[data-origem]")?.getAttribute("aria-label")).toContain("IA conectada");
+    expect(document.body.textContent).not.toContain("BYOK");
+    tela?.desmontar();
+    document.body.innerHTML = "";
+    await abrir(cliente({ enviarMensagem: vi.fn(async () => ok({ ...RESPOSTA, aviso: "llm_indisponivel" })) }));
+    await perguntar();
+    expect(document.querySelector("[data-aviso-modo='llm_indisponivel']")?.closest("[role='note']")).not.toBeNull();
+    expect(document.body.textContent).toContain("A IA não respondeu agora");
     tela?.desmontar();
     document.body.innerHTML = "";
     await abrir(cliente({ enviarMensagem: vi.fn(async () => falha(503, "http_503")) }));
@@ -228,7 +255,7 @@ describe("Consulta30 · conversas e projetos", () => {
     expect(chips.querySelector("img")?.getAttribute("src")).toBe("/consulta/conversas/anexos/an1");
     expect(document.documentElement.innerHTML).not.toContain("blob:");
     await perguntar("analise a foto");
-    expect(c.enviarMensagem).toHaveBeenCalledWith("novo", { conteudo: "analise a foto", escopos: ["tudo"], anexo_ids: ["an1"] });
+    expect(c.enviarMensagem).toHaveBeenCalledWith("novo", { conteudo: "analise a foto", escopos: ["tudo"], anexo_ids: ["an1"], modo_pesquisa: "gabinete", usar_gabinete: true });
     expect(document.querySelector("[aria-label='Anexos desta mensagem']")).toBeNull();
   });
 
@@ -251,7 +278,7 @@ describe("Consulta30 · conversas e projetos", () => {
     const c = cliente();
     await abrir(c);
     expect(c.enviarMensagem).toHaveBeenCalledTimes(1);
-    expect(c.enviarMensagem).toHaveBeenCalledWith("novo", { conteudo: "quais demandas estão paradas?", escopos: ["tudo"], anexo_ids: [] });
+    expect(c.enviarMensagem).toHaveBeenCalledWith("novo", { conteudo: "quais demandas estão paradas?", escopos: ["tudo"], anexo_ids: [], modo_pesquisa: "gabinete", usar_gabinete: true });
   });
 
   it("Virar demanda no Flow30 usa a mensagem e o diálogo de título/área", async () => {
@@ -278,7 +305,7 @@ describe("Consulta30 · conversas e projetos", () => {
     const c = cliente();
     await abrir(c);
     await perguntar();
-    await clicar(botao(document.body, "Encaminhar"));
+    await clicar(botao(document.body, "Encaminhar resposta"));
     await clicar(botao(document.querySelector("dialog[open]") as HTMLElement, "Criar e encaminhar"));
     expect(c.virarDemandaDaMensagem).toHaveBeenCalledTimes(1);
     expect(document.querySelector("dialog[open]")).not.toBeNull();
@@ -289,7 +316,7 @@ describe("Consulta30 · conversas e projetos", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText: escrever }, configurable: true });
     await abrir(cliente());
     await perguntar();
-    await clicar(botao(document.body, "Copiar"));
+    await clicar(botao(document.body, "Copiar resposta"));
     const texto = (escrever.mock.calls[0] as unknown as [string])[0];
     expect(texto).toContain("Consulta30 — demandas paradas de esgoto");
     expect(texto).toContain("#/mesa/card/10000000");
@@ -406,5 +433,222 @@ describe("Consulta30 · Fontes públicas (diálogo)", () => {
     const datajud = document.querySelectorAll("ul[aria-label='Fontes públicas'] > li")[5] as HTMLElement;
     expect(datajud.textContent).toContain("GABINETE_DATAJUD_API_KEY");
     expect(datajud.querySelector("input")).toBeNull();
+  });
+});
+
+describe("Consulta30 · popover Fontes, ações da conversa, espera e edição (PR #68)", () => {
+  const caixa = (chave: string) => document.querySelector(`[data-fonte='${chave}']`) as HTMLInputElement;
+  const abrirFontes = () => clicar(document.querySelector("[data-botao-fontes]"));
+  const resposta = (extra: Partial<RespostaMensagem["mensagem"]> = {}, aviso: string | null = null): RespostaMensagem => ({
+    ...RESPOSTA,
+    aviso,
+    mensagem: { ...RESPOSTA.mensagem, ...extra },
+  });
+
+  it("Fontes começa só com a base do gabinete; caixas viram o modo do servidor sem expor nomes técnicos", async () => {
+    const c = cliente();
+    await abrir(c);
+    const fontes = document.querySelector("[data-botao-fontes]") as HTMLElement;
+    expect(fontes.getAttribute("aria-label")).toBe("Fontes (1 ativas)");
+    expect(fontes.getAttribute("aria-expanded")).toBe("false");
+    await abrirFontes();
+    expect(fontes.getAttribute("aria-expanded")).toBe("true");
+    const grupo = document.querySelector("[role='group'][aria-label='Fontes da pesquisa']") as HTMLElement;
+    expect(grupo.querySelectorAll("input[type='checkbox']")).toHaveLength(3);
+    expect(grupo.textContent).toContain("Base do gabinete");
+    expect(grupo.textContent).toContain("Conhecimento geral");
+    expect(grupo.textContent).toContain("Pesquisa na web");
+    expect(grupo.textContent).not.toMatch(/ia_livre|gabinete \+|BYOK/i);
+    expect([caixa("gabinete").checked, caixa("geral").checked, caixa("web").checked]).toEqual([true, false, false]);
+    // chips dos módulos só com a base marcada; "Tudo" é exclusivo
+    expect([...grupo.querySelectorAll("[data-escopo]")].map((b) => b.textContent)).toEqual(["Tudo", "Flow30", "Disk30", "CRM30", "Agenda", "Redes", "Território"]);
+    expect(grupo.querySelector("[data-escopo='tudo']")?.getAttribute("aria-pressed")).toBe("true");
+    // marcar a web liga também o conhecimento geral
+    await clicar(caixa("web"));
+    expect([caixa("geral").checked, caixa("web").checked]).toEqual([true, true]);
+    expect(fontes.getAttribute("aria-label")).toBe("Fontes (3 ativas)");
+    await teclar(document.body, "Escape");
+    await perguntar();
+    expect(c.enviarMensagem).toHaveBeenCalledWith("novo", { conteudo: "demandas paradas de esgoto", escopos: ["tudo"], anexo_ids: [], modo_pesquisa: "web", usar_gabinete: true });
+    // só conhecimento geral, sem a base
+    await abrirFontes();
+    await clicar(caixa("web"));
+    await clicar(caixa("gabinete"));
+    expect(document.querySelector("[data-escopo]")).toBeNull();
+    await teclar(document.body, "Escape");
+    await perguntar("roteiro de vídeo sobre hospitais");
+    expect(c.enviarMensagem).toHaveBeenLastCalledWith("novo", { conteudo: "roteiro de vídeo sobre hospitais", escopos: ["tudo"], anexo_ids: [], modo_pesquisa: "ia_livre", usar_gabinete: false });
+    // nunca fica sem fonte: desmarcar a última não tem efeito
+    await abrirFontes();
+    await clicar(caixa("geral"));
+    expect(caixa("geral").checked).toBe(true);
+  });
+
+  it("popover fecha com Esc (foco volta ao botão) e com clique fora", async () => {
+    await abrir(cliente());
+    const fontes = document.querySelector("[data-botao-fontes]") as HTMLElement;
+    await abrirFontes();
+    await teclar(document.body, "Escape");
+    expect(document.querySelector("[aria-label='Fontes da pesquisa']")).toBeNull();
+    expect(document.activeElement).toBe(fontes);
+    await abrirFontes();
+    const fundo = document.querySelector("[data-fundo-fontes]") as HTMLElement;
+    await act(async () => {
+      fundo.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      fundo.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(document.querySelector("[aria-label='Fontes da pesquisa']")).toBeNull();
+  });
+
+  it("Fontes da web recolhidas, numeradas, só https e com rel seguro; separadas das fontes do gabinete", async () => {
+    const fontes_web = [
+      { titulo: "Lei do ICMS no RJ", url: "https://exemplo.invalid/icms", dominio: "exemplo.invalid", trecho: "Trecho curto da página." },
+      { titulo: "Link ruim", url: "javascript:alert(1)", dominio: "x", trecho: "" },
+    ];
+    await abrir(cliente({ enviarMensagem: vi.fn(async () => ok(resposta({ modo: "byok", modo_pesquisa: "web", fontes_web }))) }));
+    await perguntar();
+    const art = document.querySelector("article[aria-label='Resposta do Base30']") as HTMLElement;
+    // sem selo de modo acima da bolha
+    expect(art.querySelector("[data-modo-pesquisa]")).toBeNull();
+    expect(art.textContent).not.toContain("Gabinete + Web");
+    const pilula = art.querySelector("[data-pilula-fontes='web']") as HTMLElement;
+    expect(pilula.textContent).toBe("Fontes da web (1)");
+    expect(art.querySelector("[data-fontes-web]")).toBeNull();
+    await clicar(pilula);
+    const bloco = art.querySelector("[data-fontes-web]") as HTMLElement;
+    const links = bloco.querySelectorAll("a");
+    expect(links).toHaveLength(1);
+    expect(links[0]?.textContent).toContain("[1]");
+    expect(links[0]?.getAttribute("href")).toBe("https://exemplo.invalid/icms");
+    expect(links[0]?.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(links[0]?.getAttribute("target")).toBe("_blank");
+    expect(bloco.querySelector("a[href^='#/mesa/card/']")).toBeNull();
+    // a do gabinete segue recolhida até ser aberta
+    expect(art.querySelector("a[href^='#/mesa/card/']")).toBeNull();
+  });
+
+  it("selo sutil Modo local só quando a resposta caiu do pedido de IA; avisos sem jargão", async () => {
+    const caiu: RespostaMensagem = { ...resposta({}, "ia_nao_configurada"), mensagem_usuario: { ...RESPOSTA.mensagem_usuario, modo_pesquisa: "ia_livre" } };
+    await abrir(cliente({ enviarMensagem: vi.fn(async () => ok(caiu)) }));
+    await abrirFontes();
+    await clicar(caixa("geral"));
+    expect(document.querySelector("[data-aviso-sem-ia]")).toBeNull();
+    await teclar(document.body, "Escape");
+    await perguntar();
+    expect(document.querySelector("[data-caiu-modo-local]")?.textContent).toBe("Modo local");
+    expect(document.querySelector("[data-aviso-modo='ia_nao_configurada']")?.textContent).toContain("Nenhuma IA conectada");
+    await abrirFontes();
+    expect(document.querySelector("[data-aviso-sem-ia]")?.textContent).toContain("Nenhuma IA conectada");
+    expect(document.body.textContent).not.toContain("BYOK");
+    tela?.desmontar();
+    document.body.innerHTML = "";
+    await abrir(cliente({ enviarMensagem: vi.fn(async () => ok(resposta({}, "web_indisponivel"))) }));
+    await perguntar();
+    expect(document.body.textContent).toContain("A pesquisa na web está fora do ar agora");
+    tela?.desmontar();
+    document.body.innerHTML = "";
+    await abrir(cliente({ enviarMensagem: vi.fn(async () => ok(resposta({}, "web_sem_resultados"))) }));
+    await perguntar();
+    expect(document.body.textContent).toContain("A pesquisa na web não achou nada");
+  });
+
+  it("ações discretas por resposta (só ícone, com nome acessível) e menu da conversa inteira no cabeçalho", async () => {
+    const c = cliente();
+    await abrir(c);
+    expect(botao(document.body, "Ações da conversa")).toBeUndefined();
+    await perguntar();
+    const acoes = document.querySelector("[data-acoes-resposta]") as HTMLElement;
+    expect([...acoes.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Copiar resposta", "Virar demanda no Flow30", "Encaminhar resposta"]);
+    expect([...acoes.querySelectorAll("button")].every((b) => b.textContent === "")).toBe(true);
+    // cabeçalho sem o selo "Tudo" solto
+    const cabecalho = document.querySelector("section[aria-label='Conversa'] > header") as HTMLElement;
+    expect(cabecalho.textContent).not.toContain("Tudo");
+    await clicar(botao(cabecalho, "Ações da conversa"));
+    await clicar(botao(cabecalho, "Virar demanda (conversa inteira)"));
+    const dialogo = document.querySelector("dialog[open]") as HTMLElement;
+    expect(dialogo.textContent).toContain("Virar demanda com a conversa inteira");
+    await clicar(botao(dialogo, "Criar demanda"));
+    expect(c.virarDemandaDaConversa).toHaveBeenCalledWith("novo", { area: "legislativo", titulo: "Consulta30: Conversa", prioridade: "media" });
+    expect(c.virarDemandaDaMensagem).not.toHaveBeenCalled();
+    await clicar(botao(cabecalho, "Ações da conversa"));
+    await clicar(botao(cabecalho, "Encaminhar conversa inteira"));
+    await clicar(botao(document.querySelector("dialog[open]") as HTMLElement, "Criar e encaminhar"));
+    expect(c.virarDemandaDaConversa).toHaveBeenCalledTimes(2);
+    expect(document.querySelector("dialog[open]")).not.toBeNull(); // o diálogo de encaminhamento (RLS do card)
+  });
+
+  it("espera estilo LLM: orbe, etapa que avança conforme as fontes e linhas de brilho, sem estilo inline", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let soltar: (v: unknown) => void = () => undefined;
+      const c = cliente({ enviarMensagem: vi.fn(() => new Promise((r) => (soltar = r))) });
+      await abrir(c);
+      await abrirFontes();
+      await clicar(caixa("web"));
+      await teclar(document.body, "Escape");
+      await perguntar();
+      const espera = document.querySelector("[data-consulta-pensando]") as HTMLElement;
+      expect(espera.getAttribute("role")).toBe("status");
+      expect(espera.querySelector("[data-etapa]")?.textContent).toBe("Consultando registros do gabinete…");
+      expect(espera.querySelectorAll(".consulta-brilho")).toHaveLength(3);
+      expect(espera.querySelector(".consulta-orbe")).not.toBeNull();
+      expect(espera.querySelector("[style]")).toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(1500);
+      });
+      expect(document.querySelector("[data-etapa]")?.textContent).toBe("Pesquisando na web…");
+      await act(async () => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(document.querySelector("[data-etapa]")?.textContent).toBe("Elaborando resposta…");
+      await act(async () => {
+        soltar(ok(RESPOSTA));
+      });
+      await esperar();
+      expect(document.querySelector("[data-consulta-pensando]")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("editar: botão com Tooltip na bolha, edição no lugar, Esc cancela, Salvar e reenviar troca o fio pela conversa devolvida", async () => {
+    const editada: ConversaCompleta & { aviso: string | null } = {
+      ...COMPLETA,
+      aviso: null,
+      mensagens: [
+        { id: "m1", papel: "usuario", conteudo: "quais demandas de esgoto?", anexos: [] },
+        { id: "m9", papel: "assistente", conteudo: "Resposta nova.", modo: "local", fontes: [], escopos: [] },
+      ],
+    };
+    const c = cliente({ editarMensagem: vi.fn(async () => ok(editada)) });
+    await abrir(c);
+    await clicar([...document.querySelectorAll("nav[aria-label='Conversas da Consulta30'] button")].find((b) => b.textContent?.includes("Demandas paradas")));
+    await esperar();
+    expect(document.body.textContent).toContain("Antiga resposta.");
+    const editar = () => document.querySelector("[data-mensagem-usuario='m1'] button[aria-label='Editar mensagem']");
+    await clicar(editar());
+    const campo = document.querySelector("textarea#edit-m1") as HTMLTextAreaElement;
+    expect(campo.value).toBe("quais demandas?");
+    await teclar(campo, "Escape");
+    expect(document.querySelector("textarea#edit-m1")).toBeNull();
+    expect(editar()).not.toBeNull();
+    await clicar(editar());
+    await digitar(document.querySelector("textarea#edit-m1"), "quais demandas de esgoto?");
+    await clicar(botao(document.querySelector("form[aria-label='Editar mensagem']")!, "Salvar e reenviar"));
+    expect(c.editarMensagem).toHaveBeenCalledWith("cv1", "m1", { conteudo: "quais demandas de esgoto?", escopos: ["tudo"], modo_pesquisa: "gabinete", usar_gabinete: true });
+    expect(document.body.textContent).toContain("Resposta nova.");
+    expect(document.body.textContent).not.toContain("Antiga resposta.");
+    expect(document.querySelector("textarea#edit-m1")).toBeNull();
+  });
+
+  it("falha ao editar mantém o texto na edição e avisa", async () => {
+    const c = cliente({ editarMensagem: vi.fn(async () => falha(503, "http_503")) });
+    await abrir(c);
+    await clicar([...document.querySelectorAll("nav[aria-label='Conversas da Consulta30'] button")].find((b) => b.textContent?.includes("Demandas paradas")));
+    await clicar(document.querySelector("[data-mensagem-usuario='m1'] button[aria-label='Editar mensagem']"));
+    await digitar(document.querySelector("textarea#edit-m1"), "texto novo");
+    await clicar(botao(document.querySelector("form[aria-label='Editar mensagem']")!, "Salvar e reenviar"));
+    expect((document.querySelector("textarea#edit-m1") as HTMLTextAreaElement).value).toBe("texto novo");
+    expect(document.body.textContent).toContain("Não foi possível concluir");
   });
 });

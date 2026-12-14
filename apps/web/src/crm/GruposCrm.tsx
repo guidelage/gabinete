@@ -348,7 +348,7 @@ function GrupoAberto({
   );
 }
 
-const MOTIVO: Record<string, string> = {
+export const MOTIVO: Record<string, string> = {
   sem_nome: "sem nome",
   sem_contato: "sem telefone nem e-mail",
   telefone_invalido: "telefone inválido",

@@ -3,7 +3,7 @@
 
 - Tudo é PESSOAL (`FORCE RLS` por `usuario_id`; nem a chefia lê a conversa alheia). A busca nos módulos do gabinete roda
   na MESMA transação da sessão, sob a RLS de cada schema (a resposta nunca passa do acesso de quem perguntou).
-- Resposta em Modo Local Analítico (padrão, custo zero) ou BYOK (Gemini Free / OpenAI-compatível), sempre com contexto
+- Resposta em Modo Local Analítico (padrão, custo zero) ou com a IA conectada (Gemini Free / OpenAI-compatível), sempre com contexto
   SANITIZADO (CPF, telefone, e-mail, CEP e endereço viram marcadores) e com o texto dos anexos tratado como DADO.
 - Anexos (PDF, DOCX, TXT, CSV, PNG, JPEG, WebP): corpo bruto, tipo pelo conteúdo, antivírus em falha fechada, cifra por
   anexo e storage com prefixo `consulta/`. O arquivo só sai por `GET /consulta/conversas/anexos/{id}` (autenticado, sem
@@ -37,7 +37,13 @@ from gabinete_api.arquivos.tipos import LIMITE_BYTES
 from gabinete_api.atendimento.rotas import _provedor_chaves
 from gabinete_api.auth.contexto import Contexto, SessaoDeTrabalho, contexto_do_usuario, sessao_do_usuario
 from gabinete_api.consulta import arquivos_texto, busca, ia, web
-from gabinete_api.consulta.rotas import EscopoPedido, VirarDemanda, criar_card_da_consulta
+from gabinete_api.consulta.rotas import (
+    EscopoPedido,
+    VirarDemanda,
+    criar_card_da_consulta,
+    descricao_da_conversa,
+    inserir_card,
+)
 from gabinete_api.equipe.erros import erros_do_banco
 from gabinete_api.mesa.anexos import ServicoDeAnexos, _servico
 from gabinete_api.seguranca.chaves import SemPermissaoParaDecifrar
@@ -95,6 +101,9 @@ class MensagemNova(BaseModel):
     anexo_ids: Annotated[list[UUID], Field(max_length=5)] = []
     # PR #68: "gabinete" (só o que o Base30 tem), "ia_livre" (gabinete + conhecimento geral) ou "web" (gabinete + SearXNG).
     modo_pesquisa: ModoPesquisa = "gabinete"
+    # "Base do gabinete" desmarcada no popover de Fontes: responde só com o conhecimento geral (e a web), sem consultar
+    # os módulos. Só vale com IA ("ia_livre" ou "web"); no modo "gabinete" a base é sempre consultada.
+    usar_gabinete: bool = True
 
 
 class MensagemEdicao(BaseModel):
@@ -104,6 +113,7 @@ class MensagemEdicao(BaseModel):
     conteudo: Annotated[str, Field(min_length=2, max_length=4000)]
     escopos: Annotated[list[EscopoPedido] | None, Field(min_length=1, max_length=7)] = None
     modo_pesquisa: ModoPesquisa | None = None
+    usar_gabinete: bool = True
 
 
 def _cfg(request: Request) -> Any:
@@ -392,17 +402,6 @@ def _compor_local(pergunta: str, escopos: list[dict[str, Any]], anexos: list[tup
     return "\n\n".join(partes)[:8000]
 
 
-def _fontes_internas(resultado: list[dict[str, Any]]) -> list[dict[str, str]]:
-    fontes: list[dict[str, str]] = []
-    vistas: set[str] = set()
-    for e in resultado:
-        for fonte in e["fontes"]:
-            if fonte["href"] + fonte["rotulo"] not in vistas:
-                vistas.add(fonte["href"] + fonte["rotulo"])
-                fontes.append({**fonte, "escopo": e["escopo"]})
-    return fontes[:60]
-
-
 def _anexos_para_resposta(conn: psycopg.Connection, conversa_id: UUID, novos: list[UUID]) -> list[dict[str, Any]]:
     achados = _linhas(
         conn,
@@ -424,22 +423,28 @@ def _responder(
     anexos: list[tuple[str, str | None]],
     escopos_pedidos: list[str],
     modo_pesquisa: str,
+    usar_gabinete: bool = True,
 ) -> dict[str, Any]:
     """Monta a resposta de UM turno nos três modos (PR #68), sempre sob a RLS da sessão:
 
     - `gabinete`: só os registros do gabinete e os anexos (comportamento de sempre);
-    - `ia_livre`: os mesmos registros MAIS o conhecimento geral do modelo (a resposta separa uma coisa da outra);
+    - `ia_livre`: conhecimento geral do modelo, em texto corrido, com os registros pertinentes do gabinete como contexto;
     - `web`: idem, MAIS até 5 resultados do SearXNG interno, devolvidos em `fontes_web`, separados das fontes internas.
     Sem IA configurada, o pedido cai para `gabinete` (`aviso: ia_nao_configurada`); com a busca fora do ar, para `ia_livre`
-    (`aviso: web_indisponivel`). Nada disso quebra o chat."""
+    (`aviso: web_indisponivel`). Nada disso quebra o chat.
+
+    Nos modos com IA, as fontes internas e o contexto do modelo levam SÓ os escopos que casaram com a pergunta (nada do
+    gabinete casando, `fontes` volta `[]`); `usar_gabinete=False` nem consulta os módulos."""
     cfg = _cfg(request)
-    resultado = busca.executar(ctx, _busca_texto(pergunta, historico), escopos_pedidos)
-    texto, modo, aviso = _compor_local(pergunta, resultado, anexos), "local", None
     efetivo = modo_pesquisa
-    fontes_web: list[dict[str, str]] = []
-    contexto_da_web = ""
+    aviso: str | None = None
     if efetivo != "gabinete" and not cfg.ia_consulta_conectada:
         efetivo, aviso = "gabinete", "ia_nao_configurada"
+    consultar_base = usar_gabinete or efetivo == "gabinete"
+    resultado = busca.executar(ctx, _busca_texto(pergunta, historico), escopos_pedidos) if consultar_base else []
+    texto, modo = _compor_local(pergunta, resultado, anexos), "local"
+    fontes_web: list[dict[str, str]] = []
+    contexto_da_web = ""
     if efetivo == "web":
         try:
             fontes_web = web.buscar(
@@ -455,7 +460,7 @@ def _responder(
             texto = ia.chamar_llm(
                 cfg,
                 pergunta,
-                ia.contexto_para_llm(resultado),
+                ia.contexto_para_llm(resultado, so_pertinentes=efetivo != "gabinete"),
                 getattr(request.app.state, "ia_consulta_http", None),
                 historico=historico,
                 anexos="\n\n".join(f"[{n}]\n{t}" for n, t in anexos if t),
@@ -466,12 +471,15 @@ def _responder(
         except (httpx2.HTTPError, KeyError, IndexError, TypeError, ValueError, RuntimeError) as erro:
             log.warning("consulta.llm_falhou", extra={"tipo_erro": type(erro).__name__})
             aviso, efetivo, fontes_web = "llm_indisponivel", "gabinete", []
+            if not consultar_base:  # sem a IA, a resposta só pode vir do gabinete
+                resultado = busca.executar(ctx, _busca_texto(pergunta, historico), escopos_pedidos)
+                texto = _compor_local(pergunta, resultado, anexos)
     return {
         "texto": texto,
         "modo": modo,
         "aviso": aviso,
         "modo_pesquisa": efetivo,
-        "fontes": _fontes_internas(resultado),
+        "fontes": busca.fontes_relevantes(resultado, so_pertinentes=modo == "byok" and efetivo != "gabinete"),
         "fontes_web": fontes_web,
         "escopos": [
             {"escopo": e["escopo"], "rotulo": e["rotulo"], "acesso": e["acesso"], "registros": len(e["fontes"])}
@@ -532,7 +540,7 @@ def enviar_mensagem(
     ordem = _anexos_para_resposta(ctx.conn, conversa_id, novos)
     anexos = [(str(a["nome"]), a["texto_extraido"]) for a in ordem][:8]
     escopos_pedidos = list(dict.fromkeys(corpo.escopos or conversa["escopos"]))
-    r = _responder(ctx, request, pergunta, historico, anexos, escopos_pedidos, corpo.modo_pesquisa)
+    r = _responder(ctx, request, pergunta, historico, anexos, escopos_pedidos, corpo.modo_pesquisa, corpo.usar_gabinete)
     with erros_do_banco():
         if (
             ctx.conn.execute(
@@ -607,7 +615,7 @@ def editar_mensagem(
         ordem = _anexos_para_resposta(ctx.conn, conversa_id, [])
         anexos = [(str(a["nome"]), a["texto_extraido"]) for a in ordem][:8]
         escopos_pedidos = list(dict.fromkeys(corpo.escopos or conversa["escopos"]))
-        r = _responder(ctx, request, pergunta, historico, anexos, escopos_pedidos, modo_pesquisa)
+        r = _responder(ctx, request, pergunta, historico, anexos, escopos_pedidos, modo_pesquisa, corpo.usar_gabinete)
         _registrar_resposta(ctx, conversa_id, r)
         completa = _conversa_completa(ctx.conn, conversa_id)
     servico_anexos: ServicoDeAnexos | None = getattr(request.app.state, "anexos", None)
@@ -627,7 +635,7 @@ def mensagem_virar_demanda(conversa_id: UUID, mensagem_id: UUID, corpo: VirarDem
     _conversa(ctx.conn, conversa_id)
     achados = _linhas(
         ctx.conn,
-        "SELECT papel, conteudo, modo, fontes_json, criado_em, id FROM core.consulta_mensagem"
+        "SELECT papel, conteudo, modo, fontes_json, fontes_web_json, criado_em, id FROM core.consulta_mensagem"
         " WHERE conversa_id = %s ORDER BY criado_em, id",
         (conversa_id,),
     )
@@ -636,8 +644,27 @@ def mensagem_virar_demanda(conversa_id: UUID, mensagem_id: UUID, corpo: VirarDem
         raise _nao_achou()
     m = achados[pos]
     card: dict[str, Any] = criar_card_da_consulta(
-        ctx, achados[pos - 1]["conteudo"], m["conteudo"], m["modo"], m["fontes_json"], corpo
+        ctx, achados[pos - 1]["conteudo"], m["conteudo"], m["modo"], m["fontes_json"], corpo, m["fontes_web_json"]
     )
+    return card
+
+
+@router.post("/conversas/{conversa_id}/virar-demanda", status_code=201)
+def conversa_virar_demanda(conversa_id: UUID, corpo: VirarDemanda, ctx: Ctx) -> dict[str, Any]:
+    """A conversa INTEIRA vira um card `interno` (título + cada pergunta e resposta + fontes). Mesmas regras do card de
+    uma resposta: só o dono alcança a conversa (RLS, 404 para os demais), resposta que usou Disk30, CRM30 ou Território
+    sai omitida e a RLS do Flow30 decide se a pessoa cria card na área. O `Encaminhar` usa este card."""
+    conversa = _conversa(ctx.conn, conversa_id)
+    mensagens = _linhas(
+        ctx.conn,
+        "SELECT papel, conteudo, modo, fontes_json, fontes_web_json FROM core.consulta_mensagem"
+        " WHERE conversa_id = %s ORDER BY criado_em, id",
+        (conversa_id,),
+    )
+    if not any(m["papel"] == "assistente" for m in mensagens):
+        raise HTTPException(status_code=422, detail="conversa_sem_resposta")
+    titulo = corpo.titulo or f"Consulta30: {conversa['titulo']}"
+    card: dict[str, Any] = inserir_card(ctx, titulo, descricao_da_conversa(str(conversa["titulo"]), mensagens), corpo)
     return card
 
 

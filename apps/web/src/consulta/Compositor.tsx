@@ -1,31 +1,33 @@
 import { ArrowUp, FolderOpen, Paperclip } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
-import { Select } from "../components/ui/campos";
 import { Tooltip } from "../components/ui/Tooltip";
 import { cn } from "../lib/cn";
-import { ESCOPOS, ROTULO_ESCOPO, type AnexoDaMensagem, type Escopo } from "./api";
+import type { AnexoDaMensagem, FontesDaPesquisa } from "./api";
 import { ChipDeAnexo } from "./Mensagens";
+import { PopoverFontes } from "./PopoverFontes";
 
 interface Props {
   enviando: boolean;
-  escopo: Escopo;
-  aoMudarEscopo: (e: Escopo) => void;
   anexos: AnexoDaMensagem[];
   aoAnexar: (arquivo: File) => Promise<void>;
   aoRemoverAnexo: (id: string) => void;
   /** Abre o seletor da Pasta Raiz do Drive (PR #66). Sem a prop, o botão não aparece. */
   aoAnexarDoDrive?: (() => void) | undefined;
   aoEnviar: (texto: string) => Promise<boolean>;
+  fontes: FontesDaPesquisa;
+  aoMudarFontes: (f: FontesDaPesquisa) => void;
+  /** O servidor respondeu só com o gabinete por falta de IA conectada (aviso `ia_nao_configurada`). */
+  semIa: boolean;
 }
 
 const ACEITA = ".pdf,.txt,.csv,.docx,image/png,image/jpeg,image/webp";
 
 /**
  * Compositor flutuante: textarea que cresce com o texto (`field-sizing`, sem JS nem estilo inline), Enter envia e
- * Shift+Enter quebra a linha, anexo com chip removível e escolha de onde procurar.
+ * Shift+Enter quebra a linha, anexo com chip removível e um único botão "Fontes" (popover de caixas) para onde procurar.
  */
-export function Compositor({ enviando, escopo, aoMudarEscopo, anexos, aoAnexar, aoRemoverAnexo, aoAnexarDoDrive, aoEnviar }: Props) {
+export function Compositor({ enviando, anexos, aoAnexar, aoRemoverAnexo, aoAnexarDoDrive, aoEnviar, fontes, aoMudarFontes, semIa }: Props) {
   const id = useId();
   const [texto, setTexto] = useState("");
   const [anexando, setAnexando] = useState(false);
@@ -113,16 +115,7 @@ export function Compositor({ enviando, escopo, aoMudarEscopo, anexos, aoAnexar, 
               </button>
             </Tooltip>
           )}
-          <label className="flex min-w-0 items-center gap-2 text-xs text-texto-fraco">
-            <span className="shrink-0">Procurar em</span>
-            <Select value={escopo} onChange={(e) => aoMudarEscopo(e.target.value as Escopo)} className="h-9 min-w-0 py-0 text-sm">
-              {ESCOPOS.map((e) => (
-                <option key={e} value={e}>
-                  {ROTULO_ESCOPO[e]}
-                </option>
-              ))}
-            </Select>
-          </label>
+          <PopoverFontes fontes={fontes} aoMudar={aoMudarFontes} semIa={semIa} />
         </div>
         <Tooltip content="Enviar (Enter)">
           <button

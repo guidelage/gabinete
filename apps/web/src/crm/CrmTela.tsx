@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Download, Plus, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Plus, Search, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -33,6 +33,7 @@ import {
 } from "./api";
 import { DossieCidadao } from "./DossieCidadao";
 import { GruposCrm } from "./GruposCrm";
+import { ImportarCsvGeral } from "./ImportarCsvGeral";
 import { NovoContato } from "./NovoContato";
 
 type AbaCrm = "todos" | "grupos" | "segmentos";
@@ -131,6 +132,7 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
 
   const [aberto, setAberto] = useState<string | null>(null);
   const [criando, setCriando] = useState(false);
+  const [importando, setImportando] = useState(false);
   const pedido = useRef(0);
 
   const filtros = useMemo(
@@ -393,6 +395,10 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <SegmentedControl rotulo="Filtrar a base" opcoes={opcoesPilula} valor={pilulaAtiva} aoMudar={escolherPilula} />
+                  <Button variante="secundaria" tamanho="compacto" onClick={() => setImportando(true)}>
+                    <Upload aria-hidden="true" focusable="false" size={14} />
+                    Importar CSV
+                  </Button>
                   {gruposDaBase.length > 0 && (
                     <Select
                       aria-label="Filtrar por grupo"
@@ -541,6 +547,20 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
             </>
           )}
         </>
+      )}
+
+      {importando && (
+        <ImportarCsvGeral
+          cliente={cliente}
+          aoFechar={() => setImportando(false)}
+          aoImportou={() => {
+            void carregarResumo();
+            void carregar();
+            void cliente.grupos().then((r) => {
+              if (r.ok) setGruposDaBase(r.dados.itens.filter((g) => !g.arquivado));
+            });
+          }}
+        />
       )}
 
       {criando && (

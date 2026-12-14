@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Dados sintéticos de teste (nada real): servem só para provar o comportamento das 5 abas do PR #60.
+import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ProvedorAvisos } from "../components/ui/toast";
@@ -60,7 +61,9 @@ const detalhe = (p: Partial<VideoDetalhe> = {}): VideoDetalhe => ({
 const pauta = (p: Partial<Pauta> = {}): Pauta => ({
   id: "p1", titulo: "Alerj discute fiscalização de hospitais", resumo: "Resumo da matéria de teste.", fonte_nome: "G1 Rio",
   fonte_url: "https://exemplo.invalid/materia", publicado_em: "2026-12-09T10:00:00Z", categoria: "alerj", relevancia_score: 80,
-  palavras_chave: ["alerj"], status: "nova", tarefa_id: null, captado_em: "2026-12-09T11:00:00Z", ...p,
+  palavras_chave: ["alerj"], status: "nova", tarefa_id: null, captado_em: "2026-12-09T11:00:00Z",
+  resumo_ia: null, relevancia_motivos: [{ fator: "ALERJ", pontos: 30 }, { fator: "Saúde", pontos: 15 }, { fator: "Publicada hoje", pontos: 10 }],
+  extracao_status: "pendente", tem_texto: false, ...p,
 });
 
 describe("cliente da Inteligência (contrato e URLs)", () => {
@@ -303,6 +306,10 @@ describe("aba Vídeos & Roteiros", () => {
 
 describe("aba Radar de pautas", () => {
   const pautas = (itens: Pauta[], extra: Partial<ListaPautas> = {}) => vi.fn(async () => ok<ListaPautas>({ itens, ultima_coleta: null, pode_escrever: true, ...extra }));
+  const recorte = (nome: string) => [...document.querySelectorAll("[role='tablist'][aria-label='Situação das pautas'] [role='tab']")].find((t) => t.textContent?.includes(nome));
+  const menu = async (id: string) => clicar(document.querySelector(`[data-pauta='${id}'] button[aria-label='Mais ações da pauta']`));
+  const itemMenu = (texto: string) => [...document.querySelectorAll("ul[aria-label='Mais ações da pauta'] button")].find((b) => b.textContent?.includes(texto));
+  const marcar = async (el: Element | null | undefined) => clicar(el);
 
   it("sem pauta: estado vazio honesto", async () => {
     tela = montar();
@@ -320,6 +327,21 @@ describe("aba Radar de pautas", () => {
     expect(f).toHaveBeenLastCalledWith("saude", expect.anything());
   });
 
+  it("recortes por situação com contagem em tabular-nums e busca sem acento", async () => {
+    const f = pautas([pauta(), pauta({ id: "p2", titulo: "Ônibus lotado na Baixada", status: "em_pauta" }), pauta({ id: "p3", titulo: "Arquivada antiga", status: "arquivada" })]);
+    tela = montar();
+    await renderizar(<AbaRadar cliente={clienteInteligenciaFalso({ pautas: f })} />);
+    expect(document.querySelectorAll("[data-pauta]")).toHaveLength(1);
+    expect(recorte("Novas")?.textContent).toContain("1");
+    await clicar(recorte("Em pauta"));
+    expect(document.querySelector("[data-pauta='p2']")).not.toBeNull();
+    expect(document.querySelector("[data-pauta='p1']")).toBeNull();
+    await digitar(document.querySelector("input[aria-label='Buscar nas pautas']"), "onibus");
+    expect(document.querySelectorAll("[data-pauta]")).toHaveLength(1);
+    await digitar(document.querySelector("input[aria-label='Buscar nas pautas']"), "zzz");
+    expect(document.querySelector("[data-vazio-recorte]")?.textContent).toBe("Nenhuma pauta combina com a busca.");
+  });
+
   it("virar demanda cria o card uma vez e recarrega; quem não escreve não vê o botão", async () => {
     const virarDemanda = vi.fn(async () => ok({ pauta: pauta({ status: "virou_card", tarefa_id: "t1" }), card_id: "t1", href: "#/mesa/card/t1" }));
     const f = pautas([pauta()]);
@@ -332,35 +354,140 @@ describe("aba Radar de pautas", () => {
     tela = montar();
     await renderizar(<AbaRadar cliente={clienteInteligenciaFalso({ pautas: pautas([pauta()], { pode_escrever: false }) })} />);
     expect(botaoPorTexto("Virar demanda no Flow30")).toBeUndefined();
-    expect(botaoPorTexto("Copiar resumo para WhatsApp")).toBeDefined();
+    expect(document.querySelector("input[type='checkbox']")).toBeNull();
+    expect(document.querySelector("[data-barra-lote]")).toBeNull();
+    await menu("p1");
+    expect(itemMenu("Copiar resumo WhatsApp")).toBeDefined();
+    expect(itemMenu("Apagar")).toBeUndefined();
+    expect(itemMenu("Arquivar")).toBeUndefined();
   });
 
   it("pauta que já virou demanda aponta para o card e não oferece virar de novo", async () => {
     tela = montar();
     await renderizar(<AbaRadar cliente={clienteInteligenciaFalso({ pautas: pautas([pauta({ status: "virou_card", tarefa_id: "t9" })]) })} />);
+    await clicar(recorte("Virou demanda"));
     expect(botaoPorTexto("Virar demanda no Flow30")).toBeUndefined();
     expect(document.querySelector("a[href='#/mesa/card/t9']")).not.toBeNull();
   });
 
-  it("copiar resumo monta o texto do WhatsApp (título, resumo, fonte, link)", async () => {
+  it("copiar resumo monta o texto do WhatsApp (título, resumo, fonte, link; com leitura, tópicos)", async () => {
     expect(resumoParaWhatsapp(pauta())).toBe("*Alerj discute fiscalização de hospitais*\nResumo da matéria de teste.\nFonte: G1 Rio\nhttps://exemplo.invalid/materia");
     expect(resumoParaWhatsapp(pauta({ resumo: null, fonte_url: "http://x.invalid" }))).toBe("*Alerj discute fiscalização de hospitais*\nFonte: G1 Rio");
+    expect(resumoParaWhatsapp(pauta({ resumo_ia: "- Um\n- Dois" }))).toBe("*Alerj discute fiscalização de hospitais*\n• Um\n• Dois\nFonte: G1 Rio\nhttps://exemplo.invalid/materia");
     const escrever = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText: escrever }, configurable: true });
     tela = montar();
     await renderizar(<AbaRadar cliente={clienteInteligenciaFalso({ pautas: pautas([pauta()]) })} />);
-    await clicar(botaoPorTexto("Copiar resumo para WhatsApp"));
+    await menu("p1");
+    await clicar(itemMenu("Copiar resumo WhatsApp"));
     expect(escrever).toHaveBeenCalledWith(resumoParaWhatsapp(pauta()));
   });
 
-  it("arquivar e reabrir mandam o status certo", async () => {
+  it("marcar em pauta e arquivar (menu •••) mandam o status certo; o menu fecha com Esc", async () => {
     const statusPauta = vi.fn(async () => ok(pauta()));
     tela = montar();
     await renderizar(<AbaRadar cliente={clienteInteligenciaFalso({ pautas: pautas([pauta()]), statusPauta })} />);
-    await clicar(botaoPorTexto("Marcar em pauta"));
+    await menu("p1");
+    await clicar(itemMenu("Marcar em pauta"));
     expect(statusPauta).toHaveBeenLastCalledWith("p1", "em_pauta");
-    await clicar(botaoPorTexto("Arquivar"));
+    await menu("p1");
+    await clicar(itemMenu("Arquivar"));
     expect(statusPauta).toHaveBeenLastCalledWith("p1", "arquivada");
+    await menu("p1");
+    expect(itemMenu("Apagar")).toBeDefined();
+    await act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(document.querySelector("ul[aria-label='Mais ações da pauta']")).toBeNull();
+  });
+
+  it("selo Alta/Média/Baixa traz a nota em tabular-nums e a dica lista os motivos", async () => {
+    vi.useFakeTimers();
+    tela = montar();
+    await renderizar(<AbaRadar cliente={clienteInteligenciaFalso({ pautas: pautas([pauta(), pauta({ id: "p2", relevancia_score: 45, relevancia_motivos: [] }), pauta({ id: "p3", relevancia_score: 20 })]) })} />);
+    expect([...document.querySelectorAll("[data-relevancia]")].map((e) => e.getAttribute("data-relevancia"))).toEqual(["alta", "media", "baixa"]);
+    const selo = document.querySelector<HTMLElement>("[data-pauta='p1'] [data-relevancia]")!;
+    expect(selo.textContent).toBe("Alta80");
+    expect(selo.querySelector(".tabular-nums")?.textContent).toBe("80");
+    await act(async () => void selo.dispatchEvent(new FocusEvent("focusin", { bubbles: true })));
+    await act(async () => void vi.advanceTimersByTime(300));
+    expect(document.querySelector("[role='tooltip']")?.textContent).toContain("+30 ALERJ \u00b7 +15 Saúde \u00b7 +10 Publicada hoje");
+    vi.useRealTimers();
+  });
+
+  it("selecionar todas, barra em lote (marcar em pauta, arquivar) e limpar seleção", async () => {
+    const loteAcao = vi.fn(async () => ok({ acao: "em_pauta" as const, pedidas: 2, afetadas: 2 }));
+    tela = montar();
+    await renderizar(<AbaRadar cliente={clienteInteligenciaFalso({ pautas: pautas([pauta(), pauta({ id: "p2", titulo: "Outra pauta" })]), loteAcao })} />);
+    expect(document.querySelector("[data-barra-lote]")).toBeNull();
+    const todas = document.querySelector<HTMLInputElement>("label input[type='checkbox']")!;
+    await marcar(todas);
+    expect(document.querySelector("[data-contagem-selecao]")?.textContent).toBe("(2/2)");
+    expect(document.querySelector("[data-barra-lote]")?.textContent).toContain("2 selecionadas");
+    await clicar(botaoPorTexto("Limpar seleção"));
+    expect(document.querySelector("[data-barra-lote]")).toBeNull();
+    await marcar(document.querySelector("[data-pauta='p1'] input[type='checkbox']"));
+    expect(document.querySelector("[data-barra-lote]")?.textContent).toContain("1 selecionada");
+    await marcar(document.querySelector("[data-pauta='p2'] input[type='checkbox']"));
+    await clicar(botaoPorTexto("Marcar em pauta", document.querySelector("[data-barra-lote]")!));
+    expect(loteAcao).toHaveBeenCalledWith("em_pauta", ["p1", "p2"]);
+    expect(document.querySelector("[data-barra-lote]")).toBeNull();
+    await marcar(document.querySelector("[data-pauta='p1'] input[type='checkbox']"));
+    await clicar(botaoPorTexto("Arquivar", document.querySelector("[data-barra-lote]")!));
+    expect(loteAcao).toHaveBeenLastCalledWith("arquivar", ["p1"]);
+  });
+
+  it("apagar selecionadas pede confirmação (Dialog) e só apaga ao confirmar; cancelar não chama a API", async () => {
+    const loteAcao = vi.fn(async () => ok({ acao: "apagar" as const, pedidas: 2, afetadas: 2 }));
+    tela = montar();
+    await renderizar(<AbaRadar cliente={clienteInteligenciaFalso({ pautas: pautas([pauta(), pauta({ id: "p2", titulo: "Outra pauta" })]), loteAcao })} />);
+    await marcar(document.querySelector("label input[type='checkbox']"));
+    await clicar(botaoPorTexto("Apagar selecionadas"));
+    const dialogo = [...document.querySelectorAll("dialog")].find((d) => d.textContent?.includes("Apagar 2 pautas?"))!;
+    expect(dialogo).toBeDefined();
+    expect(dialogo.textContent).toContain("permanente");
+    await clicar(botaoPorTexto("Cancelar", dialogo));
+    expect(loteAcao).not.toHaveBeenCalled();
+    await clicar(botaoPorTexto("Apagar selecionadas"));
+    await clicar(botaoPorTexto("Apagar de vez"));
+    expect(loteAcao).toHaveBeenCalledWith("apagar", ["p1", "p2"]);
+  });
+
+  it("apagar uma pauta pelo menu ••• passa pela mesma confirmação; sem permissão o servidor nega e a tela avisa", async () => {
+    const loteAcao = vi.fn(async () => falha(403, "sem_permissao"));
+    tela = montar();
+    await renderizar(<AbaRadar cliente={clienteInteligenciaFalso({ pautas: pautas([pauta()]), loteAcao })} />);
+    await menu("p1");
+    await clicar(itemMenu("Apagar"));
+    expect(document.body.textContent).toContain("Apagar esta pauta?");
+    await clicar(botaoPorTexto("Apagar de vez"));
+    expect(loteAcao).toHaveBeenCalledWith("apagar", ["p1"]);
+    expect(document.body.textContent).toContain("Sem permissão para esta ação");
+  });
+
+  it("resumo em tópicos e o indicador de matéria lida; leitura rápida mostra o texto puro e lê a matéria sob demanda", async () => {
+    const lida = pauta({ resumo_ia: "- Primeiro ponto\n- Segundo ponto\n- Terceiro ponto", extracao_status: "ok", tem_texto: true });
+    const abrirPauta = vi.fn(async () => ok({ ...lida, texto_extraido: "Parágrafo um.\n\n<b>não é HTML</b>" }));
+    const enriquecerPauta = vi.fn(async () => ok({ ...lida, texto_extraido: "Texto novo." }));
+    tela = montar();
+    await renderizar(<AbaRadar cliente={clienteInteligenciaFalso({ pautas: pautas([lida]), abrirPauta, enriquecerPauta })} />);
+    const cartao = document.querySelector("[data-pauta='p1']")!;
+    expect([...cartao.querySelectorAll("ul[aria-label='Resumo da matéria'] li")].map((l) => l.textContent)).toEqual(["Primeiro ponto", "Segundo ponto", "Terceiro ponto"]);
+    expect(cartao.querySelector("[data-leitura='ok']")?.textContent).toBe("Matéria lida");
+    await clicar(botaoPorTexto("Leitura rápida", cartao));
+    expect(abrirPauta).toHaveBeenCalledWith("p1");
+    const texto = document.querySelector("[data-texto-extraido]")!;
+    expect(texto.textContent).toContain("<b>não é HTML</b>");
+    expect(texto.querySelector("b")).toBeNull();
+    await clicar(botaoPorTexto("Ler a matéria agora"));
+    expect(enriquecerPauta).toHaveBeenCalledWith("p1");
+    expect(document.querySelector("[data-texto-extraido]")?.textContent).toBe("Texto novo.");
+  });
+
+  it("sem leitura: diz que usa só o resumo do feed e não inventa tópicos", async () => {
+    tela = montar();
+    await renderizar(<AbaRadar cliente={clienteInteligenciaFalso({ pautas: pautas([pauta({ extracao_status: "falhou" })]) })} />);
+    const cartao = document.querySelector("[data-pauta='p1']")!;
+    expect(cartao.querySelector("[data-leitura='falhou']")?.textContent).toBe("Só o resumo do feed");
+    expect(cartao.querySelector("ul[aria-label='Resumo da matéria']")).toBeNull();
   });
 });
 

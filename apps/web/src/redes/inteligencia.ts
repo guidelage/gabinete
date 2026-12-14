@@ -206,11 +206,50 @@ export interface Pauta {
   status: StatusPauta;
   tarefa_id: string | null;
   captado_em: string;
+  /** Resumo em até 3 tópicos ("- ..."), gerado da matéria lida (extrativo ou IA). Nulo = ainda não lida. */
+  resumo_ia: string | null;
+  /** Por que a nota é essa: a soma dos pontos fecha a nota (PR #68). */
+  relevancia_motivos: MotivoRelevancia[];
+  extracao_status: ExtracaoStatus;
+  /** A matéria foi baixada e o texto limpo está guardado (o texto só vem em `abrirPauta`). */
+  tem_texto: boolean;
 }
+export interface MotivoRelevancia {
+  fator: string;
+  pontos: number;
+}
+export const EXTRACAO_STATUS = ["pendente", "ok", "sem_corpo", "falhou"] as const;
+export type ExtracaoStatus = (typeof EXTRACAO_STATUS)[number];
+const ehMotivo = (v: unknown): v is MotivoRelevancia => ehObjeto(v) && ehTexto(v.fator) && ehNumero(v.pontos);
 const ehPauta = (v: unknown): v is Pauta =>
   ehObjeto(v) && ehTexto(v.id) && ehTexto(v.titulo) && ehTextoOuNulo(v.resumo) && ehTexto(v.fonte_nome) && ehTexto(v.fonte_url) &&
   ehTextoOuNulo(v.publicado_em) && ehCategoria(v.categoria) && ehNumero(v.relevancia_score) &&
-  Array.isArray(v.palavras_chave) && v.palavras_chave.every(ehTexto) && ehStatusPauta(v.status) && ehTextoOuNulo(v.tarefa_id) && ehTexto(v.captado_em);
+  Array.isArray(v.palavras_chave) && v.palavras_chave.every(ehTexto) && ehStatusPauta(v.status) && ehTextoOuNulo(v.tarefa_id) && ehTexto(v.captado_em) &&
+  ehTextoOuNulo(v.resumo_ia) && listaDe(v.relevancia_motivos, ehMotivo) &&
+  typeof v.extracao_status === "string" && (EXTRACAO_STATUS as readonly string[]).includes(v.extracao_status) && typeof v.tem_texto === "boolean";
+
+/** Pauta aberta para leitura rápida: com o texto extraído da matéria (texto puro). */
+export interface PautaDetalhe extends Pauta {
+  texto_extraido: string | null;
+}
+const ehPautaDetalhe = (v: unknown): v is PautaDetalhe => ehPauta(v) && ehObjeto(v) && ehTextoOuNulo(v.texto_extraido);
+
+export type AcaoLotePauta = "arquivar" | "em_pauta" | "apagar";
+export interface ResultadoLote {
+  acao: AcaoLotePauta;
+  pedidas: number;
+  afetadas: number;
+}
+const ehResultadoLote = (v: unknown): v is ResultadoLote =>
+  ehObjeto(v) && (v.acao === "arquivar" || v.acao === "em_pauta" || v.acao === "apagar") && ehNumero(v.pedidas) && ehNumero(v.afetadas);
+
+export type NivelPauta = "alta" | "media" | "baixa";
+export const NOME_NIVEL_PAUTA: Record<NivelPauta, string> = { alta: "Alta", media: "Média", baixa: "Baixa" };
+/** Faixas da nota: 70+ alta, 40 a 69 média, abaixo disso baixa (a nota em si continua visível). */
+export const nivelDaPauta = (nota: number): NivelPauta => (nota >= 70 ? "alta" : nota >= 40 ? "media" : "baixa");
+/** "+30 ALERJ · +15 Saúde · +10 Publicada hoje": o texto da dica da nota (sinal sempre explícito). */
+export const textoDosMotivos = (motivos: readonly MotivoRelevancia[]): string =>
+  motivos.map((m) => `${m.pontos < 0 ? "\u2212" : "+"}${Math.abs(m.pontos)} ${m.fator}`).join(" \u00b7 ");
 
 export interface ListaPautas {
   itens: Pauta[];
@@ -278,6 +317,11 @@ export function criarClienteInteligencia(buscar: Buscar = fetch) {
       pedir(buscar, `/redes/radar${consulta({ categoria: categoria === "todas" ? undefined : categoria, dias: "7" })}`, ehListaPautas, signal !== undefined ? { signal } : {}),
     statusPauta: (id: string, status: "nova" | "em_pauta" | "arquivada") =>
       pedir(buscar, `/redes/radar/${seg(id)}`, ehPauta, { metodo: "PATCH", corpo: { status } }),
+    abrirPauta: (id: string) => pedir(buscar, `/redes/radar/pautas/${seg(id)}`, ehPautaDetalhe),
+    enriquecerPauta: (id: string) => pedir(buscar, `/redes/radar/pautas/${seg(id)}/enriquecer`, ehPautaDetalhe, { metodo: "POST" }),
+    /** Marcar em pauta, arquivar ou APAGAR até 200 pautas. Apagar também serve para uma só (não volta). */
+    loteAcao: (acao: AcaoLotePauta, ids: readonly string[]) =>
+      pedir(buscar, "/redes/radar/pautas/lote", ehResultadoLote, { metodo: "POST", corpo: { acao, ids } }),
     virarDemanda: (id: string) => pedir(buscar, `/redes/radar/${seg(id)}/virar-demanda`, ehDemandaCriada, { metodo: "POST" }),
     consultarIa: (pergunta: string) => pedir(buscar, "/redes/consultar-ia", ehRespostaIa, { metodo: "POST", corpo: { pergunta } }),
   };

@@ -21,6 +21,14 @@ const ALVOS = [
   "../crm/GruposCrm.tsx",
   "../automacoes/AutomacoesTela.tsx",
   "../components/ui/icones-modulo.tsx",
+  // PR #68: Radar redesenhado, menu ••• , seletor segmentado com dica, Importar CSV geral do CRM30
+  "../redes/AbaRadar.tsx",
+  "../redes/inteligencia.ts",
+  "../components/ui/menu-acoes.tsx",
+  "../components/ui/segmented-control.tsx",
+  "../crm/ImportarCsvGeral.tsx",
+  // PR #68 (refino da Consulta30): popover "Fontes"
+  "./PopoverFontes.tsx",
 ];
 
 const css = lerEm("../estilo.css");
@@ -56,6 +64,18 @@ describe("PR #65 (ADR 0014)", () => {
         const resto = nome.replace(/^(?:t|b|l|r|x|y)-/, "");
         expect(tokens.has(resto) || NAO_COR.has(resto) || /^\d+$/.test(resto), `${a}: ${m[0]} não é token`).toBe(true);
       }
+    }
+  });
+
+  it("Consulta30 sem o jargão BYOK na tela; a espera nova é só CSS e para com movimento reduzido", () => {
+    for (const a of ["./ConsultaTela.tsx", "./Mensagens.tsx", "./Compositor.tsx", "./PopoverFontes.tsx", "./BarraLateral.tsx", "./api.ts"]) {
+      expect(semComentarios(lerEm(a)), a).not.toMatch(/BYOK/);
+    }
+    for (const util of ["consulta-orbe", "consulta-halo", "consulta-brilho", "consulta-etapa", "consulta-abre"]) {
+      const bloco = css.slice(css.indexOf(`@utility ${util} {`));
+      const corpo = bloco.slice(0, bloco.indexOf("\n}\n"));
+      expect(corpo, util).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*animation: none;/);
+      expect(corpo, util).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\b(rgb|hsl)a?\(/);
     }
   });
 

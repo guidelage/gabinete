@@ -444,7 +444,7 @@ def test_modo_so_gabinete_nao_busca_na_web_e_nao_libera_conhecimento_geral() -> 
     conv = _conversa(c)
     r = _enviar(c, conv, "quantos cards de saúde existem?")
     assert r["mensagem"]["modo_pesquisa"] == "gabinete" and r["mensagem"]["fontes_web"] == [] and r["aviso"] is None
-    assert f.searx == [] and "Conhecimento geral" not in f.sistema() and "<web>" not in f.usuario()
+    assert f.searx == [] and "conhecimento geral" not in f.sistema() and "<web>" not in f.usuario()
 
 
 def test_modo_ia_livre_chama_o_modelo_mesmo_sem_registro_e_separa_o_conhecimento_geral() -> None:
@@ -456,7 +456,7 @@ def test_modo_ia_livre_chama_o_modelo_mesmo_sem_registro_e_separa_o_conhecimento
         and r["mensagem"]["modo_pesquisa"] == "ia_livre"
         and r["mensagem"]["fontes_web"] == []
     )
-    assert "Conhecimento geral (confira antes de usar)" in f.sistema() and f.searx == []
+    assert "conhecimento geral" in f.sistema() and "No gabinete:" not in f.sistema() and f.searx == []
     assert r["mensagem_usuario"]["modo_pesquisa"] == "ia_livre"
 
 
@@ -482,7 +482,7 @@ def test_modo_web_busca_no_searxng_sem_dado_pessoal_e_devolve_fontes_web_separad
     assert len(f.searx) == 1 and f.searx[0].url.host == "searxng" and f.searx[0].url.params["language"] == "pt-BR"
     consulta = str(f.searx[0].url)
     assert "ICMS" in consulta and "123.456" not in consulta and "98765" not in consulta
-    assert "<web>[1] ALERJ aprova projeto (alerj.rj.gov.br)" in f.usuario() and "Na web:" in f.sistema()
+    assert "<web>[1] ALERJ aprova projeto (alerj.rj.gov.br)" in f.usuario() and "cite o número" in f.sistema()
     for vazou in ("123.456", "98765"):
         assert vazou not in json.dumps(f.llm[-1])
     # persistência: a conversa reaberta traz o modo e as fontes da web
@@ -611,6 +611,77 @@ def test_editar_mensagem_enviada_apaga_as_seguintes_regera_a_resposta_e_limpa_os
             "SELECT detalhe FROM auditoria.evento WHERE acao = 'consulta.mensagem_editar' ORDER BY seq DESC LIMIT 1"
         ).fetchone()
     assert linha and linha[0] == {"apagadas": 3, "modo_pesquisa": "web"}  # só contagem e modo, nunca o texto
+
+
+def test_fontes_internas_sem_ruido_resumo_de_modulo_so_quando_a_pergunta_fala_dele() -> None:
+    f = Falsos()
+    c = _app_ia(f)
+    resumos = {
+        "Disk30 · Conversas",
+        "CRM30 · Base unificada",
+        "Cockpit de redes",
+        "Território do RJ",
+        "Escala da equipe",
+    }
+    # IA livre, assunto que nada tem a ver com o gabinete: nenhuma fonte interna e nenhum resumo de módulo no contexto
+    r = _enviar(
+        c,
+        _conversa(c),
+        "sugira um roteiro de vídeo sobre fiscalização de hospitais",
+        modo_pesquisa="ia_livre",
+        escopos=["tudo"],
+    )
+    assert r["mensagem"]["modo"] == "byok" and r["mensagem"]["fontes"] == []
+    assert "Disk30 Conversas:" not in f.usuario() and "CRM30:" not in f.usuario()
+    # só gabinete, com Tudo: os registros continuam, mas nenhum cartão genérico de resumo
+    local = _enviar(c, _conversa(c), "sugira um roteiro de vídeo sobre fiscalização de hospitais", escopos=["tudo"])
+    assert not resumos & {x["rotulo"] for x in local["mensagem"]["fontes"]}
+    # a pergunta fala do módulo: o resumo dele entra (e só ele)
+    crm = _enviar(c, _conversa(c), "como está a base do CRM?", modo_pesquisa="ia_livre", escopos=["tudo"])
+    rotulos = {x["rotulo"] for x in crm["mensagem"]["fontes"]}
+    assert "CRM30 · Base unificada" in rotulos and not (resumos - {"CRM30 · Base unificada"}) & rotulos
+    assert "CRM30:" in f.usuario()
+
+
+def test_base_do_gabinete_desmarcada_nao_consulta_os_modulos_e_sem_ia_volta_para_a_base() -> None:
+    f = Falsos()
+    c = _app_ia(f)
+    r = _enviar(c, _conversa(c), "quantos cards de saúde existem?", modo_pesquisa="ia_livre", usar_gabinete=False)
+    assert r["mensagem"]["modo"] == "byok" and r["mensagem"]["fontes"] == [] and r["mensagem"]["escopos"] == []
+    assert "Flow30:" not in f.usuario()
+    sem_ia = _app()
+    r2 = _enviar(
+        sem_ia, _conversa(sem_ia), "quantos cards de saúde existem?", modo_pesquisa="ia_livre", usar_gabinete=False
+    )
+    assert r2["aviso"] == "ia_nao_configurada" and r2["mensagem"]["modo_pesquisa"] == "gabinete"
+    assert [e["escopo"] for e in r2["mensagem"]["escopos"]] == ["flow30"]
+
+
+def test_conversa_inteira_vira_card_com_os_turnos_e_omite_o_reservado() -> None:
+    f = Falsos()
+    c = _app_ia(f)
+    conv = _conversa(c)
+    vazia = c.post(f"/consulta/conversas/{conv}/virar-demanda", json={}, headers=_h(CHEFIA))
+    assert vazia.status_code == 422 and vazia.json()["detail"] == "conversa_sem_resposta"
+    _enviar(c, conv, "ideias de pauta sobre transporte público", modo_pesquisa="web")
+    _enviar(c, conv, "quantos contatos temos no CRM?", escopos=["crm30"])
+    assert c.post(f"/consulta/conversas/{conv}/virar-demanda", json={}, headers=_h(DEPUTADO)).status_code == 404
+    r = c.post(
+        f"/consulta/conversas/{conv}/virar-demanda",
+        json={"area": "comunicacao", "titulo": "T68: pauta de transporte"},
+        headers=_h(CHEFIA),
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["href"].startswith("#/mesa/card/")
+    with _su() as su:
+        titulo, descricao, conf = su.execute(
+            "SELECT titulo, descricao, confidencialidade FROM mesa.tarefa WHERE id = %s", (r.json()["card_id"],)
+        ).fetchone() or ("", "", "")
+    assert titulo == "T68: pauta de transporte" and conf == "interno"
+    assert "1. Pergunta: ideias de pauta sobre transporte público" in descricao and "Resposta 1." in descricao
+    assert "2. Pergunta: quantos contatos temos no CRM?" in descricao and "Resposta omitida" in descricao
+    assert "https://www.alerj.rj.gov.br/n/1" in descricao and "BYOK" not in descricao
+    assert "javascript:" not in descricao
 
 
 # =====================================================================================================================

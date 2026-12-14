@@ -66,13 +66,7 @@ def perguntar(corpo: Pergunta, request: Request, response: Response, ctx: Ctx) -
         except (httpx2.HTTPError, KeyError, IndexError, TypeError, ValueError, RuntimeError) as erro:
             log.warning("consulta.llm_falhou", extra={"tipo_erro": type(erro).__name__})
             aviso = "llm_indisponivel"
-    fontes: list[dict[str, str]] = []
-    vistas: set[str] = set()
-    for e in escopos:
-        for fonte in e["fontes"]:
-            if fonte["href"] + fonte["rotulo"] not in vistas:
-                vistas.add(fonte["href"] + fonte["rotulo"])
-                fontes.append({**fonte, "escopo": e["escopo"]})
+    fontes = busca.fontes_relevantes(escopos, so_pertinentes=False)
     pedidos = list(dict.fromkeys(corpo.escopos)) or ["tudo"]
     with erros_do_banco():
         linha = ctx.conn.execute(
@@ -127,29 +121,89 @@ def virar_demanda(consulta_id: UUID, corpo: VirarDemanda, ctx: Ctx) -> dict[str,
     return criar_card_da_consulta(ctx, c["pergunta"], c["resposta_texto"], c["modo"], c["fontes_json"], corpo)
 
 
+def _links_web(fontes_web: Any) -> list[str]:
+    """Só `https` e só título + endereço (o trecho da busca não vai para o card)."""
+    saida: list[str] = []
+    for f in (fontes_web or [])[:10]:
+        if isinstance(f, dict) and str(f.get("url", "")).startswith("https://"):
+            saida.append(f"- {str(f.get('titulo', ''))[:160]}: {str(f['url'])[:500]}")
+    return saida
+
+
+def _usou_reservado(fontes_json: Any) -> bool:
+    return any(isinstance(f, dict) and f.get("escopo") in ESCOPOS_RESERVADOS for f in (fontes_json or [])[:60])
+
+
+def _links_internos(fontes_json: Any) -> list[str]:
+    fontes = [f for f in (fontes_json or [])[:60] if isinstance(f, dict) and "href" in f]
+    return [f"- {f['rotulo']}: {f['href']}" for f in fontes if f.get("escopo") not in ESCOPOS_RESERVADOS][:20]
+
+
+_OMITIDA = (
+    "Resposta omitida: usou dados do Disk30, CRM30 ou Território (acesso restrito). Refaça a consulta com o seu acesso."
+)
+
+
+def _origem(modo: str) -> str:
+    return f"Origem: Consulta30 ({'IA conectada' if modo == 'byok' else 'modo local'}); confira nas fontes antes de decidir."
+
+
 def criar_card_da_consulta(
-    ctx: Contexto, pergunta: str, resposta: str, modo: str, fontes_json: Any, corpo: VirarDemanda
+    ctx: Contexto,
+    pergunta: str,
+    resposta: str,
+    modo: str,
+    fontes_json: Any,
+    corpo: VirarDemanda,
+    fontes_web: Any = None,
 ) -> dict[str, Any]:
     """O card é visível à área toda: o que veio do Disk30, do CRM30 ou do Território (acesso restrito) NÃO vai para ele."""
-    area = ctx.conn.execute("SELECT id FROM core.area WHERE codigo = %s AND ativa", (corpo.area,)).fetchone()
-    if area is None:
-        raise HTTPException(status_code=422, detail="area_invalida")
-    fontes = [f for f in fontes_json[:60] if isinstance(f, dict) and "href" in f]
-    reservado = any(f.get("escopo") in ESCOPOS_RESERVADOS for f in fontes)
-    links = [f"- {f['rotulo']}: {f['href']}" for f in fontes if f.get("escopo") not in ESCOPOS_RESERVADOS][:20]
+    links = _links_internos(fontes_json)
+    web = _links_web(fontes_web)
     descricao = "\n".join(
         parte
         for parte in (
             f"Pergunta: {pergunta}",
-            "Resposta omitida: usou dados do Disk30, CRM30 ou Território (acesso restrito). Refaça a consulta com o seu acesso."
-            if reservado
-            else resposta,
+            _OMITIDA if _usou_reservado(fontes_json) else resposta,
             "Fontes (links internos):\n" + "\n".join(links) if links else "",
-            f"Origem: Consulta30 ({'BYOK' if modo == 'byok' else 'Modo local'}); confira nas fontes antes de decidir.",
+            "Fontes da web:\n" + "\n".join(web) if web else "",
+            _origem(modo),
         )
         if parte
     )
-    titulo = corpo.titulo or f"Consulta30: {pergunta}"
+    return inserir_card(ctx, corpo.titulo or f"Consulta30: {pergunta}", descricao, corpo)
+
+
+def descricao_da_conversa(titulo: str, mensagens: list[dict[str, Any]]) -> str:
+    """A conversa inteira compilada para o card: título e cada turno (pergunta e resposta). Resposta que usou escopo
+    reservado sai omitida, como no card de uma resposta só; as fontes vêm no fim, sem repetição."""
+    partes = [f"Conversa da Consulta30: {titulo}"]
+    links: list[str] = []
+    web: list[str] = []
+    turno = 0
+    modo = "local"
+    for m in mensagens:
+        if m["papel"] == "usuario":
+            turno += 1
+            partes.append(f"\n{turno}. Pergunta: {m['conteudo']}")
+            continue
+        partes.append("Resposta: " + (_OMITIDA if _usou_reservado(m.get("fontes_json")) else str(m["conteudo"])))
+        modo = "byok" if m.get("modo") == "byok" else modo
+        links += [x for x in _links_internos(m.get("fontes_json")) if x not in links]
+        web += [x for x in _links_web(m.get("fontes_web_json")) if x not in web]
+    if links:
+        partes.append("\nFontes (links internos):\n" + "\n".join(links[:20]))
+    if web:
+        partes.append("\nFontes da web:\n" + "\n".join(web[:10]))
+    partes.append("\n" + _origem(modo))
+    texto = "\n".join(partes)
+    return texto if len(texto) <= 10_000 else texto[:9_990].rsplit("\n", 1)[0] + "\n[…]"
+
+
+def inserir_card(ctx: Contexto, titulo: str, descricao: str, corpo: VirarDemanda) -> dict[str, Any]:
+    area = ctx.conn.execute("SELECT id FROM core.area WHERE codigo = %s AND ativa", (corpo.area,)).fetchone()
+    if area is None:
+        raise HTTPException(status_code=422, detail="area_invalida")
     with erros_do_banco():
         linha = ctx.conn.execute(
             "INSERT INTO mesa.tarefa (titulo, descricao, area_id, origem, rotina_descricao, rotina_administrativa,"

@@ -2,11 +2,14 @@ import { motion, useReducedMotion } from "motion/react";
 import { useId } from "react";
 
 import { cn } from "../../lib/cn";
+import { Tooltip } from "./Tooltip";
 
 export interface OpcaoSegmento<T extends string> {
   valor: T;
   rotulo: string;
   contador?: number;
+  /** Dica curta (Tooltip) que explica a opção. Sem ela, o segmento não leva dica. */
+  dica?: string;
 }
 
 export interface SegmentedControlProps<T extends string> {
@@ -46,7 +49,7 @@ export function SegmentedControl<T extends string>({
     >
       {opcoes.map((o, i) => {
         const ativo = o.valor === valor;
-        return (
+        const botao = (
           <button
             key={o.valor}
             type="button"
@@ -64,7 +67,7 @@ export function SegmentedControl<T extends string>({
                 e.preventDefault();
                 const alvo = opcoes[proximo];
                 if (alvo) aoMudar(alvo.valor);
-                const botoes = e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role='tab']");
+                const botoes = e.currentTarget.closest("[role='tablist']")?.querySelectorAll<HTMLButtonElement>("[role='tab']");
                 botoes?.[proximo]?.focus();
               }
             }}
@@ -93,6 +96,13 @@ export function SegmentedControl<T extends string>({
               </span>
             )}
           </button>
+        );
+        return o.dica !== undefined ? (
+          <Tooltip key={o.valor} content={o.dica}>
+            {botao}
+          </Tooltip>
+        ) : (
+          botao
         );
       })}
     </div>

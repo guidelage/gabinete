@@ -1,7 +1,7 @@
 // Formatação pt-BR do cockpit de redes. Determinística (não depende do ICU do navegador): o valor exato sempre vai no
 // title/aria-label, e o compacto ("1,2 mil", "3,4 mi") é só para caber no cartão.
 
-import type { Formato, Rede } from "./api";
+import { NOME_FORMATO, type Formato, type Rede } from "./api";
 
 const FUSO = "America/Sao_Paulo";
 const inteiro = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
@@ -108,3 +108,52 @@ export function mensagemInteligencia(f: { status: number; codigo: string }): str
   if (f.status === 404) return "Não encontrado.";
   return "Não foi possível concluir. Confira os campos e tente de novo.";
 }
+
+// --- Campos públicos completos (PR #69) --------------------------------------------------------------------------------------
+// `metadados_json` vem de terceiros: cada leitura confere o tipo e devolve null/vazio quando não bate (a tela mostra só texto).
+type Meta = Record<string, unknown> | undefined;
+
+const TIPOS_X = ["Post", "Thread", "Quote", "Resposta"] as const;
+
+/** "Short", "Vídeo", "Reel", "Carrossel", "Post"... e, no X, o tipo real (Thread, Quote, Resposta) quando a coleta o trouxe. */
+export function rotuloFormato(p: { rede: Rede; formato: Formato; metadados_json?: Meta }): string {
+  const tipo = p.rede === "x" ? p.metadados_json?.tipo_x : undefined;
+  if (typeof tipo === "string" && (TIPOS_X as readonly string[]).includes(tipo)) return tipo;
+  return p.formato === "reels" ? "Reel" : NOME_FORMATO[p.formato];
+}
+
+export const metaTexto = (meta: Meta, chave: string): string | null => {
+  const v = meta?.[chave];
+  return typeof v === "string" && v.trim() !== "" ? v : null;
+};
+export const metaNumero = (meta: Meta, chave: string): number | null => {
+  const v = meta?.[chave];
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+};
+export const metaBool = (meta: Meta, chave: string): boolean | null => {
+  const v = meta?.[chave];
+  return typeof v === "boolean" ? v : null;
+};
+export const metaLista = (meta: Meta, chave: string): string[] => {
+  const v = meta?.[chave];
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : [];
+};
+
+export interface ComentarioAmostra {
+  texto: string;
+  curtidas: number | null;
+}
+export function comentariosAmostra(meta: Meta): ComentarioAmostra[] {
+  const v = meta?.comentarios_amostra;
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((c) => {
+    if (typeof c !== "object" || c === null) return [];
+    const { texto, curtidas } = c as { texto?: unknown; curtidas?: unknown };
+    return typeof texto === "string" && texto !== ""
+      ? [{ texto, curtidas: typeof curtidas === "number" && Number.isFinite(curtidas) ? curtidas : null }]
+      : [];
+  });
+}
+
+/** Número compacto ou "—" quando a fonte não informou (nunca 0 inventado). */
+export const compactoOuTraco = (n: number | null | undefined): string => (n === null || n === undefined ? "—" : compacto(n));

@@ -29,7 +29,7 @@ export interface EstadoDoCofre {
   gerado_em: string;
 }
 
-export type IdDaRotina = "coleta_redes" | "radar_rss" | "automacoes_avaliar";
+export type IdDaRotina = "coleta_redes" | "coleta_redes_apify" | "radar_rss" | "automacoes_avaliar";
 export type StatusDaRotina = "executando" | "ok" | "parcial" | "erro" | "ignorado";
 export interface Rotina {
   rotina: IdDaRotina;

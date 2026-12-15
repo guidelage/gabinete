@@ -13,7 +13,8 @@ import { dataHora, mensagemDeErro } from "../mesa/regras";
 import type { Agendamentos, ClienteCofre, IdDaRotina, Rotina, StatusDaRotina } from "./api-cofre";
 
 const ROTULO: Record<IdDaRotina, { nome: string; descricao: string }> = {
-  coleta_redes: { nome: "Coleta de redes", descricao: "YouTube (canal + vídeos) e Instagram (Apify), com as chaves do Cofre. TikTok e X seguem com o coletor externo." },
+  coleta_redes: { nome: "Coleta YouTube", descricao: "Canal e até 50 vídeos recentes pela API oficial e gratuita do YouTube (chave do Cofre). Padrão diário: custa poucas unidades da cota de 10.000 por dia." },
+  coleta_redes_apify: { nome: "Coleta Redes Sociais (Apify)", descricao: "Instagram, TikTok e X pelo Apify (token do Cofre). Padrão semanal, para preservar o crédito gratuito de US$ 5 por mês." },
   radar_rss: { nome: "Radar de pautas", descricao: "Lê os feeds RSS cadastrados em Redes > Radar e grava as pautas com nota de relevância." },
   automacoes_avaliar: { nome: "Gatilhos das automações", descricao: "Avalia card parado, pauta quente e escala vencendo." },
 };
@@ -34,7 +35,7 @@ const INTERVALOS: readonly { minutos: number; rotulo: string }[] = [
 ];
 
 /**
- * Agendador automático (PR #66, ADR 0018): liga, pausa e muda a frequência das três rotinas que antes dependiam de cron
+ * Agendador automático (PR #66, ADR 0018): liga, pausa e muda a frequência das rotinas que antes dependiam de cron
  * externo, e roda uma delas agora. Só a chefia e o deputado veem (o servidor responde 403 aos demais e o painel some). O
  * relógio é o worker; esta tela só mostra o estado real: última execução, resultado e próxima.
  */
@@ -93,7 +94,7 @@ export function AgendadorPainel({ cliente }: { cliente: ClienteCofre }) {
         <Alert variante="atencao">O relógio do agendador não está ativado neste ambiente (falta o token interno). Você ainda pode usar “Executar agora”.</Alert>
       )}
       {dados !== null && (
-        <ul aria-label="Rotinas" className="m-0 grid list-none gap-3 p-0 md:grid-cols-3">
+        <ul aria-label="Rotinas" className="m-0 grid list-none gap-3 p-0 md:grid-cols-2 xl:grid-cols-4">
           {dados.itens.map((r) => {
             const info = ROTULO[r.rotina];
             const status = r.em_execucao ? STATUS.executando : r.ultimo_status !== null ? STATUS[r.ultimo_status] : null;

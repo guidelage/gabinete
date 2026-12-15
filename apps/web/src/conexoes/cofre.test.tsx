@@ -98,13 +98,14 @@ const AGENDA: Agendamentos = {
   relogio_configurado: false,
   itens: [
     { rotina: "coleta_redes", ativo: false, intervalo_minutos: 1440, ultima_execucao_em: null, ultimo_status: null, ultimo_resumo: null, proxima_execucao_em: null, em_execucao: false, atualizado_em: "2026-12-10T10:00:00+00:00" },
+    { rotina: "coleta_redes_apify", ativo: false, intervalo_minutos: 10080, ultima_execucao_em: null, ultimo_status: null, ultimo_resumo: null, proxima_execucao_em: null, em_execucao: false, atualizado_em: "2026-12-10T10:00:00+00:00" },
     { rotina: "radar_rss", ativo: true, intervalo_minutos: 360, ultima_execucao_em: "2026-12-10T09:00:00+00:00", ultimo_status: "ok", ultimo_resumo: "12 pautas", proxima_execucao_em: "2026-12-10T15:00:00+00:00", em_execucao: false, atualizado_em: "2026-12-10T10:00:00+00:00" },
     { rotina: "automacoes_avaliar", ativo: false, intervalo_minutos: 60, ultima_execucao_em: null, ultimo_status: null, ultimo_resumo: null, proxima_execucao_em: null, em_execucao: false, atualizado_em: "2026-12-10T10:00:00+00:00" },
   ],
 };
 
 describe("AgendadorPainel", () => {
-  it("lista as três rotinas, avisa que o relógio não está ativo e executa agora", async () => {
+  it("lista as quatro rotinas, avisa que o relógio não está ativo e executa agora", async () => {
     const c = clienteCofre({
       agendamentos: vi.fn(async () => ok(AGENDA)),
       executarAgora: vi.fn(async () => ok({ rotina: "radar_rss", status: "ok", resumo: "3 pautas" })),
@@ -116,7 +117,19 @@ describe("AgendadorPainel", () => {
       </ProvedorAvisos>,
     );
     await esperar();
-    expect([...document.querySelectorAll("li[data-rotina]")].map((l) => l.getAttribute("data-rotina"))).toEqual(["coleta_redes", "radar_rss", "automacoes_avaliar"]);
+    expect([...document.querySelectorAll("li[data-rotina]")].map((l) => l.getAttribute("data-rotina"))).toEqual(["coleta_redes", "coleta_redes_apify", "radar_rss", "automacoes_avaliar"]);
+    // PR #69: a coleta do YouTube (diária, API oficial) e a das redes pelo Apify (semanal) são rotinas separadas, ambas com "Executar agora".
+    const youtube = document.querySelector("li[data-rotina='coleta_redes']") as HTMLElement;
+    const apify = document.querySelector("li[data-rotina='coleta_redes_apify']") as HTMLElement;
+    expect(youtube.textContent).toContain("Coleta YouTube");
+    expect(youtube.textContent).toContain("diário");
+    expect((youtube.querySelector("select") as HTMLSelectElement).value).toBe("1440");
+    expect(apify.textContent).toContain("Coleta Redes Sociais (Apify)");
+    expect(apify.textContent).toContain("Instagram, TikTok e X");
+    expect((apify.querySelector("select") as HTMLSelectElement).value).toBe("10080");
+    expect([...apify.querySelectorAll("option")].find((o) => (o as HTMLOptionElement).selected)?.textContent).toBe("Uma vez por semana");
+    expect(botao(apify, "Executar agora")).toBeTruthy();
+    expect(botao(youtube, "Executar agora")).toBeTruthy();
     expect(document.body.textContent).toContain("O relógio do agendador não está ativado");
     expect(document.body.textContent).toContain("12 pautas");
     const radar = document.querySelector("li[data-rotina='radar_rss']") as HTMLElement;

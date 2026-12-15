@@ -489,3 +489,19 @@ Regras que valem aqui: as do bloco anterior. O `consulta/csp.test.ts` passou a c
 Nenhuma dependência npm nova. Referência visual da Consulta30 (somente leitura, traduzida para tokens Base30): o fio de
 conversa, os botões fantasma, as pílulas de fonte e o pulso do pino em foco do `estilo-mongarde` (estilo de Matheus Mongarde,
 ZapFlow OS, MIT); nada de CSS, fonte ou cor dele foi copiado.
+
+## Redes: campos públicos completos, TikTok e X pelo Apify (PR #69)
+
+| Componente | Arquivo | Regra |
+|---|---|---|
+| `KpisRedes` (modo público) | `redes/KpisRedes.tsx` | Sem série privada (Meta Insights, YouTube Studio, CSV ou registro manual) a rede entra em `fonte_metricas = "publicas"`: os cartões viram **Visualizações (públicas)** e **Interações (públicas)**, o engajamento é interações ÷ visualizações e uma nota (`data-fonte-publica`) diz que são "Métricas públicas das publicações coletadas". Em `mista` a nota avisa e o engajamento da soma não é calculado. Valor exato no `Tooltip` e no `aria-label`, nunca em `title=` |
+| `Numero` | `redes/Numero.tsx` | Número compacto em `tabular-nums` com o valor exato num `Tooltip` Fintech. `null` vira "—" (nunca 0 inventado) |
+| `TabelaRedes` | `redes/TabelaRedes.tsx` | "Comparativo das redes" ganhou Visualizações e Interações. Rede pública leva o selo "públ." (Tooltip com o rótulo completo) e mostra "—" em impressões e alcance. A participação usa impressões e, sem elas, visualizações |
+| `ResumoPerfis` | `redes/ResumoPerfis.tsx` | "Resumo do perfil por rede": cartões compactos com seguidores, seguindo, total de posts ou vídeos, views do canal (YouTube) e curtidas totais (TikTok). Campo não informado não aparece; sem nenhum retrato o bloco some. Link do perfil só `https://` com `rel="noopener noreferrer"` |
+| `RankingPublicacoes` (detalhe) | `redes/RankingPublicacoes.tsx` | O título da publicação é um botão (`aria-haspopup="dialog"`) que abre o diálogo de detalhes. Formato certo (`Short`, `Vídeo`, `Reel`, `Carrossel`, `Post`, `Thread`; no X, também `Quote` e `Resposta`) e uma linha em `tabular-nums` com views, curtidas, comentários, compartilhamentos e salvos (só se > 0), duração e taxa de engajamento |
+| `DetalhePublicacaoDialogo` | `redes/DetalhePublicacaoDialogo.tsx` | Reusa o `Dialog` (Esc, foco preso, clique no fundo pelo `useFecharFora`) e só monta quando há publicação aberta. Legenda completa, métricas detalhadas, hashtags, duração, áudio, localização, collabs, amostra de comentários públicos (só texto e curtidas, nunca o autor) e links `https://`. A miniatura é **link**, nunca `<img>` (CSP `img-src 'self'`). Campo ausente fica de fora |
+| `AgendadorPainel` (duas coletas) | `conexoes/AgendadorPainel.tsx` | **Coleta YouTube** (diária, API oficial e gratuita) e **Coleta Redes Sociais (Apify)** (Instagram, TikTok e X; padrão **Uma vez por semana**), cada uma com `Interruptor`, frequência e **Executar agora** |
+
+Regras que valem aqui: as dos blocos anteriores. `redes/csp.test.ts` confere que os seis arquivos acima não têm `title=`, `<img>`
+nem `popLayout`. Em `#/conexoes`, Instagram, TikTok e X mostram **Pronto (aguardando 1ª coleta)** quando o token do Apify está no Cofre
+e nenhuma coleta rodou; a coleta do Apify só é considerada velha depois de 8 dias (a rotina é semanal). Nenhuma dependência npm nova.

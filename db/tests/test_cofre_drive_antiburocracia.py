@@ -219,6 +219,7 @@ def test_agendador_nasce_pausado_e_so_a_gestao_mexe(db: psycopg.Connection) -> N
     assert [(r[0], r[1], r[2], r[3]) for r in linhas] == [
         ("automacoes_avaliar", False, 60, None),
         ("coleta_redes", False, 1440, None),
+        ("coleta_redes_apify", False, 10080, None),  # PR #69: Instagram, TikTok e X pelo Apify, semanal e pausada
         ("radar_rss", False, 360, None),
     ]
     for ator in (COORD_ATEND, ESTAGIARIA_ATEND):

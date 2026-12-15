@@ -7,6 +7,7 @@ de fora (título, resumo, transcrição) é NFC e sem caractere de controle; URL
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from datetime import date
@@ -65,6 +66,22 @@ UrlHttps300 = Annotated[
 ]
 Idioma = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$")]
 Palavra = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60), AfterValidator(limpar)]
+
+
+Texto10000 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=10_000), AfterValidator(limpar)]
+Hashtag = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100), AfterValidator(limpar)]
+Taxa = Annotated[float, Field(ge=0, le=9999)]
+LIMITE_METADADOS = 20_000
+
+
+def _metadados_limitados(valor: dict[str, object]) -> dict[str, object]:
+    """Extras públicos livres, mas com teto (o banco confere de novo): objeto JSON de no máximo 20 mil caracteres."""
+    if len(json.dumps(valor, ensure_ascii=False)) > LIMITE_METADADOS:
+        raise ValueError("metadados_grandes_demais")
+    return valor
+
+
+Metadados = Annotated[dict[str, object], AfterValidator(_metadados_limitados)]
 
 
 class _Entrada(BaseModel):
@@ -171,6 +188,15 @@ class MetricaCanalColeta(_Entrada):
     seguidores_liquidos: Liquido | None = None
     visualizacoes: Contador | None = None
     interacoes: Contador | None = None
+    # Perfil público (PR #69). Tudo opcional: NULL = a fonte não informou.
+    seguindo: Contador | None = None
+    total_publicacoes: Contador | None = None
+    visualizacoes_totais_canal: Contador | None = None
+    curtidas_totais_perfil: Contador | None = None
+    bio: Texto2000 | None = None
+    link_externo: UrlHttps500 | None = None
+    verificado: bool | None = None
+    metadados_json: Metadados = Field(default_factory=dict)
 
 
 class PublicacaoCanalColeta(_Entrada):
@@ -182,7 +208,15 @@ class PublicacaoCanalColeta(_Entrada):
     curtidas: Contador | None = None
     comentarios: Contador | None = None
     compartilhamentos: Contador | None = None
+    salvamentos: Contador | None = None
     url_externa: UrlHttps500 | None = None
+    visualizacoes: Contador | None = None
+    duracao_segundos: int | None = Field(default=None, ge=0, le=86_400)
+    taxa_engajamento: Taxa | None = None
+    hashtags: list[Hashtag] | None = Field(default=None, max_length=60)
+    descricao_completa: Texto10000 | None = None
+    thumbnail_url: UrlHttps500 | None = None
+    metadados_json: Metadados = Field(default_factory=dict)
 
 
 class MetricaConcorrenteColeta(_Entrada):
@@ -194,6 +228,13 @@ class MetricaConcorrenteColeta(_Entrada):
     visualizacoes: Contador | None = None
     interacoes: Contador | None = None
     publicacoes_total: Contador | None = None
+    seguindo: Contador | None = None
+    visualizacoes_totais_canal: Contador | None = None
+    curtidas_totais_perfil: Contador | None = None
+    bio: Texto2000 | None = None
+    link_externo: UrlHttps500 | None = None
+    verificado: bool | None = None
+    metadados_json: Metadados = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _algum_numero(self) -> Self:
@@ -221,6 +262,13 @@ class PublicacaoConcorrenteColeta(_Entrada):
     comentarios: Contador | None = None
     compartilhamentos: Contador | None = None
     url_externa: UrlHttps500 | None = None
+    salvamentos: Contador | None = None
+    duracao_segundos: int | None = Field(default=None, ge=0, le=86_400)
+    taxa_engajamento: Taxa | None = None
+    hashtags: list[Hashtag] | None = Field(default=None, max_length=60)
+    descricao_completa: Texto10000 | None = None
+    thumbnail_url: UrlHttps500 | None = None
+    metadados_json: Metadados = Field(default_factory=dict)
 
 
 class VideoColeta(_Entrada):

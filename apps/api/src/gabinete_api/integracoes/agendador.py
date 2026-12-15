@@ -7,9 +7,10 @@
 - Interno: `POST /integracoes/agendamentos/interno/{rotina}`, SEM cookie e SEM CSRF (o worker não tem sessão). A defesa é o
   header `X-Agendador-Token`, comparado em tempo constante contra `GABINETE_AGENDADOR_TOKEN` (mínimo de 24 caracteres);
   sem token configurado: 503 (falha fechado). Token errado: 401 e evento `auth.acesso_negado` (motivo, nunca o token).
-- Rotinas: `coleta_redes` (YouTube pela Data API e Instagram pelo Apify, chaves do Cofre; TikTok e X seguem com o coletor
-  externo), `radar_rss` (feeds de `social.fonte_radar`) e `automacoes_avaliar` (gatilhos periódicos). Cada uma devolve
-  `(status, resumo curto)`; o resumo nunca leva URL com credencial, chave nem texto de terceiros.
+- Rotinas: `coleta_redes` (YouTube pela Data API oficial e gratuita, chave do Cofre; diária), `coleta_redes_apify`
+  (Instagram, TikTok e X pelo Apify, token do Cofre; semanal, para preservar o crédito gratuito), `radar_rss` (feeds de
+  `social.fonte_radar`) e `automacoes_avaliar` (gatilhos periódicos). Cada uma devolve `(status, resumo curto)`; o resumo
+  nunca leva URL com credencial, chave nem texto de terceiros.
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ from gabinete_api.auth.contexto import (
 from gabinete_api.automacoes import motor
 from gabinete_api.config import Settings
 from gabinete_api.equipe.erros import erros_do_banco, nao_encontrado
-from gabinete_api.redes import coleta_api, extracao, radar_rss
+from gabinete_api.redes import coleta_api, coleta_apify, extracao, radar_rss
 from gabinete_api.redes.esquemas_inteligencia import ColetaAutomatica
 from gabinete_api.redes.radar import token_confere
 
@@ -45,8 +46,8 @@ log = logging.getLogger("gabinete_api.agendador")
 router = APIRouter(prefix="/integracoes/agendamentos", tags=["integracoes"])
 Ctx = Annotated[Contexto, Depends(contexto_do_usuario)]
 Sessao = Annotated[SessaoDeTrabalho, Depends(sessao_do_usuario)]
-Rotina = Literal["coleta_redes", "radar_rss", "automacoes_avaliar"]
-ROTINAS: tuple[str, ...] = ("coleta_redes", "radar_rss", "automacoes_avaliar")
+Rotina = Literal["coleta_redes", "coleta_redes_apify", "radar_rss", "automacoes_avaliar"]
+ROTINAS: tuple[str, ...] = ("coleta_redes", "coleta_redes_apify", "radar_rss", "automacoes_avaliar")
 _SEM_CACHE = {"Cache-Control": "no-store"}
 try:
     _FUSO: tzinfo = ZoneInfo("America/Sao_Paulo")
@@ -158,67 +159,93 @@ def _dia_local(iso: str) -> str:
     return datetime.fromisoformat(iso).astimezone(_FUSO).date().isoformat()
 
 
-def _rotina_coleta(app: Any, cfg: Settings) -> Resultado:
-    """YouTube (canal + vídeos recentes, pela Data API) e Instagram (Apify), cada um só se a chave estiver no Cofre ou no
-    ambiente. TikTok e X seguem com o coletor externo. Tudo entra por `social.ingerir_coleta`."""
-    if cfg.youtube_api_key is None and cfg.apify_token is None:
-        return "ignorado", "sem chave do YouTube nem token do Apify no Cofre"
-    alvos = _alvos(cfg)
-    dia = datetime.now(UTC).astimezone(_FUSO).date().isoformat()
-    http = _http(app, cfg)
-    modulos: list[dict[str, Any]] = []
-    lotes: list[coleta_api.Coletado] = []
-    partes: list[str] = []
-    try:
-        if cfg.youtube_api_key is not None:
-            yt = coleta_api.coletar_youtube(http, cfg.youtube_api_key.get_secret_value(), alvos, dia, _dia_local)
-            lotes.append(yt)
-            if yt.perfis:
-                lidos = yt.perfis - yt.falhas
-                resumo = f"{lidos}/{yt.perfis} perfis; {len(yt.videos)} vídeos"
-                modulos.append(
-                    {"nome": "youtube", "status": yt.status, "itens": len(yt.videos) + lidos, "resumo": resumo}
-                )
-                partes.append(f"YouTube: {resumo}")
-        if cfg.apify_token is not None:
-            ig = coleta_api.coletar_instagram(
-                http, cfg.apify_token.get_secret_value(), alvos, dia, _dia_local, cfg.apify_actor_instagram
-            )
-            lotes.append(ig)
-            if ig.perfis:
-                lidos = ig.perfis - ig.falhas
-                posts = len(ig.publicacoes_canal) + len(ig.concorrentes_publicacoes)
-                resumo = f"{lidos}/{ig.perfis} perfis; {posts} posts"
-                modulos.append(
-                    {"nome": "instagram_apify", "status": ig.status, "itens": posts + lidos, "resumo": resumo}
-                )
-                partes.append(f"Instagram: {resumo}")
-    finally:
-        if getattr(app.state, "http_agendador", None) is None:
-            http.close()
-    if not modulos:
-        return "ignorado", "nenhum perfil de YouTube ou Instagram cadastrado"
-    status_geral = (
+def _status_geral(modulos: list[dict[str, Any]]) -> str:
+    return (
         "erro"
         if all(m["status"] == "erro" for m in modulos)
         else "ok"
         if all(m["status"] == "ok" for m in modulos)
         else "parcial"
     )
-    if any(m["status"] != "erro" for m in modulos):
-        coleta = ColetaAutomatica.model_validate(
-            {
-                "origem": "manual",
-                "modulos": modulos,
-                "metricas_canal": [m for lote in lotes for m in lote.metricas_canal],
-                "publicacoes_canal": [m for lote in lotes for m in lote.publicacoes_canal],
-                "concorrentes_metricas": [m for lote in lotes for m in lote.concorrentes_metricas],
-                "concorrentes_publicacoes": [m for lote in lotes for m in lote.concorrentes_publicacoes],
-                "videos": [m for lote in lotes for m in lote.videos],
-            }
-        )
-        _ingerir(cfg, coleta)
-    return status_geral, "; ".join(partes)
+
+
+def _ingerir_lotes(cfg: Settings, modulos: list[dict[str, Any]], lotes: list[coleta_api.Coletado]) -> None:
+    """Grava o que as redes devolveram (se alguma não falhou por inteiro) e o log de execução de cada módulo."""
+    if all(m["status"] == "erro" for m in modulos):
+        return
+    coleta = ColetaAutomatica.model_validate(
+        {
+            "origem": "manual",
+            "modulos": modulos,
+            "metricas_canal": [m for lote in lotes for m in lote.metricas_canal],
+            "publicacoes_canal": [m for lote in lotes for m in lote.publicacoes_canal],
+            "concorrentes_metricas": [m for lote in lotes for m in lote.concorrentes_metricas],
+            "concorrentes_publicacoes": [m for lote in lotes for m in lote.concorrentes_publicacoes],
+            "videos": [m for lote in lotes for m in lote.videos],
+        }
+    )
+    _ingerir(cfg, coleta)
+
+
+def _rotina_coleta(app: Any, cfg: Settings) -> Resultado:
+    """YouTube (canal + até 50 vídeos, pela Data API oficial e gratuita), só se a chave estiver no Cofre ou no ambiente.
+    Instagram, TikTok e X são da rotina semanal `coleta_redes_apify`. Tudo entra por `social.ingerir_coleta`."""
+    if cfg.youtube_api_key is None:
+        return "ignorado", "sem chave do YouTube no Cofre"
+    alvos = _alvos(cfg)
+    dia = datetime.now(UTC).astimezone(_FUSO).date().isoformat()
+    http = _http(app, cfg)
+    try:
+        yt = coleta_api.coletar_youtube(http, cfg.youtube_api_key.get_secret_value(), alvos, dia, _dia_local)
+    finally:
+        if getattr(app.state, "http_agendador", None) is None:
+            http.close()
+    if not yt.perfis:
+        return "ignorado", "nenhum perfil de YouTube cadastrado"
+    lidos = yt.perfis - yt.falhas
+    resumo = f"{lidos}/{yt.perfis} perfis; {len(yt.videos)} vídeos"
+    modulos = [{"nome": "youtube", "status": yt.status, "itens": len(yt.videos) + lidos, "resumo": resumo}]
+    _ingerir_lotes(cfg, modulos, [yt])
+    return _status_geral(modulos), f"YouTube: {resumo}"
+
+
+_REDES_APIFY: tuple[tuple[str, str, str], ...] = (
+    ("instagram", "instagram_apify", "Instagram"),
+    ("tiktok", "tiktok", "TikTok"),
+    ("x", "x", "X"),
+)  # (rede, módulo em social.coleta_execucao, rótulo do resumo)
+
+
+def _rotina_coleta_apify(app: Any, cfg: Settings) -> Resultado:
+    """Instagram, TikTok e X pelo Apify (token do Cofre). Cada rede é isolada: falha ou timeout numa não derruba as outras,
+    e o resumo e o log (`social.coleta_execucao`) trazem cada rede separadamente."""
+    if cfg.apify_token is None:
+        return "ignorado", "sem token do Apify no Cofre"
+    alvos = _alvos(cfg)
+    dia = datetime.now(UTC).astimezone(_FUSO).date().isoformat()
+    http = _http(app, cfg)
+    atores = {"instagram": cfg.apify_actor_instagram, "tiktok": cfg.apify_actor_tiktok, "x": cfg.apify_actor_x}
+    try:
+        por_rede = coleta_apify.coletar_apify(http, cfg.apify_token.get_secret_value(), alvos, dia, _dia_local, atores)
+    finally:
+        if getattr(app.state, "http_agendador", None) is None:
+            http.close()
+    modulos: list[dict[str, Any]] = []
+    lotes: list[coleta_api.Coletado] = []
+    partes: list[str] = []
+    for rede, modulo, rotulo in _REDES_APIFY:
+        lote = por_rede[rede]
+        if not lote.perfis:
+            continue
+        lotes.append(lote)
+        lidos = lote.perfis - lote.falhas
+        resumo = f"{lidos}/{lote.perfis} perfis; {lote.publicacoes} posts"
+        modulos.append({"nome": modulo, "status": lote.status, "itens": lote.publicacoes + lidos, "resumo": resumo})
+        partes.append(f"{rotulo}: {resumo}")
+    if not modulos:
+        return "ignorado", "nenhum perfil de Instagram, TikTok ou X cadastrado"
+    _ingerir_lotes(cfg, modulos, lotes)
+    return _status_geral(modulos), "; ".join(partes)[:300]
 
 
 def _rotina_automacoes(app: Any, cfg: Settings) -> Resultado:
@@ -229,6 +256,7 @@ def _rotina_automacoes(app: Any, cfg: Settings) -> Resultado:
 
 _EXECUTORES: dict[str, Callable[[Any, Settings], Resultado]] = {
     "coleta_redes": _rotina_coleta,
+    "coleta_redes_apify": _rotina_coleta_apify,
     "radar_rss": _rotina_radar,
     "automacoes_avaliar": _rotina_automacoes,
 }

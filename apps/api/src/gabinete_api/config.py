@@ -150,6 +150,7 @@ class Settings(BaseSettings):
         "ia_consulta_chave",
         "ia_consulta_modelo",
         "datajud_api_key",
+        "transparencia_api_key",
         "drive_pasta_raiz_id",
         "youtube_api_key",
         "apify_token",
@@ -312,6 +313,8 @@ class Settings(BaseSettings):
     ia_consulta_modelo: str | None = Field(default=None, min_length=1, max_length=100)
     ia_consulta_timeout_s: float = Field(default=20, gt=0, le=60)
     datajud_api_key: SecretStr | None = None
+    # Portal da Transparência (CGU): chave gratuita do Fiscal30 (CEIS/CNEP). Sem ela: `nao_configurado`.
+    transparencia_api_key: SecretStr | None = None
     apis_publicas_timeout_s: float = Field(default=6, gt=0, le=20)
     # Busca na web da Consulta30 (PR #68): SearXNG na rede INTERNA do compose (sem porta no host). Vazio = o modo
     # "Gabinete + Web" cai para "IA livre". Só `http(s)://host[:porta]`, sem usuário, caminho, consulta nem fragmento.

@@ -262,6 +262,18 @@ def _apis(request: Request, ctx: Contexto) -> dict[str, Any]:
             )
         else:
             itens.append(_item(fp.ROTULOS[fonte], "ok", f"Pronta ({fp.HOSTS[fonte]}).", ultimas.get(fonte)))
+    # Fiscal30 (0051): Querido Diário (sem chave) e Portal da Transparência/CGU (chave opcional, no Cofre).
+    itens.append(_item(fp.ROTULOS["querido_diario"], "ok", f"Pronta ({fp.HOSTS['querido_diario']}).", None))
+    if cfg.transparencia_api_key is None:
+        itens.append(
+            _item(
+                fp.ROTULOS["transparencia"],
+                "nao_configurado",
+                "Chave gratuita opcional: cadastre no Cofre (Portal da Transparência) para liberar as sanções CEIS/CNEP.",
+            )
+        )
+    else:
+        itens.append(_item(fp.ROTULOS["transparencia"], "ok", f"Pronta ({fp.HOSTS['transparencia']}).", None))
     return {
         "estado": _pior([i["estado"] for i in itens]),
         "detalhe": "Allowlist fixa de hosts oficiais https.",
@@ -329,7 +341,11 @@ def _testar_apis(request: Request) -> list[dict[str, Any]]:
     saida: list[dict[str, Any]] = []
     hoje = datetime.now(UTC).date()
     with servico.cliente_http(request.app.state, "apis_publicas_http", min(cfg.apis_publicas_timeout_s, 5)) as http:
-        c = fp.ClientePublico(http, cfg.datajud_api_key.get_secret_value() if cfg.datajud_api_key else None)
+        c = fp.ClientePublico(
+            http,
+            cfg.datajud_api_key.get_secret_value() if cfg.datajud_api_key else None,
+            cfg.transparencia_api_key.get_secret_value() if cfg.transparencia_api_key else None,
+        )
         sondas: list[tuple[str, Any]] = [
             ("brasilapi", lambda: c.get("brasilapi", "/api/cep/v2/01001000")),
             (
@@ -348,8 +364,27 @@ def _testar_apis(request: Request) -> list[dict[str, Any]]:
                 ),
             ),
         ]
+        sondas.append(
+            ("querido_diario", lambda: c.get("querido_diario", "/gazettes", {"querystring": "saude", "size": 1}))
+        )
         for fonte, sonda in sondas:
             saida.append(_medir(fp.ROTULOS[fonte], lambda s=sonda: (s(), ("ok", "Respondeu."))[1]))
+        if cfg.transparencia_api_key is None:
+            saida.append(
+                {
+                    "rotulo": fp.ROTULOS["transparencia"],
+                    "estado": "nao_configurado",
+                    "detalhe": "Falta a chave do Portal da Transparência no Cofre.",
+                    "latencia_ms": 0,
+                }
+            )
+        else:
+            saida.append(
+                _medir(
+                    fp.ROTULOS["transparencia"],
+                    lambda: (c.get_transparencia("/api-de-dados/ceis", {"pagina": 1}), ("ok", "Respondeu."))[1],
+                )
+            )
         if cfg.datajud_api_key is None:
             saida.append(
                 {

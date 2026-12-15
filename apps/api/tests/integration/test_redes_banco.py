@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Cockpit de redes pela API, contra o Postgres real (migration 0033).
 
 Prova: leitura para todo membro ativo e escrita só de chefia, deputado e comunicação (403 para os demais); validação
@@ -7,6 +8,7 @@ engajamento, seguidores, ranking); nada inventado (sem métrica, o cockpit volta
 
 from __future__ import annotations
 
+import json
 import os
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -282,3 +284,105 @@ def test_registro_fica_na_auditoria_so_com_ids(cliente: TestClient) -> None:
             "SELECT acao, detalhe::text FROM auditoria.evento WHERE recurso_id = %s", (r.json()["id"],)
         ).fetchone()
     assert linha is not None and linha[0] == "social.publicacao_insert" and "SENTINELA" not in linha[1]
+
+
+# --- PR #69: métricas públicas das publicações coletadas, perfil e campos completos --------------------------------------
+def _publicar(rede: str, dias_atras: int, titulo: str, **extra: Any) -> None:
+    colunas = {
+        "titulo": titulo,
+        "formato": "video",
+        "publicado_em": datetime.now(UTC) - timedelta(days=dias_atras),
+        "curtidas": 0,
+        "comentarios": 0,
+        "compartilhamentos": 0,
+        "salvamentos": 0,
+        **extra,
+    }
+    with _su() as su:
+        su.execute(
+            f"INSERT INTO social.publicacao (canal_id, {', '.join(colunas)})"  # noqa: S608
+            f" SELECT id, {', '.join(['%s'] * len(colunas))} FROM social.canal WHERE rede = %s",
+            (*colunas.values(), rede),
+        )
+
+
+def test_sem_serie_privada_vale_a_metrica_publica_das_publicacoes_coletadas(cliente: TestClient) -> None:
+    # TikTok: só publicações coletadas (nenhuma métrica diária privada). Instagram: tem série privada manual.
+    _publicar(
+        "tiktok",
+        2,
+        "Atual 1",
+        visualizacoes=10_000,
+        curtidas=900,
+        comentarios=100,
+        compartilhamentos=50,
+        salvamentos=25,
+    )
+    _publicar("tiktok", 5, "Atual 2", visualizacoes=2_000, curtidas=100)
+    _publicar("tiktok", 40, "Anterior", visualizacoes=4_000, curtidas=400)  # 30 dias: cai no período ANTERIOR
+    _publicar("instagram", 1, "Reel", visualizacoes=777, curtidas=70)
+    assert (
+        cliente.post(
+            "/redes/metricas",
+            json=_metrica("instagram", 0, impressoes=1000, alcance=500, interacoes=50),
+            headers=_h(CHEFIA),
+        ).status_code
+        == 200
+    )
+    corpo = cliente.get("/redes/cockpit", params={"dias": 30}, headers=_h(ESTAGIARIA)).json()
+    canais = _por_rede(corpo)
+    tt = canais["tiktok"]
+    assert tt["fonte_metricas"] == "publicas" and tt["publicacoes_no_periodo"] == 2
+    assert tt["atual"]["visualizacoes"] == 12_000 and tt["atual"]["interacoes"] == 1_175  # 900+100+50+25 e 100
+    assert tt["anterior"]["visualizacoes"] == 4_000 and tt["variacao"]["visualizacoes"] == 200.0
+    assert tt["atual"]["impressoes"] == 0 and tt["atual"]["alcance"] == 0  # só a fonte privada tem impressões e alcance
+    assert tt["engajamento"] == round(1_175 / 12_000 * 100, 1)  # interações / visualizações
+    assert [p["visualizacoes"] for p in tt["serie_publica"]] == [2_000, 10_000]  # um ponto por dia, em ordem
+    ig = canais["instagram"]
+    assert ig["fonte_metricas"] == "diaria" and ig["atual"]["impressoes"] == 1000 and ig["atual"]["visualizacoes"] == 0
+    assert corpo["total"]["fonte_metricas"] == "mista" and corpo["total"]["engajamento"] is None
+    assert corpo["total"]["atual"]["visualizacoes"] == 12_000
+    todos = _por_rede(cliente.get("/redes/cockpit", params={"dias": "todos"}, headers=_h(ESTAGIARIA)).json())
+    assert todos["tiktok"]["atual"]["visualizacoes"] == 16_000  # todo o histórico, sem janela anterior
+
+
+def test_so_publicacoes_coletadas_sem_nenhuma_metrica_diaria_enche_os_cartoes(cliente: TestClient) -> None:
+    _publicar("x", 1, "Post", formato="post", visualizacoes=500, curtidas=40, comentarios=10)
+    corpo = cliente.get("/redes/cockpit", params={"dias": 7}, headers=_h(ESTAGIARIA)).json()
+    assert corpo["total"]["fonte_metricas"] == "publicas" and corpo["total"]["engajamento"] == 10.0
+    assert corpo["total"]["serie_publica"][0]["visualizacoes"] == 500
+    assert _por_rede(corpo)["x"]["ultimo_dia"] is None  # nenhuma série diária: a tela usa a fonte pública
+    assert _por_rede(corpo)["youtube"]["fonte_metricas"] == "diaria"  # sem publicação: nada é inventado
+
+
+def test_ranking_e_perfil_trazem_os_campos_completos(cliente: TestClient) -> None:
+    _publicar(
+        "youtube", 1, "Vídeo completo", formato="short", visualizacoes=1000, curtidas=80, comentarios=20,
+        duracao_segundos=45, taxa_engajamento=10.0, hashtags=["alerj", "rj"], descricao_completa="Texto longo",
+        thumbnail_url="https://i.ytimg.com/vi/x/mq.jpg", url_externa="https://www.youtube.com/watch?v=x",
+        metadados_json=json.dumps({"categoria": "Notícias e política", "comentarios_amostra": [{"texto": "Bom", "curtidas": 2}]}),
+    )  # fmt: skip
+    with _su() as su:
+        su.execute(
+            "INSERT INTO social.metrica_diaria (canal_id, data, seguidores, seguindo, total_publicacoes,"
+            " visualizacoes_totais_canal, curtidas_totais_perfil, bio, link_externo, verificado, metadados_json)"
+            " SELECT id, %s, 5000, 12, 400, 9000000, NULL, 'Bio do canal', 'https://www.youtube.com/@x', NULL, %s"
+            " FROM social.canal WHERE rede = 'youtube'",
+            (_hoje() - timedelta(days=1), json.dumps({"pais": "BR"})),
+        )
+    corpo = cliente.get("/redes/cockpit", params={"dias": 30}, headers=_h(ESTAGIARIA)).json()
+    p = corpo["ranking"][0]
+    assert p["visualizacoes"] == 1000 and p["duracao_segundos"] == 45 and p["taxa_engajamento"] == 10.0
+    assert p["hashtags"] == ["alerj", "rj"] and p["descricao_completa"] == "Texto longo" and p["formato"] == "short"
+    assert p["thumbnail_url"].startswith("https://") and p["metadados_json"]["comentarios_amostra"] == [
+        {"texto": "Bom", "curtidas": 2}
+    ]
+    perfil = _por_rede(corpo)["youtube"]["perfil"]
+    assert (
+        perfil["seguindo"] == 12
+        and perfil["total_publicacoes"] == 400
+        and perfil["visualizacoes_totais_canal"] == 9_000_000
+    )
+    assert perfil["curtidas_totais_perfil"] is None and perfil["verificado"] is None  # NULL = a fonte não informou
+    assert perfil["bio"] == "Bio do canal" and perfil["metadados"] == {"pais": "BR"}
+    assert _por_rede(corpo)["instagram"]["perfil"] is None

@@ -634,7 +634,7 @@ def test_rotina_coleta_sem_chave_ignora_e_com_chave_le_inscritos_e_videos_sem_va
     assert _interno(c, "coleta_redes").json() == {
         "rotina": "coleta_redes",
         "status": "ignorado",
-        "resumo": "sem chave do YouTube nem token do Apify no Cofre",
+        "resumo": "sem chave do YouTube no Cofre",
     }
     pedidos: list[httpx2.Request] = []
     with _su() as su:
@@ -650,10 +650,13 @@ def test_rotina_coleta_sem_chave_ignora_e_com_chave_le_inscritos_e_videos_sem_va
     r = _interno(c2, "coleta_redes")
     assert r.status_code == 200 and r.json()["status"] == "ok", r.text
     assert r.json()["resumo"] == "YouTube: 1/1 perfis; 2 vídeos"
-    assert [p.url.path.rsplit("/", 1)[1] for p in pedidos] == ["channels", "playlistItems", "videos"]
+    # 3 chamadas do perfil + 1 de comentários por vídeo (os 2 vídeos são do mandato; o falso responde 404 e a amostra fica vazia)
+    assert [p.url.path.rsplit("/", 1)[1] for p in pedidos] == ["channels", "playlistItems", "videos"] + [
+        "commentThreads"
+    ] * 2
     assert all(p.headers["x-goog-api-key"] == SEGREDO_YT and SEGREDO_YT not in str(p.url) for p in pedidos)
     assert pedidos[0].url.params["forHandle"] == "@canalteste"
-    assert pedidos[1].url.params["maxResults"] == "15"
+    assert pedidos[1].url.params["maxResults"] == "50"
     assert SEGREDO_YT not in r.text and SEGREDO_YT not in saida.getvalue()
     with _su() as su:
         metrica = su.execute(
@@ -670,7 +673,12 @@ def test_rotina_coleta_sem_chave_ignora_e_com_chave_le_inscritos_e_videos_sem_va
         execucao = su.execute(
             "SELECT status FROM social.coleta_execucao WHERE rede_ou_modulo = 'youtube' ORDER BY executado_em DESC LIMIT 1"
         ).fetchone()
+        completo = su.execute(
+            "SELECT visualizacoes, duracao_segundos, taxa_engajamento::float, descricao_completa IS NOT NULL"
+            " FROM social.publicacao WHERE chave_externa = 'vid1'"
+        ).fetchone()
         su.execute("UPDATE social.canal SET handle = NULL WHERE rede = 'youtube'")
+    assert completo == (1000, 45, 10.0, False)  # o falso não manda descrição: NULL, nunca vazio inventado
     # só o que foi publicado HOJE entra na métrica do dia (1000 views; 80 + 20 interações), não o acumulado do vídeo antigo
     assert metrica == (12345, 1000, 100)
     assert pubs == [("vid1", "short", 80, 20), ("vid2", "video", 900, 100)]
@@ -705,15 +713,17 @@ def test_rotina_coleta_instagram_pelo_apify_le_o_token_do_cofre_com_teto_e_sem_v
     token = "apify_api_" + "Z" * 30
     pedidos: list[httpx2.Request] = []
     with _su() as su:
+        su.execute("UPDATE social.canal SET handle = NULL WHERE rede IN ('tiktok', 'x')")
         su.execute("UPDATE social.canal SET handle = 'costenarorj' WHERE rede = 'instagram'")
     c = _app_com_feeds(ambiente, google, _apify_falso(pedidos))
     assert (
         c.put("/integracoes/cofre/redes", headers=_h(CHEFIA), json={"valores": {"apify_token": token}}).status_code
         == 200
     )
-    r = _interno(c, "coleta_redes")
+    assert _interno(c, "coleta_redes").json()["status"] == "ignorado"  # a rotina diária não toca o Apify
+    r = _interno(c, "coleta_redes_apify")
     assert r.status_code == 200 and r.json()["status"] == "ok", r.text
-    assert r.json()["resumo"] == "Instagram: 1/1 perfis; 10 posts"  # teto de 10 posts por perfil
+    assert r.json()["resumo"] == "Instagram: 1/1 perfis; 12 posts"  # só o Instagram tem perfil cadastrado
     assert len(pedidos) == 1 and pedidos[0].url.path.endswith(
         "/acts/apify~instagram-profile-scraper/run-sync-get-dataset-items"
     )
@@ -733,7 +743,7 @@ def test_rotina_coleta_instagram_pelo_apify_le_o_token_do_cofre_com_teto_e_sem_v
             "SELECT status FROM social.coleta_execucao WHERE rede_ou_modulo = 'instagram_apify' ORDER BY executado_em DESC LIMIT 1"
         ).fetchone()
         su.execute("UPDATE social.canal SET handle = NULL WHERE rede = 'instagram'")
-    assert seguidores == (54321,) and posts == (10,) and execucao == ("ok",)
+    assert seguidores == (54321,) and posts == (12,) and execucao == ("ok",)
 
 
 def test_rotina_coleta_instagram_resposta_irreconhecivel_ou_recusada_nao_inventa_numero(
@@ -749,16 +759,173 @@ def test_rotina_coleta_instagram_resposta_irreconhecivel_ou_recusada_nao_inventa
                 headers=_h(CHEFIA),
                 json={"valores": {"apify_token": "apify_api_" + "Y" * 30}},
             )
-            r = _interno(c, "coleta_redes")
+            r = _interno(c, "coleta_redes_apify")
             assert r.json()["status"] == "erro" and "0/1 perfis" in r.json()["resumo"]
         recusa = _app_com_feeds(ambiente, google, lambda req: httpx2.Response(401, json={"error": "token"}))
         recusa.put(
             "/integracoes/cofre/redes", headers=_h(CHEFIA), json={"valores": {"apify_token": "apify_api_" + "Y" * 30}}
         )
-        assert _interno(recusa, "coleta_redes").json()["status"] == "erro"
+        assert _interno(recusa, "coleta_redes_apify").json()["status"] == "erro"
     finally:
         with _su() as su:
             su.execute("UPDATE social.canal SET handle = NULL WHERE rede = 'instagram'")
+
+
+def _apify_das_tres_redes(pedidos: list[httpx2.Request], tiktok_falha: bool = False) -> Any:
+    def apify(req: httpx2.Request) -> httpx2.Response:
+        pedidos.append(req)
+        if "tiktok" in req.url.path:
+            if tiktok_falha:
+                return httpx2.Response(500, json={"error": "boom"})
+            return httpx2.Response(
+                201,
+                json=[
+                    {
+                        "id": f"73000{i}",
+                        "text": f"Vídeo {i} #alerj",
+                        "createTimeISO": "2026-12-10T12:00:00.000Z",
+                        "webVideoUrl": f"https://www.tiktok.com/@costenarorj/video/73000{i}",
+                        "playCount": 10_000,
+                        "diggCount": 900,
+                        "commentCount": 100,
+                        "shareCount": 50,
+                        "collectCount": 25,
+                        "videoMeta": {"duration": 42},
+                        "authorMeta": {
+                            "name": "costenarorj",
+                            "fans": 5000,
+                            "following": 20,
+                            "heart": 120_000,
+                            "video": 90,
+                        },
+                    }
+                    for i in range(3)
+                ],
+            )
+        if "twitter" in req.url.path:
+            autor = {"userName": "costenarorj", "followers": 700, "following": 80, "description": "Bio X"}
+            return httpx2.Response(
+                201,
+                json=[
+                    {
+                        "id": "1900000000000000001",
+                        "text": "Post do X",
+                        "createdAt": "Fri Dec 12 12:00:00 +0000 2026",
+                        "viewCount": 2000,
+                        "likeCount": 150,
+                        "replyCount": 50,
+                        "author": autor,
+                    },
+                    {
+                        "id": "1900000000000000002",
+                        "text": "Thread",
+                        "createdAt": "Fri Dec 12 13:00:00 +0000 2026",
+                        "isReply": True,
+                        "inReplyToUsername": "costenarorj",
+                        "author": autor,
+                    },
+                ],
+            )
+        return httpx2.Response(201, json=[{"followersCount": 54321, "postsCount": 800, "latestPosts": []}])
+
+    return apify
+
+
+def _com_tres_redes(
+    ambiente: dict[str, str], google: GoogleFalso, pedidos: list[httpx2.Request], token: str, **kw: Any
+) -> TestClient:
+    with _su() as su:
+        su.execute("UPDATE social.canal SET handle = 'costenarorj' WHERE rede IN ('instagram', 'tiktok', 'x')")
+    c = _app_com_feeds(ambiente, google, _apify_das_tres_redes(pedidos, **kw))
+    assert (
+        c.put("/integracoes/cofre/redes", headers=_h(CHEFIA), json={"valores": {"apify_token": token}}).status_code
+        == 200
+    )
+    return c
+
+
+def _limpar_tres_redes() -> None:
+    with _su() as su:
+        su.execute("UPDATE social.canal SET handle = NULL WHERE rede IN ('instagram', 'tiktok', 'x')")
+
+
+def test_rotina_apify_coleta_instagram_tiktok_e_x_separados_e_grava_cada_modulo(
+    ambiente: dict[str, str], google: GoogleFalso, saida: io.StringIO
+) -> None:
+    token = "apify_api_" + "W" * 30
+    pedidos: list[httpx2.Request] = []
+    c = _com_tres_redes(ambiente, google, pedidos, token)
+    try:
+        r = _interno(c, "coleta_redes_apify")
+        assert r.status_code == 200 and r.json()["status"] == "ok", r.text
+        assert (
+            r.json()["resumo"] == "Instagram: 1/1 perfis; 0 posts; TikTok: 1/1 perfis; 3 posts; X: 1/1 perfis; 2 posts"
+        )
+        atores = sorted(p.url.path.split("/acts/")[1].split("/")[0] for p in pedidos)
+        assert atores == [
+            "apify~instagram-profile-scraper",
+            "clockworks~tiktok-profile-scraper",
+            "kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheapest",
+        ]
+        assert all(p.headers["authorization"] == f"Bearer {token}" and token not in str(p.url) for p in pedidos)
+        assert token not in r.text and token not in saida.getvalue()
+        with _su() as su:
+            modulos: dict[str, str] = dict(
+                su.execute(
+                    "SELECT DISTINCT ON (rede_ou_modulo) rede_ou_modulo, status FROM social.coleta_execucao"
+                    " WHERE rede_ou_modulo IN ('instagram_apify', 'tiktok', 'x') ORDER BY rede_ou_modulo, executado_em DESC"
+                ).fetchall()
+            )
+            tiktok = su.execute(
+                "SELECT p.formato, p.visualizacoes, p.salvamentos, p.duracao_segundos, p.taxa_engajamento::float, p.hashtags"
+                " FROM social.publicacao p JOIN social.canal c ON c.id = p.canal_id"
+                " WHERE c.rede = 'tiktok' AND p.chave_externa = 'tiktok.com/@costenarorj/video/730000'"
+            ).fetchone()
+            perfil_tiktok = su.execute(
+                "SELECT m.seguidores, m.seguindo, m.curtidas_totais_perfil, m.total_publicacoes FROM social.metrica_diaria m"
+                " JOIN social.canal c ON c.id = m.canal_id WHERE c.rede = 'tiktok' ORDER BY m.data DESC LIMIT 1"
+            ).fetchone()
+            x = su.execute(
+                "SELECT p.formato, p.metadados_json ->> 'tipo_x' FROM social.publicacao p JOIN social.canal c ON c.id = p.canal_id"
+                " WHERE c.rede = 'x' AND p.chave_externa LIKE 'x.com/costenarorj/status/%' ORDER BY p.chave_externa"
+            ).fetchall()
+        assert modulos == {"instagram_apify": "ok", "tiktok": "ok", "x": "ok"}
+        assert tiktok == ("video", 10_000, 25, 42, 10.0, ["alerj"])
+        assert perfil_tiktok == (5000, 20, 120_000, 90)
+        assert x == [("post", "Post"), ("thread", "Thread")]
+    finally:
+        _limpar_tres_redes()
+
+
+def test_rotina_apify_uma_rede_que_falha_nao_derruba_as_outras(ambiente: dict[str, str], google: GoogleFalso) -> None:
+    pedidos: list[httpx2.Request] = []
+    c = _com_tres_redes(ambiente, google, pedidos, "apify_api_" + "V" * 30, tiktok_falha=True)
+    try:
+        r = _interno(c, "coleta_redes_apify")
+        assert r.json()["status"] == "parcial", r.text
+        assert "TikTok: 0/1 perfis" in r.json()["resumo"] and "X: 1/1 perfis; 2 posts" in r.json()["resumo"]
+        with _su() as su:
+            execucoes: dict[str, str] = dict(
+                su.execute(
+                    "SELECT DISTINCT ON (rede_ou_modulo) rede_ou_modulo, status FROM social.coleta_execucao"
+                    " WHERE rede_ou_modulo IN ('instagram_apify', 'tiktok', 'x') ORDER BY rede_ou_modulo, executado_em DESC"
+                ).fetchall()
+            )
+        assert execucoes == {"instagram_apify": "ok", "tiktok": "erro", "x": "ok"}
+    finally:
+        _limpar_tres_redes()
+
+
+def test_rotina_apify_sem_token_ou_sem_perfil_ignora(ambiente: dict[str, str], google: GoogleFalso) -> None:
+    c = _app_com_feeds(ambiente, google)
+    assert _interno(c, "coleta_redes_apify").json() == {
+        "rotina": "coleta_redes_apify",
+        "status": "ignorado",
+        "resumo": "sem token do Apify no Cofre",
+    }
+    c.put("/integracoes/cofre/redes", headers=_h(CHEFIA), json={"valores": {"apify_token": "apify_api_" + "U" * 30}})
+    _limpar_tres_redes()
+    assert _interno(c, "coleta_redes_apify").json()["resumo"] == "nenhum perfil de Instagram, TikTok ou X cadastrado"
 
 
 def test_conexoes_mostra_pronto_aguardando_primeira_coleta_com_chave_salva(
@@ -768,14 +935,17 @@ def test_conexoes_mostra_pronto_aguardando_primeira_coleta_com_chave_salva(
     c.put("/integracoes/cofre/redes", headers=_h(CHEFIA), json={"valores": {"apify_token": "apify_api_" + "X" * 30}})
     with _su() as su:
         su.execute("ALTER TABLE social.coleta_execucao DISABLE TRIGGER coleta_execucao_append_only")
-        su.execute("DELETE FROM social.coleta_execucao WHERE rede_ou_modulo ILIKE 'instagram%'")
+        su.execute(
+            "DELETE FROM social.coleta_execucao WHERE rede_ou_modulo ILIKE 'instagram%' OR rede_ou_modulo IN ('tiktok', 'x')"
+        )
         su.execute("ALTER TABLE social.coleta_execucao ENABLE TRIGGER coleta_execucao_append_only")
     painel = c.get("/integracoes/saude", headers=_h(CHEFIA)).json()
     redes = next(x for x in painel["conectores"] if x["id"] == "redes")
     ig = next(i for i in redes["itens"] if i["rotulo"] == "Instagram (Apify)")
     assert ig["estado"] == "ok" and ig["detalhe"] == "Pronto (aguardando 1ª coleta)."
-    tiktok = next(i for i in redes["itens"] if i["rotulo"] == "TikTok")
-    assert tiktok["estado"] == "nao_configurado"
+    for rotulo in ("TikTok", "X"):  # o mesmo token do Apify serve às três redes
+        item = next(i for i in redes["itens"] if i["rotulo"] == rotulo)
+        assert item["estado"] == "ok" and item["detalhe"] == "Pronto (aguardando 1ª coleta)."
 
 
 def test_testar_conexao_da_ia_mostra_http_e_motivo_curto_sem_a_chave(
@@ -815,7 +985,12 @@ def test_agendador_gestao_so_chefia_e_deputado_e_lease_contra_execucao_dupla(
         assert c.patch("/integracoes/agendamentos/radar_rss", headers=_h(quem), json={"ativo": True}).status_code == 403
         assert c.post("/integracoes/agendamentos/radar_rss/executar-agora", headers=_h(quem)).status_code == 403
     lista = c.get("/integracoes/agendamentos", headers=_h(CHEFIA)).json()
-    assert [i["rotina"] for i in lista["itens"]] == ["automacoes_avaliar", "coleta_redes", "radar_rss"]
+    assert [i["rotina"] for i in lista["itens"]] == [
+        "automacoes_avaliar",
+        "coleta_redes",
+        "coleta_redes_apify",
+        "radar_rss",
+    ]
     assert lista["relogio_configurado"] is True and all(i["ativo"] is False for i in lista["itens"])
     assert c.patch("/integracoes/agendamentos/radar_rss", headers=_h(DEPUTADO), json={}).status_code == 422
     assert (

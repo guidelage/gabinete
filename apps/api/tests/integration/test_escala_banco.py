@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
@@ -36,6 +37,7 @@ ESTAGIARIA = UUID("00000000-0000-4000-8000-000000000005")
 SEGUNDA = date(2026, 12, 14)
 SEXTA = date(2026, 12, 18)
 SEGREDO = "SENTINELA-OBSERVACAO-DA-ESCALA"
+FUSO = ZoneInfo("America/Sao_Paulo")  # o mesmo fuso do banco (v_hoje em equipe.escala_semana)
 
 pytestmark = pytest.mark.skipif(not (URL and PG) and not EXIGIR_BANCO, reason="banco de teste não configurado")
 
@@ -130,7 +132,7 @@ def _avisos(c: TestClient, quem: UUID) -> list[dict[str, Any]]:
 
 
 def test_matriz_da_semana_com_excecao_vigencia_e_pode_gerir(cliente: TestClient) -> None:
-    hoje = date.today()
+    hoje = datetime.now(FUSO).date()  # não date.today(): à noite em BRT o UTC já está no dia seguinte
     criadas = _criar(
         cliente,
         CHEFIA,

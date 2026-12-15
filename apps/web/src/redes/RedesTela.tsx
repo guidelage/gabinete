@@ -23,16 +23,21 @@ import { criarClienteImportacao, type ClienteImportacao } from "./importar";
 import { KpisRedes, type VisaoDoCockpit } from "./KpisRedes";
 import { RankingPublicacoes } from "./RankingPublicacoes";
 import { RegistrarDialogo } from "./RegistrarDialogo";
+import { ResumoPerfis } from "./ResumoPerfis";
 import { TabelaRedes } from "./TabelaRedes";
 
 type FiltroRede = Rede | "todas";
 
 /** A visão dos KPIs: o consolidado ("Todas") ou os números de uma rede só, todos vindos da API (nada recalculado). */
 export function visaoDoCockpit(cockpit: Cockpit, rede: FiltroRede): VisaoDoCockpit {
-  if (rede === "todas") return { ...cockpit.total, comDados: cockpit.atualizado_em !== null };
+  if (rede === "todas") {
+    const fonte = cockpit.total.fonte_metricas ?? "diaria";
+    return { ...cockpit.total, fonte, seriePublica: cockpit.total.serie_publica ?? [], comDados: cockpit.atualizado_em !== null || fonte === "publicas" };
+  }
   const canal = cockpit.canais.find((c) => c.rede === rede);
   if (canal === undefined) return { ...cockpit.total, comDados: false };
-  return { ...canal, comDados: canal.ultimo_dia !== null };
+  const fonte = canal.fonte_metricas ?? "diaria";
+  return { ...canal, fonte, seriePublica: canal.serie_publica ?? [], comDados: canal.ultimo_dia !== null || fonte === "publicas" };
 }
 
 /** Estado vazio honesto: sem dado real nenhum número é mostrado (nada é inventado nem de exemplo). */
@@ -147,6 +152,7 @@ function VisaoGeral({ cliente, importacao }: { cliente: ClienteRedes; importacao
             </Alert>
           )}
           <KpisRedes visao={visao} />
+          <ResumoPerfis canais={cockpit.canais} rede={rede} />
           <TabelaRedes cockpit={cockpit} />
           <RankingPublicacoes itens={cockpit.ranking} rede={rede} />
         </div>

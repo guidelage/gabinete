@@ -48,6 +48,15 @@ describe("cockpit de redes e CSP (ADR 0014)", () => {
     }
   });
 
+  it("PR #69: sem title= nativo (Tooltip no lugar), sem <img> e sem mode=popLayout nas telas novas ou refeitas", () => {
+    for (const a of ["Numero.tsx", "ResumoPerfis.tsx", "DetalhePublicacaoDialogo.tsx", "KpisRedes.tsx", "TabelaRedes.tsx", "RankingPublicacoes.tsx"]) {
+      const t = semComentarios(ler(a));
+      expect(t, a).not.toMatch(/\stitle=/);
+      expect(t, a).not.toMatch(/<img[\s>]|mode=["']popLayout|blob:/);
+    }
+    expect(semComentarios(ler("DetalhePublicacaoDialogo.tsx"))).toContain('rel="noopener noreferrer"');
+  });
+
   it("nenhuma biblioteca de gráficos entrou", () => {
     const pkg = readFileSync(fileURLToPath(new URL("../../package.json", import.meta.url)), "utf-8");
     expect(pkg).not.toMatch(/recharts|chart\.js|d3|victory|visx|nivo|echarts/);

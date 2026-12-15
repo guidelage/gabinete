@@ -49,6 +49,30 @@ export interface BlocoDeMetricas {
   engajamento_anterior: number | null;
 }
 
+/** `diaria`: série privada (Meta Insights, YouTube Studio, CSV ou registro manual). `publicas`: soma das métricas públicas das
+ * publicações coletadas (visualizações e interações). `mista`: o total junta redes dos dois tipos. */
+export type FonteMetricas = "diaria" | "publicas" | "mista";
+
+/** Retrato público do perfil (último snapshot): `null` = a fonte não informou (nunca vira zero). */
+export interface PerfilPublico {
+  data: string;
+  seguidores: number;
+  seguindo: number | null;
+  total_publicacoes: number | null;
+  visualizacoes_totais_canal: number | null;
+  curtidas_totais_perfil: number | null;
+  bio: string | null;
+  link_externo: string | null;
+  verificado: boolean | null;
+  metadados: Record<string, unknown>;
+}
+
+export interface PontoPublico {
+  data: string;
+  visualizacoes: number;
+  interacoes: number;
+}
+
 export interface CanalDoCockpit extends BlocoDeMetricas {
   id: string;
   rede: Rede;
@@ -59,6 +83,11 @@ export interface CanalDoCockpit extends BlocoDeMetricas {
   ultimo_dia: string | null;
   seguidores: Seguidores;
   serie: PontoDaSerie[];
+  // PR #69 (opcionais: a API sempre manda; um cockpit antigo só não os tem).
+  fonte_metricas?: Exclude<FonteMetricas, "mista">;
+  publicacoes_no_periodo?: number;
+  serie_publica?: PontoPublico[];
+  perfil?: PerfilPublico | null;
 }
 
 export interface PublicacaoDoRanking {
@@ -77,6 +106,15 @@ export interface PublicacaoDoRanking {
   /** Curtidas + comentários + compartilhamentos + salvamentos. */
   interacoes: number;
   engajamento: number | null;
+  // PR #69: campos públicos completos (opcionais pelo mesmo motivo).
+  visualizacoes?: number | null;
+  duracao_segundos?: number | null;
+  /** Em %: (curtidas + comentários) / visualizações. */
+  taxa_engajamento?: number | null;
+  hashtags?: string[] | null;
+  descricao_completa?: string | null;
+  thumbnail_url?: string | null;
+  metadados_json?: Record<string, unknown>;
 }
 
 export interface Cockpit {
@@ -84,7 +122,12 @@ export interface Cockpit {
   periodo: { inicio: string; fim: string; anterior_inicio: string };
   atualizado_em: string | null;
   canais: CanalDoCockpit[];
-  total: BlocoDeMetricas & { seguidores: Seguidores; serie: PontoDaSerie[] };
+  total: BlocoDeMetricas & {
+    seguidores: Seguidores;
+    serie: PontoDaSerie[];
+    fonte_metricas?: FonteMetricas;
+    serie_publica?: PontoPublico[];
+  };
   ranking: PublicacaoDoRanking[];
   pode_escrever: boolean;
 }
@@ -136,6 +179,22 @@ const ehBloco = (v: unknown): v is BlocoDeMetricas =>
   ehNumeroOuNulo(v.engajamento) &&
   ehNumeroOuNulo(v.engajamento_anterior);
 
+const ehPontoPublico = (v: unknown): v is PontoPublico => ehObjeto(v) && ehTexto(v.data) && ehNumero(v.visualizacoes) && ehNumero(v.interacoes);
+const ehPerfil = (v: unknown): v is PerfilPublico | null | undefined =>
+  v === undefined ||
+  v === null ||
+  (ehObjeto(v) &&
+    ehTexto(v.data) &&
+    ehNumero(v.seguidores) &&
+    ["seguindo", "total_publicacoes", "visualizacoes_totais_canal", "curtidas_totais_perfil"].every((k) => ehNumeroOuNulo(v[k])) &&
+    ehTextoOuNulo(v.bio) &&
+    ehTextoOuNulo(v.link_externo) &&
+    (v.verificado === null || typeof v.verificado === "boolean") &&
+    ehObjeto(v.metadados));
+const ehFontePublica = (v: unknown, aceitaMista: boolean): boolean =>
+  v === undefined || v === "diaria" || v === "publicas" || (aceitaMista && v === "mista");
+const ehSeriePublica = (v: unknown): boolean => v === undefined || (Array.isArray(v) && v.every(ehPontoPublico));
+
 const ehCanal = (v: unknown): v is CanalDoCockpit =>
   ehBloco(v) &&
   ehObjeto(v) &&
@@ -148,7 +207,11 @@ const ehCanal = (v: unknown): v is CanalDoCockpit =>
   ehTextoOuNulo(v.ultimo_dia) &&
   ehSeguidores(v.seguidores) &&
   Array.isArray(v.serie) &&
-  v.serie.every(ehPonto);
+  v.serie.every(ehPonto) &&
+  ehFontePublica(v.fonte_metricas, false) &&
+  (v.publicacoes_no_periodo === undefined || ehNumero(v.publicacoes_no_periodo)) &&
+  ehSeriePublica(v.serie_publica) &&
+  ehPerfil(v.perfil);
 
 const ehPublicacao = (v: unknown): v is PublicacaoDoRanking =>
   ehObjeto(v) &&
@@ -159,10 +222,20 @@ const ehPublicacao = (v: unknown): v is PublicacaoDoRanking =>
   ehTexto(v.publicado_em) &&
   ["impressoes", "alcance", "curtidas", "comentarios", "compartilhamentos", "salvamentos", "interacoes"].every((k) => ehNumero(v[k])) &&
   ehTextoOuNulo(v.url_externa) &&
-  ehNumeroOuNulo(v.engajamento);
+  ehNumeroOuNulo(v.engajamento) &&
+  [v.visualizacoes, v.duracao_segundos, v.taxa_engajamento].every((x) => x === undefined || ehNumeroOuNulo(x)) &&
+  (v.hashtags === undefined || v.hashtags === null || (Array.isArray(v.hashtags) && v.hashtags.every(ehTexto))) &&
+  [v.descricao_completa, v.thumbnail_url].every((x) => x === undefined || ehTextoOuNulo(x)) &&
+  (v.metadados_json === undefined || ehObjeto(v.metadados_json));
 
 const ehTotal = (v: unknown): v is Cockpit["total"] =>
-  ehBloco(v) && ehObjeto(v) && ehSeguidores(v.seguidores) && Array.isArray(v.serie) && v.serie.every(ehPonto);
+  ehBloco(v) &&
+  ehObjeto(v) &&
+  ehSeguidores(v.seguidores) &&
+  Array.isArray(v.serie) &&
+  v.serie.every(ehPonto) &&
+  ehFontePublica(v.fonte_metricas, true) &&
+  ehSeriePublica(v.serie_publica);
 
 export const ehCockpit = (v: unknown): v is Cockpit =>
   ehObjeto(v) &&

@@ -41,6 +41,9 @@ ROTULOS: dict[str, str] = {
     "apis_publicas": "APIs Públicas",
 }
 LIMITE_COLETA_HORAS = 48
+# Instagram, TikTok e X rodam por semana (rotina `coleta_redes_apify`): só são "velhos" depois de 8 dias.
+LIMITE_COLETA_SEMANAL_HORAS = 192
+MODULOS_SEMANAIS = ("instagram", "tiktok", "x")
 # Módulos que o coletor grava em `social.coleta_execucao` (`rede_ou_modulo`). Radar casa por prefixo.
 MODULOS_COLETA = (
     ("youtube", "YouTube"),
@@ -186,7 +189,7 @@ def _redes(ctx: Contexto, cfg: Settings) -> dict[str, Any]:
         if r is None:
             # Chave ou token já salvos (Cofre ou ambiente) e nenhuma execução ainda: pronto, só falta a primeira coleta.
             salva = (chave == "youtube" and cfg.youtube_api_key is not None) or (
-                chave == "instagram" and cfg.apify_token is not None
+                chave in ("instagram", "tiktok", "x") and cfg.apify_token is not None
             )
             if salva:
                 itens.append(_item(rotulo, "ok", "Pronto (aguardando 1ª coleta)."))
@@ -194,11 +197,12 @@ def _redes(ctx: Contexto, cfg: Settings) -> dict[str, Any]:
                 itens.append(_item(rotulo, "nao_configurado", "Nenhuma coleta registrada ainda."))
             continue
         quando: datetime = r["o_executado_em"]
-        velha = agora - quando > timedelta(hours=LIMITE_COLETA_HORAS)
+        limite = LIMITE_COLETA_SEMANAL_HORAS if chave in MODULOS_SEMANAIS else LIMITE_COLETA_HORAS
+        velha = agora - quando > timedelta(hours=limite)
         if r["o_status"] == "erro":
             estado, detalhe = "erro", "A última coleta terminou com erro."
         elif velha:
-            estado, detalhe = "atencao", f"Sem coleta há mais de {LIMITE_COLETA_HORAS} horas."
+            estado, detalhe = "atencao", f"Sem coleta há mais de {limite} horas."
         elif r["o_status"] == "parcial":
             estado, detalhe = "atencao", "A última coleta foi parcial."
         else:

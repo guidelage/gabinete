@@ -329,6 +329,14 @@ class Settings(BaseSettings):
     apify_actor_instagram: str = Field(
         default="apify~instagram-profile-scraper", pattern=r"^[A-Za-z0-9_.-]{1,60}~[A-Za-z0-9_.-]{1,80}$"
     )
+    # TikTok e X (PR #69): mesmos slugs configuráveis (`GABINETE_APIFY_ACTOR_TIKTOK` e `GABINETE_APIFY_ACTOR_X`).
+    apify_actor_tiktok: str = Field(
+        default="clockworks~tiktok-profile-scraper", pattern=r"^[A-Za-z0-9_.-]{1,60}~[A-Za-z0-9_.-]{1,80}$"
+    )
+    apify_actor_x: str = Field(
+        default="kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheapest",
+        pattern=r"^[A-Za-z0-9_.-]{1,60}~[A-Za-z0-9_.-]{1,100}$",
+    )
     # Token do endpoint interno `POST /integracoes/agendamentos/interno/{rotina}` (só o worker o chama). Mínimo de 24.
     agendador_token: SecretStr | None = None
 

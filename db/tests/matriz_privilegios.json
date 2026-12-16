@@ -216,6 +216,7 @@
   "funcao territorio.importar_votacao(p_itens jsonb): EXECUTE",
   "funcao territorio.pode_importar(): EXECUTE",
   "funcao territorio.pode_ler(): EXECUTE",
+  "funcao territorio.presenca_por_municipio(): EXECUTE",
   "politica atendimento.andamento: andamento_inserir (INSERT)",
   "politica atendimento.andamento: andamento_ler (SELECT)",
   "politica atendimento.demanda: demanda_atualizar (UPDATE)",

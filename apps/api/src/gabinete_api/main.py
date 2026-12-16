@@ -70,11 +70,13 @@ from gabinete_api.redes import concorrentes as redes_concorrentes
 from gabinete_api.redes import fontes as redes_fontes
 from gabinete_api.redes import ia as redes_ia
 from gabinete_api.redes import importar_rotas as redes_importar_rotas
+from gabinete_api.redes import imprensa as redes_imprensa
 from gabinete_api.redes import radar as redes_radar
 from gabinete_api.redes import rotas as redes_rotas
 from gabinete_api.redes import videos as redes_videos
 from gabinete_api.relatorios import rotas as relatorios_rotas
 from gabinete_api.seguranca.chaves import ProvedorDeChaves, ProvedorLocal
+from gabinete_api.territorio import rotas as territorio_eleitoral_rotas
 from gabinete_api.webhooks import rotas as webhooks_rotas
 
 log = logging.getLogger("gabinete_api")
@@ -250,6 +252,7 @@ def criar_app(
 
     app.include_router(atendimento_rotas.router)
     app.include_router(atendimento_territorio.router)
+    app.include_router(territorio_eleitoral_rotas.router)
     app.include_router(conversas_rotas.router)
     app.include_router(conversas_integracoes.router)
     app.include_router(atendimento_publico.router)
@@ -279,6 +282,7 @@ def criar_app(
     app.include_router(redes_concorrentes.router)
     app.include_router(redes_videos.router)
     app.include_router(redes_radar.router)
+    app.include_router(redes_imprensa.router)
     app.include_router(redes_coleta.router)
     app.include_router(redes_ia.router)
     app.include_router(relatorios_rotas.router)

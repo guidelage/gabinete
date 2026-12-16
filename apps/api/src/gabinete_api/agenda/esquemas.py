@@ -9,6 +9,30 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 
 Categoria = Literal["reuniao", "treinamento", "plantao", "folga", "externo", "outro"]
+CategoriaAtividade = Literal[
+    "agenda_politica",
+    "reuniao_tecnica_externa",
+    "reuniao_tecnica_interna",
+    "evento_palestra",
+    "imprensa",
+    "fiscalizacao",
+    "audiencia_publica",
+    "podcast",
+    "solenidade",
+    "outros",
+]
+CATEGORIAS_ATIVIDADE: tuple[str, ...] = (
+    "agenda_politica",
+    "reuniao_tecnica_externa",
+    "reuniao_tecnica_interna",
+    "evento_palestra",
+    "imprensa",
+    "fiscalizacao",
+    "audiencia_publica",
+    "podcast",
+    "solenidade",
+    "outros",
+)
 Escopo = Literal["pessoal", "equipe"]
 Resposta = Literal["confirmado", "recusado"]
 Titulo = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -30,6 +54,7 @@ class CompromissoNovo(_Entrada):
     titulo: Titulo
     descricao: Descricao | None = None
     categoria: Categoria
+    categoria_atividade: CategoriaAtividade = "agenda_politica"
     escopo: Escopo = "equipe"
     inicio_em: datetime
     fim_em: datetime
@@ -54,6 +79,7 @@ class CompromissoMudanca(_Entrada):
     titulo: Titulo | None = None
     descricao: Descricao | None = None
     categoria: Categoria | None = None
+    categoria_atividade: CategoriaAtividade | None = None
     escopo: Escopo | None = None
     inicio_em: datetime | None = None
     fim_em: datetime | None = None
@@ -67,7 +93,16 @@ class CompromissoMudanca(_Entrada):
         _com_fuso(self.inicio_em, self.fim_em)
         if self.model_fields_set <= {"gerar_meet"} and not self.gerar_meet:
             raise ValueError("corpo vazio")
-        for nunca_nulo in ("titulo", "categoria", "escopo", "inicio_em", "fim_em", "dia_inteiro", "participantes"):
+        for nunca_nulo in (
+            "titulo",
+            "categoria",
+            "categoria_atividade",
+            "escopo",
+            "inicio_em",
+            "fim_em",
+            "dia_inteiro",
+            "participantes",
+        ):
             if nunca_nulo in self.model_fields_set and getattr(self, nunca_nulo) is None:
                 raise ValueError(f"{nunca_nulo} não pode ser nulo")
         if self.participantes is not None and len(self.participantes) > 50:

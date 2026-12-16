@@ -142,6 +142,28 @@ $fn$;
 REVOKE ALL ON FUNCTION territorio.importar_votacao(jsonb), territorio.apagar_ano(integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION territorio.importar_votacao(jsonb), territorio.apagar_ano(integer) TO app_api;
 
+-- Presença do mandato por município: SÓ CONTAGENS (leads do CRM30 não arquivados e demandas do Disk30). Quem pode ler
+-- o Território (chefia, deputado, Mobilização e Articulação) é exatamente quem alcança o CRM30 e o Disk30, então o
+-- agregado não amplia o acesso; nenhum nome, contato ou protocolo sai daqui.
+CREATE FUNCTION territorio.presenca_por_municipio()
+RETURNS TABLE (o_municipio_ibge text, o_leads bigint, o_demandas bigint)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+BEGIN
+  IF NOT territorio.pode_ler() THEN
+    RAISE EXCEPTION 'Sem permissão para o Território' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN QUERY
+  SELECT m.ibge,
+         (SELECT count(*) FROM crm.pessoa p WHERE p.municipio_ibge = m.ibge AND p.situacao <> 'arquivado'),
+         (SELECT count(*) FROM atendimento.demanda d WHERE d.municipio_ibge = m.ibge)
+    FROM core.municipio_rj m
+   ORDER BY m.ibge;
+END
+$fn$;
+REVOKE ALL ON FUNCTION territorio.presenca_por_municipio() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION territorio.presenca_por_municipio() TO app_api;
+
 -- ---------------------------------------------------------------------------------------------------------------------
 -- B) Imprensa / Clipping
 -- ---------------------------------------------------------------------------------------------------------------------

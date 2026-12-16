@@ -66,6 +66,7 @@ _POR_UNICIDADE = {
     "fonte_radar_url_idx": "fonte_duplicada",
     "card_drive_anexo_tarefa_id_drive_file_id_key": "documento_ja_vinculado",
     "documento_drive_dossie_id_drive_file_id_key": "documento_ja_vinculado",
+    "veiculacao_imprensa_pauta_uq": "pauta_ja_registrada",
 }
 
 

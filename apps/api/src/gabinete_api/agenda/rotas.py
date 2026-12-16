@@ -23,7 +23,13 @@ from psycopg.rows import dict_row
 
 from gabinete_api.agenda import tokens as selo
 from gabinete_api.agenda.escala_rotas import escala_da_semana, folgas_ferias_da_semana
-from gabinete_api.agenda.esquemas import CompromissoMudanca, CompromissoNovo, RespostaConvite
+from gabinete_api.agenda.esquemas import (
+    CATEGORIAS_ATIVIDADE,
+    CategoriaAtividade,
+    CompromissoMudanca,
+    CompromissoNovo,
+    RespostaConvite,
+)
 from gabinete_api.agenda.google import ClienteGoogle, GoogleFalhou, GoogleIndisponivel
 from gabinete_api.agenda.semana import FUSO, Item, horarios_do_dia, kpis, limites_da_semana, segunda_da_semana
 from gabinete_api.auth.contexto import Contexto, SessaoDeTrabalho, contexto_do_usuario, sessao_do_usuario
@@ -38,7 +44,8 @@ Sessao = Annotated[SessaoDeTrabalho, Depends(sessao_do_usuario)]
 _SEM_CACHE = {"Cache-Control": "no-store"}
 
 _COMPROMISSO = """
-SELECT c.id, c.titulo, c.descricao, c.categoria, c.escopo, c.area_id, c.inicio_em, c.fim_em, c.dia_inteiro,
+SELECT c.id, c.titulo, c.descricao, c.categoria, c.categoria_atividade, c.escopo, c.area_id, c.inicio_em, c.fim_em,
+       c.dia_inteiro,
        c.local_texto, c.link_meet, (c.google_event_id IS NOT NULL) AS google, c.criado_por,
        p.nome AS criado_por_nome, equipe.compromisso_pode_editar(c.criado_por) AS pode_editar,
        (SELECT x.resposta FROM equipe.compromisso_participante x
@@ -89,16 +96,59 @@ def _intervalo(inicio: date | None, dia: date | None) -> tuple[date, date]:
     return primeiro, escolhido
 
 
+def _contar_atividades(compromissos: list[dict[str, Any]]) -> dict[str, int]:
+    """Contagem por classificação institucional (todas as chaves, mesmo as zeradas)."""
+    contagem = dict.fromkeys(CATEGORIAS_ATIVIDADE, 0)
+    for c in compromissos:
+        contagem[c["categoria_atividade"]] += 1
+    return contagem
+
+
+def quadrimestre_de(mes: int) -> str:
+    """Q1 jan-abr, Q2 mai-ago, Q3 set-dez (o mesmo critério do Fiscal30 e do Cockpit Executivo)."""
+    return f"Q{(mes - 1) // 4 + 1}"
+
+
+@router.get("/resumo-institucional")
+def resumo_institucional(
+    ctx: Ctx, response: Response, ano: Annotated[int, Query(ge=2020, le=2100)] | None = None
+) -> dict[str, Any]:
+    """Atividades do ANO (data local de São Paulo) por categoria institucional e por quadrimestre, só o que a sessão
+    vê pela RLS. Contrato pronto para o Cockpit Executivo: `por_categoria`, `por_quadrimestre` e a matriz cruzada."""
+    response.headers.update(_SEM_CACHE)
+    ano = ano or datetime.now(FUSO).year
+    linhas = ctx.conn.execute(
+        "SELECT c.categoria_atividade,"
+        " extract(month FROM c.inicio_em AT TIME ZONE 'America/Sao_Paulo')::int, count(*)::int"
+        " FROM equipe.compromisso c"
+        " WHERE extract(year FROM c.inicio_em AT TIME ZONE 'America/Sao_Paulo')::int = %s GROUP BY 1, 2",
+        (ano,),
+    ).fetchall()
+    quadrimestres = ("Q1", "Q2", "Q3")
+    matriz = {c: dict.fromkeys(quadrimestres, 0) for c in CATEGORIAS_ATIVIDADE}
+    for categoria, mes, n in linhas:
+        matriz[categoria][quadrimestre_de(mes)] += n
+    return {
+        "ano": ano,
+        "total": sum(n for _, _, n in linhas),
+        "por_categoria": {c: sum(q.values()) for c, q in matriz.items()},
+        "por_quadrimestre": {q: sum(matriz[c][q] for c in matriz) for q in quadrimestres},
+        "matriz": matriz,
+    }
+
+
 @router.get("/semana")
 def semana(
     ctx: Ctx,
     response: Response,
     inicio: Annotated[date | None, Query()] = None,
     dia: Annotated[date | None, Query()] = None,
+    categoria: Annotated[CategoriaAtividade | None, Query()] = None,
 ) -> dict[str, Any]:
     """Os 7 dias a partir de `inicio` (padrão: a segunda desta semana): compromissos que a pessoa vê (equipe, os dela e
     os que a convidaram), 5 KPIs (de tudo o que ela vê e só dos dela; "Folgas e férias" soma também a escala por regra)
-    e os horários de 30 min do `dia`."""
+    e os horários de 30 min do `dia`. `categoria` filtra só a LISTA pela classificação institucional; KPIs, horários e o
+    `resumo_atividades` (contagem por categoria no período) seguem sobre tudo o que a pessoa vê."""
     response.headers.update(_SEM_CACHE)
     primeiro, escolhido = _intervalo(inicio, dia)
     ini, fim = limites_da_semana(primeiro)
@@ -124,7 +174,8 @@ def semana(
         "fim": primeiro + timedelta(days=6),
         "dias": [primeiro + timedelta(days=i) for i in range(7)],
         "hoje": datetime.now(FUSO).date(),
-        "compromissos": compromissos,
+        "compromissos": [c for c in compromissos if categoria is None or c["categoria_atividade"] == categoria],
+        "resumo_atividades": _contar_atividades(compromissos),
         "kpis": kpis(itens, primeiro, folgas_equipe),
         "kpis_meus": kpis([i for i in itens if i.meu], primeiro, folgas_minhas),
         "horarios": {"dia": escolhido, "faixas": horarios_do_dia(escolhido, itens)},
@@ -205,8 +256,12 @@ def _criar(
                 list(corpo.participantes),
             ),
         ).fetchone()
-    if compromisso_id is None:  # a função sempre devolve o id; sem ele, falha fechado
-        raise HTTPException(status_code=500, detail="agenda_indisponivel")
+        if compromisso_id is None:  # a função sempre devolve o id; sem ele, falha fechado
+            raise HTTPException(status_code=500, detail="agenda_indisponivel")
+        if corpo.categoria_atividade != "agenda_politica":  # o padrão do banco já é esse
+            ctx.conn.execute(
+                "SELECT equipe.compromisso_definir_atividade(%s, %s)", (compromisso_id[0], corpo.categoria_atividade)
+            )
     novo: UUID = compromisso_id[0]
     meet = _gerar_meet(sessao, *google, novo) if google else "nao_solicitado"
     return _resposta(sessao, novo, meet)
@@ -251,6 +306,10 @@ def _editar(
                 participantes,
             ),
         )
+        if dados.get("categoria_atividade") is not None:
+            ctx.conn.execute(
+                "SELECT equipe.compromisso_definir_atividade(%s, %s)", (compromisso_id, dados["categoria_atividade"])
+            )
         ja_tem_meet = atual["link_meet"] is not None
         eh_do_criador = atual["criado_por"] == ctx.usuario_id
     meet = "nao_solicitado"

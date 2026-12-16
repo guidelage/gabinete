@@ -1,5 +1,5 @@
 // Cliente do Território Eleitoral (`/territorio/eleitoral/*`, migration 0052): votação agregada pública do TSE.
-// O arquivo do modelo vem da própria API (link direto, sem `blob:`); a importação envia o próprio .csv como corpo.
+// O arquivo do modelo vem da própria API (link direto, sem URL temporária de arquivo); a importação envia o próprio .csv como corpo.
 
 import { pedir, type Buscar } from "../mesa/api";
 

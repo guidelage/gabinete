@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 // Aba "Imprensa" (clipping) e promoção de pauta do Radar. Dados sintéticos; só https abre como link, com rel seguro.
+import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ProvedorAvisos } from "../components/ui/toast";
-import { botao, clicar, digitar, esperar, falha, montar, ok } from "../mesa/teste-apoio";
+import { botao, clicar as clicarBase, digitar as digitarBase, esperar, falha, montar, ok } from "../mesa/teste-apoio";
 import { AbaImprensa } from "./AbaImprensa";
 import { AbaRadar } from "./AbaRadar";
 import type { ClienteImprensa, ListaImprensa, ResumoImprensa, Veiculacao } from "./imprensa-api";
@@ -47,6 +48,25 @@ function api(itens: Veiculacao[] = [veic(), veic({ id: "v2", titulo: "Link malic
     promoverPauta: vi.fn(async () => ok(veic({ pauta_radar_id: "p1" }))),
   } as unknown as ClienteImprensa & { [K in keyof ClienteImprensa]: ReturnType<typeof vi.fn> };
 }
+/**
+ * A aba refaz a consulta num setTimeout(0) (debounce da busca). `esperar()` só descarrega microtarefas, então a asserção
+ * disputava com esse timer: passava numa máquina rápida e perdia no CI. Um setTimeout(0) agendado DEPOIS roda depois do
+ * da tela (a fila de timers é FIFO), sem espera arbitrária; aí as promessas do cliente falso assentam.
+ */
+async function assentar(): Promise<void> {
+  await act(async () => {
+    await new Promise<void>((resolver) => window.setTimeout(resolver, 0));
+  });
+  await esperar();
+}
+async function clicar(el: Element | null | undefined): Promise<void> {
+  await clicarBase(el);
+  await assentar();
+}
+async function digitar(el: Element | null | undefined, valor: string): Promise<void> {
+  await digitarBase(el, valor);
+  await assentar();
+}
 async function abrir(c: ClienteImprensa): Promise<void> {
   tela = montar();
   await tela.render(
@@ -54,7 +74,7 @@ async function abrir(c: ClienteImprensa): Promise<void> {
       <AbaImprensa cliente={c} />
     </ProvedorAvisos>,
   );
-  await esperar();
+  await assentar();
 }
 
 describe("aba Imprensa", () => {

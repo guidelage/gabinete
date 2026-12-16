@@ -13,6 +13,7 @@ export function compromisso(parcial: Partial<Compromisso> = {}): Compromisso {
     titulo: "Reunião de pauta",
     descricao: null,
     categoria: "reuniao",
+    categoria_atividade: "agenda_politica",
     escopo: "equipe",
     area_id: null,
     inicio_em: "2026-12-14T12:00:00+00:00", // 09:00 em Brasília

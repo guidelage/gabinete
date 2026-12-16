@@ -7,6 +7,20 @@ import { pedir, type Buscar } from "../mesa/api";
 
 export const CATEGORIAS = ["reuniao", "treinamento", "plantao", "folga", "externo", "outro"] as const;
 export type Categoria = (typeof CATEGORIAS)[number];
+/** Classificação institucional (Cockpit Executivo); `Categoria` acima é o tipo operacional do calendário. */
+export const CATEGORIAS_ATIVIDADE = [
+  "agenda_politica",
+  "reuniao_tecnica_externa",
+  "reuniao_tecnica_interna",
+  "evento_palestra",
+  "imprensa",
+  "fiscalizacao",
+  "audiencia_publica",
+  "podcast",
+  "solenidade",
+  "outros",
+] as const;
+export type CategoriaAtividade = (typeof CATEGORIAS_ATIVIDADE)[number];
 export type Escopo = "pessoal" | "equipe";
 export type RespostaConvite = "pendente" | "confirmado" | "recusado";
 export type MeetStatus = "gerado" | "falhou" | "nao_solicitado";
@@ -22,6 +36,7 @@ export interface Compromisso {
   titulo: string;
   descricao: string | null;
   categoria: Categoria;
+  categoria_atividade: CategoriaAtividade;
   escopo: Escopo;
   area_id: string | null;
   inicio_em: string;
@@ -61,6 +76,8 @@ export interface SemanaDaAgenda {
   kpis: Kpis;
   kpis_meus: Kpis;
   horarios: { dia: string; faixas: FaixaLivre[] };
+  /** Contagem por categoria institucional (tudo o que a pessoa vê na semana). */
+  resumo_atividades?: Record<CategoriaAtividade, number>;
 }
 
 export interface PessoaConvidavel {
@@ -74,6 +91,7 @@ export interface CompromissoNovo {
   titulo: string;
   descricao?: string | null;
   categoria: Categoria;
+  categoria_atividade?: CategoriaAtividade;
   escopo: Escopo;
   inicio_em: string;
   fim_em: string;
@@ -173,6 +191,7 @@ export function ehCompromisso(v: unknown): v is Compromisso {
     ehTexto(v.titulo) &&
     ehTextoOuNulo(v.descricao) &&
     (CATEGORIAS as readonly unknown[]).includes(v.categoria) &&
+    (CATEGORIAS_ATIVIDADE as readonly unknown[]).includes(v.categoria_atividade) &&
     (v.escopo === "pessoal" || v.escopo === "equipe") &&
     ehTexto(v.inicio_em) &&
     ehTexto(v.fim_em) &&

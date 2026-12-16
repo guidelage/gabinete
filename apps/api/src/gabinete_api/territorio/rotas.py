@@ -63,12 +63,11 @@ def _importar(sessao: SessaoDeTrabalho, corpo: bytes) -> dict[str, Any]:
             resultado = eleitoral.ler_csv(corpo, _municipios(ctx.conn))
         except ErroCsv as erro:
             raise HTTPException(status_code=422, detail=erro.codigo) from None
-        if not resultado.itens:
-            raise HTTPException(
-                status_code=422,
-                detail={"codigo": "nenhuma_linha_valida", "rejeitadas": resultado.rejeitadas[:50]},
-            )
-        gravado = ctx.conn.execute("SELECT territorio.importar_votacao(%s)", (Jsonb(resultado.itens),)).fetchone()
+        gravado = (
+            ctx.conn.execute("SELECT territorio.importar_votacao(%s)", (Jsonb(resultado.itens),)).fetchone()
+            if resultado.itens
+            else None
+        )
     contagem = dict(gravado[0]) if gravado else {}
     return {
         "linhas_lidas": resultado.linhas_lidas,

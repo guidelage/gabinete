@@ -169,7 +169,8 @@ def listar(
         )
         itens = [_decorar(r) for r in cur.fetchall()]
         total = cur.execute(f"SELECT count(*)::int AS n {_DE}{onde}", params).fetchone()
-    return {"itens": itens, "total": int(total["n"]) if total else 0}
+    pode = ctx.conn.execute("SELECT social.pode_escrever()").fetchone()
+    return {"itens": itens, "total": int(total["n"]) if total else 0, "pode_escrever": bool(pode and pode[0])}
 
 
 @router.post("/imprensa", status_code=201)

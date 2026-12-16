@@ -110,12 +110,12 @@ describe("formato: trecho marcado e duração", () => {
   });
 });
 
-describe("Redes em 5 abas", () => {
-  it("mostra as cinco abas e troca de seção sem perder a visão geral por padrão", async () => {
+describe("Redes em 6 abas", () => {
+  it("mostra as seis abas e troca de seção sem perder a visão geral por padrão", async () => {
     const cockpit = vi.fn(async () => falha(500, "x"));
     tela = montar();
     await renderizar(<RedesTela cliente={{ cockpit } as unknown as ClienteRedes} inteligencia={clienteInteligenciaFalso()} />);
-    expect([...document.querySelectorAll("[aria-label='Seções de Redes'] [role='tab']")].map((t) => t.textContent)).toEqual(["Visão geral", "Concorrentes", "Vídeos & Roteiros", "Radar de pautas", "Consultar IA"]);
+    expect([...document.querySelectorAll("[aria-label='Seções de Redes'] [role='tab']")].map((t) => t.textContent)).toEqual(["Visão geral", "Concorrentes", "Vídeos & Roteiros", "Radar de pautas", "Imprensa", "Consultar IA"]);
     expect(aba("Visão geral").getAttribute("aria-selected")).toBe("true");
     await clicar(aba("Radar de pautas"));
     await esperar();

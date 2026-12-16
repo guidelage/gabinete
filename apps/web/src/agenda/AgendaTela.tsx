@@ -9,10 +9,11 @@ import { cn } from "../lib/cn";
 import { DIAS_CURTOS, MESES, igual, lerData, paraIso, semanasDoMes, somarMeses, type Dia } from "../lib/datas";
 import type { Falha } from "../mesa/api";
 import { mensagemDeErro } from "../mesa/regras";
-import type { ClienteAgenda, Compromisso, EstadoGoogle, FaixaLivre, SemanaDaAgenda } from "./api";
+import { Campo, Select } from "../components/ui/campos";
+import { CATEGORIAS_ATIVIDADE, type CategoriaAtividade, type ClienteAgenda, type Compromisso, type EstadoGoogle, type FaixaLivre, type SemanaDaAgenda } from "./api";
 import { FaixaGoogle } from "./FaixaGoogle";
 import { ModalCompromisso, type PedidoDoModal } from "./ModalCompromisso";
-import { PONTO_CATEGORIA, ROTULO_CATEGORIA, dataCurta, diaLocal, doDia, frase, horaLocal, intervaloDaSemana, numeroDoDia, semanaCurta, somarDias, diaComSemana } from "./regras";
+import { PONTO_CATEGORIA, ROTULO_ATIVIDADE, ROTULO_CATEGORIA, dataCurta, diaLocal, doDia, frase, horaLocal, intervaloDaSemana, numeroDoDia, semanaCurta, somarDias, diaComSemana } from "./regras";
 
 interface Props {
   cliente: ClienteAgenda;
@@ -116,7 +117,7 @@ function MiniCalendario({ referencia, selecionado, hoje, aoEscolher }: { referen
 
 function Chip({ c, aoAbrir }: { c: Compromisso; aoAbrir: (c: Compromisso) => void }) {
   return (
-    <Tooltip content={frase(c)} className="w-full min-w-0">
+    <Tooltip content={`${frase(c)} · ${ROTULO_ATIVIDADE[c.categoria_atividade]}`} className="w-full min-w-0">
       <button
         type="button"
         aria-label={frase(c)}
@@ -152,6 +153,7 @@ export function AgendaTela({ cliente, usuarioId }: Props) {
   const [google, setGoogle] = useState<EstadoGoogle | null>(null);
   const [pedido, setPedido] = useState<PedidoDoModal | null>(null);
   const [versao, setVersao] = useState(0);
+  const [filtroAtividade, setFiltroAtividade] = useState<CategoriaAtividade | "">("");
   const pedidoAtual = useRef(0);
 
   useEffect(() => {
@@ -195,7 +197,17 @@ export function AgendaTela({ cliente, usuarioId }: Props) {
 
   const referencia = useMemo<Dia>(() => lerData(diaEscolhido || hoje) ?? { a: 2027, m: 0, d: 1 }, [diaEscolhido, hoje]);
   const faixasLivres: FaixaLivre[] = semana?.horarios.faixas.filter((f) => f.livre) ?? [];
-  const doDiaEscolhido = semana ? doDia(semana.compromissos.filter((c) => c.meu), diaEscolhido) : [];
+  const doDiaEscolhido = semana ? doDia(semana.compromissos.filter((c) => c.meu && (filtroAtividade === "" || c.categoria_atividade === filtroAtividade)), diaEscolhido) : [];
+  const resumoAtividades = useMemo(() => {
+    const contagem = Object.fromEntries(CATEGORIAS_ATIVIDADE.map((c) => [c, 0])) as Record<CategoriaAtividade, number>;
+    for (const c of semana?.compromissos ?? []) contagem[c.categoria_atividade] += 1;
+    return contagem;
+  }, [semana]);
+  const comAtividade = CATEGORIAS_ATIVIDADE.filter((c) => resumoAtividades[c] > 0);
+  const semanaVisivel = useMemo(
+    () => (semana === null ? null : filtroAtividade === "" ? semana : { ...semana, compromissos: semana.compromissos.filter((c) => c.categoria_atividade === filtroAtividade) }),
+    [semana, filtroAtividade],
+  );
 
   return (
     <div className="grid gap-4">
@@ -232,12 +244,34 @@ export function AgendaTela({ cliente, usuarioId }: Props) {
                 <Button variante="secundaria" tamanho="compacto" aria-label="Próxima semana" onClick={() => mudarSemana(1)}>
                   <ChevronRight aria-hidden="true" focusable="false" size={16} />
                 </Button>
+                <div className="w-52">
+                  <Campo id="agenda-filtro-atividade" rotulo="Filtrar por categoria">
+                    <Select id="agenda-filtro-atividade" value={filtroAtividade} onChange={(e) => setFiltroAtividade(e.target.value as CategoriaAtividade | "")}>
+                      <option value="">Todas as categorias</option>
+                      {CATEGORIAS_ATIVIDADE.map((c) => (
+                        <option key={c} value={c}>
+                          {ROTULO_ATIVIDADE[c]}
+                        </option>
+                      ))}
+                    </Select>
+                  </Campo>
+                </div>
                 <Button variante="primaria" tamanho="compacto" onClick={() => setPedido({ tipo: "novo", dia: diaEscolhido || hoje })}>
                   <Plus aria-hidden="true" focusable="false" size={16} />
                   Nova reunião
                 </Button>
               </div>
             </header>
+            {comAtividade.length > 0 && (
+              <ul aria-label="Atividades da semana por categoria" className="m-0 flex list-none flex-wrap gap-1.5 border-t border-borda px-4 py-2.5 text-xs">
+                {comAtividade.map((c) => (
+                  <li key={c} data-atividade={c} className="inline-flex items-center gap-1.5 rounded-pilula border border-borda-cartao bg-superficie px-2.5 py-0.5 text-texto">
+                    {ROTULO_ATIVIDADE[c]}
+                    <span className="font-semibold tabular-nums">{resumoAtividades[c]}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="overflow-x-auto border-t border-borda">
               <div className="grid min-w-[44rem] grid-cols-[3.25rem_repeat(7,minmax(0,1fr))]">
                 <div aria-hidden="true" className="border-b border-borda bg-trilho" />
@@ -255,7 +289,7 @@ export function AgendaTela({ cliente, usuarioId }: Props) {
                       {d === hoje && <span className="sr-only"> (hoje)</span>}
                     </p>
                     <div className="mt-1 grid gap-0.5">
-                      {doDia(semana.compromissos, d)
+                      {doDia(semanaVisivel?.compromissos ?? [], d)
                         .filter((c) => foraDaGrade(c, d))
                         .map((c) => (
                           <Chip key={c.id} c={c} aoAbrir={(x) => setPedido({ tipo: "ver", compromisso: x })} />
@@ -264,7 +298,7 @@ export function AgendaTela({ cliente, usuarioId }: Props) {
                   </div>
                 ))}
                 {HORARIOS.map((h) => (
-                  <FaixaDaGrade key={h} hora={h} semana={semana} hoje={hoje} aoCriar={(d, hh) => setPedido({ tipo: "novo", dia: d, hora: hh })} aoAbrir={(c) => setPedido({ tipo: "ver", compromisso: c })} />
+                  <FaixaDaGrade key={h} hora={h} semana={semanaVisivel ?? semana} hoje={hoje} aoCriar={(d, hh) => setPedido({ tipo: "novo", dia: d, hora: hh })} aoAbrir={(c) => setPedido({ tipo: "ver", compromisso: c })} />
                 ))}
               </div>
             </div>
@@ -316,6 +350,7 @@ export function AgendaTela({ cliente, usuarioId }: Props) {
                         {c.dia_inteiro ? "Dia inteiro" : `${horaLocal(c.inicio_em)}–${horaLocal(c.fim_em)}`}
                       </span>
                       <span className="min-w-0 truncate">{c.titulo}</span>
+                      <span className="ml-auto shrink-0 text-texto-fraco">{ROTULO_ATIVIDADE[c.categoria_atividade]}</span>
                     </li>
                   ))}
                 </ul>

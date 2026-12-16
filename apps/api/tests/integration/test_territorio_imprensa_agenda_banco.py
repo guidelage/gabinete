@@ -114,7 +114,8 @@ def test_importacao_so_de_quem_pode_e_erros_tem_codigo_fixo(cliente: TestClient)
     assert _importar(cliente, b"").json()["detail"] == "arquivo_vazio"
     assert _importar(cliente, "a;b\n1;2\n").json()["detail"] == "colunas_obrigatorias"
     nada = _importar(cliente, "ano;municipio;votos\n2022;Atlantis;5\n")
-    assert nada.status_code == 422 and nada.json()["detail"]["codigo"] == "nenhuma_linha_valida"
+    assert nada.status_code == 201 and (nada.json()["inseridos"], nada.json()["atualizados"]) == (0, 0)
+    assert nada.json()["rejeitadas"][0]["motivo"] == "municipio_fora_do_rj"
     grande = _importar(cliente, b"ano;municipio;votos\n" + b"x" * (5 * 1024 * 1024 + 1))
     assert grande.status_code == 413
 
@@ -209,6 +210,8 @@ def test_crud_da_imprensa_e_filtros(cliente: TestClient) -> None:
     )
     lista = cliente.get("/redes/imprensa", headers=_h(COORD_ATEND)).json()  # todo membro ativo lê
     assert lista["total"] == 3 and lista["itens"][0]["titulo"] == "Podcast fala"
+    assert lista["pode_escrever"] is False
+    assert cliente.get("/redes/imprensa", headers=_h(CHEFIA)).json()["pode_escrever"] is True
 
     def q(**p: Any) -> int:
         return int(cliente.get("/redes/imprensa", params=p, headers=_h(CHEFIA)).json()["total"])

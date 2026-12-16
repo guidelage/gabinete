@@ -12,6 +12,8 @@ import { mensagemDeErro } from "../mesa/regras";
 import { NOME_REDE, PERIODOS, REDES, type ClienteRedes, type Cockpit, type Periodo, type Rede } from "./api";
 import { AbaConcorrentes } from "./AbaConcorrentes";
 import { AbaIa } from "./AbaIa";
+import { AbaImprensa } from "./AbaImprensa";
+import type { ClienteImprensa } from "./imprensa-api";
 import { AbaRadar } from "./AbaRadar";
 import { AbaVideos } from "./AbaVideos";
 import { dataHoraBr } from "./formato";
@@ -166,13 +168,14 @@ function VisaoGeral({ cliente, importacao }: { cliente: ClienteRedes; importacao
   );
 }
 
-export const ABAS_REDES = ["visao", "concorrentes", "videos", "radar", "ia"] as const;
+export const ABAS_REDES = ["visao", "concorrentes", "videos", "radar", "imprensa", "ia"] as const;
 export type AbaRedes = (typeof ABAS_REDES)[number];
 const ROTULO_ABA: Record<AbaRedes, string> = {
   visao: "Visão geral",
   concorrentes: "Concorrentes",
   videos: "Vídeos & Roteiros",
   radar: "Radar de pautas",
+  imprensa: "Imprensa",
   ia: "Consultar IA",
 };
 
@@ -195,15 +198,17 @@ export function SeloUltimaColeta({ cliente }: { cliente: ClienteInteligencia }) 
   );
 }
 
-/** Redes do mandato em 5 abas: o cockpit (visão geral) e a Inteligência de Comunicação (PR #60). */
+/** Redes do mandato em 6 abas: o cockpit (visão geral) e a Inteligência de Comunicação (PR #60). */
 export function RedesTela({
   cliente,
   importacao,
   inteligencia,
+  imprensa,
 }: {
   cliente: ClienteRedes;
   importacao?: ClienteImportacao;
   inteligencia?: ClienteInteligencia;
+  imprensa?: ClienteImprensa;
 }) {
   const clienteInteligencia = useMemo(() => inteligencia ?? criarClienteInteligencia(), [inteligencia]);
   const clienteGestao = useMemo(() => criarClienteGestao(), []);
@@ -234,7 +239,8 @@ export function RedesTela({
       {aba === "visao" && <VisaoGeral cliente={cliente} {...(importacao !== undefined ? { importacao } : {})} />}
       {aba === "concorrentes" && <AbaConcorrentes key={versaoGestao} cliente={clienteInteligencia} />}
       {aba === "videos" && <AbaVideos cliente={clienteInteligencia} />}
-      {aba === "radar" && <AbaRadar key={versaoGestao} cliente={clienteInteligencia} />}
+      {aba === "radar" && <AbaRadar key={versaoGestao} cliente={clienteInteligencia} {...(imprensa !== undefined ? { imprensa } : {})} />}
+      {aba === "imprensa" && <AbaImprensa {...(imprensa !== undefined ? { cliente: imprensa } : {})} />}
       <GerirPerfisDialogo aberto={gerindo === "perfis"} aoFechar={() => setGerindo(null)} cliente={clienteGestao} aoMudar={() => setVersaoGestao((n) => n + 1)} />
       <GerirFontesDialogo aberto={gerindo === "fontes"} aoFechar={() => setGerindo(null)} cliente={clienteGestao} aoMudar={() => setVersaoGestao((n) => n + 1)} />
       {aba === "ia" && <AbaIa cliente={clienteInteligencia} />}

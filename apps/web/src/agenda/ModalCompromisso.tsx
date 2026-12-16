@@ -16,14 +16,16 @@ import { MarcarPessoas } from "../mesa/MarcarPessoas";
 import { mensagemDeErro, urlSegura } from "../mesa/regras";
 import {
   CATEGORIAS,
+  CATEGORIAS_ATIVIDADE,
   type Categoria,
+  type CategoriaAtividade,
   type ClienteAgenda,
   type Compromisso,
   type Escopo,
   type EstadoGoogle,
   type PessoaConvidavel,
 } from "./api";
-import { ROTULO_CATEGORIA, ROTULO_ESCOPO, diaLocal, horaLocal, isoDeBrasilia, somarDias, somarMinutos } from "./regras";
+import { ROTULO_ATIVIDADE, ROTULO_CATEGORIA, ROTULO_ESCOPO, diaLocal, horaLocal, isoDeBrasilia, somarDias, somarMinutos } from "./regras";
 
 /** O que abre o modal: um compromisso novo (com dia e hora já escolhidos, ou não) ou um existente. */
 export type PedidoDoModal =
@@ -54,6 +56,7 @@ export function ModalCompromisso({ pedido, cliente, usuarioId, google, aoFechar,
   const existente = pedido.tipo === "ver" ? pedido.compromisso : null;
   const [editando, setEditando] = useState(pedido.tipo === "novo");
   const [titulo, setTitulo] = useState(existente?.titulo ?? (pedido.tipo === "novo" ? (pedido.titulo ?? "") : ""));
+  const [atividade, setAtividade] = useState<CategoriaAtividade>(existente?.categoria_atividade ?? "agenda_politica");
   const [categoria, setCategoria] = useState<Categoria>(existente?.categoria ?? (pedido.tipo === "novo" ? (pedido.categoria ?? "reuniao") : "reuniao"));
   const [escopo, setEscopo] = useState<Escopo>(existente?.escopo ?? "equipe");
   const diaInicial = existente ? diaLocal(existente.inicio_em) : pedido.tipo === "novo" ? pedido.dia : "";
@@ -128,6 +131,7 @@ export function ModalCompromisso({ pedido, cliente, usuarioId, google, aoFechar,
       titulo: titulo.trim(),
       descricao: descricao.trim() === "" ? null : descricao.trim(),
       categoria,
+      categoria_atividade: atividade,
       escopo,
       ...p,
       dia_inteiro: diaInteiro,
@@ -188,7 +192,7 @@ export function ModalCompromisso({ pedido, cliente, usuarioId, google, aoFechar,
       <Dialog
         aberto
         aoFechar={aoFechar}
-        sobretitulo={`${ROTULO_CATEGORIA[existente.categoria]} · ${ROTULO_ESCOPO[existente.escopo]}`}
+        sobretitulo={`${ROTULO_ATIVIDADE[existente.categoria_atividade]} · ${ROTULO_CATEGORIA[existente.categoria]} · ${ROTULO_ESCOPO[existente.escopo]}`}
         titulo={existente.titulo}
         rodape={
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -317,7 +321,16 @@ export function ModalCompromisso({ pedido, cliente, usuarioId, google, aoFechar,
           <Input id={idTitulo} value={titulo} maxLength={200} aria-invalid={erroTitulo !== undefined} aria-describedby={descritoPor(idTitulo, erroTitulo)} onChange={(e) => setTitulo(e.target.value)} />
         </Campo>
         <div className="grid gap-x-3 sm:grid-cols-2">
-          <Campo id={`${base}-cat`} rotulo="Categoria">
+          <Campo id={`${base}-atividade`} rotulo="Categoria">
+            <Select id={`${base}-atividade`} value={atividade} onChange={(e) => setAtividade(e.target.value as CategoriaAtividade)}>
+              {CATEGORIAS_ATIVIDADE.map((c) => (
+                <option key={c} value={c}>
+                  {ROTULO_ATIVIDADE[c]}
+                </option>
+              ))}
+            </Select>
+          </Campo>
+          <Campo id={`${base}-cat`} rotulo="Tipo">
             <Select id={`${base}-cat`} value={categoria} onChange={(e) => setCategoria(e.target.value as Categoria)}>
               {CATEGORIAS.map((c) => (
                 <option key={c} value={c}>

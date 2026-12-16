@@ -1,4 +1,4 @@
-import { Archive, BookOpen, CircleCheck, Copy, ExternalLink, FileText, Flag, RotateCcw, Search, SquareKanban, Trash2 } from "lucide-react";
+import { Archive, BookOpen, CircleCheck, Copy, ExternalLink, FileText, Flag, Newspaper, RotateCcw, Search, SquareKanban, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -14,6 +14,8 @@ import { Tooltip } from "../components/ui/Tooltip";
 import { hashDoCard } from "../rota";
 import { BotaoEncaminhar } from "../equipe/ModalEncaminhar";
 import { dataBr, dataHoraBr, ehLinkSeguro, mensagemInteligencia } from "./formato";
+import { criarClienteImprensa, type ClienteImprensa } from "./imprensa-api";
+import { PromoverImprensa } from "./PromoverImprensa";
 import {
   CATEGORIAS_PAUTA,
   NOME_CATEGORIA,
@@ -110,7 +112,9 @@ function CartaoDePauta({
   aoMudar,
   aoLer,
   aoApagar,
+  imprensa,
 }: {
+  imprensa: ClienteImprensa;
   p: Pauta;
   podeEscrever: boolean;
   cliente: ClienteInteligencia;
@@ -122,6 +126,7 @@ function CartaoDePauta({
 }) {
   const { avisar } = useAvisos();
   const [ocupado, setOcupado] = useState(false);
+  const [promovendo, setPromovendo] = useState(false);
 
   const status = async (novo: "nova" | "em_pauta" | "arquivada") => {
     setOcupado(true);
@@ -149,6 +154,7 @@ function CartaoDePauta({
 
   const acoes: AcaoDoMenu[] = [];
   if (podeEscrever && p.status === "nova") acoes.push({ rotulo: "Marcar em pauta", Icone: Flag, aoEscolher: () => void status("em_pauta"), desabilitada: ocupado });
+  if (podeEscrever) acoes.push({ rotulo: "Registrar na Imprensa", Icone: Newspaper, aoEscolher: () => setPromovendo(true) });
   acoes.push({ rotulo: "Copiar resumo WhatsApp", Icone: Copy, aoEscolher: () => void copiar() });
   if (podeEscrever && (p.status === "nova" || p.status === "em_pauta")) acoes.push({ rotulo: "Arquivar", Icone: Archive, aoEscolher: () => void status("arquivada"), desabilitada: ocupado });
   if (podeEscrever && p.status === "arquivada") acoes.push({ rotulo: "Reabrir", Icone: RotateCcw, aoEscolher: () => void status("nova"), desabilitada: ocupado });
@@ -216,6 +222,7 @@ function CartaoDePauta({
         <BotaoEncaminhar tipo="pauta" itemId={p.id} rotulo={p.titulo} />
         <MenuAcoes rotulo="Mais ações da pauta" acoes={acoes} className="ml-auto" />
       </div>
+      {promovendo && <PromoverImprensa aberto aoFechar={() => setPromovendo(false)} cliente={imprensa} pauta={p} aoPromover={aoMudar} />}
     </li>
   );
 }
@@ -301,7 +308,8 @@ function LeituraRapida({ id, podeEscrever, cliente, aoFechar, aoMudar }: { id: s
   );
 }
 
-export function AbaRadar({ cliente }: { cliente: ClienteInteligencia }) {
+export function AbaRadar({ cliente, imprensa }: { cliente: ClienteInteligencia; imprensa?: ClienteImprensa }) {
+  const clienteImprensa = useMemo(() => imprensa ?? criarClienteImprensa(), [imprensa]);
   const { avisar } = useAvisos();
   const [categoria, setCategoria] = useState<CategoriaPauta | "todas">("todas");
   const [recorte, setRecorte] = useState<StatusPauta>("nova");
@@ -481,6 +489,7 @@ export function AbaRadar({ cliente }: { cliente: ClienteInteligencia }) {
           <ul className="m-0 space-y-3 p-0">
             {visiveis.map((p) => (
               <CartaoDePauta
+                imprensa={clienteImprensa}
                 key={p.id}
                 p={p}
                 podeEscrever={podeEscrever}

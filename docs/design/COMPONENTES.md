@@ -522,3 +522,20 @@ e nenhuma coleta rodou; a coleta do Apify só é considerada velha depois de 8 d
 | Diálogos | `fiscal/dialogos.tsx` | `NovoDossieDialogo`, `SalvarEmDossieDialogo`, `EncaminhamentoDialogo` (alimenta os totais por quadrimestre do futuro Cockpit Executivo) e `MinutaDialogo` (modelos Dossiê técnico, Ofício, Requerimento de Informação e Nota de fiscalização; **Copiar texto** em 1 clique; "Baixar modelo estruturado (.md)" é um link `download` para a rota da API) |
 
 Regras que valem aqui: as dos blocos anteriores. **Zero `blob:`** (a exportação é um link da API com `Content-Disposition: attachment`, e a cópia usa a área de transferência), zero `title=` (só `Tooltip`), `tabular-nums` nos números, só tokens. **Sinais automáticos são alertas objetivos para conferência, nunca acusação**; a consulta nunca envia dado de cidadão (Disk30/Flow30) a API externa nem à IA. Em `#/conexoes`, o cartão APIs Públicas lista o Querido Diário e o Portal da Transparência (CGU), e o `Configurar chaves` ganha a **Chave do Portal da Transparência (CGU)** (sensível, no Cofre). Nenhuma dependência npm nova.
+
+## Território Eleitoral, Imprensa e Agenda categorizada (migration 0052)
+
+Base de dados do futuro Cockpit Executivo do Mandato. Três frentes, todas só com agregados públicos ou registros da própria equipe.
+
+| Peça | Arquivo | Contrato |
+| --- | --- | --- |
+| `TerritorioTela` | `territorio/TerritorioTela.tsx` | `SegmentedControl` "Seções do Território": **Presença & Demandas** (o mapa de antes, intacto) e **Eleitoral (TSE)**. |
+| `AbaEleitoral` | `territorio/AbaEleitoral.tsx` | Filtros (nível Municípios/Bairros, eleição, comparar com), 4 KPIs com o selo `TSE` (votos, maior praça, crescimento, concentração Top 10), gráficos, mapa de calor e **Voto × Presença do Gabinete**. Estado vazio honesto sem votação importada; 403 vira mensagem clara. |
+| `ImportarDialogo` | `territorio/AbaEleitoral.tsx` | `Dialog` com `useFecharFora`: colunas, link `a[download]` para `/territorio/eleitoral/modelo.csv` (sem `blob:`), seletor de arquivo, resumo (lidas, inseridas, atualizadas, rejeitadas com motivo) e "Apagar este ano" com confirmação em dois passos. A API neutraliza `=`, `+`, `-` e `@` no início de texto, aceita `,` ou `;`, UTF-8 ou Latin-1, até 5 MiB e 20 mil linhas. |
+| `BarrasTop`, `BarrasDivergentes`, `Trajetoria`, `MapaDeCalorEleitoral`, `TabelaVotoPresenca` | `territorio/graficos-eleitorais.tsx` | SVG geométrico puro. **Zero `style=`**: cor por classe (`fill-calor-*`, `fill-sucesso`, `fill-perigo`, `stroke-serie-*`), largura por atributo SVG. Mapa de calor em faixas 0 a 5 (`data-nivel`, `bg-calor-maximo/20..100`) com o número fora do bloco colorido, para o contraste não depender da cor. Tooltip Fintech por linha ou célula; `tabular-nums`. |
+| `AbaImprensa` | `redes/AbaImprensa.tsx` | Aba "Imprensa" do `#/redes` (entre Radar e IA): 4 KPIs com o selo `BASE30`, recorte Ano/Q1/Q2/Q3, comparativo de quadrimestres em SVG, quadro agrupado (formato, tier, veículo), lista pesquisável e `+ Registrar veiculação` (editar e apagar no menu `•••`, com confirmação). Só `https://` vira link, com `rel="noopener noreferrer"`. |
+| `PromoverImprensa` | `redes/PromoverImprensa.tsx` | "Registrar na Imprensa" no menu `•••` do Radar: título, fonte, data e link vêm da pauta; só formato, tier e tom são escolhidos. Pauta já registrada devolve `pauta_ja_registrada`. |
+| Agenda | `agenda/AgendaTela.tsx`, `ModalCompromisso.tsx` | Campo **Categoria** (10 classes institucionais, padrão Agenda política), filtro "Filtrar por categoria", resumo da semana por categoria e a categoria no tooltip e na lista do dia. O campo antigo (reunião, treinamento, plantão, folga...) agora se chama **Tipo** e segue alimentando a Escala. |
+
+Regras que valem aqui: as dos blocos anteriores (ADR 0014, zero `blob:`, zero `title=`, zero `style=` fora do `motion/react`). Nenhum dado de eleitor: só totais por município e bairro. A coluna nova do banco é `equipe.compromisso.categoria_atividade`; a `categoria` operacional não mudou.
+

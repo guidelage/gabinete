@@ -7,12 +7,15 @@ import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
+import { SegmentedControl } from "../components/ui/segmented-control";
 import { MenuExportar } from "../components/ui/menu-exportar";
 import { NomeModulo } from "../components/ui/shell";
 import { cn } from "../lib/cn";
 import { urlExportarTerritorio, type FiltrosDisk30 } from "../lib/exportar";
 import { tempoRelativo } from "../mesa/regras";
 import { hashDoProtocolo } from "../rota";
+import { AbaEleitoral } from "./AbaEleitoral";
+import type { ClienteEleitoral } from "./eleitoral-api";
 import { BarraFiltrosTerritorio, type FiltrosDaTela } from "./FiltrosTerritorio";
 import { REGIOES_RJ, type RegiaoId } from "./geometria-rj";
 import { HorizontalRankBars } from "./HorizontalRankBars";
@@ -20,7 +23,11 @@ import { MapaRJ, type SelecaoTerritorio } from "./MapaRJ";
 
 export interface TerritorioTelaProps {
   cliente: ClienteAtende;
+  /** Cliente do painel eleitoral (testes injetam um falso; em produção usa o `fetch` da mesma origem). */
+  eleitoral?: ClienteEleitoral;
 }
+
+type AbaTerritorio = "presenca" | "eleitoral";
 
 const TOTAL_MUNICIPIOS_RJ = 92;
 const LIMITE_LISTA = 20;
@@ -36,7 +43,25 @@ const nomeDaRegiao = (id: RegiaoId): string => REGIOES_RJ.find((r) => r.id === i
  * quatro KPIs, dois rankings (municípios e órgãos) e a lista de protocolos do território selecionado. Só agregados e
  * códigos: o servidor não manda dado pessoal e esta tela não mostra nome de cidadão nem põe nada pessoal na URL.
  */
-export function TerritorioTela({ cliente }: TerritorioTelaProps) {
+export function TerritorioTela({ cliente, eleitoral }: TerritorioTelaProps) {
+  const [aba, setAba] = useState<AbaTerritorio>("presenca");
+  return (
+    <div className="space-y-5">
+      <SegmentedControl<AbaTerritorio>
+        rotulo="Seções do Território"
+        valor={aba}
+        aoMudar={setAba}
+        opcoes={[
+          { valor: "presenca", rotulo: "Presença & Demandas" },
+          { valor: "eleitoral", rotulo: "Eleitoral (TSE)" },
+        ]}
+      />
+      {aba === "presenca" ? <PresencaEDemandas cliente={cliente} /> : <AbaEleitoral {...(eleitoral !== undefined ? { cliente: eleitoral } : {})} />}
+    </div>
+  );
+}
+
+function PresencaEDemandas({ cliente }: { cliente: ClienteAtende }) {
   const [filtros, setFiltros] = useState<FiltrosDaTela>({ dias: "todos", status: null, canal: null });
   const [orgao, setOrgao] = useState<{ id: string; sigla: string } | null>(null);
   const [selecao, setSelecao] = useState<SelecaoTerritorio>(null);

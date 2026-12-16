@@ -2,7 +2,7 @@
 // instantes vêm do servidor em ISO com fuso e são mostrados em America/Sao_Paulo, sempre. Quem decide é o banco.
 
 import { DIAS_ABREVIADOS, MESES, lerData, type Dia } from "../lib/datas";
-import type { Categoria, Compromisso, Escopo, TipoEscala } from "./api";
+import type { Categoria, CategoriaAtividade, Compromisso, Escopo, TipoEscala } from "./api";
 
 export const FUSO = "America/Sao_Paulo";
 const DESLOCAMENTO = "-03:00";
@@ -24,6 +24,19 @@ export const PONTO_CATEGORIA: Record<Categoria, string> = {
   folga: "bg-texto-fraco",
   externo: "bg-link",
   outro: "bg-borda-campo",
+};
+
+export const ROTULO_ATIVIDADE: Record<CategoriaAtividade, string> = {
+  agenda_politica: "Agenda política",
+  reuniao_tecnica_externa: "Reunião técnica externa",
+  reuniao_tecnica_interna: "Reunião técnica interna",
+  evento_palestra: "Evento / palestra",
+  imprensa: "Imprensa",
+  fiscalizacao: "Fiscalização",
+  audiencia_publica: "Audiência pública",
+  podcast: "Podcast",
+  solenidade: "Solenidade",
+  outros: "Outros",
 };
 
 export const ROTULO_ESCOPO: Record<Escopo, string> = { equipe: "Equipe", pessoal: "Pessoal" };
@@ -88,7 +101,8 @@ export function doDia(compromissos: readonly Compromisso[], dia: string): Compro
 
 /** Uma frase só para o leitor de tela e o `title`: "Reunião de pauta, 11:00 às 12:00". */
 export function frase(c: Compromisso): string {
-  return c.dia_inteiro ? `${c.titulo}, dia inteiro` : `${c.titulo}, ${horaLocal(c.inicio_em)} às ${horaLocal(c.fim_em)}`;
+  const quando = c.dia_inteiro ? "dia inteiro" : `${horaLocal(c.inicio_em)} às ${horaLocal(c.fim_em)}`;
+  return `${c.titulo}, ${quando}`;
 }
 
 export function pluralPessoas(n: number): string {

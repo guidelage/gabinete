@@ -301,6 +301,9 @@ export function dataHora(iso: string): string {
 }
 
 const MENSAGEM: Record<string, string> = {
+  sem_permissao: "Só a Comunicação, a chefia e o deputado alteram a Imprensa.",
+  pauta_ja_registrada: "Esta pauta já foi registrada na Imprensa.",
+  municipio_obrigatorio: "Escolha a cidade para ver os bairros.",
   projetos_demais: "Você chegou ao limite de projetos da Consulta30. Apague um que não use mais.",
   conversas_demais: "Você chegou ao limite de conversas da Consulta30. Apague as antigas.",
   conversa_longa_demais: "Esta conversa ficou longa demais. Comece uma nova conversa.",

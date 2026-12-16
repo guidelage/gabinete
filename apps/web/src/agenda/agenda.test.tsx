@@ -232,3 +232,44 @@ describe("AgendaTela", () => {
     expect(escolhido.className).toContain("text-primaria");
   });
 });
+
+describe("categoria de atividade institucional (Cockpit)", () => {
+  const dois = () => [
+    compromisso(),
+    compromisso({ id: "c0000000-0000-4000-8000-000000000002", titulo: "Entrevista na rádio", categoria_atividade: "imprensa", meu: true, inicio_em: "2026-12-14T15:00:00+00:00", fim_em: "2026-12-14T16:00:00+00:00" }),
+  ];
+
+  it("ehCompromisso exige categoria_atividade válida", () => {
+    expect(ehCompromisso({ ...compromisso(), categoria_atividade: "festa" })).toBe(false);
+    const { categoria_atividade: _fora, ...sem } = compromisso();
+    expect(ehCompromisso(sem)).toBe(false);
+    expect(ehCompromisso({ ...compromisso(), categoria_atividade: "podcast" })).toBe(true);
+  });
+
+  it("o modal tem o campo Categoria (padrão Agenda política) separado do Tipo e envia na criação", async () => {
+    const cliente = clienteFalso();
+    await abrir(cliente);
+    await clicar(botao(document.body, "Nova reunião"));
+    const d = document.querySelector("dialog[open]") as HTMLElement;
+    const selAtividade = d.querySelector<HTMLSelectElement>("select[id$='-atividade']");
+    expect(selAtividade?.value).toBe("agenda_politica");
+    expect(d.querySelector("label[for$='-atividade']")?.textContent).toBe("Categoria");
+    expect(d.querySelector("label[for$='-cat']")?.textContent).toBe("Tipo");
+    await digitar(selAtividade, "fiscalizacao");
+    await digitar(d.querySelector("input[type='text']"), "Vistoria");
+    await clicar(botao(document.body, "Criar compromisso"));
+    expect(cliente.criar.mock.calls[0]?.[0]).toMatchObject({ categoria: "reuniao", categoria_atividade: "fiscalizacao" });
+  });
+
+  it("resumo da semana conta por categoria e o filtro esconde as outras", async () => {
+    await abrir(clienteFalso({ semana: vi.fn(async () => ok(semana(dois()))) }));
+    const resumo = document.querySelector("ul[aria-label='Atividades da semana por categoria']");
+    expect(resumo?.querySelector("[data-atividade='agenda_politica']")?.textContent).toContain("1");
+    expect(resumo?.querySelector("[data-atividade='imprensa']")?.textContent).toContain("1");
+    expect(document.querySelector("button[aria-label='Reunião de pauta, 09:00 às 10:00']")).not.toBeNull();
+    await digitar(document.getElementById("agenda-filtro-atividade"), "imprensa");
+    expect(document.querySelector("button[aria-label='Reunião de pauta, 09:00 às 10:00']")).toBeNull();
+    expect(document.querySelector("button[aria-label^='Entrevista na rádio']")).not.toBeNull();
+    expect(document.querySelectorAll("[style]")).toHaveLength(0);
+  });
+});

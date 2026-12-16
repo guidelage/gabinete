@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
@@ -23,6 +24,7 @@ from pydantic import SecretStr
 from gabinete_api.agenda.google import COOKIE_STATE
 from gabinete_api.auth import sessao
 from gabinete_api.config import Settings
+from gabinete_api.fiscal import rotas as fiscal_rotas
 from gabinete_api.main import criar_app
 from gabinete_api.seguranca.chaves import ProvedorLocal
 from gabinete_api.seguranca.gerar_chaves_dev import linhas_de_chaves
@@ -457,6 +459,28 @@ def test_encaminhamentos_crud_e_resumo_por_quadrimestre(cliente: TestClient) -> 
     assert cliente.delete(f"{base}/{rascunho['id']}", headers=h).status_code == 204
     assert cliente.delete(f"{base}/{rascunho['id']}", headers=h).status_code == 404
     assert cliente.post(base, json={"tipo": "carta", "destino": "mprj"}, headers=h).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("instante_utc", "ano", "quadrimestre"),
+    [
+        # 02:30 UTC de 01/05 ainda é 23:30 de 30/04 em Brasília: o quadrimestre atual segue o Q1, não o Q2
+        (datetime(2026, 5, 1, 2, 30, tzinfo=UTC), 2026, 1),
+        # 02:30 UTC de 01/01/2027 ainda é 23:30 de 31/12/2026 em Brasília: o ano padrão do resumo segue 2026 (Q3)
+        (datetime(2027, 1, 1, 2, 30, tzinfo=UTC), 2026, 3),
+    ],
+)
+def test_resumo_usa_o_dia_de_brasilia_para_ano_e_quadrimestre_atuais(
+    cliente: TestClient, monkeypatch: pytest.MonkeyPatch, instante_utc: datetime, ano: int, quadrimestre: int
+) -> None:
+    class Relogio(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> Relogio:
+            return cls.fromtimestamp(instante_utc.timestamp(), tz or UTC)
+
+    monkeypatch.setattr(fiscal_rotas, "datetime", Relogio)
+    k = cliente.get("/fiscal/resumo", headers=_h(CHEFIA)).json()
+    assert (k["ano"], k["quadrimestre_atual"]) == (ano, quadrimestre)
 
 
 # =============================================================================================================================

@@ -429,6 +429,21 @@ def test_minuta_local_traz_cautela_pendencias_e_nunca_acusa(modelo: str) -> None
     assert not any(p in texto.lower() for p in ("fraude", "criminos", "corrupt"))
 
 
+@pytest.mark.parametrize("modelo", ["oficio", "requerimento_informacao"])
+def test_minuta_local_data_o_documento_pelo_dia_de_brasilia_e_nao_pelo_do_servidor(
+    modelo: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Relogio(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> Relogio:  # 02:30 UTC de 16/12 ainda é 23:30 de 15/12 em Brasília
+            instante = datetime(2026, 12, 16, 2, 30, tzinfo=UTC)
+            return cls.fromtimestamp(instante.timestamp(), tz or UTC)
+
+    monkeypatch.setattr(minuta, "datetime", Relogio, raising=False)
+    texto = minuta.minuta_local(modelo, DOSSIE, EVID, [])
+    assert "15/12/2026" in texto and "16/12/2026" not in texto
+
+
 def test_gerar_sem_ia_usa_modelo_local_e_com_ia_nao_envia_dado_pessoal() -> None:
     sem = Settings(database_url=SecretStr("postgresql://x"))
     r = minuta.gerar(sem, None, "oficio", DOSSIE, EVID, [])

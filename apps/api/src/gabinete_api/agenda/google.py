@@ -226,17 +226,13 @@ class ClienteGoogle:
                 "start": {"dateTime": inicio.isoformat(), "timeZone": FUSO},
                 "end": {"dateTime": fim.isoformat(), "timeZone": FUSO},
             }
-        corpo = {
-            "id": id_evento,
-            "summary": titulo,
-            **quando,
-            "conferenceData": {
-                "createRequest": {
-                    "requestId": f"meet-{id_evento}",
-                    "conferenceSolutionKey": {"type": "hangoutsMeet"},
-                }
-            },
+        sala = {
+            "createRequest": {
+                "requestId": f"meet-{id_evento}",
+                "conferenceSolutionKey": {"type": "hangoutsMeet"},
+            }
         }
+        corpo = {"id": id_evento, "summary": titulo, **quando, "conferenceData": sala}
         cabecalho = {"Authorization": f"Bearer {access_token}"}
         resposta = self._enviar(
             "POST",
@@ -246,14 +242,53 @@ class ClienteGoogle:
             json=corpo,
         )
         if resposta.status_code == 409:  # o evento deste compromisso já existe: reaproveita, nunca duplica
-            resposta = self._enviar("GET", f"{URL_EVENTOS}/{_segmento(id_evento)}", headers=cabecalho)
-            evento = self._json(resposta, "recuperar_evento")
+            evento = self._reconciliar(cabecalho, id_evento, titulo, quando, sala)
         else:
             evento = self._json(resposta, "criar_evento")
         link = evento.get("hangoutLink")
-        if evento.get("status") == "cancelled" or not isinstance(link, str) or not link.startswith("https://"):
+        if _cancelado(evento) or not _link_valido(link):
             raise GoogleFalhou("evento_sem_meet")
-        return id_evento, link
+        return id_evento, str(link)
+
+    def _reconciliar(
+        self,
+        cabecalho: dict[str, str],
+        id_evento: str,
+        titulo: str,
+        quando: dict[str, Any],
+        sala: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Lê o evento que já existe com este id e o alinha ao compromisso atual.
+
+        Dois casos exigem `PATCH`: o evento foi apagado no Google (o `id` continua reservado, com `status: cancelled`)
+        ou o título e o horário mudaram desde que ele foi criado. Confirmado, igual e com Meet, só reaproveita.
+        """
+        recuperado = self._json(
+            self._enviar("GET", f"{URL_EVENTOS}/{_segmento(id_evento)}", headers=cabecalho), "recuperar_evento"
+        )
+        mudancas: dict[str, Any] = {}
+        if _cancelado(recuperado):
+            mudancas["status"] = "confirmed"
+        if recuperado.get("summary") != titulo:
+            mudancas["summary"] = titulo
+        for campo in ("start", "end"):
+            if not _mesmo_momento(recuperado.get(campo), quando[campo]):
+                mudancas[campo] = quando[campo]
+        if _cancelado(recuperado) or not _link_valido(recuperado.get("hangoutLink")):
+            mudancas["conferenceData"] = sala  # sem sala ativa: pede de novo (mesmo requestId, mesma sala)
+        if not mudancas:
+            return recuperado
+        if _cancelado(recuperado):  # reativado: título e horário atuais valem, não o que o Google guardou
+            mudancas.update(summary=titulo, **quando)
+        log.info("google.evento_reconciliado", extra={"campos": sorted(mudancas)})
+        resposta = self._enviar(
+            "PATCH",
+            f"{URL_EVENTOS}/{_segmento(id_evento)}",
+            params={"conferenceDataVersion": "1", "sendUpdates": "none"},
+            headers=cabecalho,
+            json=mudancas,
+        )
+        return self._json(resposta, "atualizar_evento")
 
     def apagar_evento(self, access_token: str, id_evento: str) -> None:
         """Melhor esforço: 404 e 410 (já apagado) contam como feito."""
@@ -272,3 +307,24 @@ def _segmento(valor: str) -> str:
     if not valor.replace("_", "").isalnum():
         raise GoogleFalhou("evento_invalido")
     return valor
+
+
+def _cancelado(evento: dict[str, Any]) -> bool:
+    return evento.get("status") == "cancelled"
+
+
+def _link_valido(link: object) -> bool:
+    return isinstance(link, str) and link.startswith("https://")
+
+
+def _mesmo_momento(atual: object, esperado: dict[str, Any]) -> bool:
+    """Compara o `start`/`end` do evento no Google com o do compromisso. Dia inteiro: a data. Com hora: o instante
+    (o Google devolve o mesmo momento em outro offset, então comparar o texto daria falso "diferente")."""
+    if not isinstance(atual, dict):
+        return False
+    if "date" in esperado:
+        return bool(atual.get("date") == esperado["date"])
+    try:
+        return bool(datetime.fromisoformat(str(atual["dateTime"])) == datetime.fromisoformat(esperado["dateTime"]))
+    except KeyError, ValueError, TypeError:  # sem `dateTime` (evento de dia inteiro) ou formato estranho
+        return False

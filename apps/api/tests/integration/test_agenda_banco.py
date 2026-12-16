@@ -112,10 +112,22 @@ class GoogleFalso:
                 id_evento = json.loads(req.content)["id"]
                 if id_evento in self.eventos:
                     return httpx2.Response(409, json={"error": {"code": 409}})
-                self.eventos[id_evento] = {"id": id_evento, "hangoutLink": "https://meet.google.com/abc-defg-hij"}
+                criado = json.loads(req.content)
+                self.eventos[id_evento] = {
+                    "id": id_evento,
+                    "status": "confirmed",
+                    "summary": criado["summary"],
+                    "start": criado["start"],
+                    "end": criado["end"],
+                    "hangoutLink": "https://meet.google.com/abc-defg-hij",
+                }
                 return httpx2.Response(200, json=self.eventos[id_evento])
-            if req.method == "GET" and url.rsplit("/", 1)[-1] in self.eventos:
-                return httpx2.Response(200, json=self.eventos[url.rsplit("/", 1)[-1]])
+            if req.method in ("GET", "PATCH") and url.split("?")[0].rsplit("/", 1)[-1] in self.eventos:
+                evento = self.eventos[url.split("?")[0].rsplit("/", 1)[-1]]
+                if req.method == "PATCH":  # alinhamento do evento existente (título, horário, reativação)
+                    evento.update({k: v for k, v in json.loads(req.content).items() if k != "conferenceData"})
+                    evento.setdefault("hangoutLink", "https://meet.google.com/abc-defg-hij")
+                return httpx2.Response(200, json=evento)
             if req.method == "DELETE":
                 return httpx2.Response(204)
         return httpx2.Response(404)

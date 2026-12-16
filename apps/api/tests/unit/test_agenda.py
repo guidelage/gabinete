@@ -247,35 +247,147 @@ def test_evento_do_meet_tem_id_e_request_id_derivados_do_compromisso() -> None:
     assert json.loads(pedidos[-1].content)["id"] == OUTRA.hex != PESSOA.hex  # outro compromisso, outro evento
 
 
-def test_evento_do_meet_ja_existente_409_le_o_evento_de_volta_sem_criar_outro() -> None:
-    pedidos: list[httpx2.Request] = []
+class CalendarioFalso:
+    """O Calendar de mentira, com estado: POST repetido dá 409, GET lê, PATCH mescla (como o Google)."""
 
-    def tratador(req: httpx2.Request) -> httpx2.Response:
-        pedidos.append(req)
+    def __init__(self, existentes: dict[str, dict[str, Any]] | None = None, *, reativa: bool = True) -> None:
+        self.eventos: dict[str, dict[str, Any]] = dict(existentes or {})
+        self.reativa = reativa  # False: o Google "ignora" status/conferência no PATCH
+        self.pedidos: list[httpx2.Request] = []
+
+    def cliente(self) -> google.ClienteGoogle:
+        return google.ClienteGoogle(_cfg(), httpx2.Client(transport=httpx2.MockTransport(self._responder)))
+
+    def metodos(self) -> list[str]:
+        return [p.method for p in self.pedidos]
+
+    def _responder(self, req: httpx2.Request) -> httpx2.Response:
+        self.pedidos.append(req)
         if req.method == "POST":
-            return httpx2.Response(409, json={"error": {"code": 409}})
-        return httpx2.Response(200, json=_evento(PESSOA.hex))
+            corpo = json.loads(req.content)
+            if corpo["id"] in self.eventos:
+                return httpx2.Response(409, json={"error": {"code": 409}})
+            self.eventos[corpo["id"]] = {
+                "id": corpo["id"],
+                "status": "confirmed",
+                "summary": corpo["summary"],
+                "start": corpo["start"],
+                "end": corpo["end"],
+                "hangoutLink": "https://meet.google.com/novo-novo-novo",
+            }
+            return httpx2.Response(200, json=self.eventos[corpo["id"]])
+        id_evento = req.url.path.rsplit("/", 1)[-1]
+        if id_evento not in self.eventos:
+            return httpx2.Response(404)
+        if req.method == "PATCH":
+            corpo = json.loads(req.content)
+            evento = self.eventos[id_evento]
+            if self.reativa:
+                evento.update({k: v for k, v in corpo.items() if k != "conferenceData"})
+                if "conferenceData" in corpo and "hangoutLink" not in evento:
+                    evento["hangoutLink"] = "https://meet.google.com/novo-novo-novo"
+            else:
+                evento.update({k: v for k, v in corpo.items() if k not in ("conferenceData", "status")})
+        return httpx2.Response(200, json=self.eventos[id_evento])
 
-    c = google.ClienteGoogle(_cfg(), httpx2.Client(transport=httpx2.MockTransport(tratador)))
-    assert c.criar_evento_com_meet("tok", PESSOA, "Reunião", _em(14, 9), _em(14, 10), False) == (
+
+def _evento_em(id_evento: str, inicio: datetime, fim: datetime, titulo: str, **extra: Any) -> dict[str, Any]:
+    """O evento como o Google devolve: mesmo instante, outro offset/formato de texto."""
+    return _evento(
+        id_evento,
+        status="confirmed",
+        summary=titulo,
+        start={"dateTime": inicio.astimezone(UTC).isoformat().replace("+00:00", "Z")},
+        end={"dateTime": fim.astimezone(UTC).isoformat().replace("+00:00", "Z")},
+        **extra,
+    )
+
+
+def test_evento_do_meet_ja_existente_409_igual_e_confirmado_so_le_de_volta_sem_patch() -> None:
+    falso = CalendarioFalso({PESSOA.hex: _evento_em(PESSOA.hex, _em(14, 9), _em(14, 10), "Reunião")})
+    assert falso.cliente().criar_evento_com_meet("tok", PESSOA, "Reunião", _em(14, 9), _em(14, 10), False) == (
         PESSOA.hex,
         "https://meet.google.com/a-b-c",
     )
-    assert [p.method for p in pedidos] == ["POST", "GET"]
-    assert pedidos[1].url.path.endswith(f"/events/{PESSOA.hex}")
+    assert falso.metodos() == ["POST", "GET"]  # sem PATCH extra
+    assert falso.pedidos[1].url.path.endswith(f"/events/{PESSOA.hex}")
 
 
-def test_evento_do_meet_cancelado_nao_vira_link() -> None:
-    def com(corpo: dict[str, Any]) -> google.ClienteGoogle:
-        def tratador(req: httpx2.Request) -> httpx2.Response:
-            return httpx2.Response(409) if req.method == "POST" else httpx2.Response(200, json=corpo)
+def test_evento_do_meet_409_de_dia_inteiro_igual_nao_faz_patch() -> None:
+    existente = _evento(
+        PESSOA.hex,
+        status="confirmed",
+        summary="Folga",
+        start={"date": "2026-12-14"},
+        end={"date": "2026-12-15"},
+    )
+    falso = CalendarioFalso({PESSOA.hex: existente})
+    falso.cliente().criar_evento_com_meet("tok", PESSOA, "Folga", _em(14, 0), _em(15, 0), True)
+    assert falso.metodos() == ["POST", "GET"]
 
-        return google.ClienteGoogle(_cfg(), httpx2.Client(transport=httpx2.MockTransport(tratador)))
 
-    with pytest.raises(google.GoogleFalhou):
-        com(_evento(PESSOA.hex, status="cancelled")).criar_evento_com_meet(
-            "tok", PESSOA, "x", _em(14, 9), _em(14, 10), False
-        )
+def test_evento_do_meet_409_com_horario_e_titulo_antigos_faz_patch_e_devolve_o_atualizado() -> None:
+    falso = CalendarioFalso({PESSOA.hex: _evento_em(PESSOA.hex, _em(14, 9), _em(14, 10), "Reunião")})
+    assert falso.cliente().criar_evento_com_meet("tok", PESSOA, "Nova Reunião", _em(14, 14), _em(14, 15), False) == (
+        PESSOA.hex,
+        "https://meet.google.com/a-b-c",
+    )
+    assert falso.metodos() == ["POST", "GET", "PATCH"]
+    patch = falso.pedidos[2]
+    assert patch.url.path.endswith(f"/events/{PESSOA.hex}")
+    corpo = json.loads(patch.content)
+    assert corpo["summary"] == "Nova Reunião"
+    assert corpo["start"] == {"dateTime": _em(14, 14).isoformat(), "timeZone": FUSO.key}
+    assert corpo["end"] == {"dateTime": _em(14, 15).isoformat(), "timeZone": FUSO.key}
+    assert "status" not in corpo and "conferenceData" not in corpo  # confirmado e com Meet: só os campos que mudaram
+    assert falso.eventos[PESSOA.hex]["summary"] == "Nova Reunião"  # o Google ficou com o dado novo
+
+
+def test_evento_do_meet_409_cancelado_e_reativado_por_patch_e_devolve_o_link() -> None:
+    cancelado = {"id": PESSOA.hex, "status": "cancelled"}  # como o Google devolve um evento apagado
+    falso = CalendarioFalso({PESSOA.hex: cancelado})
+    assert falso.cliente().criar_evento_com_meet("tok", PESSOA, "Reunião", _em(14, 9), _em(14, 10), False) == (
+        PESSOA.hex,
+        "https://meet.google.com/novo-novo-novo",
+    )
+    assert falso.metodos() == ["POST", "GET", "PATCH"]
+    patch = falso.pedidos[2]
+    corpo = json.loads(patch.content)
+    assert corpo["status"] == "confirmed"
+    assert corpo["conferenceData"]["createRequest"]["requestId"] == f"meet-{PESSOA.hex}"
+    assert corpo["summary"] == "Reunião" and "start" in corpo and "end" in corpo
+    assert patch.url.params["conferenceDataVersion"] == "1" and patch.url.params["sendUpdates"] == "none"
+    assert falso.eventos[PESSOA.hex]["status"] == "confirmed"
+
+
+def test_evento_do_meet_409_sem_link_ativo_pede_a_sala_no_patch() -> None:
+    sem_meet = _evento_em(PESSOA.hex, _em(14, 9), _em(14, 10), "Reunião")
+    del sem_meet["hangoutLink"]
+    falso = CalendarioFalso({PESSOA.hex: sem_meet})
+    _, link = falso.cliente().criar_evento_com_meet("tok", PESSOA, "Reunião", _em(14, 9), _em(14, 10), False)
+    assert link == "https://meet.google.com/novo-novo-novo" and falso.metodos() == ["POST", "GET", "PATCH"]
+    assert "conferenceData" in json.loads(falso.pedidos[2].content)
+
+
+def test_evento_do_meet_cancelado_que_o_google_nao_reativa_falha_sem_devolver_link() -> None:
+    falso = CalendarioFalso({PESSOA.hex: {"id": PESSOA.hex, "status": "cancelled"}}, reativa=False)
+    with pytest.raises(google.GoogleFalhou) as erro:
+        falso.cliente().criar_evento_com_meet("tok", PESSOA, "x", _em(14, 9), _em(14, 10), False)
+    assert erro.value.codigo == "evento_sem_meet"
+
+
+def test_patch_recusado_pelo_google_vira_falha_com_codigo_fixo() -> None:
+    def tratador(req: httpx2.Request) -> httpx2.Response:
+        if req.method == "POST":
+            return httpx2.Response(409)
+        if req.method == "GET":
+            return httpx2.Response(200, json={"id": PESSOA.hex, "status": "cancelled"})
+        return httpx2.Response(403, json={"error": "SENTINELA-DO-GOOGLE"})
+
+    c = google.ClienteGoogle(_cfg(), httpx2.Client(transport=httpx2.MockTransport(tratador)))
+    with pytest.raises(google.GoogleFalhou) as erro:
+        c.criar_evento_com_meet("tok", PESSOA, "x", _em(14, 9), _em(14, 10), False)
+    assert erro.value.codigo == "atualizar_evento" and "SENTINELA" not in str(erro.value)
 
 
 # --- configuração -----------------------------------------------------------------------------------------------------

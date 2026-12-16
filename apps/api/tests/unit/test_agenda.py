@@ -4,6 +4,7 @@ configuração do Google (falha fechado, allowlist de redirect) e o envelope dos
 # ruff: noqa: S105, S106 - "tokens" de mentira, só para provar que não vazam
 from __future__ import annotations
 
+import json
 from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
@@ -211,13 +212,69 @@ def test_evento_de_dia_inteiro_usa_date_e_id_do_evento_so_aceita_caracteres_segu
         return httpx2.Response(200, json={"id": "ev1", "hangoutLink": "https://meet.google.com/a-b-c"})
 
     c = google.ClienteGoogle(_cfg(), httpx2.Client(transport=httpx2.MockTransport(tratador)))
-    c.criar_evento_com_meet("tok", "Folga", _em(14, 0), _em(15, 0), True)
+    c.criar_evento_com_meet("tok", PESSOA, "Folga", _em(14, 0), _em(15, 0), True)
     assert b'"date"' in pedidos[0].content and b'"dateTime"' not in pedidos[0].content
     with pytest.raises(google.GoogleFalhou):
         c.apagar_evento("tok", "../../calendarList")
     with pytest.raises(google.GoogleFalhou):
         _cliente(httpx2.Response(200, json={"id": "ev1", "hangoutLink": "http://inseguro"})).criar_evento_com_meet(
-            "t", "x", _em(14, 9), _em(14, 10), False
+            "t", PESSOA, "x", _em(14, 9), _em(14, 10), False
+        )
+
+
+def _evento(id_evento: str, **extra: Any) -> dict[str, Any]:
+    return {"id": id_evento, "hangoutLink": "https://meet.google.com/a-b-c", **extra}
+
+
+def test_evento_do_meet_tem_id_e_request_id_derivados_do_compromisso() -> None:
+    pedidos: list[httpx2.Request] = []
+
+    def tratador(req: httpx2.Request) -> httpx2.Response:
+        pedidos.append(req)
+        return httpx2.Response(200, json=_evento(json.loads(req.content)["id"]))
+
+    c = google.ClienteGoogle(_cfg(), httpx2.Client(transport=httpx2.MockTransport(tratador)))
+    for _ in range(2):  # dois pedidos para o mesmo compromisso mandam exatamente o mesmo id e o mesmo requestId
+        assert c.criar_evento_com_meet("tok", PESSOA, "Reunião", _em(14, 9), _em(14, 10), False) == (
+            PESSOA.hex,
+            "https://meet.google.com/a-b-c",
+        )
+    corpos = [json.loads(p.content) for p in pedidos]
+    assert corpos[0]["id"] == corpos[1]["id"] == PESSOA.hex
+    assert corpos[0]["conferenceData"]["createRequest"]["requestId"] == f"meet-{PESSOA.hex}"
+    assert corpos[0]["conferenceData"]["createRequest"] == corpos[1]["conferenceData"]["createRequest"]
+    c.criar_evento_com_meet("tok", OUTRA, "Reunião", _em(14, 9), _em(14, 10), False)
+    assert json.loads(pedidos[-1].content)["id"] == OUTRA.hex != PESSOA.hex  # outro compromisso, outro evento
+
+
+def test_evento_do_meet_ja_existente_409_le_o_evento_de_volta_sem_criar_outro() -> None:
+    pedidos: list[httpx2.Request] = []
+
+    def tratador(req: httpx2.Request) -> httpx2.Response:
+        pedidos.append(req)
+        if req.method == "POST":
+            return httpx2.Response(409, json={"error": {"code": 409}})
+        return httpx2.Response(200, json=_evento(PESSOA.hex))
+
+    c = google.ClienteGoogle(_cfg(), httpx2.Client(transport=httpx2.MockTransport(tratador)))
+    assert c.criar_evento_com_meet("tok", PESSOA, "Reunião", _em(14, 9), _em(14, 10), False) == (
+        PESSOA.hex,
+        "https://meet.google.com/a-b-c",
+    )
+    assert [p.method for p in pedidos] == ["POST", "GET"]
+    assert pedidos[1].url.path.endswith(f"/events/{PESSOA.hex}")
+
+
+def test_evento_do_meet_cancelado_nao_vira_link() -> None:
+    def com(corpo: dict[str, Any]) -> google.ClienteGoogle:
+        def tratador(req: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(409) if req.method == "POST" else httpx2.Response(200, json=corpo)
+
+        return google.ClienteGoogle(_cfg(), httpx2.Client(transport=httpx2.MockTransport(tratador)))
+
+    with pytest.raises(google.GoogleFalhou):
+        com(_evento(PESSOA.hex, status="cancelled")).criar_evento_com_meet(
+            "tok", PESSOA, "x", _em(14, 9), _em(14, 10), False
         )
 
 

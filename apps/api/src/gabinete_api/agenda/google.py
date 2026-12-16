@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
+from uuid import UUID
 
 import httpx2
 
@@ -199,9 +200,22 @@ class ClienteGoogle:
 
     # --- Calendar
     def criar_evento_com_meet(
-        self, access_token: str, titulo: str, inicio: datetime, fim: datetime, dia_inteiro: bool
+        self,
+        access_token: str,
+        compromisso_id: UUID,
+        titulo: str,
+        inicio: datetime,
+        fim: datetime,
+        dia_inteiro: bool,
     ) -> tuple[str, str]:
-        """Cria o evento com sala do Meet (`conferenceDataVersion=1`). Devolve (id do evento, link do Meet)."""
+        """Cria o evento com sala do Meet (`conferenceDataVersion=1`). Devolve (id do evento, link do Meet).
+
+        Idempotente por compromisso: o `id` do evento e o `requestId` do Meet saem do id do compromisso (32 hex
+        minúsculos, dentro do alfabeto base32hex que o Google aceita no `id`). Num retry, duplo clique ou falha ao
+        gravar o vínculo local, o Google responde 409 ("já existe") e o evento é lido de volta em vez de criar outro
+        com outra sala.
+        """
+        id_evento = compromisso_id.hex
         if dia_inteiro:
             quando: dict[str, Any] = {
                 "start": {"date": inicio.date().isoformat()},
@@ -213,30 +227,31 @@ class ClienteGoogle:
                 "end": {"dateTime": fim.isoformat(), "timeZone": FUSO},
             }
         corpo = {
+            "id": id_evento,
             "summary": titulo,
             **quando,
             "conferenceData": {
                 "createRequest": {
-                    "requestId": secrets.token_urlsafe(16),
+                    "requestId": f"meet-{id_evento}",
                     "conferenceSolutionKey": {"type": "hangoutsMeet"},
                 }
             },
         }
+        cabecalho = {"Authorization": f"Bearer {access_token}"}
         resposta = self._enviar(
             "POST",
             URL_EVENTOS,
             params={"conferenceDataVersion": "1", "sendUpdates": "none"},
-            headers={"Authorization": f"Bearer {access_token}"},
+            headers=cabecalho,
             json=corpo,
         )
-        evento = self._json(resposta, "criar_evento")
-        id_evento, link = evento.get("id"), evento.get("hangoutLink")
-        if (
-            not isinstance(id_evento, str)
-            or not id_evento
-            or not isinstance(link, str)
-            or not link.startswith("https://")
-        ):
+        if resposta.status_code == 409:  # o evento deste compromisso já existe: reaproveita, nunca duplica
+            resposta = self._enviar("GET", f"{URL_EVENTOS}/{_segmento(id_evento)}", headers=cabecalho)
+            evento = self._json(resposta, "recuperar_evento")
+        else:
+            evento = self._json(resposta, "criar_evento")
+        link = evento.get("hangoutLink")
+        if evento.get("status") == "cancelled" or not isinstance(link, str) or not link.startswith("https://"):
             raise GoogleFalhou("evento_sem_meet")
         return id_evento, link
 

@@ -1,7 +1,7 @@
 import { ArrowUpRight } from "lucide-react";
 
 import { cn } from "../lib/cn";
-import { hashDoCard, hashDoDossie, hashDoProtocolo, hashDaConversaDisk } from "../rota";
+import { hashDoCard, hashDoDossie, hashDoDossieFiscal, hashDoProtocolo, hashDaConversaDisk } from "../rota";
 import type { Referencia, TipoDeReferencia } from "./api";
 
 /** Módulo de cada tipo de item: o selo mostra o NOME (a cor só reforça) e usa o par fundo+texto das etiquetas do tema. */
@@ -14,6 +14,7 @@ export const MODULO_DA_REFERENCIA: Record<TipoDeReferencia, { nome: string; selo
   mural: { nome: "Mural", selo: "bg-etiqueta-azul text-sobre-etiqueta-azul" },
   escala: { nome: "Escala", selo: "bg-etiqueta-verde text-sobre-etiqueta-verde" },
   conversa: { nome: "Conversa", selo: "bg-etiqueta-laranja text-sobre-etiqueta-laranja" },
+  dossie: { nome: "Fiscal30", selo: "bg-etiqueta-roxo text-sobre-etiqueta-roxo" },
 };
 
 const ROTULO_STATUS: Record<TipoDeReferencia, Record<string, string>> = {
@@ -39,6 +40,7 @@ const ROTULO_STATUS: Record<TipoDeReferencia, Record<string, string>> = {
   mural: { ativo: "No mural", fixado: "Fixado", arquivado: "Arquivado" },
   escala: { ativa: "Vigente", encerrada: "Encerrada" },
   conversa: { aberta: "Aberta", em_atendimento: "Em atendimento", aguardando_cidadao: "Aguardando cidadão", encerrada: "Encerrada" },
+  dossie: { em_apuracao: "Em apuração", diligencia: "Em diligência", encaminhado: "Encaminhado", concluido: "Concluído", arquivado: "Arquivado" },
 };
 
 const ROTULO_CATEGORIA_CIDADAO: Record<string, string> = {
@@ -69,6 +71,8 @@ export function destinoDaReferencia(tipo: TipoDeReferencia, id: string): string 
       return "#/mural?escala=1";
     case "conversa":
       return hashDaConversaDisk(id);
+    case "dossie":
+      return hashDoDossieFiscal(id);
   }
 }
 

@@ -53,4 +53,6 @@ export const BLOCO_DO_MODULO: Partial<Record<BaseDoModulo, string>> = {
   // CRM30 (PR #68): o mesmo glifo da Sidebar, agora com bloco próprio como Flow30 e Disk30. Grafite com o ícone em ouro:
   // contraste muito acima de 3:1 nas quatro paletas, e o contorno `borda` mantém o bloco visível no tema escuro.
   CRM: "border-borda bg-marca-grafite text-marca-ouro",
+  // Fiscal30: bloco neutro de contorno forte (cor racionada); o glifo ShieldCheck é o mesmo da Sidebar.
+  Fiscal: "border-borda-campo bg-superficie text-texto",
 };

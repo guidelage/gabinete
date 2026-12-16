@@ -84,7 +84,7 @@ export interface Reacao {
 
 /** Item interno encaminhado no chat (PR #61). A API resolve a prévia na leitura, sob o acesso de QUEM LÊ: sem acesso, `disponivel`
  * é falso e o título é o aviso fixo (nenhum dado do item). */
-export const TIPOS_DE_REFERENCIA = ["card", "protocolo", "cidadao", "pauta", "compromisso", "mural", "escala", "conversa"] as const;
+export const TIPOS_DE_REFERENCIA = ["card", "protocolo", "cidadao", "pauta", "compromisso", "mural", "escala", "conversa", "dossie"] as const;
 export type TipoDeReferencia = (typeof TIPOS_DE_REFERENCIA)[number];
 
 export interface Referencia {

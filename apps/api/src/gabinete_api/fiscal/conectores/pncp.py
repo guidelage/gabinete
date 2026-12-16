@@ -9,9 +9,10 @@ do fornecedor, o objeto e o órgão. O link de cada resultado sai só se bater c
 from __future__ import annotations
 
 import re
+import time
 from typing import Any
 
-from gabinete_api.apis_publicas.fontes import ClientePublico, link_permitido
+from gabinete_api.apis_publicas.fontes import ClientePublico, FonteIndisponivel, link_permitido
 from gabinete_api.fiscal.conectores.base import (
     LIMIAR_CONTRATACAO_DIRETA_CENTAVOS,
     ConectorFiscal,
@@ -83,6 +84,10 @@ def normalizar_item(it: Any) -> Item | None:
     )
 
 
+TENTATIVAS = 3
+ESPERA_ENTRE_TENTATIVAS_S = 0.6
+
+
 class Pncp(ConectorFiscal):
     slug = "pncp"
     nome = "PNCP · Contratos"
@@ -99,10 +104,24 @@ class Pncp(ConectorFiscal):
         }
         if pedido.uf and not pedido.cnpj:  # a empresa pode contratar fora do RJ: com CNPJ, a UF não restringe
             params["uf"] = pedido.uf
-        dado = cliente.get("pncp", "/api/search/", params)
+        dado = self._buscar(cliente, params)
         brutos = dado.get("items") if isinstance(dado, dict) else None
         itens = [i for i in (normalizar_item(b) for b in (brutos if isinstance(brutos, list) else [])) if i is not None]
         if pedido.municipio_ibge:
             itens = [i for i in itens if i.dados.get("codigo_ibge") == pedido.municipio_ibge]
         total = dado.get("total") if isinstance(dado, dict) else None
         return itens[:TAMANHO], total if isinstance(total, int) and not isinstance(total, bool) else None
+
+    @staticmethod
+    def _buscar(cliente: ClientePublico, params: dict[str, str | int | list[str]]) -> Any:
+        """A busca do portal derruba a conexão sem resposta de forma intermitente (visto ao vivo em 15/12/2026, perto de
+        metade dos pedidos). Só essa falha de conexão é repetida (até 3 vezes, com pausa curta, dentro dos 10 s da
+        fonte); tempo esgotado, 4xx/5xx e resposta inválida valem na primeira."""
+        for tentativa in range(TENTATIVAS):
+            try:
+                return cliente.get("pncp", "/api/search/", params)
+            except FonteIndisponivel as erro:
+                if erro.motivo != "fonte_fora_do_ar" or tentativa == TENTATIVAS - 1:
+                    raise
+                time.sleep(ESPERA_ENTRE_TENTATIVAS_S)
+        raise FonteIndisponivel("fonte_fora_do_ar")  # inalcançável; satisfaz o mypy

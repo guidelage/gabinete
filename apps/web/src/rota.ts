@@ -9,7 +9,7 @@ import { comTransicao } from "./lib/transicao";
 // equipe; #/conexoes são as integrações (Google Calendar e Meet) e o painel de saúde; #/consulta é a Consulta30 (IA unificada e APIs
 // públicas) e #/automacoes é o fluxograma de automações.
 // "#/eu" e "#/perfil" abrem o Perfil sobre a rota atual (useLinkDoPerfil).
-export const ROTAS = ["inicio", "equipe", "redes", "disk", "crm", "agenda", "mural", "conexoes", "consulta", "automacoes", "territorio", "mesa", "tabela", "cronograma", "fila"] as const;
+export const ROTAS = ["inicio", "equipe", "redes", "disk", "crm", "agenda", "mural", "conexoes", "consulta", "automacoes", "territorio", "fiscal", "mesa", "tabela", "cronograma", "fila"] as const;
 export type Rota = (typeof ROTAS)[number];
 export const ROTA_PADRAO: Rota = "inicio";
 
@@ -20,6 +20,7 @@ export function rotaDoHash(hash: string): Rota | null {
   if (protocoloDoHash(hash) !== null) return "disk"; // o link de um protocolo é o Disk30, com o detalhe aberto
   if (conversaDoHash(hash) !== null) return "disk"; // o link de uma conversa é o Disk30, na aba Conversas
   if (crmDoHash(hash) !== null) return "crm"; // o link de um dossiê é o CRM30, com a gaveta aberta
+  if (fiscalDoHash(hash) !== null) return "fiscal"; // o link de um dossiê é o Fiscal30, com a gaveta aberta
   if (hash === "#/minha-fila") return "fila";
   if (hash === "#/atende") return "disk"; // alias compatível do nome antigo
   // "#/agenda?google=conectado": a query é do retorno do Google e não faz parte do nome da rota.
@@ -153,6 +154,39 @@ export function useProtocoloNoHash(): { protocoloId: string | null; fechar: () =
 export function crmDoHash(hash: string): string | null {
   const m = /^#\/crm\/pessoa\/([^/?#]+)$/.exec(hash);
   return m?.[1] !== undefined && UUID.test(m[1]) ? m[1].toLowerCase() : null;
+}
+
+/** O id do dossiê de "#/fiscal/dossie/<uuid>" (Fiscal30). Só o id vai ao endereço: nunca título, órgão nem texto. */
+export function fiscalDoHash(hash: string): string | null {
+  const m = /^#\/fiscal\/dossie\/([^/?#]+)$/.exec(hash);
+  return m?.[1] !== undefined && UUID.test(m[1]) ? m[1].toLowerCase() : null;
+}
+
+/** O endereço que abre um dossiê do Fiscal30. */
+export const hashDoDossieFiscal = (id: string): string => `#/fiscal/dossie/${id}`;
+
+/** O dossiê do Fiscal30 que o endereço pede para abrir (ou null) e como fechá-lo (volta a "#/fiscal" sem nova entrada no histórico). */
+export function useDossieFiscalNoHash(): { dossieId: string | null; abrir: (id: string) => void; fechar: () => void } {
+  const [dossieId, setDossieId] = useState<string | null>(() => fiscalDoHash(window.location.hash));
+  useEffect(() => {
+    const mudou = () => {
+      const hash = window.location.hash;
+      const id = fiscalDoHash(hash);
+      if (id !== null) setDossieId(id);
+      else if (rotaDoHash(hash) !== null) setDossieId(null);
+    };
+    window.addEventListener("hashchange", mudou);
+    return () => window.removeEventListener("hashchange", mudou);
+  }, []);
+  const abrir = useCallback((id: string) => {
+    window.history.replaceState(null, "", hashDoDossieFiscal(id));
+    setDossieId(id);
+  }, []);
+  const fechar = useCallback(() => {
+    if (fiscalDoHash(window.location.hash) !== null) window.history.replaceState(null, "", "#/fiscal");
+    setDossieId(null);
+  }, []);
+  return { dossieId, abrir, fechar };
 }
 
 /** O endereço que abre o dossiê de uma pessoa no CRM30. */

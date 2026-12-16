@@ -15,12 +15,11 @@ from gabinete_api.apis_publicas import fontes as f
 from gabinete_api.config import Settings
 from gabinete_api.fiscal import consulta as consulta_fontes
 from gabinete_api.fiscal import minuta
-from gabinete_api.fiscal.conectores import ATIVOS, PLANEJADOS, catalogo
+from gabinete_api.fiscal.conectores import ATIVOS, PLANEJADOS, catalogo, pncp, querido_diario
 from gabinete_api.fiscal.conectores import brasilapi_cnpj as brasilapi
 from gabinete_api.fiscal.conectores import cgu_sancoes as cgu
-from gabinete_api.fiscal.conectores import pncp, querido_diario
 from gabinete_api.fiscal.conectores.base import CAUTELA, ConectorFiscal, Item, Pedido
-from gabinete_api.fiscal.esquemas import EvidenciaIn
+from gabinete_api.fiscal.esquemas import AlertaIn, EvidenciaIn
 from gabinete_api.fiscal.exportar import dossie_markdown, nome_arquivo
 
 HOJE = datetime(2026, 12, 14, tzinfo=UTC)
@@ -75,7 +74,12 @@ def _cnpj_json(**mudar: Any) -> dict[str, Any]:
         "logradouro": "RUA X",
         "numero": "10",
         "qsa": [
-            {"nome_socio": "FULANO DE TAL", "qualificacao_socio": "Sócio-Administrador", "cnpj_cpf_do_socio": "***123456**", "data_entrada_sociedade": "2015-03-10"}
+            {
+                "nome_socio": "FULANO DE TAL",
+                "qualificacao_socio": "Sócio-Administrador",
+                "cnpj_cpf_do_socio": "***123456**",
+                "data_entrada_sociedade": "2015-03-10",
+            }
         ],
     }
     base.update(mudar)
@@ -86,13 +90,17 @@ def test_empresa_antiga_e_ativa_nao_gera_alerta_e_qsa_nao_guarda_documento_do_so
     item = brasilapi.normalizar(_cnpj_json(), HOJE)
     assert item.alertas == [] and item.fonte == "brasilapi_cnpj"
     assert item.valor_centavos == 15_000_000 and item.data_fato == "2015-03-10"
-    assert item.dados["qsa"] == [{"nome": "FULANO DE TAL", "qualificacao": "Sócio-Administrador", "entrada": "2015-03-10"}]
+    assert item.dados["qsa"] == [
+        {"nome": "FULANO DE TAL", "qualificacao": "Sócio-Administrador", "entrada": "2015-03-10"}
+    ]
     assert "123456" not in str(item.dados)
     assert item.dados["cnae_principal"]["codigo"] == "8121400" and len(item.dados["cnaes_secundarios"]) == 1
 
 
 def test_empresa_recem_aberta_e_situacao_nao_ativa_sao_alertas_neutros() -> None:
-    item = brasilapi.normalizar(_cnpj_json(data_inicio_atividade="2026-09-01", descricao_situacao_cadastral="BAIXADA"), HOJE)
+    item = brasilapi.normalizar(
+        _cnpj_json(data_inicio_atividade="2026-09-01", descricao_situacao_cadastral="BAIXADA"), HOJE
+    )
     assert _codigos(item) == ["empresa_recem_aberta", "situacao_nao_ativa"]
     for a in item.alertas:
         assert a["nivel"] == "atencao"
@@ -134,8 +142,43 @@ def _contrato(**mudar: Any) -> dict[str, Any]:
 def test_pncp_dispensa_acima_do_limiar_gera_alerta_de_contratacao_direta() -> None:
     item = pncp.normalizar_item(_contrato())
     assert item is not None and _codigos(item) == ["contratacao_direta"]
-    assert item.valor_centavos == 25_000_050 and item.url_externa == "https://pncp.gov.br/app/contratos/17744442000145/2026/68"
+    assert (
+        item.valor_centavos == 25_000_050
+        and item.url_externa == "https://pncp.gov.br/app/contratos/17744442000145/2026/68"
+    )
     assert item.dados["fornecedor_cnpj"] == CNPJ and item.data_fato == "2026-10-07"
+
+
+def test_pncp_repete_so_a_queda_de_conexao_e_nao_a_resposta_com_erro(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("gabinete_api.fiscal.conectores.pncp.time.sleep", lambda s: None)
+    pedido = Pedido(consulta="saude", cnpj=None, termo="saude")
+    chamadas: list[int] = []
+
+    def cai_duas_vezes(req: httpx2.Request) -> httpx2.Response:
+        chamadas.append(1)
+        if len(chamadas) < 3:
+            raise httpx2.RemoteProtocolError("Server disconnected without sending a response.")
+        return httpx2.Response(200, json={"items": [], "total": 0})
+
+    cliente = f.ClientePublico(httpx2.Client(transport=httpx2.MockTransport(cai_duas_vezes)))
+    assert pncp.Pncp().consultar(pedido, cliente) == ([], 0) and len(chamadas) == 3
+
+    sempre = f.ClientePublico(
+        httpx2.Client(transport=httpx2.MockTransport(lambda r: (_ for _ in ()).throw(httpx2.ConnectError("x"))))
+    )
+    with pytest.raises(f.FonteIndisponivel) as erro:
+        pncp.Pncp().consultar(pedido, sempre)
+    assert erro.value.motivo == "fonte_fora_do_ar"
+
+    erros: list[int] = []
+
+    def erro_500(req: httpx2.Request) -> httpx2.Response:
+        erros.append(1)
+        return httpx2.Response(500)
+
+    with pytest.raises(f.FonteIndisponivel):
+        pncp.Pncp().consultar(pedido, f.ClientePublico(httpx2.Client(transport=httpx2.MockTransport(erro_500))))
+    assert len(erros) == 1  # 5xx vale na primeira: só a queda de conexão é repetida
 
 
 def test_pncp_sem_alerta_para_pregao_ou_dispensa_abaixo_do_limiar_e_link_estranho_some() -> None:
@@ -166,7 +209,9 @@ def test_querido_diario_tira_tag_filtra_estado_e_so_linka_portais_do_projeto() -
     assert "<" not in item.dados["trechos"][0] and "EMPRESA TESTE" in item.dados["trechos"][0]
     assert item.titulo == "Diário Oficial de Rio de Janeiro · 2026-11-20"
     assert querido_diario.normalizar_item({**bruto, "state_code": "SP"}) is None
-    mau = querido_diario.normalizar_item({**bruto, "url": "https://evil.example/d.pdf", "txt_url": "http://querido-diario.nyc3.digitaloceanspaces.com/x"})
+    mau = querido_diario.normalizar_item(
+        {**bruto, "url": "https://evil.example/d.pdf", "txt_url": "http://querido-diario.nyc3.digitaloceanspaces.com/x"}
+    )
     assert mau is not None and mau.url_externa is None
 
 
@@ -192,7 +237,10 @@ def test_cgu_sancao_vigente_alerta_e_encerrada_nao() -> None:
 
 # --- allowlist e chave -------------------------------------------------------------------------------------------------------------
 def test_hosts_novos_estao_na_allowlist_fixa_e_chave_so_vai_no_cabecalho() -> None:
-    assert f.HOSTS["querido_diario"] == "api.queridodiario.ok.org.br" and f.HOSTS["transparencia"] == "api.portaldatransparencia.gov.br"
+    assert (
+        f.HOSTS["querido_diario"] == "api.queridodiario.ok.org.br"
+        and f.HOSTS["transparencia"] == "api.portaldatransparencia.gov.br"
+    )
     assert "querido_diario" not in f.FONTES and set(f.FONTES_FISCAL) == {"querido_diario", "transparencia"}
     vistos: list[httpx2.Request] = []
 
@@ -200,7 +248,9 @@ def test_hosts_novos_estao_na_allowlist_fixa_e_chave_so_vai_no_cabecalho() -> No
         vistos.append(req)
         return httpx2.Response(200, json=[])
 
-    cliente = f.ClientePublico(httpx2.Client(transport=httpx2.MockTransport(_tratar)), transparencia_chave="CHAVE-SECRETA-1234")
+    cliente = f.ClientePublico(
+        httpx2.Client(transport=httpx2.MockTransport(_tratar)), transparencia_chave="CHAVE-SECRETA-1234"
+    )
     cliente.get_transparencia("/api-de-dados/ceis", {"cnpjSancionado": CNPJ, "pagina": 1})
     r = vistos[0]
     assert r.url.host == "api.portaldatransparencia.gov.br" and r.headers["chave-api-dados"] == "CHAVE-SECRETA-1234"
@@ -216,11 +266,19 @@ def test_catalogo_tem_4_ativos_e_4_planejados_sem_dado_simulado() -> None:
     sem = catalogo(Settings(database_url=SecretStr("postgresql://x")))
     por_slug = {c["slug"]: c for c in sem}
     assert [c["slug"] for c in sem if c["status_disponibilidade"] != "planejado"] == list(ATIVOS)
-    assert por_slug["cgu_sancoes"]["status_disponibilidade"] == "aguardando_chave" and por_slug["cgu_sancoes"]["chave_cofre"] == "transparencia_api_key"
-    assert por_slug["brasilapi_cnpj"]["status_disponibilidade"] == "ativo" and por_slug["querido_diario"]["requer_chave"] is False
+    assert (
+        por_slug["cgu_sancoes"]["status_disponibilidade"] == "aguardando_chave"
+        and por_slug["cgu_sancoes"]["chave_cofre"] == "transparencia_api_key"
+    )
+    assert (
+        por_slug["brasilapi_cnpj"]["status_disponibilidade"] == "ativo"
+        and por_slug["querido_diario"]["requer_chave"] is False
+    )
     assert {p.slug for p in PLANEJADOS} == {"tce_rj", "siafe_orcamento_rj", "ceperj", "oss_prefeitura_rio"}
     assert all(por_slug[p.slug]["status_disponibilidade"] == "planejado" for p in PLANEJADOS)
-    com = catalogo(Settings(database_url=SecretStr("postgresql://x"), transparencia_api_key=SecretStr("chave-12345678")))
+    com = catalogo(
+        Settings(database_url=SecretStr("postgresql://x"), transparencia_api_key=SecretStr("chave-12345678"))
+    )
     assert {c["slug"]: c for c in com}["cgu_sancoes"]["status_disponibilidade"] == "ativo"
 
 
@@ -229,11 +287,14 @@ class _Falso(ConectorFiscal):
     categoria = "cadastro"
     escopo = "teste"
 
-    def __init__(self, slug: str, acao: Any, requer: str | None = None, aplica: tuple[Any, ...] = ("cnpj", "termo")) -> None:
+    def __init__(
+        self, slug: str, acao: Any, requer: str | None = None, aplica: tuple[Any, ...] = ("cnpj", "termo")
+    ) -> None:
         self.slug, self.nome, self._acao, self.requer_chave, self.aplica_a = slug, slug, acao, requer, aplica
 
     def consultar(self, pedido: Pedido, cliente: f.ClientePublico) -> tuple[list[Item], int | None]:
-        return self._acao()
+        resultado: tuple[list[Item], int | None] = self._acao()
+        return resultado
 
 
 def _cliente_nunca() -> f.ClientePublico:
@@ -284,18 +345,33 @@ def test_fonte_sem_chave_e_fonte_so_de_cnpj_com_termo_ficam_honestas(monkeypatch
             "querido_diario": _Falso("querido_diario", nunca),
         },
     )
-    r = consulta_fontes.consultar(Pedido(consulta="hospital", cnpj=None, termo="hospital", municipio_ibge="3550308"), None, _cliente_nunca(), {})
+    r = consulta_fontes.consultar(
+        Pedido(consulta="hospital", cnpj=None, termo="hospital", municipio_ibge="3550308"), None, _cliente_nunca(), {}
+    )
     estados = {x["fonte"]: x for x in r["resultados"]}
-    assert estados["brasilapi_cnpj"]["estado"] == "nao_aplicavel" and estados["brasilapi_cnpj"]["motivo"] == "exige_cnpj"
+    assert (
+        estados["brasilapi_cnpj"]["estado"] == "nao_aplicavel" and estados["brasilapi_cnpj"]["motivo"] == "exige_cnpj"
+    )
     assert estados["pncp"]["estado"] == "sem_resultado"
     assert estados["querido_diario"]["motivo"] == "municipio_fora_do_rj"
-    sem_chave = consulta_fontes.consultar(Pedido(consulta=CNPJ, cnpj=CNPJ, termo=None), ["cgu_sancoes"], _cliente_nunca(), {"transparencia_api_key": False})
+    sem_chave = consulta_fontes.consultar(
+        Pedido(consulta=CNPJ, cnpj=CNPJ, termo=None),
+        ["cgu_sancoes"],
+        _cliente_nunca(),
+        {"transparencia_api_key": False},
+    )
     assert [x["estado"] for x in sem_chave["resultados"]] == ["nao_configurado"]
 
 
 # --- evidência ---------------------------------------------------------------------------------------------------------------------
 def test_evidencia_revalida_link_alerta_e_tamanho() -> None:
-    ok = EvidenciaIn(fonte="pncp", titulo="Contrato", url_externa="https://pncp.gov.br/app/contratos/1/2026/3", alertas=[{"codigo": "contratacao_direta"}], dados={"x": "a\x00b"})  # type: ignore[arg-type]
+    ok = EvidenciaIn(
+        fonte="pncp",
+        titulo="Contrato",
+        url_externa="https://pncp.gov.br/app/contratos/1/2026/3",
+        alertas=[AlertaIn(codigo="contratacao_direta")],
+        dados={"x": "a\x00b"},
+    )
     assert ok.dados == {"x": "ab"} and ok.alertas[0].para_banco()["nivel"] == "atencao"
     for url in ("http://pncp.gov.br/x", "https://evil.example/x", "javascript:alert(1)", "https://pncp.gov.br/a b"):
         with pytest.raises(ValidationError):
@@ -329,7 +405,13 @@ EVID = [
         "subtitulo": "MUNICIPIO X · Dispensa",
         "valor_centavos": 25_000_050,
         "data_fato": "2026-10-07",
-        "alertas_json": [{"codigo": "contratacao_direta", "nivel": "atencao", "mensagem": "Contratação por dispensa acima do limiar de conferência."}],
+        "alertas_json": [
+            {
+                "codigo": "contratacao_direta",
+                "nivel": "atencao",
+                "mensagem": "Contratação por dispensa acima do limiar de conferência.",
+            }
+        ],
         "url_externa": "https://pncp.gov.br/app/contratos/1/2026/3",
         "coletado_em": "2026-12-14T10:00:00",
     }
@@ -356,12 +438,24 @@ def test_gerar_sem_ia_usa_modelo_local_e_com_ia_nao_envia_dado_pessoal() -> None
 
     def _llm(req: httpx2.Request) -> httpx2.Response:
         enviados.append(req.content.decode())
-        return httpx2.Response(200, json={"choices": [{"message": {"content": "Ofício gerado.\x00 CNPJ 11.222.333/0001-81"}}]})
+        return httpx2.Response(
+            200, json={"choices": [{"message": {"content": "Ofício gerado.\x00 CNPJ 11.222.333/0001-81"}}]}
+        )
 
-    com = Settings(database_url=SecretStr("postgresql://x"), ia_consulta_url="https://llm.exemplo.invalid/v1/chat/completions", ia_consulta_chave=SecretStr("chave-llm-12345"), ia_consulta_modelo="modelo-x")
+    com = Settings(
+        database_url=SecretStr("postgresql://x"),
+        ia_consulta_url="https://llm.exemplo.invalid/v1/chat/completions",
+        ia_consulta_chave=SecretStr("chave-llm-12345"),
+        ia_consulta_modelo="modelo-x",
+    )
     http = httpx2.Client(transport=httpx2.MockTransport(_llm))
     r2 = minuta.gerar(com, http, "oficio", DOSSIE, EVID, [])
-    assert r2["origem"] == "ia" and "11.222.333/0001-81" in r2["texto"] and "\x00" not in r2["texto"] and CAUTELA in r2["texto"]
+    assert (
+        r2["origem"] == "ia"
+        and "11.222.333/0001-81" in r2["texto"]
+        and "\x00" not in r2["texto"]
+        and CAUTELA in r2["texto"]
+    )
     corpo = enviados[0]
     for vazou in ("123.456.789-09", "98765-4321"):
         assert vazou not in corpo  # CPF e telefone do texto livre viram marcador antes de sair
@@ -373,7 +467,20 @@ def test_gerar_sem_ia_usa_modelo_local_e_com_ia_nao_envia_dado_pessoal() -> None
 
 
 def test_markdown_escapa_html_e_nome_do_arquivo_e_seguro() -> None:
-    md = dossie_markdown(DOSSIE, EVID, [{"tipo": "oficio", "destino": "mprj", "status": "enviado", "numero_protocolo": "12/2026", "data_envio": "2026-05-10"}], [])
+    md = dossie_markdown(
+        DOSSIE,
+        EVID,
+        [
+            {
+                "tipo": "oficio",
+                "destino": "mprj",
+                "status": "enviado",
+                "numero_protocolo": "12/2026",
+                "data_envio": "2026-05-10",
+            }
+        ],
+        [],
+    )
     assert "<script>" not in md and "&lt;script&gt;" in md
     assert "⚠ **Sinal para conferência:**" in md and "<https://pncp.gov.br/app/contratos/1/2026/3>" in md
     assert "10/05/2026" in md and CAUTELA in md

@@ -48,7 +48,12 @@ ASSESSOR_FISC = UUID("00000000-0000-4000-8000-000000000004")
 ESTAGIARIA = UUID("00000000-0000-4000-8000-000000000005")
 CSRF = {"Sec-Fetch-Site": "same-origin"}
 CNPJ = "11222333000181"
-HOSTS_PERMITIDOS = {"brasilapi.com.br", "pncp.gov.br", "api.queridodiario.ok.org.br", "api.portaldatransparencia.gov.br"}
+HOSTS_PERMITIDOS = {
+    "brasilapi.com.br",
+    "pncp.gov.br",
+    "api.queridodiario.ok.org.br",
+    "api.portaldatransparencia.gov.br",
+}
 CHAVE_CGU = "CHAVE-CGU-SENTINELA-0123456789"
 
 
@@ -181,7 +186,9 @@ def _fontes(
             if req.url.path.endswith("/ceis"):
                 return httpx2.Response(
                     200,
-                    json=[{"id": 7, "dataInicioSancao": "01/03/2026", "tipoSancao": {"descricaoResumida": "Impedimento"}}],
+                    json=[
+                        {"id": 7, "dataInicioSancao": "01/03/2026", "tipoSancao": {"descricaoResumida": "Impedimento"}}
+                    ],
                 )
             return httpx2.Response(200, json=[])
         raise AssertionError(f"host fora da allowlist: {host}")
@@ -334,7 +341,9 @@ def test_crud_de_dossie_filtros_e_salvar_evidencia_na_criacao(cliente: TestClien
     assert [i["codigo"] for i in por_eixo] == [outro["codigo"]]
     por_busca = cliente.get("/fiscal/dossies", headers=h, params={"busca": "limpeza"}).json()["itens"]
     assert [i["codigo"] for i in por_busca] == [d["codigo"]]
-    assert cliente.get("/fiscal/dossies", headers=h, params={"busca": "100%_"}).json()["itens"] == []  # curingas escapados
+    assert (
+        cliente.get("/fiscal/dossies", headers=h, params={"busca": "100%_"}).json()["itens"] == []
+    )  # curingas escapados
     item = cliente.get("/fiscal/dossies", headers=h, params={"busca": "FISC"}).json()["itens"][0]
     assert {"n_evidencias", "n_com_alertas", "n_encaminhamentos"} <= set(item)
     r = cliente.patch(
@@ -438,7 +447,10 @@ def test_encaminhamentos_crud_e_resumo_por_quadrimestre(cliente: TestClient) -> 
     envio = {"status": "enviado", "data_envio": "2026-02-01", "numero_protocolo": "123/2026"}
     r = cliente.patch(f"{base}/{rascunho['id']}", json=envio, headers=h)
     assert r.status_code == 200 and r.json()["numero_protocolo"] == "123/2026"
-    assert cliente.get("/fiscal/resumo", headers=h, params={"ano": 2026}).json()["quadrimestres"][0]["encaminhamentos"] == 2
+    assert (
+        cliente.get("/fiscal/resumo", headers=h, params={"ano": 2026}).json()["quadrimestres"][0]["encaminhamentos"]
+        == 2
+    )
     assert cliente.patch(f"{base}/{rascunho['id']}", json={"destino": "cia"}, headers=h).status_code == 422
     assert cliente.patch(f"{base}/{rascunho['id']}", json={"status": None}, headers=h).status_code == 422
     assert cliente.patch(f"{base}/{uuid.uuid4()}", json={"status": "enviado"}, headers=h).status_code == 404

@@ -29,6 +29,8 @@ import { AtendeTela } from "./atende/AtendeTela";
 import { criarClienteAtende, usuarioTemAcessoAtende, usuarioTemAcessoCrm } from "./atende/api";
 import { criarClienteConversas } from "./atende/api-conversas";
 import { criarClienteCrm, type PessoaParaProtocolo } from "./crm/api";
+import { usuarioTemAcessoFiscal } from "./fiscal/api";
+import { FiscalTela } from "./fiscal/FiscalTela";
 import { CrmTela } from "./crm/CrmTela";
 import { criarClienteEquipe } from "./equipe/api";
 import { BotaoChat, BotaoChatFlutuante, ChatFlutuante, EVENTO_ABRIR_CHAT, useNaoLidasDoChat } from "./equipe/ChatFlutuante";
@@ -208,6 +210,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const podeVerTodas = estado.tipo === "autenticado" && estado.usuario.papeis.some((p) => p === "chefia" || p === "deputado");
   const temAcessoAtende = estado.tipo === "autenticado" && usuarioTemAcessoAtende(estado.usuario);
   const temAcessoCrm = estado.tipo === "autenticado" && usuarioTemAcessoCrm(estado.usuario);
+  const temAcessoFiscal = estado.tipo === "autenticado" && usuarioTemAcessoFiscal(estado.usuario);
 
   // As áreas que a pessoa vê alimentam o menu lateral (trocar de área em um clique) e o Quadro.
   useEffect(() => {
@@ -259,6 +262,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
             ? [{ rotulo: "Disk30", href: "#/disk", atual: rota === "disk", icone: ICONE_DO_MODULO.Disk, contador: pendentesDisk }]
             : []),
           ...(temAcessoCrm ? [{ rotulo: "CRM30", href: "#/crm", atual: rota === "crm", icone: ICONE_DO_MODULO.CRM }] : []),
+          ...(temAcessoFiscal ? [{ rotulo: "Fiscal30", href: "#/fiscal", atual: rota === "fiscal", icone: ICONE_DO_MODULO.Fiscal }] : []),
           { rotulo: "Agenda", href: "#/agenda", atual: rota === "agenda", icone: CalendarDays },
           { rotulo: "Consulta30", href: "#/consulta", atual: rota === "consulta", icone: Sparkles },
           ...(temAcessoAtende ? [{ rotulo: "Território", href: "#/territorio", atual: rota === "territorio", icone: MapPinned }] : []),
@@ -294,7 +298,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         ],
       },
     ],
-    [rota, ehFlow, temAcessoAtende, temAcessoCrm, pendentesDisk, podeGerirEtiquetas, chatAberto],
+    [rota, ehFlow, temAcessoAtende, temAcessoCrm, temAcessoFiscal, pendentesDisk, podeGerirEtiquetas, chatAberto],
   );
   const atalhos = useMemo<AtalhoMenu[]>(
     () => [
@@ -308,7 +312,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     [podeCriarDemanda, temAcessoAtende],
   );
   const tituloDaPagina =
-    { inicio: "Central", mesa: "Flow30 · Quadro", tabela: "Flow30 · Tabela", cronograma: "Flow30 · Cronograma", fila: "Flow30 · Minha fila", disk: "Disk30", crm: "CRM30", territorio: "Território", equipe: "Equipe", redes: "Redes", agenda: "Agenda", mural: "Calendário & Mural", conexoes: "Conexões", consulta: "Consulta30", automacoes: "Automações" }[
+    { inicio: "Central", mesa: "Flow30 · Quadro", tabela: "Flow30 · Tabela", cronograma: "Flow30 · Cronograma", fila: "Flow30 · Minha fila", disk: "Disk30", crm: "CRM30", fiscal: "Fiscal30", territorio: "Território", equipe: "Equipe", redes: "Redes", agenda: "Agenda", mural: "Calendário & Mural", conexoes: "Conexões", consulta: "Consulta30", automacoes: "Automações" }[
       rota as string
     ] ?? "Base30";
 
@@ -323,6 +327,9 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
               : []),
             ...(temAcessoCrm
               ? [{ id: "ir-crm", rotulo: "Ir para o CRM30 (base de cidadãos)", grupo: "Ir para", icone: ContactRound, palavras: "crm crm30 cidadaos cidadao contatos liderancas segmentos dossie historico base pessoas", executar: () => { window.location.hash = "#/crm"; } }]
+              : []),
+            ...(temAcessoFiscal
+              ? [{ id: "ir-fiscal", rotulo: "Ir para o Fiscal30 (dossiês e fontes públicas)", grupo: "Ir para", icone: ICONE_DO_MODULO.Fiscal, palavras: "fiscal fiscal30 fiscalizacao dossie cnpj pncp contratos sancoes cgu diario oficial querido diario evidencia encaminhamento minuta", executar: () => { window.location.hash = "#/fiscal"; } }]
               : []),
             ...(temAcessoAtende
               ? [{ id: "ir-territorio", rotulo: "Ir para o Território (mapa do RJ)", grupo: "Ir para", icone: MapPinned, palavras: "mapa rio de janeiro rj municipio regiao orgao hospital demandas disk territorio bolhas", executar: () => { window.location.hash = "#/territorio"; } }]
@@ -344,7 +351,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
             { id: "tema", rotulo: efetivo === "escuro" ? "Alternar para o tema claro" : "Alternar para o tema escuro", grupo: "Tela", icone: efetivo === "escuro" ? Sun : Moon, palavras: "claro escuro tema aparência", executar: alternarTema },
           ]
         : [],
-    [autenticado, temAcessoAtende, temAcessoCrm, efetivo, alternarTema],
+    [autenticado, temAcessoAtende, temAcessoCrm, temAcessoFiscal, efetivo, alternarTema],
   );
   useRegistrarComandos("app", comandos);
 
@@ -447,6 +454,12 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         />
       ) : (
         <Alert variante="neutro">O CRM30 é restrito à equipe de Mobilização, Articulação Política, Chefia e Deputado.</Alert>
+      )
+    ) : rota === "fiscal" ? (
+      temAcessoFiscal ? (
+        <FiscalTela key={chavePerfil} ehGestor={podeVerTodas} />
+      ) : (
+        <Alert variante="neutro">O Fiscal30 é restrito à equipe de Fiscalização, Chefia e Deputado.</Alert>
       )
     ) : rota === "territorio" ? (
       temAcessoAtende ? (

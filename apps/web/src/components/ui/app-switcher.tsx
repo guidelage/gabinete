@@ -10,7 +10,7 @@ interface ModuloBase30 {
   descricao: string;
   icone: IconeDeModulo;
   href?: string;
-  /** Flow30, Disk30 e CRM30 estão ativos; os demais ficam desativados com "Em breve". */
+  /** Flow30, Disk30, CRM30 e Fiscal30 estão ativos; os demais ficam desativados com "Em breve". */
   ativo: boolean;
 }
 
@@ -19,7 +19,7 @@ export const MODULOS_BASE30: ModuloBase30[] = [
   { base: "Flow", descricao: "Gestão de demandas", icone: ICONE_DO_MODULO.Flow, href: "#/mesa", ativo: true },
   { base: "Disk", descricao: "Atendimento ao cidadão", icone: ICONE_DO_MODULO.Disk, href: "#/disk", ativo: true },
   { base: "CRM", descricao: "Base de cidadãos", icone: ICONE_DO_MODULO.CRM, href: "#/crm", ativo: true },
-  { base: "Fiscal", descricao: "Fiscalização", icone: ICONE_DO_MODULO.Fiscal, ativo: false },
+  { base: "Fiscal", descricao: "Fiscalização", icone: ICONE_DO_MODULO.Fiscal, href: "#/fiscal", ativo: true },
   { base: "Radar", descricao: "Legislativo", icone: ICONE_DO_MODULO.Radar, ativo: false },
   { base: "Eixo", descricao: "Iniciativas", icone: ICONE_DO_MODULO.Eixo, ativo: false },
 ];

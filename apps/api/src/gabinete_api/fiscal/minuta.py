@@ -14,8 +14,9 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import date
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx2
 
@@ -25,6 +26,7 @@ from gabinete_api.fiscal.conectores.base import CAUTELA
 from gabinete_api.ia_http import chat_em_cascata
 
 log = logging.getLogger("gabinete_api.fiscal")
+FUSO = ZoneInfo("America/Sao_Paulo")
 _CONTROLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f‪-‮⁦-⁩]")
 
 NOMES_MODELO = {
@@ -128,7 +130,9 @@ def minuta_local(
     modelo: str, dossie: dict[str, Any], evidencias: list[dict[str, Any]], encaminhamentos: list[dict[str, Any]]
 ) -> str:
     base = fatos(dossie, evidencias, encaminhamentos, para_ia=False)
-    hoje = date.today()
+    hoje = datetime.now(
+        FUSO
+    ).date()  # a data do ofício é a de Brasília: `date.today()` seguiria o fuso do servidor (UTC)
     local = dossie.get("municipio_nome") or "Rio de Janeiro"
     destino = dossie.get("orgao_alvo") or "[CONFERIR: órgão destinatário]"
     if modelo == "oficio":

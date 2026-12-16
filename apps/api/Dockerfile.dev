@@ -21,11 +21,13 @@ FROM python:3.14-slim@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638
 # - libzstd1: CVE-2026-124851 (HIGH) corrigida no trixie-security (1.5.7+dfsg-1+deb13u1), mas ainda não na base.
 # - openssl, libssl3t64 e openssl-provider-legacy: CVE-2026-107494 e CVE-2026-124709 (HIGH, DoS no QUIC) corrigidas no
 #   trixie-security (3.5.10-1~deb13u1), mas a base ainda traz a 3.5.9-1~deb13u1 (Trivy, 04/12/2026).
+# - passwd e login.defs: CVE-2026-150246 (HIGH, shadow-utils) corrigida no trixie-security (1:4.17.5-0+deb13u1), mas a
+#   base ainda traz a 1:4.17.4-2 (Trivy, 16/12/2026).
 #   Remova estas atualizações quando um digest novo da python:3.14-slim já trouxer as versões corrigidas.
 RUN python -m pip uninstall --yes pip \
  && apt-get update \
  && apt-get install --yes --no-install-recommends --only-upgrade \
-    libzstd1 libssl3t64 openssl openssl-provider-legacy \
+    libzstd1 libssl3t64 openssl openssl-provider-legacy passwd login.defs \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=uv /uv /usr/local/bin/uv

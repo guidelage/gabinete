@@ -546,6 +546,9 @@ def test_testar_conexao_so_para_gestor_e_apis_usam_o_mock() -> None:
         "dadosabertos.camara.leg.br",
         "legis.senado.leg.br",
         "api-publica.datajud.cnj.jus.br",
+        # Fiscal30 (0051): o painel de saúde também sonda o Querido Diário e, com chave no Cofre, o Portal da Transparência.
+        "api.queridodiario.ok.org.br",
+        "api.portaldatransparencia.gov.br",
     }
     assert cliente.post("/integracoes/saude/testar/inexistente", headers=_h(CHEFIA)).status_code == 422
 

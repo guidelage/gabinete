@@ -131,6 +131,13 @@ CATALOGO: dict[str, Chave] = {
     "datajud_api_key": Chave(
         "apis_publicas", "Chave do DataJud (CNJ)", "Chave pública do CNJ, guardada em segredo.", True, 8
     ),
+    "transparencia_api_key": Chave(
+        "apis_publicas",
+        "Chave do Portal da Transparência (CGU)",
+        "Gratuita. Liga a consulta de sanções (CEIS e CNEP) do Fiscal30; sem ela, essa fonte fica aguardando a chave.",
+        True,
+        8,
+    ),
 }
 # Campo do `Settings` que cada chave substitui (o mesmo nome da chave).
 _CAMPOS_SEGREDO = frozenset(c for c, d in CATALOGO.items() if d.sensivel)

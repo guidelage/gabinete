@@ -50,6 +50,7 @@ from gabinete_api.equipe import mural as equipe_mural
 from gabinete_api.equipe import organograma as equipe_organograma
 from gabinete_api.equipe import rotas as equipe_rotas
 from gabinete_api.exportacao import rotas as exportacao_rotas
+from gabinete_api.fiscal import rotas as fiscal_rotas
 from gabinete_api.integracoes import agendador as integracoes_agendador
 from gabinete_api.integracoes import cofre as integracoes_cofre
 from gabinete_api.integracoes import drive as integracoes_drive
@@ -286,6 +287,7 @@ def criar_app(
     app.include_router(consulta_rotas.router)
     app.include_router(consulta_conversas.router)
     app.include_router(apis_publicas_rotas.router)
+    app.include_router(fiscal_rotas.router)
     app.include_router(automacoes_rotas.router)
     app.include_router(integracoes_rotas.router)
     app.include_router(integracoes_cofre.router)

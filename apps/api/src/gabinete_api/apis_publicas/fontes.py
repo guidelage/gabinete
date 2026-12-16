@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from collections.abc import Mapping
 from datetime import date
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -31,16 +32,30 @@ HOSTS: dict[str, str] = {
     "camara": "dadosabertos.camara.leg.br",
     "senado": "legis.senado.leg.br",
     "datajud": "api-publica.datajud.cnj.jus.br",
+    # Fiscal30 (0051): as duas fontes novas também entram na allowlist fixa. `FONTES` não muda (a Consulta30 segue com 5).
+    "querido_diario": "api.queridodiario.ok.org.br",
+    "transparencia": "api.portaldatransparencia.gov.br",
 }
+FONTES_FISCAL: tuple[str, ...] = ("querido_diario", "transparencia")
 ROTULOS: dict[str, str] = {
     "brasilapi": "BrasilAPI",
     "pncp": "PNCP",
     "camara": "Câmara dos Deputados",
     "senado": "Senado Federal",
     "datajud": "DataJud (CNJ)",
+    "querido_diario": "Querido Diário (OKBR)",
+    "transparencia": "Portal da Transparência (CGU)",
 }
 # Quanto tempo o cache guarda cada fonte (segundos). Dado cadastral muda pouco; licitação e processo, mais.
-TTL: dict[str, int] = {"brasilapi": 6 * 3600, "pncp": 900, "camara": 1800, "senado": 1800, "datajud": 600}
+TTL: dict[str, int] = {
+    "brasilapi": 6 * 3600,
+    "pncp": 900,
+    "camara": 1800,
+    "senado": 1800,
+    "datajud": 600,
+    "querido_diario": 900,
+    "transparencia": 900,
+}
 LIMITE_BYTES = 1024 * 1024
 # Prefixos das páginas públicas que um card pode citar como fonte (nada fora destes hosts vira link).
 LINKS_PERMITIDOS = (
@@ -49,6 +64,9 @@ LINKS_PERMITIDOS = (
     "https://www25.senado.leg.br/",
     "https://brasilapi.com.br/",
     "https://datajud-wiki.cnj.jus.br/",
+    "https://queridodiario.ok.org.br/",
+    "https://portaldatransparencia.gov.br/",
+    "https://www.portaldatransparencia.gov.br/",
 )
 _CONTROLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f‪-‮⁦-⁩]")
 
@@ -94,9 +112,16 @@ def _montar(fonte: str, caminho: str) -> str:
 
 
 class ClientePublico:
-    def __init__(self, http: httpx2.Client, datajud_chave: str | None = None) -> None:
+    def __init__(
+        self, http: httpx2.Client, datajud_chave: str | None = None, transparencia_chave: str | None = None
+    ) -> None:
         self._http = http
         self._datajud_chave = datajud_chave
+        self._transparencia_chave = transparencia_chave
+
+    @property
+    def transparencia_configurada(self) -> bool:
+        return self._transparencia_chave is not None
 
     @property
     def datajud_configurado(self) -> bool:
@@ -107,7 +132,7 @@ class ClientePublico:
         metodo: str,
         fonte: str,
         caminho: str,
-        params: dict[str, str | int] | None,
+        params: Mapping[str, str | int | list[str]] | None,
         corpo: Any | None,
         extra_headers: dict[str, str] | None,
     ) -> Any:
@@ -139,8 +164,16 @@ class ClientePublico:
         except ValueError:
             raise FonteIndisponivel("resposta_invalida") from None
 
-    def get(self, fonte: str, caminho: str, params: dict[str, str | int] | None = None) -> Any:
+    def get(self, fonte: str, caminho: str, params: Mapping[str, str | int | list[str]] | None = None) -> Any:
         return self._executar("GET", fonte, caminho, params, None, None)
+
+    def get_transparencia(self, caminho: str, params: Mapping[str, str | int | list[str]] | None = None) -> Any:
+        """Portal da Transparência: a chave vai SÓ no cabeçalho `chave-api-dados` (nunca na URL nem em log)."""
+        if self._transparencia_chave is None:
+            raise NaoConfigurado
+        return self._executar(
+            "GET", "transparencia", caminho, params, None, {"chave-api-dados": self._transparencia_chave}
+        )
 
     def post_datajud(self, caminho: str, corpo: dict[str, Any]) -> Any:
         if self._datajud_chave is None:

@@ -209,7 +209,7 @@ describe("HubInicio — dados reais, módulos e interações", () => {
     expect(pulso.textContent).toContain("Avisos não lidos");
     expect(pulso.textContent).toContain("4");
 
-    // Grade dos 6 módulos (01..06): Flow30, Disk30 e CRM30 ativos; os outros três em breve
+    // Grade dos 6 módulos (01..06): Flow30, Disk30, CRM30 e Fiscal30 ativos; Radar30 e Eixo30 em breve
     const modulos = [...document.querySelectorAll("article[data-modulo]")];
     expect(modulos).toHaveLength(6);
     expect(modulos[0]?.textContent).toContain("01");
@@ -226,7 +226,12 @@ describe("HubInicio — dados reais, módulos e interações", () => {
     expect(modulos[2]?.textContent).toContain("Ativo");
     expect(modulos[2]?.getAttribute("aria-disabled")).toBeNull();
     expect(document.querySelector("nav[aria-label='Atalhos do CRM30'] a[href='#/crm']")).not.toBeNull();
-    for (const futuro of modulos.slice(3)) {
+    expect(modulos[3]?.textContent).toContain("04");
+    expect(modulos[3]?.textContent).toContain("Fiscal30");
+    expect(modulos[3]?.textContent).toContain("Ativo");
+    expect(modulos[3]?.getAttribute("aria-disabled")).toBeNull();
+    expect(document.querySelector("nav[aria-label='Atalhos do Fiscal30'] a[href='#/fiscal']")).not.toBeNull();
+    for (const futuro of modulos.slice(4)) {
       expect(futuro.textContent).toContain("Em breve");
       expect(futuro.getAttribute("aria-disabled")).toBe("true");
     }
@@ -381,6 +386,7 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
       "Flow30",
       "Disk30",
       "CRM30",
+      "Fiscal30",
       "Agenda",
       "Consulta30",
       "Território",

@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Usuario } from "../api";
 import { usuarioTemAcessoAtende, usuarioTemAcessoCrm, type ClienteAtende } from "../atende/api";
+import { usuarioTemAcessoFiscal } from "../fiscal/api";
 import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { BarraSegmentada } from "../components/ui/barra-segmentada";
@@ -94,9 +95,9 @@ const MODULOS_ECOSSISTEMA: readonly ModuloEcossistema[] = [
   {
     numero: "04",
     base: "Fiscal",
-    descricao: "Fiscalização, vistorias em campo e contratos.",
-    estado: "em_breve",
-    selo: "Em breve",
+    descricao: "Fontes públicas, dossiês com evidências e encaminhamentos aos órgãos de controle.",
+    estado: "ativo",
+    selo: "Ativo",
   },
   {
     numero: "05",
@@ -216,6 +217,7 @@ export function HubInicio({
   const dataRef = useMemo(() => agora ?? new Date(), [agora]);
   const temAcessoAtende = useMemo(() => usuarioTemAcessoAtende(usuario), [usuario]);
   const temAcessoCrm = useMemo(() => usuarioTemAcessoCrm(usuario), [usuario]);
+  const temAcessoFiscal = useMemo(() => usuarioTemAcessoFiscal(usuario), [usuario]);
 
   const [itensFila, setItensFila] = useState<CardLista[] | null>(null);
   const [cursorFila, setCursorFila] = useState<string | null>(null);
@@ -630,8 +632,9 @@ export function HubInicio({
               const ehFlow = m.base === "Flow";
               const ehDisk = m.base === "Disk";
               const ehCrm = m.base === "CRM";
-              const ativo = ehFlow || (ehDisk && temAcessoAtende) || (ehCrm && temAcessoCrm);
-              const selo = (ehDisk && !temAcessoAtende) || (ehCrm && !temAcessoCrm) ? "Restrito" : m.selo;
+              const ehFiscal = m.base === "Fiscal";
+              const ativo = ehFlow || (ehDisk && temAcessoAtende) || (ehCrm && temAcessoCrm) || (ehFiscal && temAcessoFiscal);
+              const selo = (ehDisk && !temAcessoAtende) || (ehCrm && !temAcessoCrm) || (ehFiscal && !temAcessoFiscal) ? "Restrito" : m.selo;
               const badgeVariante = ativo ? "sucesso" : "neutro";
 
               return (
@@ -684,6 +687,9 @@ export function HubInicio({
                         Acesso restrito à equipe de Mobilização, Articulação Política, Chefia e Deputado.
                       </p>
                     )}
+                    {ehFiscal && !temAcessoFiscal && (
+                      <p className="m-0 mt-2 text-xs text-texto-fraco">Acesso restrito à equipe de Fiscalização, Chefia e Deputado.</p>
+                    )}
                     {ehDisk && !temAcessoAtende && (
                       <p className="m-0 mt-2 text-xs text-texto-fraco">
                         Acesso restrito à equipe de Mobilização, Chefia e Deputado.
@@ -716,6 +722,18 @@ export function HubInicio({
                       <a href="#/crm" className={BASE_ATALHO}>
                         <ContactRound aria-hidden="true" focusable="false" size={14} className="text-texto-fraco" />
                         Base de cidadãos
+                      </a>
+                    </nav>
+                  )}
+
+                  {ehFiscal && temAcessoFiscal && (
+                    <nav
+                      aria-label="Atalhos do Fiscal30"
+                      className="mt-4 flex flex-wrap items-center gap-2 border-t border-borda pt-3"
+                    >
+                      <a href="#/fiscal" className={BASE_ATALHO}>
+                        <ICONE_DO_MODULO.Fiscal aria-hidden="true" focusable="false" size={14} className="text-texto-fraco" />
+                        Dossiês e fontes públicas
                       </a>
                     </nav>
                   )}

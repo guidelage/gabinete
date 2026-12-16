@@ -48,6 +48,10 @@ _POR_RESTRICAO = {
     "radar_lote_ids": "lote_invalido",
     "radar_enriquecer_lista": "lote_invalido",
     "consulta_mensagem_conteudo": "texto_invalido",
+    # Fiscal30 (0051): tetos por dossiê.
+    "fiscal_teto_evidencia": "evidencias_demais",
+    "fiscal_teto_encaminhamento": "encaminhamentos_demais",
+    "fiscal_teto_documento_drive": "documentos_demais",
 }
 # Encaminhamento (0040) e escala (0042): a recusa por falta de acesso ou de papel é 403 com código fixo, nunca 422.
 _PROIBIDO = {
@@ -61,6 +65,7 @@ _POR_UNICIDADE = {
     "resposta_rapida_atalho_key": "atalho_duplicado",
     "fonte_radar_url_idx": "fonte_duplicada",
     "card_drive_anexo_tarefa_id_drive_file_id_key": "documento_ja_vinculado",
+    "documento_drive_dossie_id_drive_file_id_key": "documento_ja_vinculado",
 }
 
 

@@ -40,3 +40,5 @@
 
 \- Sempre rode os linters e testes afetados (`ruff`, `mypy`, `pytest`) e reporte exatamente o que foi testado e o que não foi.
 
+\- Toda alteração entra por PR curto e atômico (um assunto só), aberto com `.github/pull_request_template.md` preenchido, e só depois de `ruff`, `mypy` e `pytest` passarem. Correção de bug cita o PR de origem em `Fixes bug introduced in #N`; o `REVIEW.md` na raiz guia o `/code-review`.
+

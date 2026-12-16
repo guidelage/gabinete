@@ -80,6 +80,9 @@ class GoogleFalso:
     eventos: dict[str, dict[str, Any]] = field(
         default_factory=dict
     )  # ids já criados: repetir o id dá 409, como no Google
+    request_ids: dict[str, set[str]] = field(
+        default_factory=dict
+    )  # requestId já usados por evento: o Google ignora um repetido e não cria a sala
 
     def transporte(self) -> httpx2.MockTransport:
         return httpx2.MockTransport(self._responder)
@@ -119,18 +122,39 @@ class GoogleFalso:
                     "summary": criado["summary"],
                     "start": criado["start"],
                     "end": criado["end"],
-                    "hangoutLink": "https://meet.google.com/abc-defg-hij",
                 }
+                self._sala(id_evento, criado)
                 return httpx2.Response(200, json=self.eventos[id_evento])
             if req.method in ("GET", "PATCH") and url.split("?")[0].rsplit("/", 1)[-1] in self.eventos:
-                evento = self.eventos[url.split("?")[0].rsplit("/", 1)[-1]]
-                if req.method == "PATCH":  # alinhamento do evento existente (título, horário, reativação)
-                    evento.update({k: v for k, v in json.loads(req.content).items() if k != "conferenceData"})
-                    evento.setdefault("hangoutLink", "https://meet.google.com/abc-defg-hij")
-                return httpx2.Response(200, json=evento)
+                id_evento = url.split("?")[0].rsplit("/", 1)[-1]
+                if req.method == "PATCH":  # como o Calendar: mescla start/end e `null` apaga a chave
+                    corpo_patch = json.loads(req.content)
+                    mesclado = dict(self.eventos[id_evento])
+                    for chave, valor in corpo_patch.items():
+                        if chave == "conferenceData":
+                            continue
+                        if isinstance(valor, dict):
+                            valor = {k: v for k, v in {**mesclado.get(chave, {}), **valor}.items() if v is not None}
+                        mesclado[chave] = valor
+                    if any(
+                        "date" in mesclado.get(c, {}) and "dateTime" in mesclado.get(c, {}) for c in ("start", "end")
+                    ):
+                        return httpx2.Response(400, json={"error": {"message": "date e dateTime juntos"}})
+                    self.eventos[id_evento] = mesclado
+                    if "conferenceData" in corpo_patch:
+                        self._sala(id_evento, corpo_patch)
+                return httpx2.Response(200, json=self.eventos[id_evento])
             if req.method == "DELETE":
                 return httpx2.Response(204)
         return httpx2.Response(404)
+
+    def _sala(self, id_evento: str, corpo: dict[str, Any]) -> None:
+        """Concede o Meet só com `requestId` inédito para o evento (o Google ignora o repetido)."""
+        request_id = corpo["conferenceData"]["createRequest"]["requestId"]
+        usados = self.request_ids.setdefault(id_evento, set())
+        if request_id not in usados:
+            usados.add(request_id)
+            self.eventos[id_evento]["hangoutLink"] = "https://meet.google.com/abc-defg-hij"
 
     def chamou(self, trecho: str, metodo: str | None = None) -> list[httpx2.Request]:
         return [c for c in self.chamadas if trecho in str(c.url) and (metodo is None or c.method == metodo)]
@@ -563,6 +587,29 @@ def test_gerar_meet_duas_vezes_manda_o_mesmo_id_e_nao_cria_outro_evento(
         len(google.eventos) == 1 and len(google.chamou(f"/events/{esperado}", "GET")) == 1
     )  # lido de volta, não recriado
     assert pedidos[0]["conferenceData"] == pedidos[1]["conferenceData"]
+    assert google.chamou(f"/events/{esperado}", "PATCH") == []  # evento ativo e com Meet: nada é sobrescrito
+
+
+def test_gerar_meet_depois_de_o_evento_ser_apagado_no_google_usa_request_id_novo(
+    cliente: TestClient, google: GoogleFalso
+) -> None:
+    _conectar(cliente, ASSESSOR_FISC)
+    novo = _com_meet(cliente, ASSESSOR_FISC)
+    id_evento = UUID(novo["id"]).hex
+    google.eventos[id_evento] = {"id": id_evento, "status": "cancelled"}  # apagado no Google; o id segue reservado
+    with _su() as su:  # e o vínculo local se perdeu
+        su.execute(
+            "UPDATE equipe.compromisso SET link_meet = NULL, google_event_id = NULL WHERE id = %s", (novo["id"],)
+        )
+    r = cliente.patch(f"/agenda/compromissos/{novo['id']}", headers=_h(ASSESSOR_FISC), json={"gerar_meet": True})
+    assert r.status_code == 200 and r.json()["meet_status"] == "gerado"
+    assert r.json()["link_meet"] == "https://meet.google.com/abc-defg-hij"
+    (patch,) = google.chamou(f"/events/{id_evento}", "PATCH")
+    corpo = json.loads(patch.content)
+    assert corpo["status"] == "confirmed" and corpo["summary"] == TITULO
+    request_id = corpo["conferenceData"]["createRequest"]["requestId"]
+    assert request_id.startswith(f"meet-{id_evento}-")  # o do POST inicial é `meet-<hex>`: repetir seria ignorado
+    assert google.eventos[id_evento]["status"] == "confirmed"
 
 
 def test_falha_do_google_nao_desfaz_o_compromisso(cliente: TestClient, google: GoogleFalso) -> None:

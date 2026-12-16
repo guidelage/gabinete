@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from psycopg import sql
@@ -44,6 +45,7 @@ from gabinete_api.fiscal.exportar import dossie_markdown, minuta_markdown, nome_
 from gabinete_api.integracoes import drive as drive_mod
 
 router = APIRouter(prefix="/fiscal", tags=["fiscal"])
+FUSO = ZoneInfo("America/Sao_Paulo")
 Ctx = Annotated[Contexto, Depends(contexto_do_usuario)]
 Sessao = Annotated[SessaoDeTrabalho, Depends(sessao_do_usuario)]
 _SEM_CACHE = {"Cache-Control": "no-store"}
@@ -181,7 +183,7 @@ def resumo(response: Response, ctx: Ctx, ano: Annotated[int | None, Query(ge=202
     rascunho não conta."""
     response.headers.update(_SEM_CACHE)
     gestor = _acesso(ctx)
-    hoje = datetime.now(UTC).astimezone().date()
+    hoje = datetime.now(FUSO).date()  # ano e quadrimestre atuais são os de Brasília, não os do fuso do servidor
     alvo = ano or hoje.year
     por_status = {
         r["status"]: r["n"]

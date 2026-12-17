@@ -46,6 +46,9 @@ NOTA_SEM_DADO = (
     "Mês ou período sem coleta ou registro aparece como — (sem dado); o Cockpit nunca estima nem preenche com zero."
 )
 NOTA_ESTOQUE_CRM = "Contatos cadastrados até a data e que hoje não estão arquivados; para períodos passados é uma reconstrução pela data de cadastro."
+NOTA_GRUPOS_CRM = (
+    "Grupos ativos só aparecem para o dia de hoje: o CRM30 não guarda quando um grupo foi arquivado ou reativado."
+)
 NOTA_FISCAL = (
     "Dossiês concluídos usam a data da última atualização do dossiê (o Fiscal30 não guarda a data de conclusão). "
     "Encaminhamentos contam só os enviados (rascunho e arquivado ficam de fora)."
@@ -678,7 +681,7 @@ def institucional(carga: Carga, ano: int, hoje: date, conn: psycopg.Connection) 
                 "grupos": estoque.grupos if estoque else None,
                 "ate": ate.isoformat() if estoque else None,
             },
-            "nota": f"{NOTA_FLUXO_ESTOQUE} {NOTA_FLOW30} {NOTA_ESTOQUE_CRM}",
+            "nota": f"{NOTA_FLUXO_ESTOQUE} {NOTA_FLOW30} {NOTA_ESTOQUE_CRM} {NOTA_GRUPOS_CRM}",
         },
         "imprensa": {"origem": "IMPRENSA", **imprensa},
         "agenda": {"origem": "AGENDA", **agenda, "nota": NOTA_AGENDA},

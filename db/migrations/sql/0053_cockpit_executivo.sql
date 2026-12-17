@@ -317,6 +317,9 @@ END
 $fn$;
 
 -- Estoque do CRM30 (base acumulada, NÃO fluxo): contatos cadastrados até a data e hoje não arquivados, e grupos ativos.
+-- Grupos ativos só têm contagem rigorosa para HOJE: `crm.grupo` guarda só o último `arquivado_em` (reativar o põe de volta
+-- em NULL, sem histórico), então o estado de um grupo numa data passada não se reconstrói. Para `p_ate` anterior ao dia
+-- de hoje (Brasília) `o_grupos` é NULL (a tela mostra —), nunca a contagem de hoje sob o rótulo de uma data passada.
 CREATE FUNCTION cockpit.estoque_crm(p_ate date)
 RETURNS TABLE (o_contatos bigint, o_grupos bigint)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
@@ -331,7 +334,8 @@ BEGIN
   RETURN QUERY
   SELECT (SELECT count(*) FROM crm.pessoa p
            WHERE p.situacao <> 'arquivado' AND p.criado_em < ((p_ate + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')),
-         (SELECT count(*) FROM crm.grupo g WHERE g.arquivado_em IS NULL);
+         CASE WHEN p_ate >= (now() AT TIME ZONE 'America/Sao_Paulo')::date
+              THEN (SELECT count(*) FROM crm.grupo g WHERE g.arquivado_em IS NULL) END;
 END
 $fn$;
 

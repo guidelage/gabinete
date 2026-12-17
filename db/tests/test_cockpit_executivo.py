@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import timedelta
 
 import psycopg
 
@@ -325,10 +326,30 @@ def test_estoque_do_crm_e_separado_do_fluxo(db: psycopg.Connection) -> None:
     antes, grupos = consulta(db, "SELECT * FROM cockpit.estoque_crm('2025-12-31')")[0]
     depois, _ = consulta(db, "SELECT * FROM cockpit.estoque_crm('2026-12-31')")[0]
     assert (antes, depois) == (1, 2)  # arquivado não entra no estoque
-    assert grupos == 0
+    assert (
+        grupos is None
+    )  # data passada: o CRM30 não guarda o histórico de grupos (ver test_grupos_ativos_so_para_hoje_e_nulo_em_data_passada)
     f = _fluxo(db, 2026)
     assert f[("CRM30", "novos_contatos", 2)] == 2  # o fluxo conta quem foi captado no mês
     assert ("CRM30", "novos_contatos", 11) not in f  # 2025 fica fora do fluxo de 2026
+
+
+def test_grupos_ativos_so_para_hoje_e_nulo_em_data_passada(db: psycopg.Connection) -> None:
+    """`crm.grupo` guarda só o último `arquivado_em` (reativar volta a NULL): o passado não se reconstrói, então NULL."""
+    como(db, "app_migrator")
+    hoje = um(db, "SELECT (now() AT TIME ZONE 'America/Sao_Paulo')::date")  # o dia de Brasília, como a função
+    ins = "INSERT INTO crm.grupo (nome, criado_por, criado_em, arquivado_em) VALUES (%s, %s, %s::timestamptz, %s::timestamptz)"
+    db.execute(ins, ("Grupo ativo antigo", CHEFIA, "2025-03-10 12:00:00-03", None))
+    db.execute(ins, ("Grupo ativo novo", CHEFIA, "2026-02-10 12:00:00-03", None))
+    db.execute(ins, ("Grupo arquivado", CHEFIA, "2025-03-11 12:00:00-03", "2025-06-01 12:00:00-03"))
+    como(db, "app_api", CHEFIA)
+    grupos = "SELECT o_grupos FROM cockpit.estoque_crm(%s)"
+    assert consulta(db, grupos, (hoje,)) == [(2,)]  # hoje: ativos, sem o arquivado
+    assert consulta(db, grupos, (hoje + timedelta(days=30),)) == [(2,)]  # futuro: o mesmo de hoje
+    assert consulta(db, grupos, (hoje - timedelta(days=1),)) == [(None,)]  # ontem: já é passado
+    assert consulta(db, grupos, ("2025-12-31",)) == [(None,)]
+    # os contatos seguem reconstruídos pela data de cadastro, passada ou não: só os grupos viram NULL
+    assert consulta(db, "SELECT o_contatos FROM cockpit.estoque_crm('2025-12-31')") == [(0,)]
 
 
 def test_eleitoral_resumo_concentracao_dos_dez_maiores(db: psycopg.Connection) -> None:

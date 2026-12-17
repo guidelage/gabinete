@@ -101,6 +101,7 @@ def _limpar() -> None:
         su.execute("DELETE FROM cockpit.meta_mandato")
         su.execute("DELETE FROM atendimento.demanda WHERE criada_em < '2025-01-01'")
         su.execute("DELETE FROM crm.pessoa WHERE criado_em < '2025-01-01'")
+        su.execute("DELETE FROM crm.grupo WHERE nome LIKE 'T53 %'")
         su.execute("DELETE FROM social.metrica_diaria WHERE data < '2025-01-01'")
         su.execute("DELETE FROM social.publicacao WHERE publicado_em < '2025-01-01'")
         su.execute("DELETE FROM social.veiculacao_imprensa WHERE data_publicacao < '2025-01-01'")
@@ -427,7 +428,7 @@ def test_institucional_quadros_por_quadrimestre(cliente: TestClient) -> None:
         "tipo": "estoque",
         "origem": "CRM30",
         "valor": 2,
-        "grupos": j["atendimento"]["estoque"]["grupos"],
+        "grupos": None,  # data passada: o CRM30 não guarda o histórico de grupos, então "—" e não a contagem de hoje
         "ate": "2024-12-31",
     }
     im = j["imprensa"]
@@ -473,6 +474,27 @@ def test_encaminhamentos_por_tipo_e_por_destino_somam_o_total_e_cobrem_o_check(c
     assert total is not None and total > 0
     assert sum(x["total"] or 0 for x in por_tipo) == total  # a tabela fecha: nenhum encaminhamento fica sem linha
     assert sum(x["total"] or 0 for x in por_destino) == total
+
+
+def test_grupos_ativos_do_crm_so_aparecem_para_hoje(cliente: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    with _su() as su:
+        ins = "INSERT INTO crm.grupo (nome, criado_por, criado_em, arquivado_em) VALUES (%s, %s, %s::timestamptz, %s::timestamptz)"
+        su.execute(ins, ("T53 Grupo ativo", CHEFIA, "2024-03-10 12:00:00-03", None))
+        su.execute(ins, ("T53 Grupo arquivado", CHEFIA, "2024-03-11 12:00:00-03", "2024-06-01 12:00:00-03"))
+        ativos = su.execute("SELECT count(*) FROM crm.grupo WHERE arquivado_em IS NULL").fetchone()
+    assert ativos is not None and ativos[0] >= 1
+    # ano passado (o `hoje` fixo do módulo é 31/12/2024): sem contagem, em vez da de hoje sob o rótulo de 2024
+    passado = cliente.get(f"/cockpit/institucional?ano={ANO}", headers=_h(CHEFIA)).json()["atendimento"]["estoque"]
+    assert passado["grupos"] is None and passado["ate"] == "2024-12-31"
+    assert (
+        "só aparecem para o dia de hoje"
+        in cliente.get(f"/cockpit/institucional?ano={ANO}", headers=_h(CHEFIA)).json()["atendimento"]["nota"]
+    )
+    # ano corrente, com o relógio do app igual ao do banco: o estoque de hoje, sem o arquivado
+    monkeypatch.setattr(periodo, "agora", lambda: datetime.now(UTC))
+    ano_atual = periodo.hoje().year
+    atual = cliente.get(f"/cockpit/institucional?ano={ano_atual}", headers=_h(CHEFIA)).json()["atendimento"]["estoque"]
+    assert atual["grupos"] == ativos[0] and atual["ate"] == periodo.hoje().isoformat()
 
 
 # --- comparativo -----------------------------------------------------------------------------------------------------------------

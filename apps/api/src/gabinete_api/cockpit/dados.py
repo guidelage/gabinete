@@ -57,7 +57,7 @@ def carregar_seguidores(conn: psycopg.Connection, ano: int) -> dict[str, Serie]:
 @dataclass(frozen=True)
 class EstoqueCrm:
     contatos: int
-    grupos: int
+    grupos: int | None  # só há contagem rigorosa de grupos ativos para hoje; data passada = None (o banco devolve NULL)
     ate: date
 
 
@@ -65,7 +65,7 @@ def carregar_estoque_crm(conn: psycopg.Connection, ate: date) -> EstoqueCrm:
     linha = conn.execute("SELECT o_contatos, o_grupos FROM cockpit.estoque_crm(%s)", (ate,)).fetchone()
     if linha is None:
         raise RuntimeError("estoque_crm sem linha")
-    return EstoqueCrm(int(linha[0]), int(linha[1]), ate)
+    return EstoqueCrm(int(linha[0]), None if linha[1] is None else int(linha[1]), ate)
 
 
 @dataclass(frozen=True)

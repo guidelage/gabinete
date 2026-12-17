@@ -493,23 +493,25 @@ describe("Paleta de comandos (Ctrl+K)", () => {
 describe("Shell: sidebar única", () => {
   const cliques: string[] = [];
   const GRUPOS: GrupoMenu[] = [
+    { titulo: "Comando", itens: [{ rotulo: "Central", href: "#/inicio", icone: Home }] },
     {
       titulo: "Operação",
       itens: [
-        { rotulo: "Central", href: "#/inicio", icone: Home },
         { rotulo: "Flow30", href: "#/mesa", icone: Columns3, atual: true },
         { rotulo: "Disk30", href: "#/disk", icone: Headset, contador: 7 },
       ],
     },
     {
-      titulo: "Equipe & Mandato",
-      itens: [{ rotulo: "Chat da equipe", icone: MessagesSquare, aoClicar: () => cliques.push("chat") }],
+      titulo: "Equipe & configurações",
+      itens: [
+        { rotulo: "Chat da equipe", icone: MessagesSquare, aoClicar: () => cliques.push("chat") },
+        { rotulo: "Etiquetas", icone: Palette, aoClicar: () => cliques.push("etiquetas") },
+      ],
     },
-    { titulo: "Configurações", itens: [{ rotulo: "Temas", icone: Palette, aoClicar: () => cliques.push("temas") }] },
   ];
   const ATALHOS: AtalhoMenu[] = [
-    { rotulo: "+ Nova demanda", aoClicar: () => cliques.push("demanda") },
-    { rotulo: "+ Novo protocolo", aoClicar: () => cliques.push("protocolo") },
+    { rotulo: "+ Demanda", descricao: "Nova demanda", aoClicar: () => cliques.push("demanda") },
+    { rotulo: "+ Protocolo", descricao: "Novo protocolo", aoClicar: () => cliques.push("protocolo") },
   ];
 
   function Pagina() {
@@ -529,7 +531,6 @@ describe("Shell: sidebar única", () => {
           titulo="Flow30 · Quadro"
           grupos={GRUPOS}
           atalhos={ATALHOS}
-          perfil={(recolhido) => <button type="button">{recolhido ? "Av" : "Perfil de Ana"}</button>}
           chat={<button type="button">Chat</button>}
           sininho={<button type="button">Sino</button>}
           conta={<button type="button">Conta</button>}
@@ -540,7 +541,7 @@ describe("Shell: sidebar única", () => {
     );
   }
 
-  it("a sidebar é uma só: marca Base30 no topo, seções agrupadas, atalhos e perfil no rodapé", async () => {
+  it("a sidebar é uma só: marca Base30 no topo, seções agrupadas e os atalhos no rodapé (sem cartão de perfil)", async () => {
     cliques.length = 0;
     tela = montar();
     await tela.render(<Casca />);
@@ -551,21 +552,21 @@ describe("Shell: sidebar única", () => {
     expect(menu.querySelectorAll("svg[role='img']")).toHaveLength(0);
     expect(menu.textContent).not.toContain("Flow30 |");
     expect([...menu.querySelectorAll("ul[aria-label]")].map((u) => u.getAttribute("aria-label"))).toEqual([
+      "Comando",
       "Operação",
-      "Equipe & Mandato",
-      "Configurações",
+      "Equipe & configurações",
       "Atalhos rápidos",
     ]);
     // Link de verdade com aria-current="page"; Disk30 com o selo de pendentes; os outros itens são botões.
     expect(menu.querySelector("a[href='#/mesa']")?.getAttribute("aria-current")).toBe("page");
     expect(menu.querySelector("a[href='#/disk'] [data-contador]")?.textContent).toBe("7");
     await clicar([...menu.querySelectorAll("button")].find((b) => b.textContent?.includes("Chat da equipe")));
-    await clicar([...menu.querySelectorAll("button")].find((b) => b.textContent?.includes("Temas")));
-    await clicar(menu.querySelector("button[aria-label='+ Nova demanda']"));
-    await clicar(menu.querySelector("button[aria-label='+ Novo protocolo']"));
-    expect(cliques).toEqual(["chat", "temas", "demanda", "protocolo"]);
-    expect(menu.textContent).toContain("Perfil de Ana");
+    await clicar([...menu.querySelectorAll("button")].find((b) => b.textContent?.includes("Etiquetas")));
+    await clicar(menu.querySelector("button[aria-label='Nova demanda']"));
+    await clicar(menu.querySelector("button[aria-label='Novo protocolo']"));
+    expect(cliques).toEqual(["chat", "etiquetas", "demanda", "protocolo"]);
     expect(menu.textContent).not.toContain("Em breve");
+    expect(menu.querySelector("button[aria-label^='Abrir o perfil']")).toBeNull(); // o perfil mora só na conta da topbar
   });
 
   it("recolhe de 232px para 64px pelo botão da borda e por Ctrl+B: só o ícone B da marca, sem perder os nomes", async () => {
@@ -587,9 +588,9 @@ describe("Shell: sidebar única", () => {
     expect(item.querySelector(".sr-only")?.textContent).toBe("Flow30"); // o nome continua lá
     expect(item.hasAttribute("data-rotulo")).toBe(false); // a dica agora é a primitiva Tooltip
     expect(item.hasAttribute("title")).toBe(false);
-    expect(menu.textContent).not.toContain("Nova demanda"); // os atalhos viram só ícones (nome no aria-label)
-    expect(menu.querySelector("button[aria-label='+ Nova demanda']")).not.toBeNull();
-    expect(menu.textContent).toContain("Av"); // o perfil vira só o avatar
+    expect(menu.textContent).not.toContain("Demanda"); // os atalhos viram só ícones (nome no aria-label)
+    expect(menu.querySelector("button[aria-label='Nova demanda']")).not.toBeNull();
+    expect(menu.querySelector("ul[aria-label='Atalhos rápidos']")?.className).toContain("flex-col"); // recolhida, empilham
     expect(document.querySelector("[aria-label='Expandir o menu (Ctrl B)']")).not.toBeNull();
 
     await tecla(document, "b", { ctrlKey: true });
@@ -641,7 +642,7 @@ describe("Shell: sidebar única", () => {
     expect(document.querySelector("aside")?.className).not.toContain("largura-menu-curto");
   });
 
-  it("topbar limpa: só o título da página à esquerda; busca, chat, sino, tema e conta à direita (sem logos nem pílulas)", async () => {
+  it("topbar limpa: título à esquerda, seletor de tema centralizado, busca, chat, sino e conta à direita (sem logos nem pílulas)", async () => {
     function Gatilho() {
       const { paletaAberta } = useShell();
       return <output id="estado">{String(paletaAberta)}</output>;
@@ -652,7 +653,7 @@ describe("Shell: sidebar única", () => {
     expect(cabecalho.querySelector("[data-titulo-pagina]")?.textContent).toBe("Flow30 · Quadro");
     expect(cabecalho.querySelector("svg[role='img']")).toBeNull(); // nenhuma logo repetida na topbar
     expect(cabecalho.querySelector("nav")).toBeNull(); // sem pílulas de produtos nem de visões
-    // Centro: só o seletor segmentado Claro | Escuro; direita: busca, chat, sino e conta (sem o tema).
+    // Centro: só o seletor segmentado Claro | Escuro (o lugar que a pessoa prefere); direita: busca, chat, sino e conta (sem o tema).
     const centro = cabecalho.querySelector("[data-zona='centro']") as HTMLElement;
     expect([...centro.querySelectorAll("[role='radio']")].map((b) => b.getAttribute("aria-label"))).toEqual(["Escuro", "Claro"]); // lua à esquerda, sol à direita
     expect(centro.querySelector("[role='radio'][aria-checked='true']")?.getAttribute("aria-label")).toBe("Claro");
@@ -661,14 +662,40 @@ describe("Shell: sidebar única", () => {
     const direita = dir.textContent ?? "";
     expect(direita.indexOf("Chat")).toBeLessThan(direita.indexOf("Sino"));
     expect(direita.indexOf("Sino")).toBeLessThan(direita.indexOf("Conta"));
-    expect(cabecalho.className).toContain("lg:grid-cols-[1fr_auto_1fr]");
+    expect(cabecalho.className).toContain("lg:grid-cols-[1fr_auto_1fr]"); // o centro fica no meio da barra de verdade
     expect(document.getElementById("estado")?.textContent).toBe("false");
     expect(cabecalho.querySelector("[aria-label='Abrir busca rápida de comandos']")).not.toBeNull();
     await tecla(document, "k", { ctrlKey: true });
     expect(document.getElementById("estado")?.textContent).toBe("true");
   });
 
-  it("o seletor do centro só troca ao clicar no tema que não está em uso", async () => {
+  it("PR #83: o filete do item ativo é uma barra reta (span absoluto, rounded-full), não um border-l que vira \"(\"", async () => {
+    tela = montar();
+    await tela.render(<Casca />);
+    const ativo = document.querySelector("aside a[aria-current='page']") as HTMLElement;
+    const filete = ativo.querySelector("[data-filete]") as HTMLElement;
+    expect(filete).not.toBeNull();
+    expect(filete.className).toContain("absolute");
+    expect(filete.className).toContain("rounded-full");
+    expect(filete.className).toContain("bg-acento");
+    expect(filete.className).toContain("w-[3px]");
+    expect(ativo.className).not.toMatch(/\bborder-l/); // sem borda esquerda acompanhando o raio do botão
+    // Só o item ativo tem filete.
+    expect(document.querySelectorAll("aside [data-filete]")).toHaveLength(1);
+  });
+
+  it("PR #83: os atalhos ficam lado a lado numa linha só (um botão por atalho) e respeitam a gaveta do celular", async () => {
+    tela = montar();
+    await tela.render(<Casca />);
+    const linha = document.querySelector("aside ul[aria-label='Atalhos rápidos']") as HTMLElement;
+    expect(linha.className).toContain("flex");
+    expect(linha.className).not.toContain("flex-col");
+    expect([...linha.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Demanda", "Protocolo"]);
+    expect([...linha.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Nova demanda", "Novo protocolo"]);
+    expect(linha.querySelector("button")?.hasAttribute("title")).toBe(false); // dica pela primitiva Tooltip, nunca `title=`
+  });
+
+  it("o seletor de tema do centro da topbar só troca ao clicar no tema que não está em uso", async () => {
     const trocas = vi.fn();
     tela = montar();
     await tela.render(
@@ -703,7 +730,7 @@ describe("Shell: sidebar única", () => {
     tela = montar();
     await tela.render(<Casca filhos="x" />);
     const ativo = document.querySelector("aside a[aria-current='page']") as HTMLElement;
-    expect(ativo.className).toContain("border-acento");
+    expect(ativo.querySelector("[data-filete]")?.className).toContain("bg-acento");
     expect(ativo.className).toContain("bg-menu-ativo");
     expect(document.querySelectorAll("aside [aria-disabled='true']")).toHaveLength(0);
     expect(document.querySelector("aside")?.textContent).not.toContain("Em breve");

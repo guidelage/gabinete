@@ -22,15 +22,18 @@ export interface ItemMenu {
   contador?: number;
 }
 
-/** Seção da sidebar (Operação, Equipe & Mandato, Configurações). */
+/** Seção da sidebar (Comando, Operação, Inteligência, Equipe & configurações). */
 export interface GrupoMenu {
   titulo: string;
   itens: ItemMenu[];
 }
 
-/** Atalho do rodapé da sidebar (+ Nova demanda, + Novo protocolo). */
+/** Atalho do rodapé da sidebar (+ Demanda, + Protocolo), lado a lado numa linha só. */
 export interface AtalhoMenu {
+  /** O texto curto do botão (ex.: "+ Demanda"). */
   rotulo: string;
+  /** O nome completo, dito pelo leitor de tela e pela dica (ex.: "Nova demanda"). Sem ele, vale o `rotulo`. */
+  descricao?: string;
   aoClicar: () => void;
 }
 
@@ -66,15 +69,13 @@ interface ShellProps {
   grupos?: GrupoMenu[];
   /** Atalhos rápidos do rodapé da sidebar (viram só ícones quando recolhida). */
   atalhos?: AtalhoMenu[];
-  /** Cartão compacto do perfil (rodapé da sidebar); recebe se a sidebar está recolhida (só o avatar). */
-  perfil?: (recolhido: boolean) => ReactNode;
   /** Título (ou breadcrumb) da página atual, à esquerda da topbar. */
   titulo?: string;
-  /** Botão do chat flutuante (com o contador de não lidas), antes do sininho. */
+  /** Botão do chat (com o contador de não lidas), antes do sininho. */
   chat?: ReactNode;
   /** O sininho de notificações. */
   sininho?: ReactNode;
-  /** O menu da conta (avatar), no fim da barra. */
+  /** O menu da conta (avatar): o único lugar do perfil, com Perfil, Temas e Sair. No fim da barra. */
   conta?: ReactNode;
   /** "larga" para o Flow30 (até 1600px, página do tamanho da janela e só o miolo rola); o resto fica na largura de leitura. */
   largura?: "padrao" | "larga" | "cheia";
@@ -84,16 +85,24 @@ interface ShellProps {
 }
 
 const ITEM_BASE =
-  "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-campo border-0 border-l-4 bg-transparent px-3 text-left text-sm font-medium no-underline transicao outline-offset-[-2px] focus-visible:outline-acento active:scale-[0.98]";
+  "relative flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-campo border-0 bg-transparent px-3 text-left text-sm font-medium no-underline transicao outline-offset-[-2px] focus-visible:outline-acento active:scale-[0.98]";
 
-const ATIVO = "border-acento bg-menu-ativo font-semibold text-sobre-menu";
-const INATIVO = "border-transparent text-sobre-menu-fraco [@media(any-hover:hover)]:hover:bg-menu-ativo/55 [@media(any-hover:hover)]:hover:text-sobre-menu";
+const ATIVO = "bg-menu-ativo font-semibold text-sobre-menu";
+const INATIVO = "text-sobre-menu-fraco [@media(any-hover:hover)]:hover:bg-menu-ativo/55 [@media(any-hover:hover)]:hover:text-sobre-menu";
 
 function ItemDoMenu({ item, recolhido, aoNavegar }: { item: ItemMenu; recolhido: boolean; aoNavegar?: () => void }) {
   const Icone = item.icone;
   const classe = cn(ITEM_BASE, recolhido && "justify-center px-0", item.atual ? ATIVO : INATIVO);
   const conteudo = (
     <>
+      {item.atual && (
+        // Filete do item ativo: barra reta e fina, solta do canto arredondado do botão (um `border-l` acompanharia o raio e viraria "(").
+        <span
+          aria-hidden="true"
+          data-filete
+          className="pointer-events-none absolute top-1/2 left-1 h-4 w-[3px] -translate-y-1/2 rounded-full bg-acento"
+        />
+      )}
       <Icone aria-hidden="true" focusable="false" size={17} className="shrink-0" />
       <span className={recolhido ? "sr-only" : "min-w-0 flex-1 truncate"}>{item.rotulo}</span>
       {item.contador !== undefined && item.contador > 0 && (
@@ -146,26 +155,24 @@ function ItemDoMenu({ item, recolhido, aoNavegar }: { item: ItemMenu; recolhido:
 function ConteudoMenu({
   grupos,
   atalhos,
-  perfil,
   recolhido,
   aoNavegar,
 }: {
   grupos: GrupoMenu[];
   atalhos: AtalhoMenu[];
-  perfil: ((recolhido: boolean) => ReactNode) | undefined;
   recolhido: boolean;
   aoNavegar?: () => void;
 }) {
   const nav = aoNavegar ? { aoNavegar } : {};
   return (
     <>
-      <nav aria-label="Menu principal" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto py-2">
+      <nav aria-label="Menu principal" className="flex min-h-0 flex-1 flex-col overflow-y-auto py-1">
         {grupos.map((g) => (
-          <div key={g.titulo} className="py-1">
+          <div key={g.titulo} className="py-0.5">
             {recolhido ? (
-              <hr aria-hidden="true" className="mx-3 mb-1.5 border-0 border-t border-sobre-menu-fraco/20" />
+              <hr aria-hidden="true" className="mx-3 mt-1 mb-1.5 border-0 border-t border-sobre-menu-fraco/20" />
             ) : (
-              <p aria-hidden="true" className="etiqueta m-0 px-4 pt-1 pb-1.5 text-sobre-menu-fraco">
+              <p aria-hidden="true" className="etiqueta m-0 px-5 pt-1 pb-0.5 text-sobre-menu-fraco">
                 {g.titulo}
               </p>
             )}
@@ -177,34 +184,40 @@ function ConteudoMenu({
           </div>
         ))}
       </nav>
-      <div className="shrink-0 border-t border-sobre-menu-fraco/20 py-2">
-        {atalhos.length > 0 && (
-          <ul aria-label="Atalhos rápidos" className={cn("m-0 mb-2 flex list-none flex-col gap-1 p-0", recolhido ? "px-1.5" : "px-2")}>
-            {atalhos.map((a) => (
-              <li key={a.rotulo}>
-                <Tooltip content={recolhido ? a.rotulo : ""} side="right" className="w-full">
-                  <button
-                    type="button"
-                    aria-label={a.rotulo}
-                    onClick={() => {
-                      a.aoClicar();
-                      aoNavegar?.();
-                    }}
-                    className={cn(
-                      "flex h-9 w-full cursor-pointer items-center gap-2 rounded-campo border border-sobre-menu-fraco/30 bg-transparent text-sm font-semibold text-sobre-menu transicao focus-visible:outline-acento active:scale-[0.98] [@media(any-hover:hover)]:hover:bg-menu-ativo/70",
-                      recolhido ? "justify-center px-0" : "px-3",
-                    )}
-                  >
-                    <Plus aria-hidden="true" focusable="false" size={15} className="shrink-0 text-acento" />
-                    {!recolhido && <span className="min-w-0 flex-1 truncate text-left">{a.rotulo.replace(/^\+\s*/, "")}</span>}
-                  </button>
-                </Tooltip>
-              </li>
-            ))}
+      {atalhos.length > 0 && (
+        <div className="shrink-0 border-t border-sobre-menu-fraco/20 py-2">
+          {/* Ações rápidas numa linha só (lado a lado); recolhida, não cabem dois lado a lado e empilham como ícones. */}
+          <ul
+            aria-label="Atalhos rápidos"
+            className={cn("m-0 flex list-none gap-1.5 p-0", recolhido ? "flex-col px-1.5" : "px-2")}
+          >
+            {atalhos.map((a) => {
+              const nome = a.descricao ?? a.rotulo;
+              return (
+                <li key={a.rotulo} className="min-w-0 flex-1">
+                  <Tooltip content={nome} side={recolhido ? "right" : "top"} className="w-full">
+                    <button
+                      type="button"
+                      aria-label={nome}
+                      onClick={() => {
+                        a.aoClicar();
+                        aoNavegar?.();
+                      }}
+                      className={cn(
+                        "flex h-8 w-full cursor-pointer items-center rounded-campo border border-sobre-menu-fraco/30 bg-transparent text-[0.8125rem] font-semibold text-sobre-menu transicao focus-visible:outline-acento active:scale-[0.98] [@media(any-hover:hover)]:hover:bg-menu-ativo/70",
+                        recolhido ? "justify-center px-0" : "gap-1.5 px-2",
+                      )}
+                    >
+                      <Plus aria-hidden="true" focusable="false" size={15} className="shrink-0 text-acento" />
+                      {!recolhido && <span className="min-w-0 flex-1 truncate text-left">{a.rotulo.replace(/^\+\s*/, "")}</span>}
+                    </button>
+                  </Tooltip>
+                </li>
+              );
+            })}
           </ul>
-        )}
-        {perfil && <div className={cn(recolhido ? "flex justify-center px-1.5" : "px-2")}>{perfil(recolhido)}</div>}
-      </div>
+        </div>
+      )}
     </>
   );
 }
@@ -217,8 +230,9 @@ function digitando(alvo: EventTarget | null): boolean {
 /**
  * Casca do app (Base30). UMA sidebar única, fixa e recolhível (232px; 64px recolhida por Ctrl+B ou pelo botão `‹ / ›` na
  * borda) em todas as telas com sessão: no topo só a marca Base30 (recolhida, só o ícone "B" centrado), depois as seções
- * (Operação, Equipe & Mandato, Configurações), e no rodapé os atalhos rápidos e o cartão do perfil. A topbar é limpa:
- * título da página à esquerda; à direita Buscar (Ctrl+K), Chat, Sininho, tema e conta. Abaixo de 1024px a sidebar vira
+ * (Comando, Operação, Inteligência, Equipe & configurações), e no rodapé os atalhos rápidos (+ Demanda e + Protocolo, lado
+ * a lado). O perfil mora só na conta da topbar. A topbar é limpa: título da página à esquerda; no centro o
+ * seletor de tema Claro | Escuro; à direita Buscar (Ctrl+K), Chat, Sininho e conta. Abaixo de 1024px a sidebar vira
  * uma gaveta. A árvore é a mesma em todas as rotas, então o sininho e o chat nunca remontam ao trocar de tela.
  * "Pular para o conteúdo" é o primeiro foco. O estado recolhido não vai ao navegador.
  */
@@ -228,7 +242,6 @@ export function Shell({
   comMenu = false,
   grupos = [],
   atalhos = [],
-  perfil,
   titulo,
   chat,
   sininho,
@@ -338,7 +351,7 @@ export function Shell({
                 <MarcaBase30 sobreMarca variante={recolhido ? "compacta" : "completa"} />
               </a>
             </div>
-            <ConteudoMenu grupos={grupos} atalhos={atalhos} perfil={perfil} recolhido={recolhido} />
+            <ConteudoMenu grupos={grupos} atalhos={atalhos} recolhido={recolhido} />
           </aside>
           <button
             type="button"
@@ -378,7 +391,7 @@ export function Shell({
             </button>
           </div>
           {gaveta && (
-            <ConteudoMenu grupos={grupos} atalhos={atalhos} perfil={perfil} recolhido={false} aoNavegar={() => setGaveta(false)} />
+            <ConteudoMenu grupos={grupos} atalhos={atalhos} recolhido={false} aoNavegar={() => setGaveta(false)} />
           )}
         </dialog>
       ) : null}

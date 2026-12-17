@@ -332,6 +332,35 @@ describe("Visão Geral", () => {
     expect(faixa.querySelectorAll(".text-texto-fraco, .text-texto, .text-sucesso, .text-perigo")).toHaveLength(0);
   });
 
+  it("cor por eixo de dados: filete, ponto do selo e barras seguem a fonte do número (tom vivo no cartão invertido), sem style=", async () => {
+    await abrir(clienteFalso());
+    const faixa = document.querySelector("section[aria-label='Faixa executiva']")!;
+    // Faixa executiva (cartão invertido): a fonte principal dá a barra do topo e o número; o tom é o `-vivo`, que tem contraste sobre o escuro.
+    const barra = (raiz: ParentNode, chave: string) => raiz.querySelector(`[data-indicador='${chave}'] [data-eixo-barra]`)?.className ?? "";
+    expect(barra(faixa, "base_somada")).toContain("bg-eixo-social-vivo");
+    expect(barra(faixa, "demandas")).toContain("bg-eixo-flow-vivo");
+    expect(barra(faixa, "protocolos")).toContain("bg-eixo-disk-vivo");
+    expect(barra(faixa, "dossies")).toContain("bg-eixo-fiscal-vivo");
+    expect(barra(faixa, "imprensa")).toContain("bg-eixo-imprensa-vivo");
+    expect(faixa.querySelector("[data-indicador='demandas'] [data-valor]")?.className).toContain("text-eixo-flow-vivo");
+    expect(faixa.querySelector("[data-origem='CRM30'] [data-ponto-eixo]")?.className).toContain("bg-eixo-crm-vivo");
+    expect(faixa.querySelector("[data-indicador='base_somada'] rect[data-barra]")?.getAttribute("class")).toContain("fill-eixo-social-vivo");
+    // Cartões comuns: o tom do eixo para fundo claro e escuro (nunca o `-vivo`), com o número na cor normal do texto.
+    expect(barra(document, "agenda")).toContain("bg-eixo-agenda");
+    expect(barra(document, "agenda")).not.toContain("-vivo");
+    expect(barra(document, "eleitoral")).toContain("bg-eixo-tse");
+    expect(document.querySelector("[data-indicador='agenda'] [data-valor]")?.className).toContain("text-texto");
+    expect(document.querySelector("[data-indicador='agenda'] [data-ponto-eixo]")?.className).toContain("bg-eixo-agenda");
+    // Nada de border-t colorido: a barra é solta, para não acompanhar o raio do cartão.
+    expect(document.querySelector("[data-indicador][class*='border-t-eixo']")).toBeNull();
+    // Barras do ranking e do Q1×Q2×Q3: a cor do eixo, em três intensidades nos quadrimestres.
+    expect(document.querySelector("[data-grafico='producao-quadrimestral'] [data-grupo='fiscalizacao'] [data-q='Q2'] rect[data-barra]")?.getAttribute("class")).toContain("fill-eixo-fiscal/65");
+    expect(document.querySelector("[data-grafico='producao-quadrimestral'] [data-grupo='fiscalizacao'] [data-q='Q1'] rect[data-barra]")?.getAttribute("class")).toContain("fill-eixo-fiscal/35");
+    // O selo continua escrevendo a fonte: a cor não é a única informação.
+    expect(faixa.querySelector("[data-indicador='dossies'] [data-origem='FISCAL30']")?.textContent).toContain("FISCAL30");
+    expect(document.querySelectorAll("[data-indicador][style], [data-indicador] [style], [data-grafico] [style]")).toHaveLength(0);
+  });
+
   it("período em andamento: o cartão diz “período em andamento” em vez de uma variação contra o ano fechado", async () => {
     const andamento = { ...VISAO, faixa: [ind("demandas", "Demandas concluídas", { valor: 42, tipo: "fluxo", origens: ["FLOW30"], variacao_pct: null, variacao_rotulo: "período em andamento" }), ...VISAO.faixa.slice(1)] };
     await abrir(clienteFalso({ visaoGeral: vi.fn(async () => ok(andamento)) }));
@@ -348,6 +377,8 @@ describe("Visão Geral", () => {
     expect(base.textContent).toContain("não é um número de pessoas únicas");
     expect(base.querySelectorAll("rect[data-barra]")).toHaveLength(3);
     expect(base.querySelector("[data-item='youtube']")?.textContent).toContain("—");
+    expect(base.querySelector("[data-item='instagram'] rect[data-barra]")?.getAttribute("class")).toContain("fill-serie-instagram");
+    expect(base.querySelector("[data-item='youtube'] rect[data-barra]")?.getAttribute("class")).toContain("fill-serie-youtube");
     const prod = document.querySelector("[data-grafico='producao-quadrimestral']")!;
     expect(prod.querySelectorAll("[data-grupo]")).toHaveLength(2);
     expect(prod.querySelector("[data-grupo='fiscalizacao'] [data-q='Q3']")?.textContent).toContain("—");
@@ -400,6 +431,21 @@ describe("Digital", () => {
     expect(t.querySelector("[data-linha='crm30_novos'] [data-mes='2']")?.textContent).toBe("0"); // zero real é zero
     expect(t.querySelector("a[href='#/redes']")).not.toBeNull();
     expect(document.querySelector("[data-tabela='producao-redes']")?.textContent).toContain("Visualizações públicas");
+  });
+
+  it("cada rede usa a própria cor (Instagram rosa/roxo, YouTube vermelho), não a do eixo SOCIAL; o nome vai escrito", async () => {
+    await abrir(clienteFalso());
+    await clicar(aba("Digital"));
+    const t = document.querySelector("[data-tabela='digital']")!;
+    const insta = t.querySelector("[data-linha='instagram']")!;
+    const yt = t.querySelector("[data-linha='youtube']")!;
+    expect(insta.querySelector("[data-ponto-rede='instagram']")?.className).toContain("bg-serie-instagram");
+    expect(yt.querySelector("[data-ponto-rede='youtube']")?.className).toContain("bg-serie-youtube");
+    expect(insta.querySelector("[data-ponto-eixo]")?.className).toContain("bg-serie-instagram"); // o ponto do selo SOCIAL também
+    expect(insta.querySelector("polyline")?.getAttribute("class")).toContain("stroke-serie-instagram");
+    expect(insta.querySelector("th")?.textContent).toContain("Instagram"); // a cor só reforça: o nome vai escrito
+    expect(t.querySelector("[data-linha='crm30_novos'] [data-ponto-rede]")).toBeNull(); // linha que não é de rede segue a cor do eixo
+    expect(t.querySelector("[data-linha='crm30_novos'] [data-ponto-eixo]")?.className).toContain("bg-eixo-crm");
   });
 });
 

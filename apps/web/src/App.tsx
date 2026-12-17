@@ -19,7 +19,6 @@ import { PaletaComandos } from "./components/ui/paleta-comandos";
 import { PainelTemas } from "./components/ui/painel-temas";
 import { Carregando, Esqueleto } from "./components/ui/esqueleto";
 import { Shell, type AtalhoMenu, type GrupoMenu } from "./components/ui/shell";
-import { Avatar } from "./components/ui/avatar";
 import { ThemeToggle } from "./components/ui/theme-toggle";
 import { ProvedorAvisos, useAvisos } from "./components/ui/toast";
 import { comTransicao, comTransicaoPaleta } from "./lib/transicao";
@@ -35,7 +34,7 @@ import { CockpitTela } from "./cockpit/CockpitTela";
 import { FiscalTela } from "./fiscal/FiscalTela";
 import { CrmTela } from "./crm/CrmTela";
 import { criarClienteEquipe } from "./equipe/api";
-import { BotaoChat, BotaoChatFlutuante, ChatFlutuante, EVENTO_ABRIR_CHAT, useNaoLidasDoChat } from "./equipe/ChatFlutuante";
+import { BotaoChat, ChatFlutuante, EVENTO_ABRIR_CHAT, useNaoLidasDoChat } from "./equipe/ChatFlutuante";
 import { CalendarioMuralTela } from "./equipe/CalendarioMuralTela";
 import { EquipeTela } from "./equipe/EquipeTela";
 import { criarClienteMural } from "./equipe/mural-api";
@@ -254,37 +253,43 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     };
   }, [autenticado, temAcessoAtende, clienteAtende, rota]);
 
-  // Sidebar única: três seções. Os links são de verdade (#/rota); Chat, Etiquetas e Temas abrem painéis.
+  // Sidebar única em quatro seções curtas (em cada uma, o que leva "30" vem primeiro): a fila diária (Operação) fica separada do comando e da inteligência estratégica.
+  // Os links são de verdade (#/rota); Chat e Etiquetas abrem painéis. Os temas moram na conta da topbar (e no Ctrl+K).
   const grupos = useMemo<GrupoMenu[]>(
     () => [
       {
-        titulo: "Operação",
+        titulo: "Comando",
         itens: [
           { rotulo: "Central", href: "#/inicio", atual: rota === "inicio", icone: Home },
+          ...(temAcessoCockpit ? [{ rotulo: "Cockpit", href: "#/cockpit", atual: rota === "cockpit", icone: ICONE_DO_MODULO.Cockpit }] : []),
+        ],
+      },
+      {
+        titulo: "Operação",
+        itens: [
           { rotulo: "Flow30", href: "#/mesa", atual: ehFlow, icone: ICONE_DO_MODULO.Flow },
           ...(temAcessoAtende
             ? [{ rotulo: "Disk30", href: "#/disk", atual: rota === "disk", icone: ICONE_DO_MODULO.Disk, contador: pendentesDisk }]
             : []),
           ...(temAcessoCrm ? [{ rotulo: "CRM30", href: "#/crm", atual: rota === "crm", icone: ICONE_DO_MODULO.CRM }] : []),
-          ...(temAcessoFiscal ? [{ rotulo: "Fiscal30", href: "#/fiscal", atual: rota === "fiscal", icone: ICONE_DO_MODULO.Fiscal }] : []),
-          ...(temAcessoCockpit ? [{ rotulo: "Cockpit", href: "#/cockpit", atual: rota === "cockpit", icone: ICONE_DO_MODULO.Cockpit }] : []),
           { rotulo: "Agenda", href: "#/agenda", atual: rota === "agenda", icone: CalendarDays },
+        ],
+      },
+      {
+        titulo: "Inteligência",
+        itens: [
+          ...(temAcessoFiscal ? [{ rotulo: "Fiscal30", href: "#/fiscal", atual: rota === "fiscal", icone: ICONE_DO_MODULO.Fiscal }] : []),
           { rotulo: "Consulta30", href: "#/consulta", atual: rota === "consulta", icone: Sparkles },
+          { rotulo: "Redes", href: "#/redes", atual: rota === "redes", icone: TrendingUp },
           ...(temAcessoAtende ? [{ rotulo: "Território", href: "#/territorio", atual: rota === "territorio", icone: MapPinned }] : []),
         ],
       },
       {
-        titulo: "Equipe & Mandato",
+        titulo: "Equipe & configurações",
         itens: [
           { rotulo: "Equipe", href: "#/equipe", atual: rota === "equipe", icone: Users },
           { rotulo: "Calendário & Mural", href: "#/mural", atual: rota === "mural", icone: Megaphone },
           { rotulo: "Chat da equipe", aoClicar: () => setChatAberto((v) => !v), atual: chatAberto, icone: MessagesSquare },
-          { rotulo: "Redes", href: "#/redes", atual: rota === "redes", icone: TrendingUp },
-        ],
-      },
-      {
-        titulo: "Configurações",
-        itens: [
           ...(podeGerirEtiquetas
             ? [
                 {
@@ -299,7 +304,6 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
             : []),
           { rotulo: "Automações", href: "#/automacoes", atual: rota === "automacoes", icone: Workflow },
           { rotulo: "Conexões", href: "#/conexoes", atual: rota === "conexoes", icone: Plug },
-          { rotulo: "Temas", icone: Palette, aoClicar: () => setTemasAberto(true) },
         ],
       },
     ],
@@ -308,10 +312,10 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const atalhos = useMemo<AtalhoMenu[]>(
     () => [
       ...(podeCriarDemanda
-        ? [{ rotulo: "+ Nova demanda", aoClicar: () => { setAbrirNovaDemanda(true); irSemTransicao("#/mesa"); } }]
+        ? [{ rotulo: "+ Demanda", descricao: "Nova demanda", aoClicar: () => { setAbrirNovaDemanda(true); irSemTransicao("#/mesa"); } }]
         : []),
       ...(temAcessoAtende
-        ? [{ rotulo: "+ Novo protocolo", aoClicar: () => { setAbrirNovoProtocolo(true); irSemTransicao("#/disk"); } }]
+        ? [{ rotulo: "+ Protocolo", descricao: "Novo protocolo", aoClicar: () => { setAbrirNovoProtocolo(true); irSemTransicao("#/disk"); } }]
         : []),
     ],
     [podeCriarDemanda, temAcessoAtende],
@@ -527,29 +531,6 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
       titulo={tituloDaPagina}
       grupos={grupos}
       atalhos={atalhos}
-      perfil={(recolhido) => (
-        <button
-          type="button"
-          aria-label={`Abrir o perfil de ${usuario.nome}`}
-          data-rotulo={recolhido ? usuario.nome : undefined}
-          onClick={() => setPerfilAberto(true)}
-          className={
-            recolhido
-              ? "dica-menu inline-flex size-10 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 focus-visible:outline-acento"
-              : "flex w-full cursor-pointer items-center gap-2.5 rounded-campo border border-sobre-menu-fraco/25 bg-transparent p-2 text-left text-sobre-menu transicao focus-visible:outline-acento active:scale-[0.98] [@media(any-hover:hover)]:hover:bg-menu-ativo/70"
-          }
-        >
-          <Avatar nome={usuario.nome} tamanho="medio" usuarioId={usuario.id} versao={usuario.avatar_versao} decorativo />
-          {!recolhido && (
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm leading-tight font-semibold">{usuario.nome}</span>
-              <span className="block truncate text-xs leading-tight text-sobre-menu-fraco">
-                {usuario.papeis.map((p) => NOME_PAPEL[p] ?? p).join(" · ") || "Perfil"}
-              </span>
-            </span>
-          )}
-        </button>
-      )}
       chat={<BotaoChat aberto={chatAberto} naoLidas={naoLidasChat} aoAlternar={() => setChatAberto((v) => !v)} idDaJanela={idChat} />}
       sininho={<Sininho cliente={clienteNotificacoes} sinalAbrir={sinalAbrirAvisos} />}
       conta={
@@ -570,7 +551,6 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
       }
     >
       {conteudo}
-      <BotaoChatFlutuante aberto={chatAberto} naoLidas={naoLidasChat} aoAbrir={() => setChatAberto((v) => !v)} />
       {chatAberto && (
         <ChatFlutuante
           id={idChat}

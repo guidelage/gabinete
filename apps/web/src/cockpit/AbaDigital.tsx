@@ -2,9 +2,10 @@ import { ExternalLink } from "lucide-react";
 import { useCallback } from "react";
 
 import { Card } from "../components/ui/card";
+import { cn } from "../lib/cn";
 import type { ClienteCockpit, Origem, Serie, TipoIndicador } from "./api";
 import { useCarga } from "./carga";
-import { Esperar, Nota, numero, SEM_DADO, SerieMensal, SeloOrigem, SeloTipo, Variacao } from "./pecas";
+import { corDoIndicador, Esperar, Nota, numero, redeDaChave, SEM_DADO, SerieMensal, SeloOrigem, SeloTipo, Variacao } from "./pecas";
 
 interface LinhaMensal {
   chave: string;
@@ -45,8 +46,9 @@ function TabelaMensal({ rotulo, meses, linhas, comDelta }: { rotulo: string; mes
             <tr key={l.chave} data-linha={l.chave} className="border-b border-borda last:border-b-0">
               <th scope="row" className="py-2 pr-3 text-left font-semibold text-texto">
                 <span className="flex flex-wrap items-center gap-1.5">
+                  {redeDaChave(l.chave) && <span aria-hidden="true" data-ponto-rede={redeDaChave(l.chave)} className={cn("size-2 shrink-0 rounded-full", corDoIndicador(l.chave, l.origem)?.ponto)} />}
                   {l.rotulo}
-                  <SeloOrigem origem={l.origem} />
+                  <SeloOrigem origem={l.origem} chave={l.chave} />
                   <SeloTipo tipo={l.tipo} />
                 </span>
               </th>
@@ -57,7 +59,7 @@ function TabelaMensal({ rotulo, meses, linhas, comDelta }: { rotulo: string; mes
                 </td>
               ))}
               <td className="px-2 py-2">
-                <SerieMensal serie={l.serie} rotulo={`Série mensal de ${l.rotulo}`} tom={l.chave} />
+                <SerieMensal serie={l.serie} rotulo={`Série mensal de ${l.rotulo}`} tom={l.chave} origem={l.origem} />
               </td>
               {comDelta && (
                 <td className="py-2 pl-2 text-right">

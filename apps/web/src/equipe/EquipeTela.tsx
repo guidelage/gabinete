@@ -12,7 +12,6 @@ import { hashDaPessoa, useEquipeNoHash } from "../rota";
 import type { ClienteEquipe, ResumoEquipe } from "./api";
 import { Cargos } from "./Cargos";
 import { GestaoEquipe } from "./GestaoEquipe";
-import { EVENTO_ABA_EQUIPE } from "./ChatFlutuante";
 import { Mensagens, type AreaDeRecado } from "./Mensagens";
 import { Organograma } from "./Organograma";
 import { PerfilPessoa } from "./PerfilPessoa";
@@ -82,8 +81,6 @@ export function EquipeTela({ cliente, usuarioId, areas, agora, podeGerir = false
     setPerfilLocal(null);
     setPilhaDoPerfil([]);
     window.history.replaceState(null, "", ENDERECO_DA_ABA[nova]);
-    // replaceState não gera evento: avisa quem precisa saber da aba (o botão flutuante do chat some na aba Mensagens).
-    window.dispatchEvent(new Event(EVENTO_ABA_EQUIPE));
   }
 
   function fecharPerfil() {

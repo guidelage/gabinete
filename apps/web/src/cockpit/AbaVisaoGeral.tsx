@@ -117,7 +117,7 @@ export function AbaVisaoGeral({ cliente, ano, recorte }: { cliente: ClienteCockp
             <Card titulo="Produção institucional por quadrimestre" sobretitulo="Fluxo · Q1 × Q2 × Q3" data-grafico="producao-quadrimestral">
               <BarrasAgrupadas
                 rotulo="Produção institucional por quadrimestre"
-                grupos={d.producao_quadrimestral.eixos.map((e) => ({ id: e.chave, rotulo: e.rotulo, detalhe: e.composicao, valores: e.valores }))}
+                grupos={d.producao_quadrimestral.eixos.map((e) => ({ id: e.chave, rotulo: e.rotulo, detalhe: e.composicao, origem: e.origens[0], valores: e.valores }))}
               />
               <p className="m-0 mt-3 flex flex-wrap items-center gap-2 text-xs text-texto-fraco">
                 Fontes:

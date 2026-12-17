@@ -9,7 +9,7 @@ import { comTransicao } from "./lib/transicao";
 // equipe; #/conexoes são as integrações (Google Calendar e Meet) e o painel de saúde; #/consulta é a Consulta30 (IA unificada e APIs
 // públicas) e #/automacoes é o fluxograma de automações.
 // "#/eu" e "#/perfil" abrem o Perfil sobre a rota atual (useLinkDoPerfil).
-export const ROTAS = ["inicio", "equipe", "redes", "disk", "crm", "agenda", "mural", "conexoes", "consulta", "automacoes", "territorio", "fiscal", "mesa", "tabela", "cronograma", "fila"] as const;
+export const ROTAS = ["inicio", "equipe", "redes", "disk", "crm", "agenda", "mural", "conexoes", "consulta", "automacoes", "territorio", "fiscal", "cockpit", "mesa", "tabela", "cronograma", "fila"] as const;
 export type Rota = (typeof ROTAS)[number];
 export const ROTA_PADRAO: Rota = "inicio";
 

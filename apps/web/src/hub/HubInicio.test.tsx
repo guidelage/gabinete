@@ -209,9 +209,10 @@ describe("HubInicio — dados reais, módulos e interações", () => {
     expect(pulso.textContent).toContain("Avisos não lidos");
     expect(pulso.textContent).toContain("4");
 
-    // Grade dos 6 módulos (01..06): Flow30, Disk30, CRM30 e Fiscal30 ativos; Radar30 e Eixo30 em breve
+    // Grade dos 7 módulos (01..07) para a Chefia: Flow30, Disk30, CRM30, Fiscal30 e Cockpit ativos; Radar30 e Eixo30 em breve
     const modulos = [...document.querySelectorAll("article[data-modulo]")];
-    expect(modulos).toHaveLength(6);
+    expect(modulos).toHaveLength(7);
+    expect(document.body.textContent).toContain("01 — 07");
     expect(modulos[0]?.textContent).toContain("01");
     expect(modulos[0]?.textContent).toContain("Flow30");
     expect(modulos[0]?.textContent).toContain("Ativo");
@@ -231,7 +232,13 @@ describe("HubInicio — dados reais, módulos e interações", () => {
     expect(modulos[3]?.textContent).toContain("Ativo");
     expect(modulos[3]?.getAttribute("aria-disabled")).toBeNull();
     expect(document.querySelector("nav[aria-label='Atalhos do Fiscal30'] a[href='#/fiscal']")).not.toBeNull();
-    for (const futuro of modulos.slice(4)) {
+    expect(modulos[4]?.textContent).toContain("05");
+    expect(modulos[4]?.textContent).toContain("Cockpit");
+    expect(modulos[4]?.textContent).not.toContain("Cockpit30");
+    expect(modulos[4]?.textContent).toContain("Ativo");
+    expect(modulos[4]?.getAttribute("aria-disabled")).toBeNull();
+    expect(document.querySelector("nav[aria-label='Atalhos do Cockpit'] a[href='#/cockpit']")).not.toBeNull();
+    for (const futuro of modulos.slice(5)) {
       expect(futuro.textContent).toContain("Em breve");
       expect(futuro.getAttribute("aria-disabled")).toBe("true");
     }
@@ -387,6 +394,7 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
       "Disk30",
       "CRM30",
       "Fiscal30",
+      "Cockpit",
       "Agenda",
       "Consulta30",
       "Território",
@@ -470,6 +478,51 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
     expect(document.body.textContent).toContain("Maria da Silva");
   });
 
+  it("#/cockpit abre o Cockpit para a Chefia: item ativo na sidebar, título na topbar e ícone idêntico ao da Central", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (entrada: string | URL | Request, init?: RequestInit) => {
+        if (String(entrada).startsWith("/cockpit/")) return json({ mensagem: "fora do escopo deste teste" }, 500);
+        return base(entrada, init);
+      }),
+    );
+    window.location.hash = "#/cockpit";
+    tela = montar();
+    await tela.render(<App />);
+    await assentar();
+
+    expect(document.querySelector("h1")?.textContent).toContain("Cockpit de Gestão do Mandato");
+    expect(document.querySelector("aside a[aria-current='page']")?.textContent).toContain("Cockpit");
+    expect(document.querySelector("[data-titulo-pagina]")?.textContent).toBe("Cockpit");
+    const sidebar = document.querySelector("aside a[href='#/cockpit'] svg")?.innerHTML;
+    expect(sidebar).toBeTruthy();
+    // A Central (cartão do módulo) usa a mesma fonte de ícone: o desenho do SVG é o mesmo.
+    window.location.hash = "#/inicio";
+    await assentar();
+    expect(document.querySelector("article[data-modulo='cockpit'] [data-icone-modulo] svg")?.innerHTML).toBe(sidebar);
+  });
+
+  it("#/cockpit para quem não é Chefia nem Deputado: aviso de acesso, sem item na sidebar nem comando no Ctrl+K", async () => {
+    const base = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (entrada: string | URL | Request, init?: RequestInit) => {
+        if (String(entrada) === "/me") return json({ ...USUARIO, papeis: ["assessor"] });
+        if (String(entrada).startsWith("/cockpit/")) throw new Error("o Cockpit não pode ser chamado por quem não é gestor");
+        return base(entrada, init);
+      }),
+    );
+    window.location.hash = "#/cockpit";
+    tela = montar();
+    await tela.render(<App />);
+    await assentar();
+
+    expect(document.body.textContent).toContain("O Cockpit é restrito à Chefia e ao Deputado.");
+    expect(document.querySelector("aside a[href='#/cockpit']")).toBeNull();
+    expect(document.querySelector("h1")?.textContent ?? "").not.toContain("Cockpit de Gestão");
+  });
+
   it("#/territorio abre o mapa: item ativo na sidebar e título na topbar", async () => {
     const base = globalThis.fetch;
     vi.stubGlobal(
@@ -528,6 +581,9 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
     const cardDisk = document.querySelector("article[data-modulo='disk']");
     expect(cardDisk?.textContent).toContain("Restrito");
     expect(cardDisk?.getAttribute("aria-disabled")).toBe("true");
+    // O Cockpit é só de Chefia e Deputado: para o assessor o cartão nem existe e a numeração fecha em 06.
+    expect(document.querySelector("article[data-modulo='cockpit']")).toBeNull();
+    expect(document.body.textContent).toContain("01 — 06");
   });
 
   it("preserva deep-links diretos (#/mesa, #/tabela, #/cronograma, #/minha-fila, #/perfil, #/mesa/card/<uuid>)", async () => {

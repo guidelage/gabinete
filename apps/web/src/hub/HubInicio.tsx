@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Usuario } from "../api";
 import { usuarioTemAcessoAtende, usuarioTemAcessoCrm, type ClienteAtende } from "../atende/api";
+import { usuarioTemAcessoCockpit } from "../cockpit/api";
 import { usuarioTemAcessoFiscal } from "../fiscal/api";
 import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
@@ -101,13 +102,20 @@ const MODULOS_ECOSSISTEMA: readonly ModuloEcossistema[] = [
   },
   {
     numero: "05",
+    base: "Cockpit",
+    descricao: "Visão executiva do mandato: indicadores, metas, comparativos e snapshots.",
+    estado: "ativo",
+    selo: "Ativo",
+  },
+  {
+    numero: "06",
     base: "Radar",
     descricao: "Acompanhamento legislativo e pautas.",
     estado: "em_breve",
     selo: "Em breve",
   },
   {
-    numero: "06",
+    numero: "07",
     base: "Eixo",
     descricao: "Iniciativas e projetos estratégicos do mandato.",
     estado: "em_breve",
@@ -218,6 +226,13 @@ export function HubInicio({
   const temAcessoAtende = useMemo(() => usuarioTemAcessoAtende(usuario), [usuario]);
   const temAcessoCrm = useMemo(() => usuarioTemAcessoCrm(usuario), [usuario]);
   const temAcessoFiscal = useMemo(() => usuarioTemAcessoFiscal(usuario), [usuario]);
+  const temAcessoCockpit = useMemo(() => usuarioTemAcessoCockpit(usuario), [usuario]);
+  // O Cockpit só existe para Chefia e Deputado: para as demais pessoas ele nem aparece, e a numeração fecha sem buraco.
+  const modulos = useMemo(
+    () =>
+      MODULOS_ECOSSISTEMA.filter((m) => m.base !== "Cockpit" || temAcessoCockpit).map((m, i) => ({ ...m, numero: String(i + 1).padStart(2, "0") })),
+    [temAcessoCockpit],
+  );
 
   const [itensFila, setItensFila] = useState<CardLista[] | null>(null);
   const [cursorFila, setCursorFila] = useState<string | null>(null);
@@ -623,17 +638,18 @@ export function HubInicio({
             <h2 id="hub-modulos-titulo" className="m-0 font-display text-base font-bold tracking-tight text-texto">
               Ecossistema Base30
             </h2>
-            <span className="font-mono text-xs tabular-nums text-texto-fraco">01 — 06</span>
+            <span className="font-mono text-xs tabular-nums text-texto-fraco">{`01 — ${String(modulos.length).padStart(2, "0")}`}</span>
           </div>
 
           <div className="flex flex-col gap-3">
-            {MODULOS_ECOSSISTEMA.map((m, idx) => {
+            {modulos.map((m, idx) => {
               const Icone = ICONE_DO_MODULO[m.base];
               const ehFlow = m.base === "Flow";
               const ehDisk = m.base === "Disk";
               const ehCrm = m.base === "CRM";
               const ehFiscal = m.base === "Fiscal";
-              const ativo = ehFlow || (ehDisk && temAcessoAtende) || (ehCrm && temAcessoCrm) || (ehFiscal && temAcessoFiscal);
+              const ehCockpit = m.base === "Cockpit";
+              const ativo = ehFlow || (ehDisk && temAcessoAtende) || (ehCrm && temAcessoCrm) || (ehFiscal && temAcessoFiscal) || ehCockpit;
               const selo = (ehDisk && !temAcessoAtende) || (ehCrm && !temAcessoCrm) || (ehFiscal && !temAcessoFiscal) ? "Restrito" : m.selo;
               const badgeVariante = ativo ? "sucesso" : "neutro";
 
@@ -667,7 +683,7 @@ export function HubInicio({
                             {m.numero}
                           </span>
                           <h3 className="m-0 font-display text-base leading-tight font-bold text-texto">
-                            <NomeModulo base={m.base} tom="texto" ativo={ativo} />
+                            <NomeModulo base={m.base} tom="texto" ativo={ativo} sufixo={!ehCockpit} />
                           </h3>
                         </div>
                       </div>
@@ -734,6 +750,18 @@ export function HubInicio({
                       <a href="#/fiscal" className={BASE_ATALHO}>
                         <ICONE_DO_MODULO.Fiscal aria-hidden="true" focusable="false" size={14} className="text-texto-fraco" />
                         Dossiês e fontes públicas
+                      </a>
+                    </nav>
+                  )}
+
+                  {ehCockpit && (
+                    <nav
+                      aria-label="Atalhos do Cockpit"
+                      className="mt-4 flex flex-wrap items-center gap-2 border-t border-borda pt-3"
+                    >
+                      <a href="#/cockpit" className={BASE_ATALHO}>
+                        <ICONE_DO_MODULO.Cockpit aria-hidden="true" focusable="false" size={14} className="text-texto-fraco" />
+                        Abrir o Cockpit
                       </a>
                     </nav>
                   )}

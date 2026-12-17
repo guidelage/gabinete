@@ -1,4 +1,4 @@
-import { Columns3, Compass, ContactRound, Headset, ShieldCheck } from "lucide-react";
+import { Columns3, Compass, ContactRound, Gauge, Headset, ShieldCheck } from "lucide-react";
 import type { ComponentType } from "react";
 
 export interface PropsDoIcone {
@@ -41,6 +41,8 @@ export const ICONE_DO_MODULO = {
   Disk: Headset,
   CRM: ContactRound,
   Fiscal: ShieldCheck,
+  // Cockpit Executivo: o mostrador. Só Chefia e Deputado; o mesmo glifo na Sidebar, na Central e no seletor de módulos.
+  Cockpit: Gauge,
   Radar: IconeDisco,
   Eixo: Compass,
 } as const satisfies Record<string, IconeDeModulo>;
@@ -55,4 +57,6 @@ export const BLOCO_DO_MODULO: Partial<Record<BaseDoModulo, string>> = {
   CRM: "border-borda bg-marca-grafite text-marca-ouro",
   // Fiscal30: bloco neutro de contorno forte (cor racionada); o glifo ShieldCheck é o mesmo da Sidebar.
   Fiscal: "border-borda-campo bg-superficie text-texto",
+  // Cockpit: grafite com o ícone em ouro (o mesmo par do CRM30, contraste muito acima de 3:1 nas quatro paletas).
+  Cockpit: "border-borda bg-marca-grafite text-marca-ouro",
 };

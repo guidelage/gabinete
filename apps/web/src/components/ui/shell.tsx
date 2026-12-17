@@ -40,17 +40,19 @@ interface NomeModuloProps {
   tom?: "menu" | "texto";
   /** O "30" só ganha destaque (ouro) no item ativo; nos outros fica discreto, em mono e cor secundária. */
   ativo?: boolean;
+  /** false: sem o "30" (o Cockpit é "Cockpit", não "Cockpit30"). */
+  sufixo?: boolean;
   className?: string;
 }
 
 /** Nome de módulo com o "30" mais discreto (Inter + JetBrains Mono em cor secundária): "Flow30", "Disk30". */
-export function NomeModulo({ base, tom = "menu", ativo = false, className }: NomeModuloProps) {
+export function NomeModulo({ base, tom = "menu", ativo = false, sufixo = true, className }: NomeModuloProps) {
   const cor =
     tom === "menu" ? (ativo ? "text-acento" : "text-sobre-menu-fraco") : ativo ? "text-texto" : "text-texto-fraco";
   return (
     <span className={className}>
       {base}
-      <span className={cn("font-mono tabular-nums", cor)}>30</span>
+      {sufixo && <span className={cn("font-mono tabular-nums", cor)}>30</span>}
     </span>
   );
 }

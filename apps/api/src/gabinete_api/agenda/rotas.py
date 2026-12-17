@@ -222,7 +222,7 @@ def _gerar_meet(
             c = _um(ctx, compromisso_id)
         token = selo.token_de_acesso(sessao, chaves, cliente)
         id_evento, link = cliente.criar_evento_com_meet(
-            token, c["titulo"], c["inicio_em"], c["fim_em"], c["dia_inteiro"]
+            token, compromisso_id, c["titulo"], c["inicio_em"], c["fim_em"], c["dia_inteiro"]
         )
         with sessao.transacao() as ctx:
             ctx.conn.execute("SELECT equipe.compromisso_definir_meet(%s, %s, %s)", (compromisso_id, link, id_evento))

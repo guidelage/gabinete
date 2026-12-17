@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
+from uuid import UUID, uuid4
 
 import httpx2
 
@@ -199,9 +200,22 @@ class ClienteGoogle:
 
     # --- Calendar
     def criar_evento_com_meet(
-        self, access_token: str, titulo: str, inicio: datetime, fim: datetime, dia_inteiro: bool
+        self,
+        access_token: str,
+        compromisso_id: UUID,
+        titulo: str,
+        inicio: datetime,
+        fim: datetime,
+        dia_inteiro: bool,
     ) -> tuple[str, str]:
-        """Cria o evento com sala do Meet (`conferenceDataVersion=1`). Devolve (id do evento, link do Meet)."""
+        """Cria o evento com sala do Meet (`conferenceDataVersion=1`). Devolve (id do evento, link do Meet).
+
+        Idempotente por compromisso: o `id` do evento e o `requestId` do Meet saem do id do compromisso (32 hex
+        minúsculos, dentro do alfabeto base32hex que o Google aceita no `id`). Num retry, duplo clique ou falha ao
+        gravar o vínculo local, o Google responde 409 ("já existe") e o evento é lido de volta em vez de criar outro
+        com outra sala.
+        """
+        id_evento = compromisso_id.hex
         if dia_inteiro:
             quando: dict[str, Any] = {
                 "start": {"date": inicio.date().isoformat()},
@@ -212,33 +226,63 @@ class ClienteGoogle:
                 "start": {"dateTime": inicio.isoformat(), "timeZone": FUSO},
                 "end": {"dateTime": fim.isoformat(), "timeZone": FUSO},
             }
-        corpo = {
-            "summary": titulo,
-            **quando,
-            "conferenceData": {
-                "createRequest": {
-                    "requestId": secrets.token_urlsafe(16),
-                    "conferenceSolutionKey": {"type": "hangoutsMeet"},
-                }
-            },
-        }
+        request_id = f"meet-{id_evento}"
+        corpo = {"id": id_evento, "summary": titulo, **quando, "conferenceData": _sala(request_id)}
+        cabecalho = {"Authorization": f"Bearer {access_token}"}
         resposta = self._enviar(
             "POST",
             URL_EVENTOS,
             params={"conferenceDataVersion": "1", "sendUpdates": "none"},
-            headers={"Authorization": f"Bearer {access_token}"},
+            headers=cabecalho,
             json=corpo,
         )
-        evento = self._json(resposta, "criar_evento")
-        id_evento, link = evento.get("id"), evento.get("hangoutLink")
-        if (
-            not isinstance(id_evento, str)
-            or not id_evento
-            or not isinstance(link, str)
-            or not link.startswith("https://")
-        ):
+        if resposta.status_code == 409:  # o evento deste compromisso já existe: reaproveita, nunca duplica
+            evento = self._reconciliar(cabecalho, id_evento, titulo, quando, request_id)
+        else:
+            evento = self._json(resposta, "criar_evento")
+        link = evento.get("hangoutLink")
+        if _cancelado(evento) or not _link_valido(link):
             raise GoogleFalhou("evento_sem_meet")
-        return id_evento, link
+        return id_evento, str(link)
+
+    def _reconciliar(
+        self,
+        cabecalho: dict[str, str],
+        id_evento: str,
+        titulo: str,
+        quando: dict[str, Any],
+        request_id_base: str,
+    ) -> dict[str, Any]:
+        """Lê o evento que já existe com este id e só mexe nele se precisar. Nunca desfaz edição feita no Google.
+
+        - Ativo e com Meet: devolve como está, sem `PATCH` (título e horário editados lá continuam valendo).
+        - Ativo e sem Meet (a sala foi removida): `PATCH` só com `conferenceData`, título e horário intactos.
+        - Cancelado (o evento foi apagado no Google e o `id` continua reservado): `PATCH` que o restaura com o título
+          e o horário do compromisso, que nesse caso são a única fonte, mais a sala.
+
+        O pedido de sala de um `PATCH` leva `requestId` novo: o Google ignora um `requestId` igual ao de um pedido
+        anterior e não devolveria sala nenhuma. Só o `POST` inicial usa o `requestId` determinístico.
+        """
+        recuperado = self._json(
+            self._enviar("GET", f"{URL_EVENTOS}/{_segmento(id_evento)}", headers=cabecalho), "recuperar_evento"
+        )
+        cancelado = _cancelado(recuperado)
+        if not cancelado and _link_valido(recuperado.get("hangoutLink")):
+            return recuperado
+        mudancas: dict[str, Any] = {"conferenceData": _sala(f"{request_id_base}-{uuid4().hex[:8]}")}
+        if cancelado:
+            mudancas.update(status="confirmed", summary=titulo, **_quando_para_patch(quando))
+            log.info("google.evento_cancelado_restaurado", extra={"campos": sorted(mudancas)})
+        else:
+            log.info("google.meet_repedido", extra={"campos": sorted(mudancas)})
+        resposta = self._enviar(
+            "PATCH",
+            f"{URL_EVENTOS}/{_segmento(id_evento)}",
+            params={"conferenceDataVersion": "1", "sendUpdates": "none"},
+            headers=cabecalho,
+            json=mudancas,
+        )
+        return self._json(resposta, "atualizar_evento")
 
     def apagar_evento(self, access_token: str, id_evento: str) -> None:
         """Melhor esforço: 404 e 410 (já apagado) contam como feito."""
@@ -257,3 +301,27 @@ def _segmento(valor: str) -> str:
     if not valor.replace("_", "").isalnum():
         raise GoogleFalhou("evento_invalido")
     return valor
+
+
+def _cancelado(evento: dict[str, Any]) -> bool:
+    return evento.get("status") == "cancelled"
+
+
+def _link_valido(link: object) -> bool:
+    return isinstance(link, str) and link.startswith("https://")
+
+
+def _sala(request_id: str) -> dict[str, Any]:
+    return {"createRequest": {"requestId": request_id, "conferenceSolutionKey": {"type": "hangoutsMeet"}}}
+
+
+def _quando_para_patch(quando: dict[str, Any]) -> dict[str, Any]:
+    """`start`/`end` para um `PATCH`: o Calendar mescla objetos aninhados, então a chave do formato antigo (`date` x
+    `dateTime`) ficaria no evento e deixaria os dois preenchidos. Mandar a outra como `null` a limpa."""
+    saida: dict[str, Any] = {}
+    for campo, valor in quando.items():
+        if "date" in valor:
+            saida[campo] = {"date": valor["date"], "dateTime": None, "timeZone": None}
+        else:
+            saida[campo] = {"dateTime": valor["dateTime"], "timeZone": valor["timeZone"], "date": None}
+    return saida

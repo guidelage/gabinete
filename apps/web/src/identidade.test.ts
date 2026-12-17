@@ -51,6 +51,7 @@ function contraste(a: string, b: string): number {
 }
 
 const REDES_SERIES = ["instagram", "tiktok", "youtube", "x"] as const;
+const EIXOS_DO_COCKPIT = ["social", "crm", "disk", "flow", "fiscal", "imprensa", "agenda", "tse"] as const;
 
 // [texto ou elemento, fundo, mínimo]: 4,5 para texto; 3 para borda de campo e anel de foco (WCAG 1.4.11).
 const PARES: [string, string, number][] = [
@@ -141,9 +142,18 @@ const PARES: [string, string, number][] = [
   ["--calor-maximo", "--cartao", 3],
   ["--calor-maximo", "--trilho", 3],
   ["--calor-forte", "--cartao", 2],
+  // Cockpit: as cores por eixo de dados (filete, ponto do selo e barras) são elementos gráficos (3:1) no cartão e no trilho; a
+  // variante `-vivo` é a do cartão invertido (3:1 sobre ele). O nome da fonte e o número vão sempre escritos.
+  ...EIXOS_DO_COCKPIT.flatMap((e): [string, string, number][] => [
+    [`--eixo-${e}`, "--cartao", 4.5], // também colore o Total das tabelas do Institucional (texto)
+    [`--eixo-${e}`, "--superficie", 4.5],
+    [`--eixo-${e}`, "--trilho", 3],
+    [`--eixo-${e}-vivo`, "--cartao-invertido", 4.5], // também é o número grande do KPI no cartão invertido (texto)
+  ]),
   ...REDES_SERIES.flatMap((r): [string, string, number][] => [
     [`--serie-${r}`, "--cartao", 3],
     [`--serie-${r}`, "--trilho", 3],
+    [`--serie-${r}-vivo`, "--cartao-invertido", 4.5], // tom do número do KPI de rede no cartão invertido (texto)
   ]),
 ];
 

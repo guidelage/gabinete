@@ -63,7 +63,7 @@ Regras:
 - **Caixa de seleção (`caixa-marca`).** `<input type="checkbox">` nativo com `appearance: none`; a marca é um `::after`
   feito de borda (a CSP não aceita `data:` URI) que entra girando e crescendo em 120ms. Teclado, rótulo e leitor de
   tela continuam os do navegador.
-- **Item do menu lateral.** Filete de 4px na cor `--acento` e fundo `--menu-ativo` no item ativo; os outros ganham um
+- **Item do menu lateral.** Filete de 3px (barra reta `span`, `rounded-full`) na cor `--acento` e fundo `--menu-ativo` no item ativo; os outros ganham um
   fundo suave no hover. A largura do menu anima em 240ms.
 - **Esqueleto (`Esqueleto`).** Bloco que pulsa suave (`esqueleto-pulsa`), `aria-hidden`; o envelope `Carregando` fala
   "Carregando…" por `role="status"`. Sem brilho que atravessa: o pulso é de opacidade.

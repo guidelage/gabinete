@@ -30,6 +30,73 @@ export function anoDeBrasilia(agora: Date = new Date()): number {
   return Number(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric" }).format(agora));
 }
 
+// --- cor por eixo de dados -------------------------------------------------------------------------------------------------------
+/**
+ * Uma cor por origem do número (tokens `--eixo-*`, 3:1 no cartão): barra no topo do cartão, ponto do selo, barras e linhas; no cartão invertido, também o número grande (4,5:1).
+ * É um sinal, nunca a informação: a fonte (SOCIAL, CRM30...) e o número vão sempre escritos. As classes são literais para o
+ * Tailwind enxergá-las. `VIVO` é o tom para o cartão invertido (fundo escuro nos dois modos).
+ */
+interface CorDoEixo {
+  texto: string;
+  ponto: string;
+  barra: string;
+  linha: string;
+}
+const EIXO: Record<Origem, CorDoEixo> = {
+  SOCIAL: { texto: "text-eixo-social", ponto: "bg-eixo-social", barra: "fill-eixo-social", linha: "stroke-eixo-social" },
+  CRM30: { texto: "text-eixo-crm", ponto: "bg-eixo-crm", barra: "fill-eixo-crm", linha: "stroke-eixo-crm" },
+  DISK30: { texto: "text-eixo-disk", ponto: "bg-eixo-disk", barra: "fill-eixo-disk", linha: "stroke-eixo-disk" },
+  FLOW30: { texto: "text-eixo-flow", ponto: "bg-eixo-flow", barra: "fill-eixo-flow", linha: "stroke-eixo-flow" },
+  FISCAL30: { texto: "text-eixo-fiscal", ponto: "bg-eixo-fiscal", barra: "fill-eixo-fiscal", linha: "stroke-eixo-fiscal" },
+  IMPRENSA: { texto: "text-eixo-imprensa", ponto: "bg-eixo-imprensa", barra: "fill-eixo-imprensa", linha: "stroke-eixo-imprensa" },
+  AGENDA: { texto: "text-eixo-agenda", ponto: "bg-eixo-agenda", barra: "fill-eixo-agenda", linha: "stroke-eixo-agenda" },
+  TSE: { texto: "text-eixo-tse", ponto: "bg-eixo-tse", barra: "fill-eixo-tse", linha: "stroke-eixo-tse" },
+  CALC: { texto: "text-texto", ponto: "bg-texto-fraco", barra: "fill-mapa-barra", linha: "stroke-mapa-barra" },
+};
+const EIXO_VIVO: Record<Origem, CorDoEixo> = {
+  SOCIAL: { texto: "text-eixo-social-vivo", ponto: "bg-eixo-social-vivo", barra: "fill-eixo-social-vivo", linha: "stroke-eixo-social-vivo" },
+  CRM30: { texto: "text-eixo-crm-vivo", ponto: "bg-eixo-crm-vivo", barra: "fill-eixo-crm-vivo", linha: "stroke-eixo-crm-vivo" },
+  DISK30: { texto: "text-eixo-disk-vivo", ponto: "bg-eixo-disk-vivo", barra: "fill-eixo-disk-vivo", linha: "stroke-eixo-disk-vivo" },
+  FLOW30: { texto: "text-eixo-flow-vivo", ponto: "bg-eixo-flow-vivo", barra: "fill-eixo-flow-vivo", linha: "stroke-eixo-flow-vivo" },
+  FISCAL30: { texto: "text-eixo-fiscal-vivo", ponto: "bg-eixo-fiscal-vivo", barra: "fill-eixo-fiscal-vivo", linha: "stroke-eixo-fiscal-vivo" },
+  IMPRENSA: { texto: "text-eixo-imprensa-vivo", ponto: "bg-eixo-imprensa-vivo", barra: "fill-eixo-imprensa-vivo", linha: "stroke-eixo-imprensa-vivo" },
+  AGENDA: { texto: "text-eixo-agenda-vivo", ponto: "bg-eixo-agenda-vivo", barra: "fill-eixo-agenda-vivo", linha: "stroke-eixo-agenda-vivo" },
+  TSE: { texto: "text-eixo-tse-vivo", ponto: "bg-eixo-tse-vivo", barra: "fill-eixo-tse-vivo", linha: "stroke-eixo-tse-vivo" },
+  CALC: { texto: "text-sobre-cartao-invertido", ponto: "bg-sobre-cartao-invertido-fraco", barra: "fill-sobre-cartao-invertido", linha: "stroke-sobre-cartao-invertido" },
+};
+export const corDoEixo = (origem: Origem | undefined, vivo = false): CorDoEixo | null => (origem ? (vivo ? EIXO_VIVO : EIXO)[origem] : null);
+
+// --- cor por rede social -------------------------------------------------------------------------------------------------------------
+/**
+ * Indicador de uma rede (`instagram_seguidores`, `youtube_inscritos`, a linha `tiktok`...) usa a cor da própria rede (tokens `--serie-*`,
+ * as mesmas da tela Redes: Instagram rosa/roxo, YouTube vermelho, TikTok ciano, X cinza), no lugar da cor do eixo SOCIAL.
+ * O nome da rede e o número seguem escritos: a cor só reforça.
+ */
+export type RedeSocial = "instagram" | "youtube" | "tiktok" | "x";
+const REDE: Record<RedeSocial, CorDoEixo> = {
+  instagram: { texto: "text-serie-instagram", ponto: "bg-serie-instagram", barra: "fill-serie-instagram", linha: "stroke-serie-instagram" },
+  youtube: { texto: "text-serie-youtube", ponto: "bg-serie-youtube", barra: "fill-serie-youtube", linha: "stroke-serie-youtube" },
+  tiktok: { texto: "text-serie-tiktok", ponto: "bg-serie-tiktok", barra: "fill-serie-tiktok", linha: "stroke-serie-tiktok" },
+  x: { texto: "text-serie-x", ponto: "bg-serie-x", barra: "fill-serie-x", linha: "stroke-serie-x" },
+};
+const REDE_VIVO: Record<RedeSocial, CorDoEixo> = {
+  instagram: { texto: "text-serie-instagram-vivo", ponto: "bg-serie-instagram-vivo", barra: "fill-serie-instagram-vivo", linha: "stroke-serie-instagram-vivo" },
+  youtube: { texto: "text-serie-youtube-vivo", ponto: "bg-serie-youtube-vivo", barra: "fill-serie-youtube-vivo", linha: "stroke-serie-youtube-vivo" },
+  tiktok: { texto: "text-serie-tiktok-vivo", ponto: "bg-serie-tiktok-vivo", barra: "fill-serie-tiktok-vivo", linha: "stroke-serie-tiktok-vivo" },
+  x: { texto: "text-serie-x-vivo", ponto: "bg-serie-x-vivo", barra: "fill-serie-x-vivo", linha: "stroke-serie-x-vivo" },
+};
+const REDE_DA_CHAVE = /^(instagram|youtube|tiktok|x)(?:_|$)/;
+/** A rede de uma chave de indicador (`instagram_seguidores` → `instagram`), ou `null` se a chave não é de uma rede. */
+export function redeDaChave(chave: string | undefined): RedeSocial | null {
+  const m = chave === undefined ? null : REDE_DA_CHAVE.exec(chave);
+  return m ? (m[1] as RedeSocial) : null;
+}
+/** A cor da rede, se a chave for de uma rede social; senão a do eixo da origem. */
+export function corDoIndicador(chave: string | undefined, origem: Origem | undefined, vivo = false): CorDoEixo | null {
+  const rede = origem === undefined || origem === "SOCIAL" ? redeDaChave(chave) : null;
+  return rede ? (vivo ? REDE_VIVO : REDE)[rede] : corDoEixo(origem, vivo);
+}
+
 // --- selo de proveniência -------------------------------------------------------------------------------------------------------
 const DICA_ORIGEM: Record<Origem, string> = {
   SOCIAL: "Redes sociais: seguidores e publicações coletados.",
@@ -44,16 +111,17 @@ const DICA_ORIGEM: Record<Origem, string> = {
 };
 
 /** Selo discreto da fonte do número (SOCIAL, CRM30, DISK30...). Dica por Tooltip, nunca `title=`. */
-export function SeloOrigem({ origem, className }: { origem: Origem; className?: string | undefined }) {
+export function SeloOrigem({ origem, className, vivo = false, chave }: { origem: Origem; className?: string | undefined; vivo?: boolean; chave?: string | undefined }) {
   return (
     <Tooltip content={DICA_ORIGEM[origem]}>
       <span
         data-origem={origem}
         className={cn(
-          "inline-flex cursor-default items-center rounded-campo border border-borda-cartao px-1.5 py-px font-mono text-[0.625rem] font-semibold tracking-wide text-texto-fraco",
+          "inline-flex cursor-default items-center gap-1 rounded-campo border border-borda-cartao px-1.5 py-px font-mono text-[0.625rem] font-semibold tracking-wide text-texto-fraco",
           className,
         )}
       >
+        <span aria-hidden="true" data-ponto-eixo="" className={cn("size-1.5 shrink-0 rounded-full", corDoIndicador(chave, origem, vivo)?.ponto)} />
         {origem}
       </span>
     </Tooltip>
@@ -63,11 +131,11 @@ export function SeloOrigem({ origem, className }: { origem: Origem; className?: 
 /** Sobre o cartão invertido (azul-marinho) o selo troca o cinza do tema pelo par `sobre-cartao-invertido`, que tem contraste. */
 const SELO_INVERTIDO = "border-borda-cartao-invertido text-sobre-cartao-invertido-fraco";
 
-export function SelosDeOrigem({ origens, invertido = false }: { origens: readonly Origem[]; invertido?: boolean }) {
+export function SelosDeOrigem({ origens, invertido = false, chave }: { origens: readonly Origem[]; invertido?: boolean; chave?: string | undefined }) {
   return (
     <span className="inline-flex flex-wrap items-center justify-end gap-1">
       {origens.map((o) => (
-        <SeloOrigem key={o} origem={o} className={invertido ? SELO_INVERTIDO : undefined} />
+        <SeloOrigem key={o} origem={o} vivo={invertido} chave={chave} className={invertido ? SELO_INVERTIDO : undefined} />
       ))}
     </span>
   );
@@ -137,14 +205,14 @@ export function SeloTendencia({ tendencia }: { tendencia: Tendencia }) {
 
 // --- barras em SVG puro (geometria no viewBox; nenhuma largura em style=) -------------------------------------------------------------
 /** Progresso contra a meta: trilho + preenchimento em `rect`. A barra é limitada a 100%, o número vai escrito inteiro. */
-export function BarraDeMeta({ progresso, meta, rotulo, invertido = false }: { progresso: number | null; meta: number | null; rotulo: string; invertido?: boolean }) {
+export function BarraDeMeta({ progresso, meta, rotulo, invertido = false, origem, chave }: { progresso: number | null; meta: number | null; rotulo: string; invertido?: boolean; origem?: Origem | undefined; chave?: string | undefined }) {
   if (meta === null) return null;
   const largura = progresso === null ? 0 : Math.max(0, Math.min(100, progresso));
   return (
     <div data-meta="" className="mt-3">
       <svg role="img" aria-label={`${rotulo}: ${progresso === null ? "sem dado" : percentual(progresso, false)} da meta`} focusable="false" viewBox="0 0 100 6" preserveAspectRatio="none" className="block h-1.5 w-full">
         <rect x="0" y="0" width="100" height="6" rx="3" className={invertido ? "fill-sobre-cartao-invertido-fraco/30" : "fill-trilho"} />
-        <rect x="0" y="0" width={largura} height="6" rx="3" data-barra="" className={invertido ? "fill-sobre-cartao-invertido" : "fill-mapa-barra"} />
+        <rect x="0" y="0" width={largura} height="6" rx="3" data-barra="" className={corDoIndicador(chave, origem, invertido)?.barra ?? (invertido ? "fill-sobre-cartao-invertido" : "fill-mapa-barra")} />
       </svg>
       <p className={cn("m-0 mt-1 flex justify-between gap-2 text-[0.6875rem] tabular-nums", invertido ? "text-sobre-cartao-invertido-fraco" : "text-texto-fraco")}>
         <span>{progresso === null ? SEM_DADO : percentual(progresso, false)} da meta</span>
@@ -173,12 +241,12 @@ export function BarrasHorizontais({ rotulo, itens, vazio = "Sem dados no períod
           <li key={i.id} data-item={i.id}>
             <div className="flex items-baseline gap-2 text-sm">
               <span className="min-w-0 flex-1 truncate font-semibold text-texto">{i.rotulo}</span>
-              {i.origem && <SeloOrigem origem={i.origem} />}
+              {i.origem && <SeloOrigem origem={i.origem} chave={i.id} />}
               <span className="shrink-0 font-display font-extrabold text-texto tabular-nums">{numero(i.valor)}</span>
             </div>
             <svg aria-hidden="true" focusable="false" viewBox="0 0 100 8" preserveAspectRatio="none" className="mt-1 block h-2 w-full">
               <rect x="0" y="0" width="100" height="8" rx="2" className="fill-trilho" />
-              <rect x="0" y="0" width={largura} height="8" rx="2" data-barra="" className="fill-mapa-barra" />
+              <rect x="0" y="0" width={largura} height="8" rx="2" data-barra="" className={corDoIndicador(i.id, i.origem)?.barra ?? "fill-mapa-barra"} />
             </svg>
           </li>
         );
@@ -187,12 +255,26 @@ export function BarrasHorizontais({ rotulo, itens, vazio = "Sem dados no períod
   );
 }
 
+/** Sem eixo (origem), o tom é o do mapa; com eixo, a mesma cor do eixo em três intensidades (Q1 mais clara, Q3 cheia). */
 const TOM_Q = { Q1: "fill-mapa-barra/35", Q2: "fill-mapa-barra/65", Q3: "fill-mapa-barra" } as const;
+const TOM_Q_EIXO: Record<Origem, Record<"Q1" | "Q2" | "Q3", string>> = {
+  SOCIAL: { Q1: "fill-eixo-social/35", Q2: "fill-eixo-social/65", Q3: "fill-eixo-social" },
+  CRM30: { Q1: "fill-eixo-crm/35", Q2: "fill-eixo-crm/65", Q3: "fill-eixo-crm" },
+  DISK30: { Q1: "fill-eixo-disk/35", Q2: "fill-eixo-disk/65", Q3: "fill-eixo-disk" },
+  FLOW30: { Q1: "fill-eixo-flow/35", Q2: "fill-eixo-flow/65", Q3: "fill-eixo-flow" },
+  FISCAL30: { Q1: "fill-eixo-fiscal/35", Q2: "fill-eixo-fiscal/65", Q3: "fill-eixo-fiscal" },
+  IMPRENSA: { Q1: "fill-eixo-imprensa/35", Q2: "fill-eixo-imprensa/65", Q3: "fill-eixo-imprensa" },
+  AGENDA: { Q1: "fill-eixo-agenda/35", Q2: "fill-eixo-agenda/65", Q3: "fill-eixo-agenda" },
+  TSE: { Q1: "fill-eixo-tse/35", Q2: "fill-eixo-tse/65", Q3: "fill-eixo-tse" },
+  CALC: TOM_Q,
+};
 
 export interface GrupoBarras {
   id: string;
   rotulo: string;
   detalhe?: string;
+  /** A fonte do eixo: dá a cor das barras. Sem ela, o tom do mapa. */
+  origem?: Origem | undefined;
   valores: Record<"Q1" | "Q2" | "Q3", number | null>;
 }
 
@@ -214,7 +296,7 @@ export function BarrasAgrupadas({ rotulo, grupos }: { rotulo: string; grupos: re
                   <span className="w-6 shrink-0 font-mono text-[0.6875rem] text-texto-fraco">{q}</span>
                   <svg aria-hidden="true" focusable="false" viewBox="0 0 100 6" preserveAspectRatio="none" className="block h-1.5 min-w-0 flex-1">
                     <rect x="0" y="0" width="100" height="6" rx="2" className="fill-trilho" />
-                    <rect x="0" y="0" width={largura} height="6" rx="2" data-barra="" className={TOM_Q[q]} />
+                    <rect x="0" y="0" width={largura} height="6" rx="2" data-barra="" className={(g.origem ? TOM_Q_EIXO[g.origem] : TOM_Q)[q]} />
                   </svg>
                   <span className="w-12 shrink-0 text-right text-xs font-semibold text-texto tabular-nums">{numero(v)}</span>
                 </li>
@@ -264,11 +346,11 @@ export function trechosDaSerie(serie: Serie, largura: number, altura: number): {
   return { trechos: trechos.filter((t) => t.length > 1), isolados: trechos.filter((t) => t.length === 1).map((t) => t[0]!) };
 }
 
-export function SerieMensal({ serie, rotulo, tom, largura = 120, altura = 32 }: { serie: Serie; rotulo: string; tom: string; largura?: number; altura?: number }) {
+export function SerieMensal({ serie, rotulo, tom, origem, largura = 120, altura = 32 }: { serie: Serie; rotulo: string; tom: string; origem?: Origem | undefined; largura?: number; altura?: number }) {
   const tem = serie.some((v) => v !== null);
   const { trechos, isolados } = tem ? trechosDaSerie(serie, largura, altura) : { trechos: [], isolados: [] };
-  const linha = LINHA_DA_REDE[tom] ?? "stroke-mapa-barra";
-  const ponto = PONTO_DA_REDE[tom] ?? "fill-mapa-barra";
+  const linha = LINHA_DA_REDE[tom] ?? corDoEixo(origem)?.linha ?? "stroke-mapa-barra";
+  const ponto = PONTO_DA_REDE[tom] ?? corDoEixo(origem)?.barra ?? "fill-mapa-barra";
   return (
     <svg role="img" aria-label={rotulo} data-micro="serie-mensal" viewBox={`0 0 ${largura} ${altura}`} width={largura} height={altura} focusable="false" className="shrink-0">
       <line x1={2} y1={altura - 2} x2={largura - 2} y2={altura - 2} strokeWidth={1} className="stroke-borda-cartao" />
@@ -300,25 +382,30 @@ export function ListaDePartes({ partes, invertido = false }: { partes: readonly 
 
 /** Cartão de indicador: título, valor em `tabular-nums`, selos de fonte e de tipo, variação, partes e barra de meta. */
 export function CartaoIndicador({ i, destaque = false, extra }: { i: Indicador; destaque?: boolean; extra?: ReactNode }) {
-  const cor = destaque ? "text-sobre-cartao-invertido" : "text-texto";
+  const corTexto = destaque ? "text-sobre-cartao-invertido" : "text-texto";
   const fraco = destaque ? "text-sobre-cartao-invertido-fraco" : "text-texto-fraco";
+  const eixo = i.origens[0]; // a fonte principal dá a cor da barra do topo, do número (cartão invertido) e da barra de meta
+  const cor = corDoIndicador(i.chave, eixo, destaque);
   return (
     <article
       data-indicador={i.chave}
       className={cn(
-        "flex min-w-0 flex-col justify-between rounded-painel border p-4",
+        "relative flex min-w-0 flex-col justify-between rounded-painel border p-4",
         destaque ? "border-borda-cartao-invertido bg-cartao-invertido shadow-cartao-alta" : "border-borda-cartao bg-cartao shadow-cartao",
       )}
     >
+      {/* Barra do eixo no topo: solta da borda, para não acompanhar o raio do cartão (um border-t viraria uma curva). */}
+      {cor && <span aria-hidden="true" data-eixo-barra="" className={cn("pointer-events-none absolute inset-x-5 top-0 h-[3px] rounded-b-full", cor.ponto)} />}
       <div>
         <div className="flex items-start justify-between gap-2">
-          <h3 className={cn("m-0 font-display text-sm leading-tight font-bold", cor)}>{i.titulo}</h3>
-          <span className="flex shrink-0 flex-col items-end gap-0.5">
-            <SelosDeOrigem origens={i.origens} invertido={destaque} />
+          <h3 className={cn("m-0 min-w-0 font-display text-sm leading-tight font-bold", corTexto)}>{i.titulo}</h3>
+          {/* Os selos quebram de linha em vez de vazar do cartão (ex.: FISCAL30 e FLOW30 num cartão estreito). */}
+          <span className="flex min-w-0 max-w-[60%] shrink-0 flex-col items-end gap-0.5">
+            <SelosDeOrigem origens={i.origens} invertido={destaque} chave={i.chave} />
             <SeloTipo tipo={i.tipo} invertido={destaque} />
           </span>
         </div>
-        <p className={cn("m-0 mt-2 font-display text-3xl leading-none font-extrabold tabular-nums", cor)} data-valor="">
+        <p className={cn("m-0 mt-2 font-display text-3xl leading-none font-extrabold tabular-nums", destaque && cor ? cor.texto : corTexto)} data-valor="">
           {i.valor === null ? SEM_DADO : i.unidade === "% nos 10 maiores municípios" ? percentual(i.valor, false) : numero(i.valor)}
           {i.valor === null && <span className="sr-only">sem dado</span>}
         </p>
@@ -332,7 +419,7 @@ export function CartaoIndicador({ i, destaque = false, extra }: { i: Indicador; 
         {i.referencia && <p className={cn("m-0 mt-1.5 text-[0.6875rem]", fraco)}>{i.referencia}</p>}
         {i.detalhe && <p className={cn("m-0 mt-1 text-[0.6875rem] leading-snug", fraco)}>{i.detalhe}</p>}
       </div>
-      <BarraDeMeta progresso={i.progresso_pct} meta={i.meta} rotulo={i.titulo} invertido={destaque} />
+      <BarraDeMeta progresso={i.progresso_pct} meta={i.meta} rotulo={i.titulo} invertido={destaque} origem={eixo} chave={i.chave} />
       {i.meta !== null && i.meta_base && <p className={cn("m-0 mt-0.5 text-[0.625rem]", fraco)}>Meta contra o {i.meta_base}.</p>}
       {extra}
     </article>

@@ -53,6 +53,16 @@ function clienteNotifFalso(naoLidas = 3): ClienteDoSininho {
   };
 }
 
+/** Os `aria-label` das listas da sidebar, na ordem (as seções e os atalhos rápidos). */
+function rotulosDosGrupos(menu: Element): (string | null)[] {
+  return [...menu.querySelectorAll("ul[aria-label]")].map((u) => u.getAttribute("aria-label"));
+}
+
+/** O texto dos itens de uma seção da sidebar, na ordem. */
+function itensDoGrupo(menu: Element, titulo: string): string[] {
+  return [...(menu.querySelector(`ul[aria-label='${titulo}']`)?.querySelectorAll("a, button") ?? [])].map((i) => i.textContent?.trim() ?? "");
+}
+
 async function assentar(): Promise<void> {
   for (let i = 0; i < 6; i += 1) await esperar();
 }
@@ -395,31 +405,16 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
     // Sidebar única em todas as telas: seções, item atual com aria-current e atalhos rápidos.
     const menu = document.querySelector("aside") as HTMLElement;
     expect(menu).not.toBeNull();
-    expect([...menu.querySelectorAll("ul[aria-label]")].map((u) => u.getAttribute("aria-label"))).toEqual([
-      "Operação",
-      "Equipe & Mandato",
-      "Configurações",
-      "Atalhos rápidos",
-    ]);
-    expect([...(menu.querySelector("ul[aria-label='Operação']")?.querySelectorAll("a") ?? [])].map((a) => a.textContent?.trim())).toEqual([
-      "Central",
-      "Flow30",
-      "Disk30",
-      "CRM30",
-      "Fiscal30",
-      "Cockpit",
-      "Agenda",
-      "Consulta30",
-      "Território",
-    ]);
+    expect(rotulosDosGrupos(menu)).toEqual(["Comando", "Operação", "Inteligência", "Equipe & configurações", "Atalhos rápidos"]);
+    expect(itensDoGrupo(menu, "Comando")).toEqual(["Central", "Cockpit"]);
+    expect(itensDoGrupo(menu, "Operação")).toEqual(["Flow30", "Disk30", "CRM30", "Agenda"]);
+    expect(itensDoGrupo(menu, "Inteligência")).toEqual(["Fiscal30", "Consulta30", "Redes", "Território"]);
     expect(menu.querySelector("a[aria-current='page']")?.textContent).toContain("Central");
-    expect([...(menu.querySelector("ul[aria-label='Equipe & Mandato']")?.querySelectorAll("a, button") ?? [])].map((a) => a.textContent?.trim())).toEqual([
-      "Equipe",
-      "Calendário & Mural",
-      "Chat da equipe",
-      "Redes",
-    ]);
-    expect(menu.querySelector("button[aria-label='+ Novo protocolo']")).not.toBeNull();
+    expect(itensDoGrupo(menu, "Equipe & configurações")).toEqual(
+      expect.arrayContaining(["Equipe", "Calendário & Mural", "Chat da equipe", "Automações", "Conexões"]),
+    );
+    expect(itensDoGrupo(menu, "Equipe & configurações").slice(-2)).toEqual(["Automações", "Conexões"]); // Conexões é o último item
+    expect(menu.querySelector("button[aria-label='Novo protocolo']")).not.toBeNull();
     // Topbar limpa: título da página e, à direita, busca, chat, sininho, tema e conta (sem logos nem pílulas).
     const topo = document.querySelector("header.sticky") as HTMLElement;
     expect(document.querySelectorAll("header.sticky").length).toBe(1);
@@ -428,6 +423,12 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
     expect(document.querySelector("a[href='#/inicio'][aria-label='Ir para a Central (Base30)']")).not.toBeNull();
     expect(document.querySelector("header button[aria-label^='Chat interno']")).not.toBeNull();
     expect(document.querySelector("header button[aria-label*='otificaç']")).not.toBeNull();
+    // PR #83: o chat tem duas portas (topbar e sidebar), sem o botão flutuante; o perfil mora só na conta da topbar.
+    expect(document.querySelector("[data-chat-flutuante]")).toBeNull();
+    expect(document.querySelectorAll("button[aria-label^='Abrir o chat']")).toHaveLength(0);
+    expect(menu.querySelector("button[aria-label^='Abrir o perfil de']")).toBeNull();
+    expect(topo.querySelector("button[aria-label^='Conta de']")).not.toBeNull();
+    expect(topo.querySelector("[data-zona='centro'] [role='radiogroup'][aria-label='Tema']")).not.toBeNull(); // o tema fica centralizado na topbar
 
     // CommandButton contém o comando "Ir para a Central (Base30)"
     const btnBusca = document.querySelector("button[aria-label='Abrir busca rápida de comandos']");
@@ -441,6 +442,112 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
     expect(document.body.textContent).toContain("Ir para a Equipe (pessoas e atividade)");
     expect(document.body.textContent).toContain("Abrir o chat interno (mural e conversas)");
     expect(document.body.textContent).toContain("Ir para Redes (cockpit das redes sociais)");
+  });
+
+  it("PR #83: a sidebar muda por papel (chefia, deputado, fiscalização, assessor) sem abrir porta que o banco fecha", async () => {
+    const base = globalThis.fetch;
+    const casos: {
+      nome: string;
+      usuario: Partial<Usuario>;
+      grupos: string[];
+      comando: string[];
+      operacao: string[];
+      inteligencia: string[];
+      atalhos: string[];
+    }[] = [
+      {
+        nome: "chefia",
+        usuario: { areas: ["atendimento", "fiscalizacao"], papeis: ["chefia"] },
+        grupos: ["Comando", "Operação", "Inteligência", "Equipe & configurações", "Atalhos rápidos"],
+        comando: ["Central", "Cockpit"],
+        operacao: ["Flow30", "Disk30", "CRM30", "Agenda"],
+        inteligencia: ["Fiscal30", "Consulta30", "Redes", "Território"],
+        atalhos: ["Nova demanda", "Novo protocolo"],
+      },
+      {
+        nome: "deputado",
+        usuario: { areas: [], papeis: ["deputado"] },
+        grupos: ["Comando", "Operação", "Inteligência", "Equipe & configurações", "Atalhos rápidos"],
+        comando: ["Central", "Cockpit"],
+        operacao: ["Flow30", "Disk30", "CRM30", "Agenda"],
+        inteligencia: ["Fiscal30", "Consulta30", "Redes", "Território"],
+        atalhos: ["Nova demanda", "Novo protocolo"],
+      },
+      {
+        nome: "fiscalizacao",
+        usuario: { areas: ["fiscalizacao"], papeis: ["assessor"] },
+        grupos: ["Comando", "Operação", "Inteligência", "Equipe & configurações", "Atalhos rápidos"],
+        comando: ["Central"], // sem Cockpit: só chefia e deputado
+        operacao: ["Flow30", "Agenda"], // sem Disk30 nem CRM30
+        inteligencia: ["Fiscal30", "Consulta30", "Redes"], // sem Território (vem do Atende)
+        atalhos: ["Nova demanda"],
+      },
+      {
+        nome: "assessor",
+        usuario: { areas: ["comunicacao"], papeis: ["assessor"] },
+        grupos: ["Comando", "Operação", "Inteligência", "Equipe & configurações", "Atalhos rápidos"],
+        comando: ["Central"],
+        operacao: ["Flow30", "Agenda"],
+        inteligencia: ["Consulta30", "Redes"], // sem Fiscal30
+        atalhos: ["Nova demanda"],
+      },
+    ];
+    for (const caso of casos) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (entrada: string | URL | Request, init?: RequestInit) => {
+          if (String(entrada) === "/me") return json({ ...USUARIO, ...caso.usuario });
+          return base(entrada, init);
+        }),
+      );
+      window.location.hash = "";
+      tela = montar();
+      await tela.render(<App />);
+      await assentar();
+      const menu = document.querySelector("aside") as HTMLElement;
+      expect(rotulosDosGrupos(menu), caso.nome).toEqual(caso.grupos);
+      expect(itensDoGrupo(menu, "Comando"), caso.nome).toEqual(caso.comando);
+      expect(itensDoGrupo(menu, "Operação"), caso.nome).toEqual(caso.operacao);
+      expect(itensDoGrupo(menu, "Inteligência"), caso.nome).toEqual(caso.inteligencia);
+      expect([...menu.querySelectorAll("ul[aria-label='Atalhos rápidos'] button")].map((b) => b.getAttribute("aria-label")), caso.nome).toEqual(
+        caso.atalhos,
+      );
+      // O Temas saiu da sidebar (vive na conta da topbar e no Ctrl+K); a configuração fica só com o que a pessoa usa.
+      expect(menu.textContent, caso.nome).not.toContain("Temas");
+      tela.desmontar();
+      tela = undefined;
+    }
+  });
+
+  it("PR #83: as ações rápidas ficam numa linha só (+ Demanda e + Protocolo, lado a lado) e abrem o que abriam", async () => {
+    window.location.hash = "#/inicio";
+    tela = montar();
+    await tela.render(<App />);
+    await assentar();
+    const linha = document.querySelector("aside ul[aria-label='Atalhos rápidos']") as HTMLElement;
+    expect(linha.className).not.toContain("flex-col"); // lado a lado
+    expect([...linha.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Demanda", "Protocolo"]);
+    await clicar(linha.querySelector("button[aria-label='Novo protocolo']"));
+    await assentar();
+    expect(window.location.hash).toBe("#/disk");
+  });
+
+  it("PR #83: o chat abre pela topbar e pela sidebar, sem o botão flutuante", async () => {
+    window.location.hash = "#/inicio";
+    tela = montar();
+    await tela.render(<App />);
+    await assentar();
+    expect(document.querySelector("[data-chat-flutuante]")).toBeNull();
+    const topbar = document.querySelector("header button[aria-label^='Chat interno']") as HTMLButtonElement;
+    expect(topbar.getAttribute("aria-expanded")).toBe("false");
+    await clicar(topbar);
+    expect(topbar.getAttribute("aria-expanded")).toBe("true");
+    await clicar(topbar);
+    expect(topbar.getAttribute("aria-expanded")).toBe("false");
+    const sidebar = [...document.querySelectorAll("aside button")].find((b) => b.textContent?.includes("Chat da equipe"));
+    await clicar(sidebar);
+    expect(topbar.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector("[data-chat-flutuante]")).toBeNull();
   });
 
   it("#/crm abre o CRM30: item ativo na sidebar (logo abaixo do Disk30), título na topbar e a base carregada", async () => {

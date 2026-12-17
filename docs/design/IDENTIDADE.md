@@ -93,7 +93,7 @@ Componentes usam **só** os tokens (classes do Tailwind ligadas a eles: `bg-fund
 | `--marca-grafite`, `--marca-indigo`, `--marca-novo-azul`, `--marca-novo-laranja` | `#18181B`, `#818CF8`, `#0B2545`, `#F36C21` | iguais | Só as amostras de cor do painel Temas |
 | `--marca-sup-marinho`, `--marca-sup-floresta`, `--marca-sup-grafite`, `--marca-sup-novo` | `#E6EEF7`, `#E8F4ED`, `#E4E4E7`, `#FFF1E8` | iguais | A 3ª faixa (superfície) da amostra de cada paleta no painel Temas |
 | `--selecao` | `#E6EEF7` (Marinho) | `#173A73` (Marinho) | Fundo de item selecionado ou marcado (filtro, lista, aba de visão). Um valor por paleta e modo; texto e link sobre ele passam de 4,5:1 |
-| `--acento` / `--sobre-acento` | `#FFD000` / `#133A68` | `#FFD000` / `#133A68` | O acento da paleta: filete de 4px do item ativo do menu, o "30" do item ativo, foco do menu. **Muda com a paleta** (o amarelo de atenção, `--destaque`, é outro token e não muda) |
+| `--acento` / `--sobre-acento` | `#FFD000` / `#133A68` | `#FFD000` / `#133A68` | O acento da paleta: filete de 3px (barra reta) do item ativo do menu, o "30" do item ativo, foco do menu. **Muda com a paleta** (o amarelo de atenção, `--destaque`, é outro token e não muda) |
 | `--avatar` / `--sobre-avatar` | `#133A68` / `#FFFFFF` | `#2C5088` / `#FFFFFF` | Fundo do avatar com iniciais. No escuro é azul elevado, nunca o amarelo |
 
 #### Menu lateral
@@ -101,7 +101,7 @@ Componentes usam **só** os tokens (classes do Tailwind ligadas a eles: `bg-fund
 | Token | Claro | Escuro | Para quê |
 | --- | --- | --- | --- |
 | `--menu` | `#133A68` | `#0C2645` | Fundo do menu lateral e do painel de entrada |
-| `--menu-ativo` | `#0C2645` | `#081122` | Item ativo (com filete de 4px em `--marca-ouro`) |
+| `--menu-ativo` | `#0C2645` | `#081122` | Item ativo (com filete de 3px em `--marca-ouro`) |
 | `--sobre-menu` | `#FFFFFF` | `#FFFFFF` | Texto do menu |
 | `--sobre-menu-fraco` | `#C9D4E3` | `#B6C2D6` | Item inativo e texto secundário do menu |
 
@@ -128,6 +128,25 @@ marcadas (`#081122`, `#0C2645`, `#133A68`).
 | `--prioridade-media` / `--sobre-prioridade-media` | `#E6EEF7` / `#133A68` | `#22396B` / `#C9D8FF` | Pílula de prioridade Média |
 | `--perigo-suave` | `#FEF2F2` | `#3A1418` | Fundo da pílula de prazo vencido (texto `--perigo`) |
 | `--sucesso-suave` | `#E8F4ED` | `#0E2A1D` | Fundo das pílulas de concluído e checklist completo (texto `--sucesso`) |
+
+#### Eixos de dados do Cockpit (PR #83)
+
+Uma cor por **origem do número** no Cockpit, para o painel não ficar monocromático (principalmente nos temas escuros). São 8 eixos × 2 tons, em `estilo.css` (iguais nos blocos claro, escuro e escuro do sistema):
+
+| Eixo | Fonte | Claro (tema) | Escuro (tema) e `-vivo` |
+| --- | --- | --- | --- |
+| `--eixo-social` | SOCIAL | `#a21caf` | `#f0abfc` |
+| `--eixo-crm` | CRM30 | `#1d4ed8` | `#7db3ff` |
+| `--eixo-disk` | DISK30 | `#0a6230` | `#4ade80` |
+| `--eixo-flow` | FLOW30 | `#4338ca` | `#a5b4fc` |
+| `--eixo-fiscal` | FISCAL30 | `#b45309` | `#fbbf24` |
+| `--eixo-imprensa` | IMPRENSA | `#0e7490` | `#67e8f9` |
+| `--eixo-agenda` | AGENDA | `#4d7c0f` | `#bef264` |
+| `--eixo-tse` | TSE | `#be123c` | `#fda4af` |
+
+`--eixo-*` muda com o modo (600 no claro, 400 no escuro) e vale 4,5:1 sobre `--cartao` e `--superficie` (texto: Total das tabelas) e 3:1 sobre `--trilho`. `--eixo-*-vivo` é fixo e vale 4,5:1 sobre `--cartao-invertido` nas 4 paletas × 2 modos (número grande do KPI, barra e ponto). Tudo conferido em `identidade.test.ts`. A cor é sinal: o nome da fonte e o número vão escritos.
+
+**Redes sociais.** Indicador de uma rede (chave `instagram_*`, `youtube_*`, `tiktok_*` ou `x_*`, e as linhas da aba Digital) não usa o eixo SOCIAL: usa a **cor da própria rede**, com os tokens `--serie-*` que a tela Redes já usa. Instagram rosa/roxo (`#a21caf` no claro, `#e879f9` no escuro), YouTube vermelho (`#dc2626`, `#f87171`), TikTok ciano (`#0e7490`, `#67e8f9`) e X cinza (`#475569`, `#cbd5e1`). Cada um tem o par `--serie-*-vivo` (fixo) para o número no cartão invertido: 4,5:1 sobre `--cartao-invertido` nas 4 paletas × 2 modos, no `identidade.test.ts`. O nome da rede vai sempre escrito.
 
 #### Etiquetas
 
@@ -283,7 +302,7 @@ O sistema completo (curvas `--ease-suave`, `--ease-out-expo`, `--ease-snappy`, a
     Flow30 em uso e os módulos planejados (Atende30, Fiscal30, Radar30, Eixo30), desativados e com "Em breve";
   - **Áreas:** as áreas que a pessoa vê, em lista; um clique troca de área e a ativa leva o filete;
   - no rodapé, **Configurações do quadro:** Etiquetas (só para quem gere etiquetas) e Temas.
-  O item ativo tem filete de 4px em `--acento` e fundo `--menu-ativo`. Abaixo de 1024px o menu vira gaveta acessível
+  O item ativo tem filete de 3px (barra reta) em `--acento` e fundo `--menu-ativo`. Abaixo de 1024px o menu vira gaveta acessível
   (`<dialog>`), e é nela que ficam as áreas e as configurações no celular. As visões (Quadro, Tabela, Cronograma e Minha fila) vivem nas abas do cabeçalho do Flow30 (`CabecalhoFlow`), cada uma com endereço próprio (`#/mesa`, `#/tabela`, `#/cronograma`, `#/fila`); no celular as abas rolam na horizontal, com alvos de 40 px. A antiga tela "Quem sou eu" não existe mais (#43): as áreas, os papéis e o `@handle` moram na aba Conta do Perfil, aberto pelo menu do avatar e pelo `Ctrl K`; o link salvo `#/eu` abre o Perfil. O trilho das abas (`trilho-abas` no `estilo.css`) corta o eixo vertical (`overflow-y: hidden`) e rola só na horizontal, com a linha de base desenhada por `box-shadow` interno.
 - **Barra superior** de 52px: trilha (`Flow30 / Área`), botão "Buscar" com `Ctrl K`, alternador de tema e o menu da
   conta no avatar (com o acesso a Temas).
@@ -374,9 +393,9 @@ da Onda 0 e só entra depois de a regra ser revisada por decisão explícita (AD
 ## 11. Polimento geral (PR #57)
 
 - **Sidebar única e topbar limpa.** Uma sidebar fixa e recolhível (232px → 64px, `Ctrl B` ou botão `‹ / ›` na borda) em todas as
-  telas: topo só com a marca Base30 (recolhida, só o ícone "B"), seções Operação, Equipe & Mandato e Configurações, e no rodapé
-  os atalhos `+ Nova demanda` e `+ Novo protocolo` e o cartão do perfil. A topbar mostra só o título da página e, à direita,
-  Buscar, Chat, Sininho, tema e conta; as sub-visões ficam como abas dentro de cada página. Detalhes em `COMPONENTES.md` (`Shell`).
+  telas: topo só com a marca Base30 (recolhida, só o ícone "B"), seções Comando, Operação, Inteligência e Equipe & configurações (PR #83), e no rodapé
+  os atalhos `+ Demanda` e `+ Protocolo` numa linha só (o perfil mora só na conta da topbar). A topbar mostra só o título da página e, à direita,
+  Buscar, tema, Chat, Sininho e conta; as sub-visões ficam como abas dentro de cada página. Detalhes em `COMPONENTES.md` (`Shell`).
 - **Palco do mapa do Território.** Canvas azul-marinho profundo (`--palco-*`, `#0D1626` e `#132035`) igual nos dois modos, rampa
   luminosa azul → azul-claro → azul-gelo → ouro (`#FFD000` só nos picos e na seleção) e preenchimento sólido (sem hachura).
 

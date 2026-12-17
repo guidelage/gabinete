@@ -57,6 +57,19 @@ async function assentar(): Promise<void> {
   for (let i = 0; i < 6; i += 1) await esperar();
 }
 
+/** Espera o elemento aparecer (polling com prazo), em vez de contar ciclos: no CI a tela assenta mais devagar. */
+async function aguardarElemento(seletor: string, prazoMs = 5000): Promise<Element> {
+  const limite = Date.now() + prazoMs;
+  for (;;) {
+    const el = document.querySelector(seletor);
+    if (el) return el;
+    if (Date.now() > limite) throw new Error(`elemento não apareceu em ${prazoMs} ms: ${seletor}`);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+  }
+}
+
 afterEach(() => {
   tela?.desmontar();
   tela = undefined;
@@ -500,7 +513,8 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
     // A Central (cartão do módulo) usa a mesma fonte de ícone: o desenho do SVG é o mesmo.
     window.location.hash = "#/inicio";
     await assentar();
-    expect(document.querySelector("article[data-modulo='cockpit'] [data-icone-modulo] svg")?.innerHTML).toBe(sidebar);
+    const iconeDaCentral = await aguardarElemento("article[data-modulo='cockpit'] [data-icone-modulo] svg");
+    expect(iconeDaCentral.innerHTML).toBe(sidebar);
   });
 
   it("#/cockpit para quem não é Chefia nem Deputado: aviso de acesso, sem item na sidebar nem comando no Ctrl+K", async () => {

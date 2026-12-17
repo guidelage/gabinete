@@ -10,8 +10,12 @@ interface ModuloBase30 {
   descricao: string;
   icone: IconeDeModulo;
   href?: string;
-  /** Flow30, Disk30, CRM30 e Fiscal30 estão ativos; os demais ficam desativados com "Em breve". */
+  /** Flow30, Disk30, CRM30, Fiscal30 e o Cockpit (só gestores) estão ativos; os demais ficam desativados com "Em breve". */
   ativo: boolean;
+  /** Só aparece quando o seletor recebe `exibirCockpit` (Chefia e Deputado). */
+  soGestor?: boolean;
+  /** false: o nome não leva o "30" (Cockpit). */
+  sufixo?: boolean;
 }
 
 /** O ecossistema Base30. Quem ainda não existe não vira rota: fica desativado, com "Em breve". */
@@ -20,6 +24,7 @@ export const MODULOS_BASE30: ModuloBase30[] = [
   { base: "Disk", descricao: "Atendimento ao cidadão", icone: ICONE_DO_MODULO.Disk, href: "#/disk", ativo: true },
   { base: "CRM", descricao: "Base de cidadãos", icone: ICONE_DO_MODULO.CRM, href: "#/crm", ativo: true },
   { base: "Fiscal", descricao: "Fiscalização", icone: ICONE_DO_MODULO.Fiscal, href: "#/fiscal", ativo: true },
+  { base: "Cockpit", descricao: "Visão executiva do mandato", icone: ICONE_DO_MODULO.Cockpit, href: "#/cockpit", ativo: true, soGestor: true, sufixo: false },
   { base: "Radar", descricao: "Legislativo", icone: ICONE_DO_MODULO.Radar, ativo: false },
   { base: "Eixo", descricao: "Iniciativas", icone: ICONE_DO_MODULO.Eixo, ativo: false },
 ];
@@ -30,6 +35,8 @@ interface AppSwitcherProps {
   painelClassName?: string;
   /** Roda ao escolher o módulo ativo (ex.: fechar a gaveta do menu no celular). */
   aoEscolher?: () => void;
+  /** Chefia e Deputado: o Cockpit entra na lista. Para as demais pessoas ele nem aparece. */
+  exibirCockpit?: boolean;
 }
 
 /**
@@ -37,7 +44,7 @@ interface AppSwitcherProps {
  * e os módulos planejados. Padrão *disclosure*: aria-expanded e aria-controls; Esc fecha e devolve o foco; clique fora
  * fecha. Posição só por classes (nada de style=).
  */
-export function AppSwitcher({ className, painelClassName = "left-0 w-64", aoEscolher }: AppSwitcherProps) {
+export function AppSwitcher({ className, painelClassName = "left-0 w-64", aoEscolher, exibirCockpit = false }: AppSwitcherProps) {
   const [aberto, setAberto] = useState(false);
   const caixa = useRef<HTMLDivElement>(null);
   const botao = useRef<HTMLButtonElement>(null);
@@ -87,7 +94,7 @@ export function AppSwitcher({ className, painelClassName = "left-0 w-64", aoEsco
         >
           <p className="etiqueta m-0 px-3 pt-2 pb-1 text-texto-fraco">Base30</p>
           <ul className="m-0 list-none p-0">
-            {MODULOS_BASE30.map((m) => {
+            {MODULOS_BASE30.filter((m) => !m.soGestor || exibirCockpit).map((m) => {
               const Icone = m.icone;
               const conteudo = (
                 <>
@@ -95,7 +102,7 @@ export function AppSwitcher({ className, painelClassName = "left-0 w-64", aoEsco
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-display text-sm font-bold">
                       {m.base}
-                      <span className="font-mono text-texto-fraco tabular-nums">30</span>
+                      {m.sufixo !== false && <span className="font-mono text-texto-fraco tabular-nums">30</span>}
                     </span>
                     <span className="block truncate text-xs text-texto-fraco">{m.descricao}</span>
                   </span>

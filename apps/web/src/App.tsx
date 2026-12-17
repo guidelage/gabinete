@@ -30,6 +30,8 @@ import { criarClienteAtende, usuarioTemAcessoAtende, usuarioTemAcessoCrm } from 
 import { criarClienteConversas } from "./atende/api-conversas";
 import { criarClienteCrm, type PessoaParaProtocolo } from "./crm/api";
 import { usuarioTemAcessoFiscal } from "./fiscal/api";
+import { usuarioTemAcessoCockpit } from "./cockpit/api";
+import { CockpitTela } from "./cockpit/CockpitTela";
 import { FiscalTela } from "./fiscal/FiscalTela";
 import { CrmTela } from "./crm/CrmTela";
 import { criarClienteEquipe } from "./equipe/api";
@@ -211,6 +213,8 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
   const temAcessoAtende = estado.tipo === "autenticado" && usuarioTemAcessoAtende(estado.usuario);
   const temAcessoCrm = estado.tipo === "autenticado" && usuarioTemAcessoCrm(estado.usuario);
   const temAcessoFiscal = estado.tipo === "autenticado" && usuarioTemAcessoFiscal(estado.usuario);
+  // Cockpit Executivo: só Chefia e Deputado (o servidor confere de novo: 403 `sem_acesso_cockpit`).
+  const temAcessoCockpit = estado.tipo === "autenticado" && usuarioTemAcessoCockpit(estado.usuario);
 
   // As áreas que a pessoa vê alimentam o menu lateral (trocar de área em um clique) e o Quadro.
   useEffect(() => {
@@ -263,6 +267,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
             : []),
           ...(temAcessoCrm ? [{ rotulo: "CRM30", href: "#/crm", atual: rota === "crm", icone: ICONE_DO_MODULO.CRM }] : []),
           ...(temAcessoFiscal ? [{ rotulo: "Fiscal30", href: "#/fiscal", atual: rota === "fiscal", icone: ICONE_DO_MODULO.Fiscal }] : []),
+          ...(temAcessoCockpit ? [{ rotulo: "Cockpit", href: "#/cockpit", atual: rota === "cockpit", icone: ICONE_DO_MODULO.Cockpit }] : []),
           { rotulo: "Agenda", href: "#/agenda", atual: rota === "agenda", icone: CalendarDays },
           { rotulo: "Consulta30", href: "#/consulta", atual: rota === "consulta", icone: Sparkles },
           ...(temAcessoAtende ? [{ rotulo: "Território", href: "#/territorio", atual: rota === "territorio", icone: MapPinned }] : []),
@@ -298,7 +303,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         ],
       },
     ],
-    [rota, ehFlow, temAcessoAtende, temAcessoCrm, temAcessoFiscal, pendentesDisk, podeGerirEtiquetas, chatAberto],
+    [rota, ehFlow, temAcessoAtende, temAcessoCrm, temAcessoFiscal, temAcessoCockpit, pendentesDisk, podeGerirEtiquetas, chatAberto],
   );
   const atalhos = useMemo<AtalhoMenu[]>(
     () => [
@@ -312,7 +317,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     [podeCriarDemanda, temAcessoAtende],
   );
   const tituloDaPagina =
-    { inicio: "Central", mesa: "Flow30 · Quadro", tabela: "Flow30 · Tabela", cronograma: "Flow30 · Cronograma", fila: "Flow30 · Minha fila", disk: "Disk30", crm: "CRM30", fiscal: "Fiscal30", territorio: "Território", equipe: "Equipe", redes: "Redes", agenda: "Agenda", mural: "Calendário & Mural", conexoes: "Conexões", consulta: "Consulta30", automacoes: "Automações" }[
+    { inicio: "Central", mesa: "Flow30 · Quadro", tabela: "Flow30 · Tabela", cronograma: "Flow30 · Cronograma", fila: "Flow30 · Minha fila", disk: "Disk30", crm: "CRM30", fiscal: "Fiscal30", cockpit: "Cockpit", territorio: "Território", equipe: "Equipe", redes: "Redes", agenda: "Agenda", mural: "Calendário & Mural", conexoes: "Conexões", consulta: "Consulta30", automacoes: "Automações" }[
       rota as string
     ] ?? "Base30";
 
@@ -330,6 +335,9 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
               : []),
             ...(temAcessoFiscal
               ? [{ id: "ir-fiscal", rotulo: "Ir para o Fiscal30 (dossiês e fontes públicas)", grupo: "Ir para", icone: ICONE_DO_MODULO.Fiscal, palavras: "fiscal fiscal30 fiscalizacao dossie cnpj pncp contratos sancoes cgu diario oficial querido diario evidencia encaminhamento minuta", executar: () => { window.location.hash = "#/fiscal"; } }]
+              : []),
+            ...(temAcessoCockpit
+              ? [{ id: "ir-cockpit", rotulo: "Ir para o Cockpit (visão executiva do mandato)", grupo: "Ir para", icone: ICONE_DO_MODULO.Cockpit, palavras: "cockpit executivo mandato indicadores kpi metas snapshot comparativo quadrimestre leitura estrategica painel gestao", executar: () => { window.location.hash = "#/cockpit"; } }]
               : []),
             ...(temAcessoAtende
               ? [{ id: "ir-territorio", rotulo: "Ir para o Território (mapa do RJ)", grupo: "Ir para", icone: MapPinned, palavras: "mapa rio de janeiro rj municipio regiao orgao hospital demandas disk territorio bolhas", executar: () => { window.location.hash = "#/territorio"; } }]
@@ -351,7 +359,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
             { id: "tema", rotulo: efetivo === "escuro" ? "Alternar para o tema claro" : "Alternar para o tema escuro", grupo: "Tela", icone: efetivo === "escuro" ? Sun : Moon, palavras: "claro escuro tema aparência", executar: alternarTema },
           ]
         : [],
-    [autenticado, temAcessoAtende, temAcessoCrm, temAcessoFiscal, efetivo, alternarTema],
+    [autenticado, temAcessoAtende, temAcessoCrm, temAcessoFiscal, temAcessoCockpit, efetivo, alternarTema],
   );
   useRegistrarComandos("app", comandos);
 
@@ -460,6 +468,12 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         <FiscalTela key={chavePerfil} ehGestor={podeVerTodas} />
       ) : (
         <Alert variante="neutro">O Fiscal30 é restrito à equipe de Fiscalização, Chefia e Deputado.</Alert>
+      )
+    ) : rota === "cockpit" ? (
+      temAcessoCockpit ? (
+        <CockpitTela key={chavePerfil} />
+      ) : (
+        <Alert variante="neutro">O Cockpit é restrito à Chefia e ao Deputado.</Alert>
       )
     ) : rota === "territorio" ? (
       temAcessoAtende ? (

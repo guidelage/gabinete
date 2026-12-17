@@ -36,6 +36,7 @@ from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.auth.csrf import guarda_csrf
 from gabinete_api.auth.oidc import ClienteOIDC
 from gabinete_api.automacoes import rotas as automacoes_rotas
+from gabinete_api.cockpit import rotas as cockpit_rotas
 from gabinete_api.config import Settings, get_settings
 from gabinete_api.consulta import conversas as consulta_conversas
 from gabinete_api.consulta import rotas as consulta_rotas
@@ -292,6 +293,7 @@ def criar_app(
     app.include_router(consulta_conversas.router)
     app.include_router(apis_publicas_rotas.router)
     app.include_router(fiscal_rotas.router)
+    app.include_router(cockpit_rotas.router)
     app.include_router(automacoes_rotas.router)
     app.include_router(integracoes_rotas.router)
     app.include_router(integracoes_cofre.router)

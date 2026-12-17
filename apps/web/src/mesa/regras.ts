@@ -387,6 +387,7 @@ const MENSAGEM: Record<string, string> = {
   documentos_demais: "Já há 30 documentos do Drive vinculados, o máximo.",
   documento_ja_vinculado: "Esse documento já está vinculado.",
   sem_acesso_fiscal: "O Fiscal30 é restrito à equipe de Fiscalização, Chefia e Deputado.",
+  sem_acesso_cockpit: "O Cockpit é restrito à Chefia e ao Deputado.",
   evidencias_demais: "Este dossiê já tem 200 evidências, o máximo.",
   encaminhamentos_demais: "Este dossiê já tem 100 encaminhamentos, o máximo.",
   dossie_ja_tem_demanda: "Este dossiê já virou uma demanda no Flow30.",

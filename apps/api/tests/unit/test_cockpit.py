@@ -385,3 +385,30 @@ def test_quadrimestre_em_andamento_nao_compara_com_o_anterior_fechado(monkeypatc
     assert {i["chave"]: i for i in andamento["indicadores"]}["protocolos_disk30"]["variacao_pct"] is None
     fechado = _visao(monkeypatch, carga, 2027, "Q3", date(2028, 1, 2))
     assert {i["chave"]: i for i in fechado["indicadores"]}["protocolos_disk30"]["variacao_pct"] == -97.0
+
+
+def test_dia_de_congelamento_e_o_de_brasilia_e_nao_o_do_utc() -> None:
+    # 31/12/2026 22h30 em Brasília = 01/01/2027 01h30 UTC: o `.md` dizia "congelado em 2027-01-01".
+    assert exportar.dia_de_brasilia(datetime(2027, 1, 1, 1, 30, tzinfo=UTC)) == "2026-12-31"
+    assert exportar.dia_de_brasilia(datetime(2026, 12, 31, 20, 59, tzinfo=UTC)) == "2026-12-31"  # 17h59 em Brasília
+    # a partir de 21h00 BRT (00h00 UTC) o corte UTC erra o dia
+    assert exportar.dia_de_brasilia(datetime(2027, 1, 1, 0, 0, tzinfo=UTC)) == "2026-12-31"
+    assert exportar.dia_de_brasilia(datetime(2027, 1, 1, 2, 59, tzinfo=UTC)) == "2026-12-31"  # 23h59 BRT
+    assert exportar.dia_de_brasilia(datetime(2027, 1, 1, 3, 0, tzinfo=UTC)) == "2027-01-01"  # 00h00 BRT
+    assert exportar.dia_de_brasilia("2027-01-01T01:30:00+00:00") == "2026-12-31"
+    assert exportar.dia_de_brasilia(datetime(2027, 1, 1, 1, 30)) == "2026-12-31"  # sem fuso: lido como UTC
+
+
+def test_markdown_do_snapshot_nao_se_contradiz_na_virada_do_dia() -> None:
+    resumo = {"visao_geral": {"rotulo_recorte": "Ano inteiro", "faixa": [], "indicadores": []}, "eleitoral": None}
+    s = {
+        "titulo": "Fechamento",
+        "ano": 2026,
+        "recorte": "ANUAL",
+        "data_referencia": "2026-12-31",  # dia de Brasília, calculado por `periodo.hoje()`
+        "criado_em": datetime(2027, 1, 1, 1, 30, tzinfo=UTC),  # 22h30 de 31/12 em Brasília
+        "resumo_json": resumo,
+        "leitura_estrategica": None,
+    }
+    md = exportar.snapshot_markdown(s)
+    assert "dados até 2026-12-31 · congelado em 2026-12-31" in md and "2027-01-01" not in md

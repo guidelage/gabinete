@@ -7,8 +7,10 @@ O arquivo sai SÓ do `resumo_json` congelado: o snapshot é uma fotografia, ent�
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 from typing import Any
 
+from gabinete_api.cockpit import periodo
 from gabinete_api.cockpit.calculo import numero_br, pct_br
 
 ORIGEM = {
@@ -37,6 +39,15 @@ def _n(v: Any) -> str:
     return numero_br(v, 1 if isinstance(v, float) and not float(v).is_integer() else 0)
 
 
+def dia_de_brasilia(momento: datetime | str) -> str:
+    """O dia (AAAA-MM-DD) de Brasília de um instante. `criado_em` é `timestamptz` e chega no fuso da sessão do banco (UTC no
+    servidor): o corte `str(...)[:10]` daria o dia UTC e, entre 21h e 24h de Brasília, um dia a mais (REVIEW.md, seção 2)."""
+    instante = datetime.fromisoformat(momento) if isinstance(momento, str) else momento
+    if instante.tzinfo is None:
+        instante = instante.replace(tzinfo=UTC)
+    return instante.astimezone(periodo.FUSO).date().isoformat()
+
+
 def nome_arquivo(titulo: str, ano: int, recorte: str) -> str:
     base = re.sub(r"[^a-z0-9]+", "-", titulo.lower().encode("ascii", "ignore").decode()).strip("-")[:40] or "snapshot"
     return f"cockpit-{ano}-{recorte.lower()}-{base}.md"
@@ -56,7 +67,7 @@ def snapshot_markdown(s: dict[str, Any]) -> str:
         f"# {_md(s['titulo'], 150)}",
         "",
         f"**Cockpit de Gestão do Mandato** · {_md(vg.get('rotulo_recorte', s['recorte']))} de {int(s['ano'])} · "
-        f"dados até {_md(s['data_referencia'])} · congelado em {_md(str(s['criado_em'])[:10])}",
+        f"dados até {_md(s['data_referencia'])} · congelado em {_md(dia_de_brasilia(s['criado_em']))}",
         "",
         "> Fotografia imutável dos números do Base30 no momento do congelamento. Fluxo é o que foi produzido no período; "
         "estoque é a base acumulada. Sem registro aparece como —; nada é estimado.",

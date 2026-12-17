@@ -13,7 +13,7 @@ import httpx2
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from gabinete_api.cockpit import calculo, exportar, leitura, periodo
+from gabinete_api.cockpit import calculo, dados, exportar, leitura, montagem, periodo
 from gabinete_api.cockpit.esquemas import MetasEntrada, SnapshotNovo
 from gabinete_api.config import Settings
 
@@ -304,3 +304,84 @@ def test_markdown_neutraliza_html_e_marca_sem_dado() -> None:
     assert "**&lt;b&gt;X&lt;/b&gt;** (Redes · estoque): —" in md
     assert "Sem votação importada" in md
     assert "blob:" not in md
+
+
+# --- período em andamento não se compara com o anterior fechado ------------------------------------------------------------------
+def _carga_com(fluxo_por_ano: dict[int, calculo.Fluxo]) -> montagem.Carga:
+    """Carga sem banco: as séries já vêm prontas (cada ano nasce vazio se não for dado)."""
+    carga = montagem.Carga(conn=None)  # type: ignore[arg-type]
+    carga._fluxo = fluxo_por_ano
+    carga._seguidores = {ano: {r: calculo.serie_vazia() for r in dados.REDES} for ano in fluxo_por_ano}
+    return carga
+
+
+def _visao(
+    monkeypatch: pytest.MonkeyPatch, carga: montagem.Carga, ano: int, recorte: str, hoje: date
+) -> dict[str, Any]:
+    monkeypatch.setattr(dados, "carregar_estoque_crm", lambda _c, ate: dados.EstoqueCrm(10, 2, ate))
+    monkeypatch.setattr(dados, "carregar_eleitoral", lambda _c: None)
+    return montagem.visao_geral(carga, ano, recorte, hoje, {}, None)  # type: ignore[arg-type]
+
+
+def _fluxo_disk30(**meses: int) -> calculo.Fluxo:
+    return {
+        ("DISK30", "protocolos"): _serie(**meses),
+        ("SOCIAL", "visualizacoes:instagram"): _serie(**meses),
+        ("FISCAL30", "dossies_abertos"): _serie(**meses),
+        ("CRM30", "novos_contatos"): _serie(**meses),
+    }
+
+
+def test_periodo_em_andamento_nao_compara_o_parcial_com_o_anterior_fechado(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 10/01/2027: 12 protocolos em 10 dias contra 400 no ano de 2026 inteiro daria um "-97%" falso.
+    carga = _carga_com({2027: _fluxo_disk30(m1=12), 2026: _fluxo_disk30(m1=200, m6=200)})
+    vg = _visao(monkeypatch, carga, 2027, "ANUAL", date(2027, 1, 10))
+    assert vg["periodo"]["em_andamento"] is True and vg["periodo"]["parcial"] is True
+    ind = {i["chave"]: i for i in vg["indicadores"]}
+    assert ind["protocolos_disk30"]["valor"] == 12  # o parcial continua aparecendo
+    for chave in ("protocolos_disk30", "dossies_fiscal30"):
+        assert (ind[chave]["variacao_pct"], ind[chave]["variacao_rotulo"]) == (None, "período em andamento")
+    faixa = {c["chave"]: c for c in vg["faixa"]}
+    for chave in ("alcance_publico", "base_mobilizacao", "fiscalizacao_entrega"):
+        assert (faixa[chave]["variacao_pct"], faixa[chave]["variacao_rotulo"]) == (None, "período em andamento")
+    assert "97" not in (vg["o_que_mudou"] or "") and "ainda não fechou" in (vg["o_que_mudou"] or "")
+
+
+def test_periodo_em_andamento_nao_polui_leitura_local_nem_prompt_da_ia(monkeypatch: pytest.MonkeyPatch) -> None:
+    carga = _carga_com({2027: _fluxo_disk30(m1=12), 2026: _fluxo_disk30(m1=200, m6=200)})
+    vg = _visao(monkeypatch, carga, 2027, "ANUAL", date(2027, 1, 10))
+    foto = {"ano": 2027, "data_referencia": "2027-01-10", "visao_geral": vg, "eleitoral": None, "metas": {}}
+    assert f"{calculo.MENOS}97" not in leitura.sintese_local(foto)
+    prompt = leitura.contexto_para_ia(foto)
+    assert f"{calculo.MENOS}97" not in prompt and "Período em andamento" in prompt
+
+
+def test_periodo_fechado_continua_comparando_com_o_anterior(monkeypatch: pytest.MonkeyPatch) -> None:
+    carga = _carga_com({2027: _fluxo_disk30(m1=12), 2026: _fluxo_disk30(m1=200, m6=200)})
+    vg = _visao(monkeypatch, carga, 2027, "ANUAL", date(2028, 1, 10))
+    assert vg["periodo"]["em_andamento"] is False and vg["periodo"]["parcial"] is False
+    ind = {i["chave"]: i for i in vg["indicadores"]}
+    assert (ind["protocolos_disk30"]["variacao_pct"], ind["protocolos_disk30"]["variacao_rotulo"]) == (
+        -97.0,
+        "vs. período anterior",
+    )
+    faixa = {c["chave"]: c for c in vg["faixa"]}
+    assert faixa["alcance_publico"]["variacao_pct"] == -97.0
+    assert faixa["base_mobilizacao"]["variacao_rotulo"] == "novos contatos vs. período anterior"
+    assert "Protocolos Disk30" in (vg["o_que_mudou"] or "")
+
+
+def test_periodo_que_ainda_nao_comecou_nao_e_parcial(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert periodo.parcial(2027, "Q2", date(2027, 6, 1)) and not periodo.parcial(2027, "Q2", date(2027, 9, 1))
+    assert not periodo.parcial(2027, "Q3", date(2027, 6, 1))  # futuro: sem dado, e não "em andamento"
+    vg = _visao(monkeypatch, _carga_com({2027: {}, 2026: {}}), 2027, "Q3", date(2027, 6, 1))
+    assert vg["periodo"]["parcial"] is False and "Sem variações comparáveis" in (vg["o_que_mudou"] or "")
+
+
+def test_quadrimestre_em_andamento_nao_compara_com_o_anterior_fechado(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Q3 (set-dez) na primeira semana de setembro contra o Q2 completo (mai-ago).
+    carga = _carga_com({2027: _fluxo_disk30(m9=3, m5=100)})
+    andamento = _visao(monkeypatch, carga, 2027, "Q3", date(2027, 9, 7))
+    assert {i["chave"]: i for i in andamento["indicadores"]}["protocolos_disk30"]["variacao_pct"] is None
+    fechado = _visao(monkeypatch, carga, 2027, "Q3", date(2028, 1, 2))
+    assert {i["chave"]: i for i in fechado["indicadores"]}["protocolos_disk30"]["variacao_pct"] == -97.0

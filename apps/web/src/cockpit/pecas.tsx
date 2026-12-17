@@ -93,6 +93,7 @@ export function Variacao({ valor, rotulo, className, invertido = false }: { valo
       <span className={cn("inline-flex items-center gap-1 text-xs", invertido ? "text-sobre-cartao-invertido-fraco" : "text-texto-fraco", className)}>
         <Minus aria-hidden="true" focusable="false" size={12} />
         <span className="tabular-nums">{SEM_DADO}</span>
+        {rotulo && <span>{rotulo}</span>}
         <span className="sr-only">sem variação calculável</span>
       </span>
     );

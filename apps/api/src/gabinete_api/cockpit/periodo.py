@@ -62,6 +62,12 @@ def em_andamento(ano: int, recorte: str, hoje_: date) -> bool:
     return limites(ano, recorte)[1] > hoje_
 
 
+def parcial(ano: int, recorte: str, hoje_: date) -> bool:
+    """O período já começou e ainda não terminou: o que há nele é parcial e não se compara com o anterior fechado.
+    (Período que ainda nem começou não é parcial: não tem dado nenhum.)"""
+    return not comeca_no_futuro(ano, recorte, hoje_) and em_andamento(ano, recorte, hoje_)
+
+
 def anterior(ano: int, recorte: str) -> tuple[int, Recorte]:
     """Período imediatamente anterior, do mesmo tamanho: Q1 -> Q3 do ano anterior; ANUAL -> ano anterior."""
     if recorte == "ANUAL":

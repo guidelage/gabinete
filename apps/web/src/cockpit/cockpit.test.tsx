@@ -311,6 +311,15 @@ describe("Visão Geral", () => {
     expect(faixa.querySelectorAll(".text-texto-fraco, .text-texto, .text-sucesso, .text-perigo")).toHaveLength(0);
   });
 
+  it("período em andamento: o cartão diz “período em andamento” em vez de uma variação contra o ano fechado", async () => {
+    const andamento = { ...VISAO, faixa: [ind("demandas", "Demandas concluídas", { valor: 42, tipo: "fluxo", origens: ["FLOW30"], variacao_pct: null, variacao_rotulo: "período em andamento" }), ...VISAO.faixa.slice(1)] };
+    await abrir(clienteFalso({ visaoGeral: vi.fn(async () => ok(andamento)) }));
+    const cartao = document.querySelector("[data-indicador='demandas']")!;
+    expect(cartao.textContent).toContain("período em andamento");
+    expect(cartao.querySelector("[data-variacao]")).toBeNull(); // nada de seta nem percentual
+    expect(cartao.querySelector("[data-valor]")?.textContent).toContain("42");
+  });
+
   it("gráficos em SVG puro: base somada heterogênea e produção Q1×Q2×Q3, sem style=, sem title= e sem blob", async () => {
     await abrir(clienteFalso());
     const base = document.querySelector("[data-grafico='base-somada']")!;

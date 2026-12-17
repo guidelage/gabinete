@@ -65,6 +65,11 @@ def resumo_numerico(foto: dict[str, Any]) -> str:
     vg = foto["visao_geral"]
     linhas = [
         f"Período: {vg['rotulo_recorte']} de {foto['ano']} (dados até {foto['data_referencia']}).",
+        *(
+            ["Período em andamento: os valores são parciais e não há variação contra o período anterior."]
+            if (vg.get("periodo") or {}).get("parcial")
+            else []
+        ),
         "Indicadores-chave:",
         *(_linha(i) for i in vg["indicadores"]),
         f"Base somada heterogênea (não é pessoas únicas): {_v(vg['base_somada']['total'])}.",

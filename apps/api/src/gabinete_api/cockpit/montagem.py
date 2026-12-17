@@ -52,6 +52,7 @@ NOTA_FISCAL = (
 )
 NOTA_AGENDA = "Conta compromissos de escopo equipe, pela data de início; plantão e folga são escala, não atividade."
 NOTA_FLOW30 = "Cards concluídos no período (pela data de conclusão); rotina administrativa não conta."
+ROTULO_EM_ANDAMENTO = "período em andamento"
 NOTA_VISUALIZACOES = (
     "Soma do campo de visualizações públicas das publicações coletadas no período; publicação sem esse dado não entra."
 )
@@ -139,12 +140,20 @@ def _acumulado_ano(carga: Carga, ano: int, recorte: str, fonte: str, chave: str)
     return contar(carga.fluxo(ano), fonte, chave, tuple(range(1, periodo.meses(recorte)[-1] + 1)))
 
 
-def _vs_anterior(carga: Carga, ano: int, recorte: str, fonte: str, chave: str) -> float | None:
+def _vs_anterior(carga: Carga, ano: int, recorte: str, hoje: date, fonte: str, chave: str) -> float | None:
+    """Variação contra o período anterior. Período em andamento é parcial e o anterior está fechado: sem comparação (`None`)."""
+    if periodo.parcial(ano, recorte, hoje):
+        return None
     atual = _total(carga, ano, recorte, fonte, chave)
     a_ano, a_rec = periodo.anterior(ano, recorte)
     if a_ano < periodo.ANO_MIN:
         return None
     return variacao_pct(atual, _total(carga, a_ano, a_rec, fonte, chave))
+
+
+def _rotulo_vs(ano: int, recorte: str, hoje: date, rotulo: str = "vs. período anterior") -> str:
+    """Rótulo da variação contra o período anterior; em período em andamento diz por que não há comparação."""
+    return ROTULO_EM_ANDAMENTO if periodo.parcial(ano, recorte, hoje) else rotulo
 
 
 def _visualizacoes(carga: Carga, ano: int, recorte: str) -> int | None:
@@ -234,7 +243,9 @@ def visao_geral(
     # 2. Alcance / visualizações públicas
     visu = _visualizacoes(carga, ano, recorte)
     a_ano, a_rec = periodo.anterior(ano, recorte)
-    visu_ant = _visualizacoes(carga, a_ano, a_rec) if a_ano >= periodo.ANO_MIN else None
+    visu_ant = (
+        None if periodo.parcial(ano, recorte, hoje) or a_ano < periodo.ANO_MIN else _visualizacoes(carga, a_ano, a_rec)
+    )
     c_alcance = _indicador(
         "alcance_publico",
         "Alcance público",
@@ -243,7 +254,7 @@ def visao_geral(
         ["SOCIAL"],
         unidade="visualizações",
         variacao=variacao_pct(visu, visu_ant),
-        variacao_rotulo="vs. período anterior",
+        variacao_rotulo=_rotulo_vs(ano, recorte, hoje),
         detalhe="Visualizações públicas das publicações coletadas no período",
         nota=NOTA_VISUALIZACOES,
     )
@@ -258,8 +269,8 @@ def visao_geral(
         "estoque",
         ["CRM30"],
         unidade="contatos",
-        variacao=_vs_anterior(carga, ano, recorte, "CRM30", "novos_contatos"),
-        variacao_rotulo="novos contatos vs. período anterior",
+        variacao=_vs_anterior(carga, ano, recorte, hoje, "CRM30", "novos_contatos"),
+        variacao_rotulo=_rotulo_vs(ano, recorte, hoje, "novos contatos vs. período anterior"),
         meta=metas.get("base_crm_leads"),
         partes=[_parte("Novos contatos no período", novos, "CRM30")],
         detalhe="Contatos ativos no CRM30 (estoque)",
@@ -277,8 +288,8 @@ def visao_geral(
         "fluxo",
         ["FISCAL30", "FLOW30"],
         unidade="dossiês abertos",
-        variacao=_vs_anterior(carga, ano, recorte, "FISCAL30", "dossies_abertos"),
-        variacao_rotulo="vs. período anterior",
+        variacao=_vs_anterior(carga, ano, recorte, hoje, "FISCAL30", "dossies_abertos"),
+        variacao_rotulo=_rotulo_vs(ano, recorte, hoje),
         meta=metas.get("fiscalizacoes_realizadas"),
         base_meta=_acumulado_ano(carga, ano, recorte, "FISCAL30", "dossies_abertos"),
         base_meta_rotulo="acumulado no ano",
@@ -326,8 +337,8 @@ def visao_geral(
             _total(carga, ano, recorte, fonte, k),
             "fluxo",
             [fonte],
-            variacao=_vs_anterior(carga, ano, recorte, fonte, k),
-            variacao_rotulo="vs. período anterior",
+            variacao=_vs_anterior(carga, ano, recorte, hoje, fonte, k),
+            variacao_rotulo=_rotulo_vs(ano, recorte, hoje),
             meta=meta,
             base_meta=_acumulado_ano(carga, ano, recorte, fonte, k) if meta else None,
             base_meta_rotulo="acumulado no ano" if meta else None,
@@ -433,10 +444,11 @@ def visao_geral(
             "inicio": inicio.isoformat(),
             "fim": fim.isoformat(),
             "em_andamento": periodo.em_andamento(ano, recorte, hoje),
+            "parcial": periodo.parcial(ano, recorte, hoje),
         },
         "hoje": hoje.isoformat(),
         "faixa": faixa,
-        "o_que_mudou": o_que_mudou(ano, recorte, faixa, indicadores),
+        "o_que_mudou": o_que_mudou(ano, recorte, faixa, indicadores, periodo.parcial(ano, recorte, hoje)),
         "indicadores": indicadores,
         "base_somada": base,
         "producao_quadrimestral": producao_quadrimestral(carga, ano),
@@ -506,8 +518,12 @@ def producao_quadrimestral(carga: Carga, ano: int) -> dict[str, Any]:
     }
 
 
-def o_que_mudou(ano: int, recorte: str, faixa: list[dict[str, Any]], indicadores: list[dict[str, Any]]) -> str | None:
-    """Uma frase determinística com as maiores variações do período (nunca inventa: sem variação comparável, diz isso)."""
+def o_que_mudou(
+    ano: int, recorte: str, faixa: list[dict[str, Any]], indicadores: list[dict[str, Any]], parcial: bool = False
+) -> str | None:
+    """Uma frase determinística com as maiores variações do período (nunca inventa: sem variação comparável, diz isso).
+
+    Período parcial (já começou, ainda não fechou) não tem variação contra o anterior; a frase diz isso."""
     candidatos = []
     for ind in [*faixa[:2], *indicadores[6:]]:
         v = ind["variacao_pct"]
@@ -523,6 +539,8 @@ def o_que_mudou(ano: int, recorte: str, faixa: list[dict[str, Any]], indicadores
         partes.append(f"{titulo} {pct_br(v)} {rotulo}".strip())
         if len(partes) == 3:
             break
+    if not partes and parcial:
+        return f"O {_periodo_rotulo(ano, recorte)} já começou e ainda não fechou: a variação contra o período anterior só vale depois do fechamento."
     if not partes:
         return (
             f"Sem variações comparáveis no {_periodo_rotulo(ano, recorte)}: faltam registros no período ou no anterior."

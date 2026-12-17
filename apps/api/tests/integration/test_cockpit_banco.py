@@ -350,7 +350,7 @@ def test_fronteira_de_fuso_o_protocolo_das_23h30_de_30_de_abril_e_do_1o_quadrime
     p1 = {i["chave"]: i for i in q1["indicadores"]}["protocolos_disk30"]["valor"]
     p2 = {i["chave"]: i for i in q2["indicadores"]}["protocolos_disk30"]["valor"]
     assert (p1, p2) == (2, 1)  # em UTC o segundo protocolo cairia em maio
-    assert q1["periodo"] == {"inicio": "2024-01-01", "fim": "2024-04-30", "em_andamento": False}
+    assert q1["periodo"] == {"inicio": "2024-01-01", "fim": "2024-04-30", "em_andamento": False, "parcial": False}
     ag1 = {i["chave"]: i for i in q1["indicadores"]}["agenda"]["valor"]
     ag2 = {i["chave"]: i for i in q2["indicadores"]}["agenda"]["valor"]
     assert (ag1, ag2) == (1, 1)

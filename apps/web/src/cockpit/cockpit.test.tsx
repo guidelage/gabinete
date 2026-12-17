@@ -448,6 +448,24 @@ describe("Comparativo", () => {
     await digitar(anoA, "2024");
     expect(cliente.comparativo).toHaveBeenLastCalledWith(2024, 2026, "ANUAL");
   });
+
+  it("anos iguais: só o aviso local, sem pedir à API (que daria 422) e sem segundo alerta", async () => {
+    const cliente = clienteFalso();
+    await abrir(cliente);
+    await clicar(aba("Comparativo"));
+    const pedidos = (cliente.comparativo as ReturnType<typeof vi.fn>).mock.calls.length;
+    const anoA = [...document.querySelectorAll("select")].find((s) => s.previousElementSibling?.textContent === "Ano A (base)")!;
+    await digitar(anoA, "2026"); // o Ano B já é 2026
+    expect(cliente.comparativo).toHaveBeenCalledTimes(pedidos);
+    const alertas = [...document.querySelectorAll("[role='alert']")];
+    expect(alertas).toHaveLength(1);
+    expect(alertas[0]?.textContent).toContain("Escolha dois anos diferentes");
+    expect(document.querySelector("[data-resumo]")).toBeNull();
+    await digitar(anoA, "2024"); // voltando a anos diferentes, o pedido sai e o resultado volta
+    expect(cliente.comparativo).toHaveBeenLastCalledWith(2024, 2026, "ANUAL");
+    expect(document.querySelector("[data-resumo]")).not.toBeNull();
+    expect(document.querySelector("[role='alert']")).toBeNull();
+  });
 });
 
 describe("Snapshots & Metas", () => {

@@ -18,8 +18,6 @@ export function AbaComparativo({ cliente, anos, anoInicial, recorteInicial }: { 
   const [anoB, setAnoB] = useState(anoInicial);
   const [anoA, setAnoA] = useState(anos.includes(anoInicial - 1) ? anoInicial - 1 : (anos[0] ?? anoInicial));
   const [recorte, setRecorte] = useState<Recorte>(recorteInicial);
-  const buscar = useCallback(() => cliente.comparativo(anoA, anoB, recorte), [cliente, anoA, anoB, recorte]);
-  const carga = useCarga(buscar);
   const igual = anoA === anoB;
 
   return (
@@ -56,83 +54,98 @@ export function AbaComparativo({ cliente, anos, anoInicial, recorteInicial }: { 
           </Select>
         </div>
       </div>
-      {igual && <Alert variante="atencao">Escolha dois anos diferentes: comparar um ano com ele mesmo não mostra variação.</Alert>}
-      <Esperar carga={carga} linhas={3}>
-        {(d) => (
-          <div className="space-y-5">
-            <Card titulo={`${d.ano_b} × ${d.ano_a} · ${d.rotulo_recorte}`} sobretitulo="Resumo" data-resumo="">
-              <ul className="m-0 mb-3 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-sm">
-                {ORDEM.map((t) => (
-                  <li key={t} data-contagem={t} className="flex items-center gap-1.5">
-                    <SeloTendencia tendencia={t} />
-                    <span className="font-display font-extrabold text-texto tabular-nums">{d.contagem[t]}</span>
-                  </li>
-                ))}
-              </ul>
-              <p className="m-0 text-sm text-texto">{d.resumo}</p>
-              {d.avisos.map((a) => (
-                <p key={a} className="m-0 mt-1.5 text-xs text-texto-fraco">
-                  {a}
-                </p>
-              ))}
-            </Card>
-
-            {d.eixos.map((eixo) => {
-              const itens: ItemComparativo[] = d.itens.filter((i) => i.eixo === eixo);
-              return (
-                <Card key={eixo} titulo={eixo} data-eixo={eixo}>
-                  <div className="overflow-x-auto">
-                    <table aria-label={`Comparativo de ${eixo}`} className="w-full min-w-[34rem] border-collapse text-sm">
-                      <thead>
-                        <tr className="border-b border-borda text-left text-xs text-texto-fraco">
-                          <th scope="col" className="py-2 pr-3 font-semibold">
-                            Indicador
-                          </th>
-                          <th scope="col" className="px-2 py-2 text-right font-semibold tabular-nums">
-                            {d.ano_a}
-                          </th>
-                          <th scope="col" className="px-2 py-2 text-right font-semibold tabular-nums">
-                            {d.ano_b}
-                          </th>
-                          <th scope="col" className="px-2 py-2 text-right font-semibold">
-                            Variação
-                          </th>
-                          <th scope="col" className="py-2 pl-2 font-semibold">
-                            Tendência
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {itens.map((i) => (
-                          <tr key={i.chave} data-linha={i.chave} data-tendencia={i.tendencia} className="border-b border-borda last:border-b-0">
-                            <th scope="row" className="py-2 pr-3 text-left font-normal text-texto">
-                              <span className="flex flex-wrap items-center gap-1.5">
-                                {i.rotulo}
-                                <SeloOrigem origem={i.origem} />
-                                <SeloTipo tipo={i.tipo} />
-                              </span>
-                            </th>
-                            <td className="px-2 py-2 text-right text-texto tabular-nums">{numero(i.valor_a)}</td>
-                            <td className="px-2 py-2 text-right font-semibold text-texto tabular-nums">{numero(i.valor_b)}</td>
-                            <td className="px-2 py-2 text-right">
-                              <Variacao valor={i.variacao_pct} className="justify-end" />
-                            </td>
-                            <td className="py-2 pl-2">
-                              <SeloTendencia tendencia={i.tendencia} />
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </Card>
-              );
-            })}
-            <Nota>{d.nota_metodologica}</Nota>
-          </div>
-        )}
-      </Esperar>
+      {igual ? (
+        <Alert variante="atencao">Escolha dois anos diferentes: comparar um ano com ele mesmo não mostra variação.</Alert>
+      ) : (
+        <ResultadoComparativo cliente={cliente} anoA={anoA} anoB={anoB} recorte={recorte} />
+      )}
     </div>
+  );
+}
+
+/**
+ * A carga mora aqui de propósito: com os dois anos iguais este componente nem é montado, então nenhum pedido sai (a API
+ * responderia 422 `anos_iguais` e a tela mostraria um segundo alerta, de erro, além do aviso local).
+ */
+function ResultadoComparativo({ cliente, anoA, anoB, recorte }: { cliente: ClienteCockpit; anoA: number; anoB: number; recorte: Recorte }) {
+  const buscar = useCallback(() => cliente.comparativo(anoA, anoB, recorte), [cliente, anoA, anoB, recorte]);
+  const carga = useCarga(buscar);
+  return (
+    <Esperar carga={carga} linhas={3}>
+      {(d) => (
+        <div className="space-y-5">
+          <Card titulo={`${d.ano_b} × ${d.ano_a} · ${d.rotulo_recorte}`} sobretitulo="Resumo" data-resumo="">
+            <ul className="m-0 mb-3 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-sm">
+              {ORDEM.map((t) => (
+                <li key={t} data-contagem={t} className="flex items-center gap-1.5">
+                  <SeloTendencia tendencia={t} />
+                  <span className="font-display font-extrabold text-texto tabular-nums">{d.contagem[t]}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="m-0 text-sm text-texto">{d.resumo}</p>
+            {d.avisos.map((a) => (
+              <p key={a} className="m-0 mt-1.5 text-xs text-texto-fraco">
+                {a}
+              </p>
+            ))}
+          </Card>
+
+          {d.eixos.map((eixo) => {
+            const itens: ItemComparativo[] = d.itens.filter((i) => i.eixo === eixo);
+            return (
+              <Card key={eixo} titulo={eixo} data-eixo={eixo}>
+                <div className="overflow-x-auto">
+                  <table aria-label={`Comparativo de ${eixo}`} className="w-full min-w-[34rem] border-collapse text-sm">
+                    <thead>
+                      <tr className="border-b border-borda text-left text-xs text-texto-fraco">
+                        <th scope="col" className="py-2 pr-3 font-semibold">
+                          Indicador
+                        </th>
+                        <th scope="col" className="px-2 py-2 text-right font-semibold tabular-nums">
+                          {d.ano_a}
+                        </th>
+                        <th scope="col" className="px-2 py-2 text-right font-semibold tabular-nums">
+                          {d.ano_b}
+                        </th>
+                        <th scope="col" className="px-2 py-2 text-right font-semibold">
+                          Variação
+                        </th>
+                        <th scope="col" className="py-2 pl-2 font-semibold">
+                          Tendência
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {itens.map((i) => (
+                        <tr key={i.chave} data-linha={i.chave} data-tendencia={i.tendencia} className="border-b border-borda last:border-b-0">
+                          <th scope="row" className="py-2 pr-3 text-left font-normal text-texto">
+                            <span className="flex flex-wrap items-center gap-1.5">
+                              {i.rotulo}
+                              <SeloOrigem origem={i.origem} />
+                              <SeloTipo tipo={i.tipo} />
+                            </span>
+                          </th>
+                          <td className="px-2 py-2 text-right text-texto tabular-nums">{numero(i.valor_a)}</td>
+                          <td className="px-2 py-2 text-right font-semibold text-texto tabular-nums">{numero(i.valor_b)}</td>
+                          <td className="px-2 py-2 text-right">
+                            <Variacao valor={i.variacao_pct} className="justify-end" />
+                          </td>
+                          <td className="py-2 pl-2">
+                            <SeloTendencia tendencia={i.tendencia} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            );
+          })}
+          <Nota>{d.nota_metodologica}</Nota>
+        </div>
+      )}
+    </Esperar>
   );
 }
 

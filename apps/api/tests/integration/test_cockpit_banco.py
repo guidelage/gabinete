@@ -539,6 +539,81 @@ def test_leitura_com_ia_fora_do_ar_cai_na_sintese_local(
     assert r.status_code == 200 and r.json()["origem"] == "local"
 
 
+def _transacoes_abertas_da_api() -> int:
+    """Conexões de `app_api` no banco de teste com transação aberta ou consulta em curso (fora a do próprio teste)."""
+    with _su() as su:
+        linha = su.execute(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = 'gabinete_test' AND usename = 'app_api'"
+            " AND pid <> pg_backend_pid() AND state IN ('idle in transaction', 'idle in transaction (aborted)', 'active')"
+        ).fetchone()
+    assert linha is not None
+    return int(linha[0])
+
+
+def _ia_que_olha_o_banco(monkeypatch: pytest.MonkeyPatch, abertas: list[int]) -> None:
+    """IA simulada que, no instante da chamada, conta as transações da API abertas no banco."""
+
+    def tratador(req: httpx2.Request) -> httpx2.Response:
+        abertas.append(_transacoes_abertas_da_api())
+        return httpx2.Response(200, json={"choices": [{"message": {"content": "Leitura simulada da IA."}}]})
+
+    real = httpx2.Client
+    monkeypatch.setattr(httpx2, "Client", lambda **kw: real(transport=httpx2.MockTransport(tratador), **kw))
+
+
+def test_leitura_estrategica_chama_a_ia_sem_segurar_transacao_do_banco(
+    cliente_ia: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _semear()
+    abertas: list[int] = []
+    _ia_que_olha_o_banco(monkeypatch, abertas)
+    r = cliente_ia.post("/cockpit/leitura-estrategica", json={"ano": ANO, "recorte": "Q2"}, headers=_h(DEPUTADO))
+    assert r.status_code == 200 and r.json()["origem"] == "ia" and r.headers["cache-control"] == "no-store"
+    assert abertas == [0]  # a conexão da leitura já tinha sido devolvida quando o provedor foi chamado
+
+
+def test_snapshot_com_leitura_chama_a_ia_fora_da_transacao_e_depois_grava(
+    cliente_ia: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _semear()
+    abertas: list[int] = []
+    _ia_que_olha_o_banco(monkeypatch, abertas)
+    r = cliente_ia.post(
+        "/cockpit/snapshots",
+        json={"titulo": "Fechamento com IA", "ano": ANO, "recorte": "ANUAL", "com_leitura": True},
+        headers=_h(CHEFIA),
+    )
+    assert r.status_code == 201, r.text
+    assert abertas == [0]
+    s = r.json()
+    assert s["leitura_estrategica"] == "Leitura simulada da IA." and s["com_leitura"] is True
+    assert s["resumo_json"]["visao_geral"]["faixa"][0]["valor"] == 1500  # a foto foi calculada antes da IA
+    with _su() as su:
+        assert su.execute("SELECT count(*) FROM cockpit.snapshot_executivo").fetchone() == (1,)
+
+
+@pytest.mark.parametrize("quem", [COORD_ATEND, ASSESSOR_FISC])
+def test_leitura_e_snapshot_recusam_quem_nao_e_gestor_antes_de_chamar_a_ia(
+    cliente_ia: TestClient, monkeypatch: pytest.MonkeyPatch, quem: UUID
+) -> None:
+    abertas: list[int] = []
+    _ia_que_olha_o_banco(monkeypatch, abertas)
+    h = _h(quem)
+    r1 = cliente_ia.post("/cockpit/leitura-estrategica", json={"ano": ANO}, headers=h)
+    r2 = cliente_ia.post("/cockpit/snapshots", json={"titulo": "Tentativa", "ano": ANO, "com_leitura": True}, headers=h)
+    assert (r1.status_code, r1.json()["detail"]) == (403, "sem_acesso_cockpit")
+    assert (r2.status_code, r2.json()["detail"]) == (403, "sem_acesso_cockpit")
+    assert abertas == []  # nenhum número saiu para o provedor
+    with _su() as su:
+        assert su.execute("SELECT count(*) FROM cockpit.snapshot_executivo").fetchone() == (0,)
+
+
+def test_leitura_e_snapshot_sem_sessao_sao_401(cliente_ia: TestClient) -> None:
+    assert cliente_ia.post("/cockpit/leitura-estrategica", json={"ano": ANO}, headers=CSRF).status_code == 401
+    r = cliente_ia.post("/cockpit/snapshots", json={"titulo": "Sem sessão", "ano": ANO}, headers=CSRF)
+    assert r.status_code == 401
+
+
 # --- metas ---------------------------------------------------------------------------------------------------------------------------
 def test_metas_upsert_progresso_remocao_e_auditoria(cliente: TestClient) -> None:
     _semear()

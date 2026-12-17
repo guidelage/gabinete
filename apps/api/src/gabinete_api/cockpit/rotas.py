@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -18,7 +19,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
+from gabinete_api import config_cofre
+from gabinete_api.auth.contexto import Contexto, SessaoDeTrabalho, contexto_do_usuario, sessao_do_usuario
 from gabinete_api.cockpit import dados, leitura, montagem, periodo
 from gabinete_api.cockpit.esquemas import MetasEntrada, PedidoLeitura, SnapshotNovo
 from gabinete_api.cockpit.exportar import nome_arquivo, snapshot_markdown
@@ -28,6 +30,7 @@ from gabinete_api.equipe.erros import erros_do_banco
 
 router = APIRouter(prefix="/cockpit", tags=["cockpit"])
 Ctx = Annotated[Contexto, Depends(contexto_do_usuario)]
+Sessao = Annotated[SessaoDeTrabalho, Depends(sessao_do_usuario)]
 AnoQuery = Annotated[int | None, Query(ge=ANO_MIN, le=ANO_MAX)]
 _SEM_CACHE = {"Cache-Control": "no-store"}
 _CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -76,12 +79,23 @@ def comparativo(
     return montagem.comparativo(montagem.Carga(ctx.conn), ano_a, ano_b, recorte, periodo.hoje())
 
 
+def _foto_do_periodo(
+    sessao: SessaoDeTrabalho, response: Response, ano: int, recorte: str, hoje: date
+) -> dict[str, Any]:
+    """Confere o acesso e calcula a foto numa transação CURTA, que fecha antes de qualquer chamada ao provedor de IA: a
+    conexão e a sessão sob RLS nunca ficam presas esperando o Gemini (cascata de modelos, até `ia_redes_timeout_s` cada)."""
+    response.headers.update(_SEM_CACHE)
+    with sessao.transacao() as ctx:
+        config_cofre.garantir_fresco(sessao.request.app, ctx.conn)  # a chave de IA do Cofre vale já nesta requisição
+        dados.exigir_gestor(ctx.conn)
+        return montagem.foto(ctx.conn, ano, recorte, hoje)
+
+
 @router.post("/leitura-estrategica")
-def leitura_estrategica(corpo: PedidoLeitura, ctx: Ctx, request: Request, response: Response) -> dict[str, Any]:
+def leitura_estrategica(corpo: PedidoLeitura, sessao: Sessao, request: Request, response: Response) -> dict[str, Any]:
     """Análise tática dos números do período. `origem` diz se veio da IA conectada ou da síntese local (sem PII nos dois)."""
-    _preparar(ctx, response)
-    cfg: Settings = request.app.state.settings
-    foto = montagem.foto(ctx.conn, corpo.ano, corpo.recorte, periodo.hoje())
+    foto = _foto_do_periodo(sessao, response, corpo.ano, corpo.recorte, periodo.hoje())
+    cfg: Settings = request.app.state.settings  # lido depois do Cofre; a IA roda sem transação aberta
     return leitura.gerar(cfg, foto)
 
 
@@ -134,22 +148,24 @@ def listar_snapshots(
 
 
 @router.post("/snapshots", status_code=201)
-def criar_snapshot(corpo: SnapshotNovo, ctx: Ctx, request: Request, response: Response) -> dict[str, Any]:
-    """Congela a fotografia do ano e recorte. Os números são calculados NO SERVIDOR (o cliente nunca manda o resumo)."""
-    _preparar(ctx, response)
-    hoje = periodo.hoje()
-    foto = montagem.foto(ctx.conn, corpo.ano, corpo.recorte, hoje)
+def criar_snapshot(corpo: SnapshotNovo, sessao: Sessao, request: Request, response: Response) -> dict[str, Any]:
+    """Congela a fotografia do ano e recorte. Os números são calculados NO SERVIDOR (o cliente nunca manda o resumo).
+
+    Três tempos: (1) transação curta de leitura que calcula a foto; (2) a Leitura Estratégica, se pedida, SEM transação
+    aberta; (3) transação curta só para gravar o snapshot."""
+    hoje = periodo.hoje()  # o mesmo dia na foto e na gravação
+    foto = _foto_do_periodo(sessao, response, corpo.ano, corpo.recorte, hoje)
     texto = _CTRL.sub("", corpo.leitura_estrategica or "").strip() or None
     if texto is None and corpo.com_leitura:
         texto = str(leitura.gerar(request.app.state.settings, foto)["texto"])
-    with erros_do_banco():
+    with sessao.transacao() as ctx, erros_do_banco():
         linha = ctx.conn.execute(
             "SELECT cockpit.criar_snapshot(%s, %s, %s, %s, %s, %s)",
             (corpo.titulo, corpo.ano, corpo.recorte, hoje, Jsonb(json.loads(json.dumps(foto))), texto),
         ).fetchone()
-    if linha is None:
-        raise RuntimeError("criar_snapshot sem retorno")
-    return _snapshot(ctx, linha[0]) | {"com_leitura": texto is not None}
+        if linha is None:
+            raise RuntimeError("criar_snapshot sem retorno")
+        return _snapshot(ctx, linha[0]) | {"com_leitura": texto is not None}
 
 
 @router.get("/snapshots/{snapshot_id}")

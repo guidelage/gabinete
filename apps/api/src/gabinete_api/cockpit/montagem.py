@@ -68,11 +68,15 @@ ORIGEM_ROTULO = {
     "TSE": "TSE",
     "CALC": "Cálculo",
 }
+# Tipos e destinos de `fiscal.encaminhamento`: têm que cobrir 100% dos valores do CHECK, senão "Encaminhamentos enviados"
+# conta um encaminhamento que nenhuma linha de tipo ou de destino mostra (testado contra o CHECK do banco).
 TIPOS_ENC = (
     ("oficio", "Ofícios"),
     ("representacao", "Representações"),
     ("requerimento_informacao", "Requerimentos de informação"),
     ("diligencia", "Diligências"),
+    ("denuncia", "Denúncias"),
+    ("nota_imprensa", "Notas à imprensa"),
     ("judicializacao", "Judicializações"),
 )
 DESTINOS_ENC = (
@@ -81,7 +85,10 @@ DESTINOS_ENC = (
     ("governo_estado", "Governo do Estado"),
     ("prefeitura", "Prefeituras"),
     ("alerj_comissao", "ALERJ / Comissões"),
+    ("mpf_tcu", "MPF / TCU"),
     ("imprensa", "Imprensa"),
+    ("judiciario", "Judiciário"),
+    ("outro", "Outros"),
 )
 FORMATOS_IMPRENSA = (("site", "Site"), ("tv", "TV"), ("radio", "Rádio"), ("papel", "Papel"), ("podcast", "Podcast"))
 TIERS_IMPRENSA = (("tier_1", "Tier 1"), ("tier_2", "Tier 2"), ("tier_3", "Tier 3"))

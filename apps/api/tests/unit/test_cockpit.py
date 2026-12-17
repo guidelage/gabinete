@@ -7,7 +7,7 @@ Sem banco: o que depende de dado de verdade está em `integration/test_cockpit_b
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
-from typing import Any
+from typing import Any, get_args
 
 import httpx2
 import pytest
@@ -16,6 +16,7 @@ from pydantic import SecretStr, ValidationError
 from gabinete_api.cockpit import calculo, dados, exportar, leitura, montagem, periodo
 from gabinete_api.cockpit.esquemas import MetasEntrada, SnapshotNovo
 from gabinete_api.config import Settings
+from gabinete_api.fiscal.esquemas import DestinoEnc, TipoEnc
 
 DB = SecretStr("postgresql://app_api:x@localhost:5432/gabinete_test")
 
@@ -412,3 +413,11 @@ def test_markdown_do_snapshot_nao_se_contradiz_na_virada_do_dia() -> None:
     }
     md = exportar.snapshot_markdown(s)
     assert "dados até 2026-12-31 · congelado em 2026-12-31" in md and "2027-01-01" not in md
+
+
+def test_tipos_e_destinos_de_encaminhamento_cobrem_todos_os_valores_do_fiscal30() -> None:
+    assert [k for k, _ in montagem.TIPOS_ENC] == list(get_args(TipoEnc))
+    assert [k for k, _ in montagem.DESTINOS_ENC] == list(get_args(DestinoEnc))
+    for tabela in (montagem.TIPOS_ENC, montagem.DESTINOS_ENC):
+        # rótulos distintos: nenhuma linha se confunde com outra
+        assert len({rotulo for _, rotulo in tabela}) == len(tabela)

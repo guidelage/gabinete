@@ -10,6 +10,7 @@ cidadão no prompt; metas; snapshots (congelar, listar, ver, exportar `.md` por 
 from __future__ import annotations
 
 import os
+import re
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -24,7 +25,7 @@ from psycopg import conninfo
 from pydantic import SecretStr
 
 from gabinete_api.auth import sessao
-from gabinete_api.cockpit import periodo
+from gabinete_api.cockpit import montagem, periodo
 from gabinete_api.config import Settings
 from gabinete_api.main import criar_app
 from gabinete_api.seguranca.chaves import ProvedorLocal
@@ -437,6 +438,41 @@ def test_institucional_quadros_por_quadrimestre(cliente: TestClient) -> None:
     ag = {x["rotulo"]: x for x in j["agenda"]["categorias"]}
     assert len(ag) == 10 and ag["Reunião técnica externa"]["Q1"] == 1 and ag["Evento / palestra"]["Q2"] == 1
     assert j["agenda"]["total"]["total"] == 2
+
+
+def _valores_do_check(su: psycopg.Connection, coluna: str) -> list[str]:
+    """Valores que o CHECK de `fiscal.encaminhamento` aceita para a coluna (a fonte de verdade é o banco)."""
+    for (definicao,) in su.execute(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'fiscal.encaminhamento'::regclass AND contype = 'c'"
+    ).fetchall():
+        if re.match(rf"CHECK \(+{coluna} = ANY", definicao):
+            return re.findall(r"'([a-z_]+)'::text", definicao)
+    raise AssertionError(f"CHECK de {coluna} não encontrado")
+
+
+def test_encaminhamentos_por_tipo_e_por_destino_somam_o_total_e_cobrem_o_check(cliente: TestClient) -> None:
+    with _su() as su:
+        assert [k for k, _ in montagem.TIPOS_ENC] == _valores_do_check(su, "tipo")
+        assert [k for k, _ in montagem.DESTINOS_ENC] == _valores_do_check(su, "destino")
+    _semear()
+    with _su() as su:  # um encaminhamento enviado para CADA tipo e CADA destino (nenhum fica sem linha)
+        dossie = su.execute("SELECT id FROM fiscal.dossie WHERE titulo = 'Dossie B'").fetchone()
+        assert dossie is not None
+        enc = "INSERT INTO fiscal.encaminhamento (dossie_id, tipo, destino, data_envio, status, criado_por) VALUES (%s, %s, %s, '2024-02-10', 'enviado', %s)"
+        for tipo, destino in zip(
+            [k for k, _ in montagem.TIPOS_ENC] * 2, [k for k, _ in montagem.DESTINOS_ENC] * 2, strict=False
+        ):
+            su.execute(enc, (dossie[0], tipo, destino, CHEFIA))
+    j = cliente.get(f"/cockpit/institucional?ano={ANO}", headers=_h(CHEFIA)).json()
+    linhas = j["fiscalizacao"]["linhas"]
+    total = next(x for x in linhas if x["rotulo"] == "Encaminhamentos enviados")["total"]
+    por_tipo = [x for x in linhas if x["chave"].startswith("tipo:")]
+    por_destino = [x for x in linhas if x["chave"].startswith("destino:")]
+    assert [x["chave"] for x in por_tipo] == [f"tipo:{k}" for k, _ in montagem.TIPOS_ENC]
+    assert [x["chave"] for x in por_destino] == [f"destino:{k}" for k, _ in montagem.DESTINOS_ENC]
+    assert total is not None and total > 0
+    assert sum(x["total"] or 0 for x in por_tipo) == total  # a tabela fecha: nenhum encaminhamento fica sem linha
+    assert sum(x["total"] or 0 for x in por_destino) == total
 
 
 # --- comparativo -----------------------------------------------------------------------------------------------------------------

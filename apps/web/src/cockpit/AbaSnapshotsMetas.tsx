@@ -7,11 +7,12 @@ import { Button, ButtonLink } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
-import { Campo } from "../components/ui/campos";
+import { Campo, descritoPor } from "../components/ui/campos";
 import { useAvisos } from "../components/ui/toast";
 import { mensagemDeErro, dataCurta } from "../mesa/regras";
 import { CHAVES_META, ROTULO_META, ROTULO_RECORTE, urlExportarSnapshot, type ChaveMeta, type ClienteCockpit, type MetaEnviada, type MetasDoAno, type ResumoSnapshot, type Snapshot } from "./api";
 import { useCarga } from "./carga";
+import { lerMeta } from "./metas";
 import { Esperar, Nota, numero } from "./pecas";
 
 // --- metas -----------------------------------------------------------------------------------------------------------------------
@@ -25,20 +26,29 @@ function FormularioMetas({ cliente, dados }: { cliente: ClienteCockpit; dados: M
   });
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [erros, setErros] = useState<Partial<Record<ChaveMeta, string>>>({});
 
   const enviar = (e: FormEvent) => {
     e.preventDefault();
     const metas: MetaEnviada[] = [];
+    const achados: Partial<Record<ChaveMeta, string>> = {};
     for (const c of CHAVES_META) {
-      const bruto = valores[c].trim().replace(/\./g, "").replace(",", ".");
-      if (bruto === "") {
+      const lida = lerMeta(valores[c]);
+      if ("erro" in lida) {
+        achados[c] = lida.erro;
+        continue;
+      }
+      if (lida.valor === null) {
         metas.push({ chave_indicador: c, valor_meta: null });
         continue;
       }
-      const n = Number(bruto);
-      if (!Number.isFinite(n) || n <= 0) return setErro(`A meta de "${ROTULO_META[c].rotulo}" precisa ser um número maior que zero (ou fique em branco para não ter meta).`);
-      metas.push({ chave_indicador: c, valor_meta: n });
+      // O upsert do servidor grava a observação que vier (ausente = apaga): leva a que a meta já tinha.
+      const observacao = dados.metas[c]?.observacao;
+      metas.push({ chave_indicador: c, valor_meta: lida.valor, ...(observacao ? { observacao } : {}) });
     }
+    setErros(achados);
+    const invalidos = CHAVES_META.filter((c) => achados[c] !== undefined);
+    if (invalidos.length > 0) return setErro(`Revise a meta de: ${invalidos.map((c) => ROTULO_META[c].rotulo).join(", ")}.`);
     setErro(null);
     setSalvando(true);
     void cliente.salvarMetas(dados.ano, metas).then((r) => {
@@ -53,15 +63,19 @@ function FormularioMetas({ cliente, dados }: { cliente: ClienteCockpit; dados: M
       {erro !== null && <Alert variante="perigo">{erro}</Alert>}
       <div className="grid gap-x-4 sm:grid-cols-2">
         {CHAVES_META.map((c) => (
-          <Campo key={c} id={`${base}-${c}`} rotulo={ROTULO_META[c].rotulo} dica={ROTULO_META[c].dica}>
+          <Campo key={c} id={`${base}-${c}`} rotulo={ROTULO_META[c].rotulo} dica={ROTULO_META[c].dica} erro={erros[c]}>
             <Input
               id={`${base}-${c}`}
               inputMode="numeric"
               autoComplete="off"
               placeholder="Sem meta"
               value={valores[c]}
-              aria-describedby={`${base}-${c}-dica`}
-              onChange={(e) => setValores((v) => ({ ...v, [c]: e.target.value }))}
+              aria-invalid={erros[c] !== undefined}
+              aria-describedby={descritoPor(`${base}-${c}`, erros[c], ROTULO_META[c].dica)}
+              onChange={(e) => {
+                setValores((v) => ({ ...v, [c]: e.target.value }));
+                setErros(({ [c]: _limpo, ...resto }) => resto);
+              }}
               className="tabular-nums"
             />
           </Campo>

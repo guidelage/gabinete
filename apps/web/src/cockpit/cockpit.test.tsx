@@ -22,6 +22,7 @@ import {
   type VisaoGeral,
 } from "./api";
 import { CockpitTela } from "./CockpitTela";
+import { lerMeta } from "./metas";
 import { anoDeBrasilia, numero, percentual, trechosDaSerie } from "./pecas";
 
 let tela: ReturnType<typeof montar> | undefined;
@@ -274,6 +275,26 @@ describe("Cockpit: formatação e séries", () => {
   });
 });
 
+describe("Cockpit: leitura da meta", () => {
+  it("aceita só inteiro (5000 ou 5.000); em branco é “sem meta”", () => {
+    expect(lerMeta("5000")).toEqual({ valor: 5000 });
+    expect(lerMeta(" 5.000 ")).toEqual({ valor: 5000 });
+    expect(lerMeta("1.250.000")).toEqual({ valor: 1250000 });
+    expect(lerMeta("")).toEqual({ valor: null });
+    expect(lerMeta("   ")).toEqual({ valor: null });
+  });
+  it("recusa decimal em vez de adivinhar: 1.5 não vira 15 e 1,5 não vira 1", () => {
+    for (const ruim of ["1.5", "1,5", "15.00", "1.50", "1.2345", "5.000,5", "1e3", "abc", "-5", "+5", "5 000"]) {
+      expect(lerMeta(ruim), ruim).toHaveProperty("erro");
+    }
+  });
+  it("zero e acima do limite do servidor têm mensagem própria", () => {
+    expect(lerMeta("0")).toEqual({ erro: expect.stringContaining("maior que zero") });
+    expect(lerMeta("2000000001")).toEqual({ erro: expect.stringContaining("limite") });
+    expect(lerMeta("2000000000")).toEqual({ valor: 2000000000 });
+  });
+});
+
 describe("CockpitTela", () => {
   it("cabeçalho, selo Base30 em tempo real, seletores e as 5 abas", async () => {
     await abrir(clienteFalso());
@@ -451,6 +472,51 @@ describe("Snapshots & Metas", () => {
         { chave_indicador: "instagram_seguidores", valor_meta: 5000 },
         { chave_indicador: "youtube_inscritos", valor_meta: 2500 },
         { chave_indicador: "base_crm_leads", valor_meta: null },
+      ]),
+    );
+  });
+
+  it("meta é número inteiro: 1.5 e 1,5 são recusados no próprio campo (nada é enviado) e 5.000 vale 5000", async () => {
+    const cliente = clienteFalso();
+    await abrir(cliente);
+    await clicar(aba("Snapshots & Metas"));
+    const campo = (rotulo: string) => [...document.querySelectorAll("label")].find((l) => l.textContent === rotulo)?.getAttribute("for");
+    const youtube = document.getElementById(campo("Inscritos no YouTube")!) as HTMLInputElement;
+    for (const ruim of ["1.5", "1,5"]) {
+      await digitar(youtube, ruim);
+      await clicar(botao("Salvar metas de 2026"));
+      expect(cliente.salvarMetas, ruim).not.toHaveBeenCalled();
+      expect(youtube.getAttribute("aria-invalid")).toBe("true");
+      const erro = document.getElementById(`${youtube.id}-erro`);
+      expect(erro?.textContent).toContain("número inteiro");
+      expect(youtube.getAttribute("aria-describedby")).toContain(`${youtube.id}-erro`);
+      expect(document.querySelector("[data-secao='metas'] [role='alert']")?.textContent).toContain("Inscritos no YouTube");
+      expect(youtube.value).toBe(ruim); // o que a pessoa digitou fica como está
+    }
+    await digitar(youtube, "5.000");
+    expect(document.getElementById(`${youtube.id}-erro`)).toBeNull(); // digitar limpa o erro do campo
+    await clicar(botao("Salvar metas de 2026"));
+    const enviado = (cliente.salvarMetas as ReturnType<typeof vi.fn>).mock.calls[0]!;
+    expect(enviado[1]).toEqual(expect.arrayContaining([{ chave_indicador: "youtube_inscritos", valor_meta: 5000 }]));
+  });
+
+  it("salvar leva a observação que a meta já tinha (o upsert do servidor apagaria se faltasse)", async () => {
+    const comObservacao: MetasDoAno = {
+      ...METAS,
+      metas: { instagram_seguidores: { valor_meta: 5000, observacao: "Meta revisada em reunião" }, youtube_inscritos: { valor_meta: 800, observacao: "Meta que vai ser removida" } },
+    };
+    const cliente = clienteFalso({ metas: vi.fn(async () => ok(comObservacao)) });
+    await abrir(cliente);
+    await clicar(aba("Snapshots & Metas"));
+    const campo = (rotulo: string) => [...document.querySelectorAll("label")].find((l) => l.textContent === rotulo)?.getAttribute("for");
+    await digitar(document.getElementById(campo("Seguidores no Instagram")!), "6000"); // muda o valor, não a observação
+    await digitar(document.getElementById(campo("Inscritos no YouTube")!), ""); // em branco remove a meta
+    await clicar(botao("Salvar metas de 2026"));
+    const enviado = (cliente.salvarMetas as ReturnType<typeof vi.fn>).mock.calls[0]![1];
+    expect(enviado).toEqual(
+      expect.arrayContaining([
+        { chave_indicador: "instagram_seguidores", valor_meta: 6000, observacao: "Meta revisada em reunião" },
+        { chave_indicador: "youtube_inscritos", valor_meta: null },
       ]),
     );
   });

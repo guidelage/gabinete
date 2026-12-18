@@ -7,7 +7,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
 import httpx2
@@ -76,6 +77,7 @@ from gabinete_api.redes import radar as redes_radar
 from gabinete_api.redes import rotas as redes_rotas
 from gabinete_api.redes import videos as redes_videos
 from gabinete_api.relatorios import rotas as relatorios_rotas
+from gabinete_api.seguranca import canario
 from gabinete_api.seguranca.chaves import ProvedorDeChaves, ProvedorLocal
 from gabinete_api.territorio import rotas as territorio_eleitoral_rotas
 from gabinete_api.webhooks import rotas as webhooks_rotas
@@ -139,6 +141,18 @@ def _servico_de_anexos(cfg: Settings, chaves: ProvedorDeChaves | None) -> Servic
     )
 
 
+@asynccontextmanager
+async def _ciclo_de_vida(app: FastAPI) -> AsyncIterator[None]:
+    """Subida da API: com chaves de cifra configuradas, o canário (migration 0056) precisa abrir com elas. Se não abrir,
+    `ChaveCifraIncompativel` derruba a subida (falha fechado: nada de servir uma base ilegível). Sem chaves (dev sem
+    cifra, ou testes que injetam `chaves` e não rodam o ciclo de vida) não há o que validar."""
+    chaves: ProvedorDeChaves | None = app.state.chaves
+    if chaves is not None:
+        cfg: Settings = app.state.settings
+        await asyncio.to_thread(canario.verificar_na_subida, cfg.database_url.get_secret_value(), chaves)
+    yield
+
+
 def criar_app(
     settings: Settings | None = None,
     transporte_oidc: httpx2.BaseTransport | None = None,
@@ -156,6 +170,7 @@ def criar_app(
     app = FastAPI(
         title="Gabinete API",
         version=__version__,
+        lifespan=_ciclo_de_vida,
         docs_url="/docs" if cfg.docs_habilitada else None,
         redoc_url=None,
         openapi_url="/openapi.json" if cfg.docs_habilitada else None,

@@ -131,6 +131,8 @@ class PessoaItem(BaseModel):
     total_protocolos: int
     ultima_interacao: datetime
     criado_em: datetime
+    #: As chaves carregadas não abrem os dados desta pessoa: nome e contato vêm vazios; o resto da linha é válido.
+    cifra_invalida: bool = False
 
 
 class PessoaCompleta(PessoaItem):
@@ -152,6 +154,7 @@ class SugestaoItem(BaseModel):
     municipio_ibge: str | None
     bairro: str | None
     total_protocolos: int
+    cifra_invalida: bool = False
 
 
 class Sugestoes(BaseModel):

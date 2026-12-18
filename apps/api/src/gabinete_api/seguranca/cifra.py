@@ -40,6 +40,9 @@ _PREFIXO_AAD_GOOGLE = b"gabinete:core.integracao_google:v1"
 # Cofre de Integrações (migration 0047): envelope PRÓPRIO por chave. O prefixo e o nome da chave entram no AAD: o valor
 # de uma chave nunca abre como o de outra, nem como token do Google ou campo de contato.
 _PREFIXO_AAD_COFRE = b"gabinete:core.integracao_config:v1"
+# Canário da chave (migration 0056): envelope PRÓPRIO por `chave_versao`. O prefixo e a versão entram no AAD: o texto de
+# verificação nunca abre como campo de contato, de pessoa, de token ou de Cofre.
+_PREFIXO_AAD_CANARIO = b"gabinete:core.cifra_canario:v1"
 COLUNAS_GOOGLE = ("access_token_cifrado", "refresh_token_cifrado")
 COLUNAS_PESSOA = (
     "nome_cifrado",
@@ -95,6 +98,13 @@ def aad_cofre(chave: str) -> bytes:
         raise ValueError("chave inválida")
     parte = chave.encode()
     return _PREFIXO_AAD_COFRE + struct.pack(">I", len(parte)) + parte
+
+
+def aad_canario(chave_versao: int) -> bytes:
+    """AAD do canário: `gabinete:core.cifra_canario:v1` + `chave_versao` (4 bytes), com o tamanho na frente."""
+    if not 1 <= chave_versao <= 9999:
+        raise ValueError("chave_versao inválida")
+    return _PREFIXO_AAD_CANARIO + struct.pack(">I", 4) + struct.pack(">I", chave_versao)
 
 
 def nova_dek() -> bytes:
@@ -192,6 +202,23 @@ def decifrar_campo_cofre(dek: bytes, blob: bytes, chave: str) -> str:
     nonce, cifrado = blob[1 : 1 + TAMANHO_NONCE], blob[1 + TAMANHO_NONCE :]
     try:
         claro = AESGCM(dek).decrypt(nonce, cifrado, aad_cofre(chave))
+        return claro.decode("utf-8")
+    except InvalidTag, UnicodeDecodeError, ValueError:
+        raise CifraInvalida() from None
+
+
+def cifrar_canario(dek: bytes, texto: str, chave_versao: int) -> bytes:
+    nonce = os.urandom(TAMANHO_NONCE)
+    cifrado = AESGCM(dek).encrypt(nonce, texto.encode("utf-8"), aad_canario(chave_versao))
+    return bytes([VERSAO_FORMATO]) + nonce + cifrado
+
+
+def decifrar_canario(dek: bytes, blob: bytes, chave_versao: int) -> str:
+    if len(blob) < TAMANHO_MINIMO or blob[0] != VERSAO_FORMATO or len(dek) != TAMANHO_DEK:
+        raise CifraInvalida()
+    nonce, cifrado = blob[1 : 1 + TAMANHO_NONCE], blob[1 + TAMANHO_NONCE :]
+    try:
+        claro = AESGCM(dek).decrypt(nonce, cifrado, aad_canario(chave_versao))
         return claro.decode("utf-8")
     except InvalidTag, UnicodeDecodeError, ValueError:
         raise CifraInvalida() from None

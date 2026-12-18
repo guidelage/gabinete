@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Download, Plus, Search, Upload, X } from "lu
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
+import { AvisoCifra } from "../components/ui/aviso-cifra";
 import { Badge } from "../components/ui/badge";
 import { Button, ButtonLink } from "../components/ui/button";
 import { Select } from "../components/ui/campos";
@@ -619,8 +620,12 @@ function LinhaDaPessoa({ pessoa: p, aoAbrir }: { pessoa: PessoaCrm; aoAbrir: () 
           onClick={aoAbrir}
           className="block w-full min-w-0 cursor-pointer border-0 bg-transparent p-0 text-left text-texto after:absolute after:inset-0 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-foco"
         >
-          <span className="block truncate text-sm font-semibold text-texto">{p.nome}</span>
-          <span className="block truncate text-xs text-texto-fraco tabular-nums">{contatoLinha || "Sem telefone nem e-mail"}</span>
+          <span className="block truncate text-sm font-semibold text-texto">
+            {p.cifra_invalida ? <AvisoCifra /> : (p.nome ?? "Sem nome")}
+          </span>
+          <span className="block truncate text-xs text-texto-fraco tabular-nums">
+            {contatoLinha || (p.cifra_invalida ? "Dados indisponíveis com as chaves atuais" : "Sem telefone nem e-mail")}
+          </span>
           <span className="sr-only">, abrir o dossiê</span>
         </button>
         {p.etiquetas.length > 0 && (

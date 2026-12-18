@@ -2,6 +2,7 @@ import { ArrowLeft, FolderPlus, Plus, Search, Trash2, Upload, UserMinus, UserPlu
 import { useCallback, useEffect, useId, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
+import { AvisoCifra } from "../components/ui/aviso-cifra";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Campo, Select, Textarea } from "../components/ui/campos";
@@ -288,7 +289,9 @@ function GrupoAberto({
                 onClick={() => aoAbrirPessoa(p.id)}
                 className="min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-left focus-visible:outline-2 focus-visible:outline-foco"
               >
-                <span className="block truncate text-sm font-semibold text-texto">{p.nome ?? "Sem nome"}</span>
+                <span className="block truncate text-sm font-semibold text-texto">
+                  {p.cifra_invalida ? <AvisoCifra /> : (p.nome ?? "Sem nome")}
+                </span>
                 <span className="block truncate text-xs text-texto-fraco">{p.contato.telefone ?? p.contato.email ?? "Sem contato"}</span>
               </button>
               {podeEscrever && (
@@ -513,7 +516,9 @@ function SeletorDeContatos({ cliente, grupo, aoFechar, aoAdicionou }: { cliente:
                 <label className="flex cursor-pointer items-center gap-3 px-3 py-2">
                   <input type="checkbox" checked={marcado} onChange={() => alternar(p)} className="size-4 accent-primaria" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-texto">{p.nome ?? "Sem nome"}</span>
+                    <span className="block truncate text-sm font-semibold text-texto">
+                      {p.cifra_invalida ? <AvisoCifra /> : (p.nome ?? "Sem nome")}
+                    </span>
                     <span className="block truncate text-xs text-texto-fraco">{p.contato.telefone ?? p.contato.email ?? "Sem contato"}</span>
                   </span>
                 </label>

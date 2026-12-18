@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { nomeMunicipioRj } from "../atende/municipios-rj";
 import { ROTULO_CANAL, ROTULO_STATUS_ATENDE, type CanalTodos, type StatusPublico } from "../atende/api";
 import { Alert } from "../components/ui/alert";
+import { AvisoCifra } from "../components/ui/aviso-cifra";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Select } from "../components/ui/campos";
@@ -161,6 +162,10 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
   }
 
   const local = pessoa ? [pessoa.bairro, nomeMunicipioRj(pessoa.municipio_ibge)].filter(Boolean).join(" · ") : "";
+  // PR #87: as chaves do servidor não abrem esta pessoa. O dossiê abre (protocolos e cards são legíveis), mas editar
+  // recifraria a partir de campos vazios: o servidor recusa e a tela nem oferece.
+  const ilegivel = pessoa?.cifra_invalida === true;
+  const bloqueado = salvando || ilegivel;
   const semAcesso = erro?.status === 403;
 
   return (
@@ -214,7 +219,14 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
 
       {dossie && pessoa && (
         <div className="space-y-4">
+          {ilegivel && (
+            <Alert variante="perigo">
+              As chaves de cifra do servidor não abrem os dados desta pessoa. Protocolos e cards seguem visíveis; a edição
+              fica bloqueada para não apagar o que ainda se recupera com a chave certa.
+            </Alert>
+          )}
           <div className="flex flex-wrap items-center gap-2">
+            {ilegivel && <AvisoCifra />}
             <Badge>{ROTULO_CATEGORIA[pessoa.categoria]}</Badge>
             <Badge variante={pessoa.situacao === "ativo" ? "sucesso" : pessoa.situacao === "aguardando_retorno" ? "destaque" : "neutro"}>
               {ROTULO_SITUACAO[pessoa.situacao]}
@@ -263,7 +275,7 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
                 <span className="mb-1 block text-xs text-texto-fraco">Categoria</span>
                 <Select
                   value={pessoa.categoria}
-                  disabled={salvando}
+                  disabled={bloqueado}
                   onChange={(e) => void mudar({ categoria: e.target.value as Categoria }, "Categoria atualizada")}
                   className="h-9 text-sm"
                 >
@@ -278,7 +290,7 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
                 <span className="mb-1 block text-xs text-texto-fraco">Situação</span>
                 <Select
                   value={pessoa.situacao}
-                  disabled={salvando}
+                  disabled={bloqueado}
                   onChange={(e) => void mudar({ situacao: e.target.value as Situacao }, "Situação atualizada")}
                   className="h-9 text-sm"
                 >
@@ -304,7 +316,7 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
                   <button
                     type="button"
                     aria-label={`Remover a etiqueta ${e.nome}`}
-                    disabled={salvando}
+                    disabled={bloqueado}
                     onClick={() => removerEtiqueta(e.nome)}
                     className="inline-flex size-5 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-texto-fraco transicao hover:text-texto disabled:cursor-not-allowed"
                   >
@@ -329,7 +341,7 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
                   <option key={s} value={s} />
                 ))}
               </datalist>
-              <Button type="submit" variante="secundaria" tamanho="compacto" disabled={salvando || novaEtiqueta.trim() === ""}>
+              <Button type="submit" variante="secundaria" tamanho="compacto" disabled={bloqueado || novaEtiqueta.trim() === ""}>
                 Adicionar
               </Button>
             </form>

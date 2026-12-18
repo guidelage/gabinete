@@ -49,6 +49,8 @@ export interface ConversaResumo {
   responsavel_id: string | null;
   nao_lidas: number;
   ultima_mensagem_em: string;
+  /** PR #87: as chaves de cifra do servidor não abrem o contato desta conversa (nome e telefone vêm nulos). */
+  cifra_invalida?: boolean;
 }
 
 export interface Contadores {
@@ -186,7 +188,8 @@ export function ehResumo(v: unknown): v is ConversaResumo {
     ehTextoOuNulo(v.demanda_id) &&
     ehTextoOuNulo(v.responsavel_id) &&
     ehNumero(v.nao_lidas) &&
-    ehTexto(v.ultima_mensagem_em)
+    ehTexto(v.ultima_mensagem_em) &&
+    (v.cifra_invalida === undefined || typeof v.cifra_invalida === "boolean")
   );
 }
 

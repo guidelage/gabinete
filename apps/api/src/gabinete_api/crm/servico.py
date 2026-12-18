@@ -162,8 +162,13 @@ def clara_da_linha(
     try:
         return decifrar_pessoa(provedor, linha)
     except cifra.CifraInvalida:
-        log.error("crm.decifrar_falhou", extra={"tipo_erro": "CifraInvalida"})
-        return PessoaClara()
+        # Uma linha ilegível não derruba a lista: sai sem campos e com o aviso `cifra_invalida`. Só o id técnico e a
+        # versão da chave vão ao log (nunca nome, telefone nem e-mail).
+        log.critical(
+            "crm.decifrar_falhou",
+            extra={"tipo_erro": "CifraInvalida", "recurso_id": str(pid), "chave_versao": linha.get("o_chave_versao")},
+        )
+        return PessoaClara(cifra_invalida=True)
 
 
 def contato_visivel(clara: PessoaClara, a: AcessoCrm) -> ContatoPessoa:
@@ -186,6 +191,7 @@ def _campos_da_linha(linha: Mapping[str, Any], clara: PessoaClara, a: AcessoCrm)
         "total_protocolos": linha["o_total_protocolos"],
         "ultima_interacao": linha["o_ultima_interacao"],
         "criado_em": linha["o_criado_em"],
+        "cifra_invalida": clara.cifra_invalida,
     }
 
 

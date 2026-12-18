@@ -403,6 +403,8 @@ class DemandaResumo(BaseModel):
     atualizada_em: datetime
     aguardando_dias: int | None = None
     contato: ContatoVisivel | None = None
+    #: O contato existe, mas as chaves carregadas não o abrem: `contato` vem nulo e a tela avisa na linha.
+    cifra_invalida: bool = False
     orgao_rj: OrgaoResumo | None = None
     card: CardResumo | None = None
 
@@ -421,6 +423,8 @@ class DemandaDetalhe(BaseModel):
     atualizada_em: datetime
     aguardando_dias: int | None = None
     contato: ContatoVisivel | None = None
+    #: Ver `DemandaResumo.cifra_invalida`: o protocolo abre, só o contato (e o endereço) não.
+    cifra_invalida: bool = False
     endereco: EnderecoVisivel | None = None
     orgao_rj: OrgaoResumo | None = None
     #: O card único do Flow30 (um protocolo, um card); nulo enquanto não foi criado.

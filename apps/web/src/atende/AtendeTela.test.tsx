@@ -877,3 +877,52 @@ describe("Disk30 — exportação e entrega da resposta (PR #58)", () => {
     );
   });
 });
+
+// PR #87: o contato de um protocolo que as chaves de cifra do servidor não abrem chega com `cifra_invalida: true`.
+describe("AtendeTela — chave de cifra incompatível em um protocolo (PR #87)", () => {
+  const ID_RUIM = "00000000-0000-4000-8000-00000000a0bb";
+  const ruim: DemandaResumo = { ...RESUMO_EX, id: ID_RUIM, protocolo: "2026-000002", contato: null, cifra_invalida: true };
+
+  it("a fila mista mostra os válidos e o rótulo só na linha afetada, sem erro", async () => {
+    const pagina: PaginaDemandas = {
+      itens: [RESUMO_EX, ruim],
+      proximo_cursor: null,
+      por_status: { recebida: 2, em_analise: 0, encaminhada: 0, respondida: 0, arquivada: 0 },
+      pode_escrever: true,
+      pode_aprovar: true,
+      areas_destino: [],
+    };
+    const cliente = clienteAtendeFalso({ listar: vi.fn(async () => ok(pagina)) });
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={cliente} protocoloDoLink={null} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+    const fila = document.querySelector("section[aria-label='Protocolos']")!;
+    expect(fila.textContent).toContain("Maria da Silva");
+    expect(fila.textContent).toContain("2026-000002");
+    expect(fila.querySelectorAll("[data-cifra-invalida]")).toHaveLength(1);
+    expect(fila.textContent).toContain("Chave de cifra incompatível");
+    expect(document.body.textContent).not.toContain("Não foi possível concluir");
+  });
+
+  it("abrir o protocolo ilegível mostra o aviso no lugar do contato e mantém o resto do protocolo", async () => {
+    const cliente = clienteAtendeFalso({
+      detalhar: vi.fn(async () => ok({ ...DETALHE_EX, id: ID_RUIM, contato: null, cifra_invalida: true })),
+    });
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={cliente} protocoloDoLink={ID_RUIM} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+    const gaveta = document.querySelector("dialog[open]")!;
+    expect(gaveta.querySelector("[data-cifra-invalida]")?.textContent).toContain("Chave de cifra incompatível");
+    expect(gaveta.textContent).toContain("não abrem o contato do denunciante");
+    expect(gaveta.textContent).not.toContain("Protocolo sem identificação do denunciante");
+    expect(gaveta.textContent).toContain("Protocolo 2026-000001"); // o protocolo em si abre
+  });
+});

@@ -99,6 +99,27 @@ detalha o requisito V11 do plano (AES-256-GCM de campo, HMAC no índice cego, Ke
 - **Sem consumidor ainda:** nenhuma rota HTTP lê contato; o worker que grava é da S5. Este PR entrega o formato, o
   módulo, o serviço e os testes de ponta a ponta.
 
+## Canário da chave e linha ilegível (PR #87)
+
+- **Canário na subida:** a migration `0056` cria `core.cifra_canario`, uma linha por `chave_versao`: uma DEK de envelope
+  próprio (AAD `gabinete:core.cifra_canario:v1` + versão), embrulhada com a chave pública, e um texto de verificação
+  constante cifrado com ela. Nada fica em claro; abrir exige a chave privada. A API (e só ela: o worker não tem chave
+  privada nem a tabela) abre o canário da versão atual ao subir. Se não abrir, **a API não sobe**
+  (`ChaveCifraIncompativel`).
+- **Primeira subida de uma versão** (instalação nova, upgrade de um banco que já tem dados, ou chave nova depois de
+  rotação): antes de gravar, a API confere uma amostra do que já está cifrado (até 5 linhas de `crm.pessoa`,
+  `atendimento.contato` e `atendimento.conversa`, só a DEK embrulhada) com o conjunto de chaves carregado. Se não abrir,
+  aborta **sem** gravar: um canário gravado com a chave errada validaria a chave errada. A gravação é idempotente
+  (`ON CONFLICT DO NOTHING` e releitura), então `api` e réplicas subindo juntas não brigam.
+- **Rotação:** a linha de uma versão é imutável. Aposentar a chave privada antiga só depois de reembrulhar o que está
+  na versão antiga; a subida avisa (aborta) se ainda houver dado nela.
+- **Linha ilegível:** uma linha que não decifra não derruba a listagem. CRM30 e Disk30 devolvem `200` com
+  `cifra_invalida: true` naquela linha (sem nome nem contato), log `critical` só com o id técnico e a versão da chave, e a
+  tela mostra o rótulo. Editar uma pessoa ilegível é recusado: recifrar a partir de campos vazios apagaria o que ainda
+  se recupera com a chave certa.
+- **Fora do canário:** a chave HMAC do índice cego não é verificada (o banco não guarda o texto claro para recalcular o
+  índice).
+
 ## Consequências
 
 - A migration `0013` adiciona `dek_cifrada` e `indice_versao` e confere o formato do envelope:

@@ -1,0 +1,23 @@
+{
+  "name": "gabinete-e2e",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Suíte E2E de fumaça (Playwright, só Chromium) contra a stack real. Fora do bundle do apps/web: nada daqui entra na produção.",
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=26.13.1 <27"
+  },
+  "scripts": {
+    "stack:up": "node stack.mjs up",
+    "stack:down": "node stack.mjs down",
+    "stack:logs": "node stack.mjs logs",
+    "tipos": "tsc --noEmit",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/node": "26.6.11",
+    "typescript": "5.9.3"
+  }
+}

@@ -75,6 +75,27 @@ updates:
     commit-message:
       prefix: chore(deps)
 
+  # Dependências da suíte E2E (e2e/package.json e pnpm-lock.yaml): Playwright e ferramentas de teste, fora do bundle do apps/web.
+  - package-ecosystem: npm
+    directory: /e2e
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Sao_Paulo
+    cooldown:
+      default-days: 7
+    ignore:
+      # TypeScript travado em 5.9.3 até o portão (CLAUDE.md): nada de 6.x ou 7.x.
+      - dependency-name: typescript
+        versions: [">= 6"]
+    groups:
+      e2e-minor-e-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore(deps)
+
   # Dependências Python da API (pyproject.toml e uv.lock).
   - package-ecosystem: uv
     directory: /apps/api

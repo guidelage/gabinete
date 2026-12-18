@@ -1,0 +1,3 @@
+# Configuração do pnpm (pacote único, sem workspace de verdade).
+# Versão só entra se tiver 7 dias de publicada, a mesma regra do cooldown do Dependabot (minutos: 7 x 24 x 60).
+minimumReleaseAge: 10080

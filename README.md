@@ -7,6 +7,7 @@ Tudo neste repositório roda com dados sintéticos (`@exemplo.invalid`).
 
 ```
 infra/            compose.yaml (db, papeis, migrate, api, worker, dex, azurite, clamav, mailpit e searxng locais; o SearXNG do PR #68 só existe na rede interna do compose, sem porta no host, e alimenta a fonte `Pesquisa na web` da Consulta30), searxng/settings.yml, dex/ (IdP de DEV, com o tema Base30 da tela de login em dex/tema/base30), db/init/ (papéis e bancos de DEV)
+e2e/              suíte E2E de fumaça (Playwright, só Chromium) contra a stack real e isolada; fora do bundle do `apps/web` (ver "E2E de fumaça")
 db/               Alembic + SQL das migrations, seeds, testes de banco
   migrations/sql/0001_base.sql     esquemas core, gip, mesa, atendimento, auditoria (RLS + cadeia de hash)
   migrations/sql/0002_registrar_ator.sql  auditoria.registrar() não aceita evento sem autor com usuário na sessão (A1)
@@ -105,11 +106,25 @@ SECURITY.md       como reportar falha, prazos de correção e regras de supply c
 
 ## CI
 
-- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 1208 testes de banco e os 1073 da API contra um Postgres 18 com o mesmo digest do compose (o Azurite e o ClamAV reais só entram nos testes de `integration/test_servicos_reais.py`, que o CI pula sem eles e a bateria local exige). No `apps/web`, no mesmo Node (tag e digest lidos do `Dockerfile.dev`): `pnpm install --frozen-lockfile`, `tsc --noEmit`, os 686 testes do Vitest e o build de produção. Mudança só em Markdown, `docs/` ou `plano/` não roda.
+- `ci.yml`, em todo PR e push na `main`: `ruff check`, `ruff format --check` e `mypy --strict` em **todo** o Python do repositório (rodam na raiz; o mypy recebe cada `.py` versionado), mais os 1208 testes de banco e os 1073 da API contra um Postgres 18 com o mesmo digest do compose (o Azurite e o ClamAV reais só entram nos testes de `integration/test_servicos_reais.py`, que o CI pula sem eles e a bateria local exige). No `apps/web`, no mesmo Node (tag e digest lidos do `Dockerfile.dev`): `pnpm install --frozen-lockfile`, `tsc --noEmit`, os 686 testes do Vitest e o build de produção. Mudança só em Markdown, `docs/` ou `plano/` não roda. O job `e2e-smoke` (em paralelo) sobe a stack real e roda a suíte do `e2e/` (ver "E2E de fumaça"); em falha, anexa screenshots e trace como artefato (`e2e-falha`).
 - `seguranca.yml`, em todo PR, push na `main` e toda segunda às 06:00: gitleaks no histórico inteiro, Semgrep (registry com Python, Dockerfile, Actions, TypeScript e React, mais `.semgrep/`), **proveniência da imagem do `uv`** (`gh attestation verify` do digest fixado no `Dockerfile.dev`: workflow oficial do `astral-sh/uv`, runner do GitHub, commit da tag da versão), Trivy em `uv.lock` e `pnpm-lock.yaml` (inclusive dependências de desenvolvimento e build), no `Dockerfile.dev` e na imagem da API, e dois SBOMs CycloneDX do Syft (imagem e dependências do `apps/web`) anexados como artefato (`sbom-cyclonedx`).
 - Actions fixadas por SHA de commit e scanners por digest. Para atualizar, troque SHA e comentário de versão juntos.
 - Dependências de build: o pacote da API usa o backend do próprio uv (`uv_build`), que o uv 0.13.10 executa por "direct build", sem baixar nada do PyPI. O CI e o `Dockerfile.dev` rodam o `uv sync` com `--require-build-hashes`: se algo precisar de dependência de build sem hash, falha.
 - Dependabot, toda segunda às 06:00: um PR agrupado por ecossistema (Actions, imagens do `Dockerfile.dev`, `uv`, npm do `apps/web`), só com versões publicadas há 7 dias ou mais (exceto a imagem do `uv` no ghcr.io, que não informa data: ali a idade é conferida na revisão e a proveniência, pelo `seguranca.yml`). Python fica na 3.14, Node na 26 e TypeScript na 5.9.3. Cada PR passa pelos dois workflows; nenhum é mergeado sozinho.
+
+## E2E de fumaça (Playwright)
+
+Suíte enxuta em `e2e/` (só Chromium headless) contra a **stack real, sem mockar rota da API**: Postgres 18 migrado até a cabeça (inclui o canário da chave de cifra, migration 0056), seeds sintéticos, Dex e a API servindo o `apps/web/dist` compilado. Cobre: login real via Dex (`chefia`) e navegação pelos módulos; escrita e leitura de ponta a ponta (contato no CRM30, snapshot do Cockpit com download `.md` e exclusão); e o controle de acesso do assessor de fiscalização (sem Cockpit). Em todo teste, resposta HTTP >= 500, `pageerror`, `console.error`, violação de CSP ou o banner "Não foi possível concluir a operação" derrubam o teste.
+
+```bash
+cd e2e && pnpm install --frozen-lockfile
+pnpm exec playwright install chromium   # uma vez
+pnpm stack:up                            # constrói a imagem, sobe o projeto compose gabinete-e2e e espera a API
+pnpm test
+pnpm stack:down                          # derruba tudo e apaga os volumes (down -v)
+```
+
+**Isolamento:** a stack é o projeto compose `gabinete-e2e` (`infra/compose.e2e.yaml`), com volumes, banco e chaves de cifra descartáveis (gerados em `e2e/.stack/`, fora do Git), API em `127.0.0.1:18000` e Dex em `15556`, sem publicar o Postgres. O banco local `gabinete` do dev nunca é tocado, e a stack de dev (8000 e 5556) pode ficar de pé. O `global-setup` aborta se quem atende em 18000 não for o container do projeto `gabinete-e2e`. Nada do Playwright é dependência de `apps/web`.
 
 ## Subir tudo com Docker (S1)
 

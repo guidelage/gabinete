@@ -82,10 +82,19 @@ const VISAO: VisaoGeral = {
     ind("imprensa", "Veiculações na imprensa", { valor: 9, tipo: "fluxo", origens: ["IMPRENSA"] }),
   ],
   o_que_mudou: "No Ano inteiro: Demandas concluídas −12,5% vs. período anterior.",
+  // A grade real traz 11 cartões; 3 deles (instagram, leads_crm30, dossies_fiscal30) já estão na faixa e saem da grade de baixo.
   indicadores: [
-    ind("instagram", "Seguidores no Instagram", { valor: 2000, partes: [{ rotulo: "Último mês", valor: 120, origem: "SOCIAL", tipo: "fluxo" }] }),
+    ind("instagram", "Instagram", { valor: 2000, partes: [{ rotulo: "Último mês", valor: 120, origem: "SOCIAL", tipo: "fluxo" }] }),
+    ind("youtube", "YouTube", { valor: 500, unidade: "inscritos" }),
+    ind("tiktok", "TikTok", { valor: 300, unidade: "seguidores" }),
+    ind("x", "X", { valor: 80, unidade: "seguidores" }),
+    ind("base_somada", "Base somada (heterogênea)", { valor: 3000, origens: ["SOCIAL", "CRM30", "CALC"] }),
+    ind("leads_crm30", "Contatos CRM30", { valor: 1000, origens: ["CRM30"] }),
+    ind("protocolos_disk30", "Protocolos Disk30", { valor: 17, tipo: "fluxo", origens: ["DISK30"] }),
+    ind("demandas_flow30", "Demandas concluídas", { valor: 42, tipo: "fluxo", origens: ["FLOW30"] }),
+    ind("dossies_fiscal30", "Fiscalizações (dossiês)", { valor: 12, tipo: "fluxo", origens: ["FISCAL30", "FLOW30"] }),
+    ind("imprensa", "Veiculações na imprensa", { valor: 9, tipo: "fluxo", origens: ["IMPRENSA"] }),
     ind("agenda", "Atividades de agenda", { valor: 31, tipo: "fluxo", origens: ["AGENDA"] }),
-    ind("eleitoral", "Concentração eleitoral", { valor: 41.2, unidade: "% nos 10 maiores municípios", tipo: "estoque", origens: ["TSE"] }),
   ],
   base_somada: BASE,
   producao_quadrimestral: {
@@ -129,7 +138,18 @@ const INSTITUCIONAL: Institucional = {
     { chave: "Q2", rotulo: "2º Quad (mai–ago)" },
     { chave: "Q3", rotulo: "3º Quad (set–dez)" },
   ],
-  fiscalizacao: { origem: "FISCAL30", linhas: [q("abertos", "Dossiês abertos", 4, 8, null, true), q("encaminhamentos", "Encaminhamentos enviados", null, null, null)], nota: "Só encaminhamento com data de envio." },
+  fiscalizacao: {
+    origem: "FISCAL30",
+    linhas: [
+      q("abertos", "Dossiês abertos", 4, 8, null, true),
+      q("encaminhamentos", "Encaminhamentos enviados", null, null, null),
+      q("tipo:oficio", "Ofícios", 1, 2, null),
+      q("tipo:denuncia", "Denúncias", null, null, null),
+      q("destino:mprj", "→ MPRJ", 1, 2, null),
+      q("destino:outro", "→ Outros", 0, 0, 0),
+    ],
+    nota: "Só encaminhamento com data de envio.",
+  },
   atendimento: {
     origens: ["DISK30", "FLOW30", "CRM30"],
     linhas: [q("protocolos", "Protocolos Disk30", 10, 20, 30, true)],
@@ -304,6 +324,51 @@ describe("CockpitTela", () => {
     const recorte = [...document.querySelectorAll("select")].find((s) => s.id.length > 0 && [...s.options].some((o) => o.textContent === "Ano inteiro"));
     expect([...(recorte?.options ?? [])].map((o) => o.textContent)).toEqual(["Ano inteiro", "1º Quad", "2º Quad", "3º Quad"]);
     expect(botao("Congelar snapshot")).toBeDefined();
+    expect(botao("Metodologia")).toBeDefined();
+  });
+
+  it("cada filtro só aparece onde atua: Recorte só na Visão Geral; Ano nas abas de ano único; o Comparativo usa os próprios seletores", async () => {
+    await abrir(clienteFalso());
+    const rotulos = () => [...document.querySelectorAll("header label")].map((l) => l.textContent);
+    expect(rotulos()).toEqual(["Ano", "Recorte"]);
+    for (const nome of ["Digital", "Institucional", "Snapshots & Metas"]) {
+      await clicar(aba(nome));
+      expect(rotulos(), nome).toEqual(["Ano"]);
+    }
+    await clicar(aba("Comparativo"));
+    expect(rotulos()).toEqual([]); // sem Ano nem Recorte globais
+    // …e a aba traz Ano A, Ano B e Recorte uma vez só (sem dropdown duplicado)
+    expect([...document.querySelectorAll("label")].map((l) => l.textContent)).toEqual(["Ano A (base)", "Ano B (comparado)", "Recorte"]);
+  });
+
+  it("a barra de abas abraça o conteúdo (sem trilha cinza vazia à direita)", async () => {
+    await abrir(clienteFalso());
+    expect(document.querySelector("[role='tablist']")?.className).toContain("w-fit");
+  });
+
+  it("um único aviso de período parcial no cabeçalho; nenhum cartão repete “período em andamento”", async () => {
+    const emAndamento = (i: Indicador): Indicador => ({ ...i, variacao_pct: null, variacao_rotulo: "período em andamento" });
+    const andamento = { ...VISAO, faixa: VISAO.faixa.map(emAndamento), indicadores: VISAO.indicadores.map(emAndamento) };
+    await abrir(clienteFalso({ visaoGeral: vi.fn(async () => ok(andamento)) }));
+    expect(document.querySelector("[data-periodo-aberto]")?.textContent).toBe("2026 em andamento");
+    expect(document.querySelectorAll("[data-periodo-aberto]")).toHaveLength(1);
+    const cartoes = document.querySelectorAll("[data-indicador]");
+    expect(cartoes.length).toBeGreaterThan(5);
+    for (const c of cartoes) {
+      expect(c.textContent).not.toContain("período em andamento");
+      expect(c.querySelector("[data-variacao]")).toBeNull();
+    }
+    expect(document.body.textContent).not.toContain("— período em andamento");
+  });
+
+  it("Metodologia: um diálogo concentra fluxo × estoque, base somada, sem dado e agregação sem PII", async () => {
+    await abrir(clienteFalso());
+    expect(document.querySelector("[data-metodologia]")).toBeNull();
+    await clicar(botao("Metodologia"));
+    const dlg = dialogo("Como ler os números");
+    const texto = dlg.textContent ?? "";
+    for (const t of ["Fluxo × estoque", "Base somada (heterogênea)", "Sem dado (—) × zero (0)", "Período em andamento", "Só números agregados"]) expect(texto).toContain(t);
+    expect(texto).toContain("não é número de pessoas únicas");
   });
 
   it("403: mostra o aviso do catálogo, sem número nenhum", async () => {
@@ -348,7 +413,6 @@ describe("Visão Geral", () => {
     // Cartões comuns: o tom do eixo para fundo claro e escuro (nunca o `-vivo`), com o número na cor normal do texto.
     expect(barra(document, "agenda")).toContain("bg-eixo-agenda");
     expect(barra(document, "agenda")).not.toContain("-vivo");
-    expect(barra(document, "eleitoral")).toContain("bg-eixo-tse");
     expect(document.querySelector("[data-indicador='agenda'] [data-valor]")?.className).toContain("text-texto");
     expect(document.querySelector("[data-indicador='agenda'] [data-ponto-eixo]")?.className).toContain("bg-eixo-agenda");
     // Nada de border-t colorido: a barra é solta, para não acompanhar o raio do cartão.
@@ -361,13 +425,39 @@ describe("Visão Geral", () => {
     expect(document.querySelectorAll("[data-indicador][style], [data-indicador] [style], [data-grafico] [style]")).toHaveLength(0);
   });
 
-  it("período em andamento: o cartão diz “período em andamento” em vez de uma variação contra o ano fechado", async () => {
-    const andamento = { ...VISAO, faixa: [ind("demandas", "Demandas concluídas", { valor: 42, tipo: "fluxo", origens: ["FLOW30"], variacao_pct: null, variacao_rotulo: "período em andamento" }), ...VISAO.faixa.slice(1)] };
-    await abrir(clienteFalso({ visaoGeral: vi.fn(async () => ok(andamento)) }));
-    const cartao = document.querySelector("[data-indicador='demandas']")!;
-    expect(cartao.textContent).toContain("período em andamento");
-    expect(cartao.querySelector("[data-variacao]")).toBeNull(); // nada de seta nem percentual
-    expect(cartao.querySelector("[data-valor]")?.textContent).toContain("42");
+  it("eixo sem votação do TSE importada: o aviso vira ação clicável para o Território (aba Eleitoral)", async () => {
+    const semTse = { ...VISAO, faixa: [...VISAO.faixa, ind("eleitoral", "Eleitoral", { valor: null, unidade: null, tipo: "estoque", origens: ["TSE"], variacao_pct: null, variacao_rotulo: null, detalhe: "Sem votação importada. Importe o CSV do TSE em Território.", sem_dado: true })] };
+    await abrir(clienteFalso({ visaoGeral: vi.fn(async () => ok(semTse)) }));
+    const faixa = document.querySelector("section[aria-label='Faixa executiva']")!;
+    const link = faixa.querySelector("[data-indicador='eleitoral'] a[data-acao='importar-tse']") as HTMLAnchorElement;
+    expect(link.getAttribute("href")).toBe("#/territorio?aba=eleitoral");
+    expect(link.textContent).toContain("Importar CSV em Território");
+    expect(faixa.querySelector("[data-indicador='eleitoral'] [data-eixo-barra]")?.className).toContain("bg-eixo-tse-vivo");
+    // com a votação importada não há atalho
+    tela?.desmontar();
+    document.body.innerHTML = "";
+    await abrir(clienteFalso({ visaoGeral: vi.fn(async () => ok({ ...semTse, faixa: [...VISAO.faixa, ind("eleitoral", "Eleitoral", { valor: 41.2, unidade: "% nos 10 maiores municípios", origens: ["TSE"] })] })) }));
+    expect(document.querySelector("a[data-acao='importar-tse']")).toBeNull();
+  });
+
+  it("grade de baixo: só os 8 cartões que a faixa não mostra (sem Instagram, Contatos CRM30 nem Fiscalizações)", async () => {
+    await abrir(clienteFalso());
+    const grade = document.querySelector("section[aria-label='Indicadores']")!;
+    expect([...grade.querySelectorAll("[data-indicador]")].map((c) => c.getAttribute("data-indicador"))).toEqual(["youtube", "tiktok", "x", "base_somada", "protocolos_disk30", "demandas_flow30", "imprensa", "agenda"]);
+    expect(grade.className).toContain("xl:grid-cols-4"); // 8 cartões em 4×2: sem linha órfã
+  });
+
+  it("selo CALC é neutro (sem ponto colorido) e o título do cartão não é espremido pelos selos (Nits #3 e #4)", async () => {
+    await abrir(clienteFalso());
+    const base = document.querySelector("section[aria-label='Indicadores'] [data-indicador='base_somada']")!;
+    expect(base.querySelector("[data-origem='SOCIAL'] [data-ponto-eixo]")).not.toBeNull();
+    expect(base.querySelector("[data-origem='CRM30'] [data-ponto-eixo]")).not.toBeNull();
+    expect(base.querySelector("[data-origem='CALC']")?.textContent).toContain("CALC");
+    expect(base.querySelector("[data-origem='CALC'] [data-ponto-eixo]")).toBeNull();
+    // Os selos vão numa linha própria, depois do título: nada de coluna a 60% ao lado dele.
+    const titulo = base.querySelector("h3")!;
+    expect(titulo.nextElementSibling?.querySelector("[data-origem]")).not.toBeNull();
+    expect(titulo.parentElement?.innerHTML).not.toContain("max-w-[60%]");
   });
 
   it("gráficos em SVG puro: base somada heterogênea e produção Q1×Q2×Q3, sem style=, sem title= e sem blob", async () => {
@@ -383,6 +473,14 @@ describe("Visão Geral", () => {
     expect(prod.querySelectorAll("[data-grupo]")).toHaveLength(2);
     expect(prod.querySelector("[data-grupo='fiscalizacao'] [data-q='Q3']")?.textContent).toContain("—");
     expect(prod.querySelector("[data-grupo='atendimento'] [data-q='Q3'] rect[data-barra]")?.getAttribute("width")).toBe("100");
+    // Escala por eixo: Fiscalização (máx. 8) usa o próprio máximo, não o de Atendimento (30); o número escrito segue real.
+    expect(prod.querySelector("[data-grupo='fiscalizacao'] [data-q='Q2'] rect[data-barra]")?.getAttribute("width")).toBe("100");
+    expect(prod.querySelector("[data-grupo='fiscalizacao'] [data-q='Q1'] rect[data-barra]")?.getAttribute("width")).toBe("50");
+    expect(prod.querySelector("[data-grupo='fiscalizacao'] [data-q='Q2']")?.textContent).toContain("8");
+    expect(prod.querySelector("[data-grupo='atendimento'] [data-origem='DISK30']")).not.toBeNull(); // fontes escritas no próprio grupo
+    // Notas repetidas saíram: só a ressalva da soma heterogênea, junto do número; fluxo×estoque e sem-dado ficam em Metodologia.
+    expect(document.body.textContent).not.toContain(VISAO.notas.fluxo_estoque);
+    expect(document.body.textContent).not.toContain(VISAO.notas.sem_dado);
     const conteudo = document.querySelector("[data-indicador]")!.closest("div.space-y-5")!;
     expect(conteudo.querySelector("[style]")).toBeNull();
     expect(conteudo.querySelector("[title]")).toBeNull();
@@ -402,6 +500,19 @@ describe("Visão Geral", () => {
     await digitar(recorte, "Q2");
     expect(cliente.visaoGeral).toHaveBeenLastCalledWith(2026, "Q2");
     expect(document.querySelector("[data-leitura]")?.textContent).toContain("Ainda sem leitura");
+  });
+
+  it("Leitura estratégica gerada pode ser minimizada e expandida, sem perder a origem", async () => {
+    await abrir(clienteFalso());
+    expect(document.querySelector("[data-minimizar]")).toBeNull();
+    await clicar(botao("Gerar leitura estratégica"));
+    const cartao = document.querySelector("[data-leitura]")!;
+    await clicar(botao("Minimizar"));
+    expect(cartao.textContent).not.toContain("O mandato cresce em redes.");
+    expect(cartao.textContent).toContain("Síntese local");
+    expect(cartao.querySelector("[data-minimizar]")?.getAttribute("aria-expanded")).toBe("false");
+    await clicar(botao("Expandir"));
+    expect(cartao.textContent).toContain("O mandato cresce em redes.");
   });
 
   it("falha da leitura mostra o aviso e não derruba a tela", async () => {
@@ -441,11 +552,50 @@ describe("Digital", () => {
     const yt = t.querySelector("[data-linha='youtube']")!;
     expect(insta.querySelector("[data-ponto-rede='instagram']")?.className).toContain("bg-serie-instagram");
     expect(yt.querySelector("[data-ponto-rede='youtube']")?.className).toContain("bg-serie-youtube");
-    expect(insta.querySelector("[data-ponto-eixo]")?.className).toContain("bg-serie-instagram"); // o ponto do selo SOCIAL também
+    // um ponto só por linha de rede: o selo SOCIAL vai sem ponto (Nit #1)
+    expect(insta.querySelectorAll("[data-ponto-rede], [data-ponto-eixo]")).toHaveLength(1);
+    expect(insta.querySelector("[data-origem='SOCIAL']")?.textContent).toContain("SOCIAL");
     expect(insta.querySelector("polyline")?.getAttribute("class")).toContain("stroke-serie-instagram");
     expect(insta.querySelector("th")?.textContent).toContain("Instagram"); // a cor só reforça: o nome vai escrito
     expect(t.querySelector("[data-linha='crm30_novos'] [data-ponto-rede]")).toBeNull(); // linha que não é de rede segue a cor do eixo
     expect(t.querySelector("[data-linha='crm30_novos'] [data-ponto-eixo]")?.className).toContain("bg-eixo-crm");
+  });
+});
+
+describe("Digital: alinhamento, total e séries esparsas", () => {
+  it("as duas tabelas têm as mesmas colunas (table-fixed + colgroup) e a de produção ganha Total, sem a pílula FLUXO por linha", async () => {
+    await abrir(clienteFalso());
+    await clicar(aba("Digital"));
+    const topo = document.querySelector("[data-tabela='digital'] table")!;
+    const base = document.querySelector("[data-tabela='producao-redes'] table")!;
+    for (const t of [topo, base]) expect(t.className).toContain("table-fixed");
+    const larguras = (t: Element) => [...t.querySelectorAll("col")].map((c) => c.className);
+    expect(larguras(base)).toHaveLength(15);
+    expect(larguras(base)).toEqual(larguras(topo));
+    const cabecalho = (t: Element) => [...t.querySelectorAll("thead th")].map((th) => th.textContent);
+    expect(cabecalho(topo).at(-1)).toBe("Δ do período");
+    expect(cabecalho(base).at(-1)).toBe("Total");
+    expect(cabecalho(base).slice(1, 13)).toEqual(cabecalho(topo).slice(1, 13));
+    expect(base.querySelectorAll("[data-tipo]")).toHaveLength(0);
+    expect(topo.querySelectorAll("[data-tipo]").length).toBeGreaterThan(0);
+    expect(base.querySelector("[data-linha='publicacoes'] [data-total]")?.textContent).toBe("3"); // só os meses com dado
+    expect(base.querySelector("[data-linha='visualizacoes'] [data-total]")?.textContent).toContain("—"); // nenhum mês coletado
+    expect(base.querySelector("[data-linha='visualizacoes'] [data-total]")?.textContent).not.toMatch(/\b0\b/);
+  });
+
+  it("série esparsa (1 a 3 meses): linha de base e marcador visível em cada mês preenchido, em SVG puro", async () => {
+    await abrir(clienteFalso());
+    await clicar(aba("Digital"));
+    const t = document.querySelector("[data-tabela='digital']")!;
+    const crm = t.querySelector("[data-linha='crm30_novos'] svg[data-micro='serie-mensal']")!;
+    expect(crm.querySelector("line")).not.toBeNull(); // base
+    const marcadores = crm.querySelectorAll("circle[data-marcador]");
+    expect(marcadores).toHaveLength(3);
+    expect(marcadores[0]?.getAttribute("r")).toBe("2.5"); // esparsa: marcador maior
+    const insta = t.querySelector("[data-linha='instagram'] svg[data-micro='serie-mensal']")!;
+    expect(insta.querySelectorAll("circle[data-marcador]")).toHaveLength(4);
+    expect(insta.querySelector("circle")?.getAttribute("r")).toBe("1.75");
+    expect(t.querySelector("[style]")).toBeNull();
   });
 });
 
@@ -469,9 +619,78 @@ describe("Institucional", () => {
     expect(imp.querySelectorAll("[data-grafico='imprensa-formato'] rect[data-barra]")).toHaveLength(6);
     expect(imp.querySelector("[data-grafico='imprensa-veiculos']")?.textContent).toContain("Jornal Exemplo (2 Tier 1)");
     const ag = document.querySelector("[data-secao='agenda']")!;
-    expect(ag.querySelectorAll("[data-grafico='agenda-categoria'] [data-item]")).toHaveLength(2);
+    expect(ag.querySelector("[data-grafico='agenda-categoria']")).toBeNull(); // as categorias aparecem uma vez só, na tabela
     expect(ag.querySelector("a[href='#/agenda']")).not.toBeNull();
     expect(document.querySelector("[data-secao='fiscalizacao']")!.closest("div.space-y-5")!.querySelector("[style]")).toBeNull();
+  });
+});
+
+describe("Institucional: fiscalização, agenda e estados vazios", () => {
+  const abrirInstitucional = async (inst: Institucional = INSTITUCIONAL) => {
+    await abrir(clienteFalso({ institucional: vi.fn(async () => ok(inst)) }));
+    await clicar(aba("Institucional"));
+  };
+
+  it("fiscalização separa “Por tipo” e “Por órgão / destino” abaixo de Encaminhamentos e oculta zerados por padrão", async () => {
+    await abrirInstitucional();
+    const fisc = document.querySelector("[data-secao='fiscalizacao']")!;
+    const ordem = [...fisc.querySelectorAll("tbody tr")].map((tr) => tr.getAttribute("data-linha") ?? `#${tr.getAttribute("data-grupo") ?? tr.getAttribute("data-grupo-vazio")}`);
+    expect(ordem).toEqual(["abertos", "encaminhamentos", "#tipo", "tipo:oficio", "#destino", "destino:mprj"]);
+    expect(fisc.querySelector("[data-grupo='tipo']")?.textContent).toContain("Por tipo");
+    expect(fisc.querySelector("[data-grupo='destino']")?.textContent).toContain("Por órgão / destino");
+    expect(fisc.querySelector("[data-grupo='tipo']")?.textContent).toContain("soma o total de encaminhamentos enviados");
+    const chave = fisc.querySelector("input[data-ocultar-zerados]") as HTMLInputElement;
+    expect(chave.checked).toBe(true);
+    expect(fisc.textContent).toContain("Ocultar zerados (2)");
+    await clicar(chave);
+    expect([...fisc.querySelectorAll("tbody tr[data-linha]")].map((tr) => tr.getAttribute("data-linha"))).toEqual(["abertos", "encaminhamentos", "tipo:oficio", "tipo:denuncia", "destino:mprj", "destino:outro"]);
+    // 0 e — seguem distintos: Outros teve registro e zerou (0); Denúncias nunca teve registro (—)
+    expect(fisc.querySelector("[data-linha='destino:outro']")?.textContent).toMatch(/0.*0.*0.*0/);
+    expect(fisc.querySelector("[data-linha='tipo:denuncia']")?.textContent?.match(/—/g)).toHaveLength(4);
+  });
+
+  it("sem linha zerada, o interruptor nem aparece", async () => {
+    const limpa: Institucional = { ...INSTITUCIONAL, fiscalizacao: { ...INSTITUCIONAL.fiscalizacao, linhas: INSTITUCIONAL.fiscalizacao.linhas.filter((l) => !["tipo:denuncia", "destino:outro"].includes(l.chave)) } };
+    await abrirInstitucional(limpa);
+    expect(document.querySelector("input[data-ocultar-zerados]")).toBeNull();
+  });
+
+  it("agenda: a micro-barra SVG vive no Total de cada categoria (proporcional ao maior total) e não há segundo bloco de barras", async () => {
+    await abrirInstitucional();
+    const ag = document.querySelector("[data-secao='agenda']")!;
+    const barras = ag.querySelectorAll("svg[data-micro='barra-total']");
+    expect(barras).toHaveLength(2); // as 2 categorias; a linha de total geral fica só em número
+    expect(ag.querySelector("[data-linha='total'] svg")).toBeNull();
+    // Reunião (3+4+5=12) é o maior: 100%; Evento (2+2+2=6): 50%
+    expect(ag.querySelector("[data-linha='categoria:reuniao'] rect[data-barra]")?.getAttribute("width")).toBe("100");
+    expect(ag.querySelector("[data-linha='categoria:evento'] rect[data-barra]")?.getAttribute("width")).toBe("50");
+    expect(ag.querySelector("[data-linha='categoria:evento'] td:last-child")?.textContent).toContain("6");
+    expect(ag.querySelector("[style]")).toBeNull();
+  });
+
+  it("imprensa e agenda sem registro no ano: estado vazio compacto com botão direto, em vez de barras cinzas", async () => {
+    const vazio: Institucional = {
+      ...INSTITUCIONAL,
+      imprensa: { ...INSTITUCIONAL.imprensa, total: q("total", "Veiculações", null, null, null, true), tier_1: q("tier_1", "Tier 1", null, null, null), formatos: [q("formato:site", "Site", null, null, null)], veiculos_top: [] },
+      agenda: { ...INSTITUCIONAL.agenda, total: q("total", "Atividades", 0, 0, 0, true), categorias: [q("categoria:reuniao", "Reunião", null, null, null)] },
+    };
+    await abrirInstitucional(vazio);
+    const imp = document.querySelector("[data-secao='imprensa']")!;
+    expect(imp.querySelector("[data-vazio]")?.textContent).toContain("Nenhuma veiculação registrada em 2026");
+    expect(imp.querySelector("[data-vazio] a")?.getAttribute("href")).toBe("#/redes");
+    expect(imp.querySelector("[data-vazio] a")?.textContent).toBe("Registrar veiculação");
+    expect(imp.querySelectorAll("rect[data-barra]")).toHaveLength(0);
+    expect(imp.querySelector("table")).toBeNull();
+    const ag = document.querySelector("[data-secao='agenda']")!;
+    expect(ag.querySelector("[data-vazio]")?.textContent).toContain("Nenhum compromisso da equipe em 2026");
+    expect(ag.querySelector("[data-vazio] a")?.getAttribute("href")).toBe("#/agenda");
+    expect(ag.querySelectorAll("rect[data-barra]")).toHaveLength(0);
+  });
+
+  it("o gráfico de imprensa usa a origem informada pelo servidor (nada de IMPRENSA fixo no código)", async () => {
+    const outra: Institucional = { ...INSTITUCIONAL, imprensa: { ...INSTITUCIONAL.imprensa, origem: "AGENDA" } };
+    await abrirInstitucional(outra);
+    expect(document.querySelector("[data-grafico='imprensa-formato'] rect[data-barra]")?.getAttribute("class")).toContain("fill-eixo-agenda");
   });
 });
 
@@ -484,7 +703,8 @@ describe("Comparativo", () => {
     const resumo = document.querySelector("[data-resumo]")!;
     expect(resumo.querySelector("[data-contagem='alta']")?.textContent).toContain("1");
     expect(resumo.querySelector("[data-contagem='sem_dado']")?.textContent).toContain("s/ dado");
-    expect(resumo.textContent).toContain("1 em alta · 1 em queda · 0 estáveis · 1 s/ dado");
+    expect(resumo.textContent).not.toContain("1 em alta · 1 em queda"); // a linha de texto repetia os chips
+    expect(resumo.textContent).toContain("2025 → 2026"); // ordem cronológica, como as colunas
     expect(document.querySelectorAll("[data-eixo]")).toHaveLength(2);
     expect(document.querySelector("[data-linha='d1'] [data-variacao='alta']")?.textContent).toContain("+40,0%");
     expect(document.querySelector("[data-linha='i2']")?.getAttribute("data-tendencia")).toBe("sem_dado");
@@ -493,6 +713,20 @@ describe("Comparativo", () => {
     const anoA = [...document.querySelectorAll("select")].find((s) => s.previousElementSibling?.textContent === "Ano A (base)")!;
     await digitar(anoA, "2024");
     expect(cliente.comparativo).toHaveBeenLastCalledWith(2024, 2026, "ANUAL");
+  });
+
+  it("uma única tabela agrupada, com faixa de seção por eixo, e “(parcial)” só no ano em andamento", async () => {
+    const parcial = { ...COMPARATIVO, avisos: ["2026: ano inteiro ainda em andamento, o valor é parcial.", "Sem registro em 2025 para Veiculações."] };
+    await abrir(clienteFalso({ comparativo: vi.fn(async () => ok(parcial)) }));
+    await clicar(aba("Comparativo"));
+    const bloco = document.querySelector("[data-comparativo]")!;
+    expect(bloco.querySelectorAll("table")).toHaveLength(1);
+    expect([...bloco.querySelectorAll("tbody[data-eixo] tr:first-child th")].map((t) => t.textContent)).toEqual(["Digital", "Institucional"]);
+    const cabecalho = [...bloco.querySelectorAll("thead th")].map((th) => th.textContent);
+    expect(cabecalho.slice(1, 3)).toEqual(["2025", "2026(parcial)"]); // A antes de B; só o ano aberto leva (parcial)
+    const resumo = document.querySelector("[data-resumo]")!;
+    expect(resumo.textContent).not.toContain("em andamento"); // o aviso virou o (parcial) da coluna
+    expect(resumo.textContent).toContain("Sem registro em 2025 para Veiculações."); // o aviso de dado ausente continua
   });
 
   it("anos iguais: só o aviso local, sem pedir à API (que daria 422) e sem segundo alerta", async () => {
@@ -538,6 +772,33 @@ describe("Snapshots & Metas", () => {
         { chave_indicador: "base_crm_leads", valor_meta: null },
       ]),
     );
+  });
+
+  it("cada campo de meta mostra o valor realizado atual e o tipo (estoque/fluxo) no subtexto", async () => {
+    const cliente = clienteFalso();
+    await abrir(cliente);
+    await clicar(aba("Snapshots & Metas"));
+    expect(cliente.visaoGeral).toHaveBeenCalledWith(2026, "ANUAL");
+    const dica = (rotulo: string) => {
+      const id = [...document.querySelectorAll("label")].find((l) => l.textContent === rotulo)?.getAttribute("for");
+      return document.getElementById(`${id}-dica`)?.textContent;
+    };
+    expect(dica("Seguidores no Instagram")).toBe("Atual: 2.000 · Estoque: último valor coletado do ano.");
+    expect(dica("Demandas concluídas no Flow30")).toBe("Atual: 42 · Fluxo: acumulado no ano.");
+  });
+
+  it("se o realizado não carrega, o subtexto diz “indisponível” em vez de inventar um número", async () => {
+    await abrir(clienteFalso({ visaoGeral: vi.fn(async () => falha(500, "erro_interno")) }));
+    await clicar(aba("Snapshots & Metas"));
+    expect(document.body.textContent).toContain("Atual: indisponível agora · Estoque: último valor coletado do ano.");
+  });
+
+  it("estado vazio dos snapshots tem o botão “Congelar snapshot agora”, que abre o diálogo", async () => {
+    await abrir(clienteFalso({ snapshots: vi.fn(async () => ok({ itens: [] })) }));
+    await clicar(aba("Snapshots & Metas"));
+    expect(document.querySelector("[data-vazio='snapshots']")?.textContent).toContain("Nenhum snapshot ainda");
+    await clicar(botao("Congelar snapshot agora"));
+    expect(dialogo("Congelar snapshot")).toBeDefined();
   });
 
   it("meta é número inteiro: 1.5 e 1,5 são recusados no próprio campo (nada é enviado) e 5.000 vale 5000", async () => {
@@ -620,5 +881,22 @@ describe("Snapshots & Metas", () => {
     await clicar(dlg.querySelector("input[role='switch']"));
     await clicar([...dlg.querySelectorAll("button")].find((b) => b.textContent === "Congelar snapshot"));
     expect(cliente.criarSnapshot).toHaveBeenCalledWith({ titulo: "Ano inteiro de 2026", ano: 2026, recorte: "ANUAL", com_leitura: true });
+  });
+
+  it("o recorte do snapshot é escolhido no próprio diálogo e o título sugerido o acompanha (até a pessoa editar)", async () => {
+    const cliente = clienteFalso();
+    await abrir(cliente);
+    await clicar(aba("Digital")); // o filtro de Recorte nem existe nesta aba
+    await clicar(botao("Congelar snapshot"));
+    const dlg = dialogo("Congelar snapshot");
+    const recorte = [...dlg.querySelectorAll("select")].find((sel) => [...sel.options].some((o) => o.textContent === "2º Quad"))!;
+    await digitar(recorte, "Q2");
+    const titulo = dlg.querySelector("input[type='text'], input:not([type])") as HTMLInputElement;
+    expect(titulo.value).toBe("2º Quad de 2026");
+    await digitar(titulo, "Fechamento do quadrimestre");
+    await digitar(recorte, "Q3");
+    expect(titulo.value).toBe("Fechamento do quadrimestre"); // título editado não é sobrescrito
+    await clicar([...dlg.querySelectorAll("button")].find((b) => b.textContent === "Congelar snapshot"));
+    expect(cliente.criarSnapshot).toHaveBeenCalledWith({ titulo: "Fechamento do quadrimestre", ano: 2026, recorte: "Q3", com_leitura: false });
   });
 });

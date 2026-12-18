@@ -1,4 +1,4 @@
-import { Download, Eye, Trash2 } from "lucide-react";
+import { Download, Eye, Snowflake, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -16,7 +16,29 @@ import { lerMeta } from "./metas";
 import { Esperar, Nota, numero } from "./pecas";
 
 // --- metas -----------------------------------------------------------------------------------------------------------------------
-function FormularioMetas({ cliente, dados }: { cliente: ClienteCockpit; dados: MetasDoAno }) {
+/**
+ * O "realizado" de cada meta, lido da Visão Geral do ano inteiro (o mesmo número que a barra de progresso usa). `undefined`
+ * enquanto carrega; `null` se a leitura falhou (o campo diz "indisponível" em vez de inventar um valor).
+ */
+type Realizado = Partial<Record<ChaveMeta, number | null>> | null | undefined;
+const INDICADOR_DA_META: Record<ChaveMeta, string> = {
+  instagram_seguidores: "instagram",
+  youtube_inscritos: "youtube",
+  base_crm_leads: "leads_crm30",
+  demandas_atendidas: "demandas_flow30",
+  fiscalizacoes_realizadas: "dossies_fiscal30",
+  veiculacoes_imprensa: "imprensa",
+  atividades_agenda: "agenda",
+};
+
+function dicaDaMeta(c: ChaveMeta, realizado: Realizado): string {
+  const base = ROTULO_META[c].dica;
+  if (realizado === undefined) return base;
+  if (realizado === null) return `Atual: indisponível agora · ${base}`;
+  return `Atual: ${numero(realizado[c] ?? null)} · ${base}`;
+}
+
+function FormularioMetas({ cliente, dados, realizado }: { cliente: ClienteCockpit; dados: MetasDoAno; realizado: Realizado }) {
   const { avisar } = useAvisos();
   const base = useId();
   const [valores, setValores] = useState<Record<ChaveMeta, string>>(() => {
@@ -63,7 +85,7 @@ function FormularioMetas({ cliente, dados }: { cliente: ClienteCockpit; dados: M
       {erro !== null && <Alert variante="perigo">{erro}</Alert>}
       <div className="grid gap-x-4 sm:grid-cols-2">
         {CHAVES_META.map((c) => (
-          <Campo key={c} id={`${base}-${c}`} rotulo={ROTULO_META[c].rotulo} dica={ROTULO_META[c].dica} erro={erros[c]}>
+          <Campo key={c} id={`${base}-${c}`} rotulo={ROTULO_META[c].rotulo} dica={dicaDaMeta(c, realizado)} erro={erros[c]}>
             <Input
               id={`${base}-${c}`}
               inputMode="numeric"
@@ -71,7 +93,7 @@ function FormularioMetas({ cliente, dados }: { cliente: ClienteCockpit; dados: M
               placeholder="Sem meta"
               value={valores[c]}
               aria-invalid={erros[c] !== undefined}
-              aria-describedby={descritoPor(`${base}-${c}`, erros[c], ROTULO_META[c].dica)}
+              aria-describedby={descritoPor(`${base}-${c}`, erros[c], dicaDaMeta(c, realizado))}
               onChange={(e) => {
                 setValores((v) => ({ ...v, [c]: e.target.value }));
                 setErros(({ [c]: _limpo, ...resto }) => resto);
@@ -91,9 +113,17 @@ function FormularioMetas({ cliente, dados }: { cliente: ClienteCockpit; dados: M
 function Metas({ cliente, ano }: { cliente: ClienteCockpit; ano: number }) {
   const buscar = useCallback(() => cliente.metas(ano), [cliente, ano]);
   const carga = useCarga(buscar);
+  const buscarAtual = useCallback(() => cliente.visaoGeral(ano, "ANUAL"), [cliente, ano]);
+  const atual = useCarga(buscarAtual);
+  const realizado: Realizado =
+    atual.fase === "carregando"
+      ? undefined
+      : atual.fase === "erro"
+        ? null
+        : Object.fromEntries(CHAVES_META.map((c) => [c, [...atual.dados.faixa, ...atual.dados.indicadores].find((i) => i.chave === INDICADOR_DA_META[c])?.valor ?? null]));
   return (
     <Card titulo={`Metas de ${ano}`} sobretitulo="Metas do mandato" data-secao="metas">
-      <Esperar carga={carga} linhas={2}>{(d) => <FormularioMetas key={d.ano} cliente={cliente} dados={d} />}</Esperar>
+      <Esperar carga={carga} linhas={2}>{(d) => <FormularioMetas key={d.ano} cliente={cliente} dados={d} realizado={realizado} />}</Esperar>
       <Nota>A barra de progresso da Visão Geral compara o realizado com estas metas. Indicador sem meta não mostra barra.</Nota>
     </Card>
   );
@@ -172,7 +202,7 @@ function ConfirmarExclusao({ cliente, item, aoFechar, aoApagado }: { cliente: Cl
   );
 }
 
-function Snapshots({ cliente, versao }: { cliente: ClienteCockpit; versao: number }) {
+function Snapshots({ cliente, versao, aoCongelar }: { cliente: ClienteCockpit; versao: number; aoCongelar: () => void }) {
   const [local, setLocal] = useState(0);
   const buscar = useCallback(() => {
     void versao;
@@ -192,7 +222,13 @@ function Snapshots({ cliente, versao }: { cliente: ClienteCockpit; versao: numbe
       <Esperar carga={carga} linhas={2}>
         {(d) =>
           d.itens.length === 0 ? (
-            <p className="m-0 text-sm text-texto-fraco">Nenhum snapshot ainda. Use “Congelar snapshot” no topo para guardar os números deste período.</p>
+            <div data-vazio="snapshots" className="flex flex-col items-start gap-3">
+              <p className="m-0 text-sm text-texto-fraco">Nenhum snapshot ainda. Congele uma foto dos números de um período para consultar depois, sem que eles mudem.</p>
+              <Button tamanho="compacto" onClick={aoCongelar}>
+                <Snowflake aria-hidden="true" focusable="false" size={14} />
+                Congelar snapshot agora
+              </Button>
+            </div>
           ) : (
             <ul className="m-0 flex list-none flex-col p-0">
               {d.itens.map((s) => (
@@ -245,11 +281,11 @@ function Snapshots({ cliente, versao }: { cliente: ClienteCockpit; versao: numbe
 }
 
 /** Snapshots & Metas: o formulário de metas do ano e o histórico de fotos congeladas (ver, exportar .md e excluir). */
-export function AbaSnapshotsMetas({ cliente, ano, versao }: { cliente: ClienteCockpit; ano: number; versao: number }) {
+export function AbaSnapshotsMetas({ cliente, ano, versao, aoCongelar }: { cliente: ClienteCockpit; ano: number; versao: number; aoCongelar: () => void }) {
   return (
     <div className="grid gap-5 xl:grid-cols-2">
       <Metas cliente={cliente} ano={ano} />
-      <Snapshots cliente={cliente} versao={versao} />
+      <Snapshots cliente={cliente} versao={versao} aoCongelar={aoCongelar} />
     </div>
   );
 }

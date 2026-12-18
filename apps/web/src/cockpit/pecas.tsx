@@ -111,7 +111,9 @@ const DICA_ORIGEM: Record<Origem, string> = {
 };
 
 /** Selo discreto da fonte do número (SOCIAL, CRM30, DISK30...). Dica por Tooltip, nunca `title=`. */
-export function SeloOrigem({ origem, className, vivo = false, chave }: { origem: Origem; className?: string | undefined; vivo?: boolean; chave?: string | undefined }) {
+export function SeloOrigem({ origem, className, vivo = false, chave, semPonto = false }: { origem: Origem; className?: string | undefined; vivo?: boolean; chave?: string | undefined; semPonto?: boolean }) {
+  // CALC é o tom neutro (não é um eixo de dados): sem ponto. `semPonto` é para a linha que já traz o ponto da rede ao lado do nome.
+  const comPonto = !semPonto && origem !== "CALC";
   return (
     <Tooltip content={DICA_ORIGEM[origem]}>
       <span
@@ -121,7 +123,7 @@ export function SeloOrigem({ origem, className, vivo = false, chave }: { origem:
           className,
         )}
       >
-        <span aria-hidden="true" data-ponto-eixo="" className={cn("size-1.5 shrink-0 rounded-full", corDoIndicador(chave, origem, vivo)?.ponto)} />
+        {comPonto && <span aria-hidden="true" data-ponto-eixo="" className={cn("size-1.5 shrink-0 rounded-full", corDoIndicador(chave, origem, vivo)?.ponto)} />}
         {origem}
       </span>
     </Tooltip>
@@ -131,11 +133,11 @@ export function SeloOrigem({ origem, className, vivo = false, chave }: { origem:
 /** Sobre o cartão invertido (azul-marinho) o selo troca o cinza do tema pelo par `sobre-cartao-invertido`, que tem contraste. */
 const SELO_INVERTIDO = "border-borda-cartao-invertido text-sobre-cartao-invertido-fraco";
 
-export function SelosDeOrigem({ origens, invertido = false, chave }: { origens: readonly Origem[]; invertido?: boolean; chave?: string | undefined }) {
+export function SelosDeOrigem({ origens, invertido = false, chave, semPonto = false }: { origens: readonly Origem[]; invertido?: boolean; chave?: string | undefined; semPonto?: boolean }) {
   return (
-    <span className="inline-flex flex-wrap items-center justify-end gap-1">
+    <span className="inline-flex flex-wrap items-center gap-1">
       {origens.map((o) => (
-        <SeloOrigem key={o} origem={o} vivo={invertido} chave={chave} className={invertido ? SELO_INVERTIDO : undefined} />
+        <SeloOrigem key={o} origem={o} vivo={invertido} chave={chave} semPonto={semPonto} className={invertido ? SELO_INVERTIDO : undefined} />
       ))}
     </span>
   );
@@ -184,6 +186,9 @@ export function Variacao({ valor, rotulo, className, invertido = false }: { valo
     </span>
   );
 }
+
+/** O texto que o servidor põe no lugar da variação quando o período está aberto. O aviso mora uma vez no cabeçalho, não em cada cartão. */
+export const ROTULO_EM_ANDAMENTO = "período em andamento";
 
 export const ROTULO_TENDENCIA: Record<Tendencia, string> = { alta: "Em alta", queda: "Em queda", estavel: "Estável", sem_dado: "s/ dado" };
 
@@ -275,36 +280,49 @@ export interface GrupoBarras {
   detalhe?: string;
   /** A fonte do eixo: dá a cor das barras. Sem ela, o tom do mapa. */
   origem?: Origem | undefined;
+  /** Todas as fontes do eixo, escritas ao lado do título (a cor só reforça). */
+  origens?: readonly Origem[] | undefined;
   valores: Record<"Q1" | "Q2" | "Q3", number | null>;
 }
 
-/** Barras agrupadas Q1 × Q2 × Q3: um bloco por eixo, uma barra por quadrimestre em SVG, com o número escrito ao lado. */
-export function BarrasAgrupadas({ rotulo, grupos }: { rotulo: string; grupos: readonly GrupoBarras[] }) {
-  const maximo = grupos.reduce((m, g) => Math.max(m, g.valores.Q1 ?? 0, g.valores.Q2 ?? 0, g.valores.Q3 ?? 0), 0);
+/**
+ * Barras agrupadas Q1 × Q2 × Q3: um bloco por eixo, uma barra por quadrimestre em SVG, com o número escrito ao lado.
+ * `escala="por-grupo"`: cada eixo usa o próprio maior quadrimestre como 100%, para um eixo pequeno (Flow30, 2) não ficar
+ * achatado ao lado de um grande (Atendimento, 133). O número escrito é sempre o valor real; só o comprimento é relativo.
+ */
+export function BarrasAgrupadas({ rotulo, grupos, escala = "global" }: { rotulo: string; grupos: readonly GrupoBarras[]; escala?: "global" | "por-grupo" }) {
+  const maiorDe = (g: GrupoBarras) => Math.max(g.valores.Q1 ?? 0, g.valores.Q2 ?? 0, g.valores.Q3 ?? 0);
+  const maximoGlobal = grupos.reduce((m, g) => Math.max(m, maiorDe(g)), 0);
   return (
     <div role="group" aria-label={rotulo} className="flex flex-col gap-4">
-      {grupos.map((g) => (
-        <div key={g.id} data-grupo={g.id}>
-          <p className="m-0 text-sm font-semibold text-texto">{g.rotulo}</p>
-          {g.detalhe && <p className="m-0 text-[0.6875rem] text-texto-fraco">{g.detalhe}</p>}
-          <ul className="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">
-            {(["Q1", "Q2", "Q3"] as const).map((q) => {
-              const v = g.valores[q];
-              const largura = v === null || maximo === 0 ? 0 : Math.max(2, (v / maximo) * 100);
-              return (
-                <li key={q} data-q={q} className="flex items-center gap-2">
-                  <span className="w-6 shrink-0 font-mono text-[0.6875rem] text-texto-fraco">{q}</span>
-                  <svg aria-hidden="true" focusable="false" viewBox="0 0 100 6" preserveAspectRatio="none" className="block h-1.5 min-w-0 flex-1">
-                    <rect x="0" y="0" width="100" height="6" rx="2" className="fill-trilho" />
-                    <rect x="0" y="0" width={largura} height="6" rx="2" data-barra="" className={(g.origem ? TOM_Q_EIXO[g.origem] : TOM_Q)[q]} />
-                  </svg>
-                  <span className="w-12 shrink-0 text-right text-xs font-semibold text-texto tabular-nums">{numero(v)}</span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
+      {grupos.map((g) => {
+        const maximo = escala === "por-grupo" ? maiorDe(g) : maximoGlobal;
+        return (
+          <div key={g.id} data-grupo={g.id}>
+            <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-texto">
+              {g.rotulo}
+              {g.origens?.map((o) => <SeloOrigem key={o} origem={o} />)}
+            </p>
+            {g.detalhe && <p className="m-0 text-[0.6875rem] text-texto-fraco">{g.detalhe}</p>}
+            <ul className="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">
+              {(["Q1", "Q2", "Q3"] as const).map((q) => {
+                const v = g.valores[q];
+                const largura = v === null || maximo === 0 ? 0 : Math.max(2, (v / maximo) * 100);
+                return (
+                  <li key={q} data-q={q} className="flex items-center gap-2">
+                    <span className="w-6 shrink-0 font-mono text-[0.6875rem] text-texto-fraco">{q}</span>
+                    <svg aria-hidden="true" focusable="false" viewBox="0 0 100 6" preserveAspectRatio="none" className="block h-1.5 min-w-0 flex-1">
+                      <rect x="0" y="0" width="100" height="6" rx="2" className="fill-trilho" />
+                      <rect x="0" y="0" width={largura} height="6" rx="2" data-barra="" className={(g.origem ? TOM_Q_EIXO[g.origem] : TOM_Q)[q]} />
+                    </svg>
+                    <span className="w-12 shrink-0 text-right text-xs font-semibold text-texto tabular-nums">{numero(v)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -351,14 +369,16 @@ export function SerieMensal({ serie, rotulo, tom, origem, largura = 120, altura 
   const { trechos, isolados } = tem ? trechosDaSerie(serie, largura, altura) : { trechos: [], isolados: [] };
   const linha = LINHA_DA_REDE[tom] ?? corDoEixo(origem)?.linha ?? "stroke-mapa-barra";
   const ponto = PONTO_DA_REDE[tom] ?? corDoEixo(origem)?.barra ?? "fill-mapa-barra";
+  const marcados = trechos.reduce((n, t) => n + t.length, 0) + isolados.length;
+  const raio = marcados <= 3 ? 2.5 : 1.75; // série esparsa (1 a 3 meses): marcador maior, para o ponto solto não sumir
   return (
-    <svg role="img" aria-label={rotulo} data-micro="serie-mensal" viewBox={`0 0 ${largura} ${altura}`} width={largura} height={altura} focusable="false" className="shrink-0">
+    <svg role="img" aria-label={rotulo} data-micro="serie-mensal" viewBox={`0 0 ${largura} ${altura}`} focusable="false" className="block h-8 w-full max-w-[7.5rem] shrink-0">
       <line x1={2} y1={altura - 2} x2={largura - 2} y2={altura - 2} strokeWidth={1} className="stroke-borda-cartao" />
       {trechos.map((t, i) => (
         <polyline key={i} points={t.map(([px, py]) => `${px},${py}`).join(" ")} fill="none" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className={linha} />
       ))}
       {[...trechos.flat(), ...isolados].map(([px, py], i) => (
-        <circle key={i} cx={px} cy={py} r={1.75} className={ponto} />
+        <circle key={i} cx={px} cy={py} r={raio} data-marcador="" className={ponto} />
       ))}
     </svg>
   );
@@ -397,20 +417,18 @@ export function CartaoIndicador({ i, destaque = false, extra }: { i: Indicador; 
       {/* Barra do eixo no topo: solta da borda, para não acompanhar o raio do cartão (um border-t viraria uma curva). */}
       {cor && <span aria-hidden="true" data-eixo-barra="" className={cn("pointer-events-none absolute inset-x-5 top-0 h-[3px] rounded-b-full", cor.ponto)} />}
       <div>
-        <div className="flex items-start justify-between gap-2">
-          <h3 className={cn("m-0 min-w-0 font-display text-sm leading-tight font-bold", corTexto)}>{i.titulo}</h3>
-          {/* Os selos quebram de linha em vez de vazar do cartão (ex.: FISCAL30 e FLOW30 num cartão estreito). */}
-          <span className="flex min-w-0 max-w-[60%] shrink-0 flex-col items-end gap-0.5">
-            <SelosDeOrigem origens={i.origens} invertido={destaque} chave={i.chave} />
-            <SeloTipo tipo={i.tipo} invertido={destaque} />
-          </span>
+        <h3 className={cn("m-0 font-display text-sm leading-tight font-bold", corTexto)}>{i.titulo}</h3>
+        {/* Os selos vão numa linha própria: com vários (FISCAL30 + FLOW30) o título segue com a largura toda, em 1 ou 2 linhas. */}
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+          <SelosDeOrigem origens={i.origens} invertido={destaque} chave={i.chave} />
+          <SeloTipo tipo={i.tipo} invertido={destaque} />
         </div>
         <p className={cn("m-0 mt-2 font-display text-3xl leading-none font-extrabold tabular-nums", destaque && cor ? cor.texto : corTexto)} data-valor="">
           {i.valor === null ? SEM_DADO : i.unidade === "% nos 10 maiores municípios" ? percentual(i.valor, false) : numero(i.valor)}
           {i.valor === null && <span className="sr-only">sem dado</span>}
         </p>
         {i.unidade && <p className={cn("m-0 mt-1 text-xs", fraco)}>{i.unidade}</p>}
-        {(i.variacao_pct !== null || i.variacao_rotulo) && (
+        {(i.variacao_pct !== null || (i.variacao_rotulo && i.variacao_rotulo !== ROTULO_EM_ANDAMENTO)) && (
           <p className="m-0 mt-1.5">
             <Variacao valor={i.variacao_pct} rotulo={i.variacao_rotulo} invertido={destaque} />
           </p>

@@ -72,79 +72,94 @@ function ResultadoComparativo({ cliente, anoA, anoB, recorte }: { cliente: Clien
   const carga = useCarga(buscar);
   return (
     <Esperar carga={carga} linhas={3}>
-      {(d) => (
-        <div className="space-y-5">
-          <Card titulo={`${d.ano_b} × ${d.ano_a} · ${d.rotulo_recorte}`} sobretitulo="Resumo" data-resumo="">
-            <ul className="m-0 mb-3 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-sm">
-              {ORDEM.map((t) => (
-                <li key={t} data-contagem={t} className="flex items-center gap-1.5">
-                  <SeloTendencia tendencia={t} />
-                  <span className="font-display font-extrabold text-texto tabular-nums">{d.contagem[t]}</span>
-                </li>
+      {(d) => {
+        // O servidor avisa "{ano}: … ainda em andamento": o ano vira "(parcial)" no cabeçalho da coluna e o aviso não se repete em texto.
+        const parcial = (ano: number) => d.avisos.some((a) => a.startsWith(`${ano}:`) && a.includes("em andamento"));
+        const avisos = d.avisos.filter((a) => !a.includes("em andamento"));
+        const colunaDoAno = (ano: number) => (
+          <>
+            {ano}
+            {parcial(ano) && <span className="ml-1 font-normal text-texto-fraco">(parcial)</span>}
+          </>
+        );
+        return (
+          <div className="space-y-5">
+            <Card titulo={`${d.ano_a} → ${d.ano_b} · ${d.rotulo_recorte}`} sobretitulo="Comparativo" data-resumo="">
+              <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-sm">
+                {ORDEM.map((t) => (
+                  <li key={t} data-contagem={t} className="flex items-center gap-1.5">
+                    <SeloTendencia tendencia={t} />
+                    <span className="font-display font-extrabold text-texto tabular-nums">{d.contagem[t]}</span>
+                  </li>
+                ))}
+              </ul>
+              {avisos.map((a) => (
+                <p key={a} className="m-0 mt-2 text-xs text-texto-fraco">
+                  {a}
+                </p>
               ))}
-            </ul>
-            <p className="m-0 text-sm text-texto">{d.resumo}</p>
-            {d.avisos.map((a) => (
-              <p key={a} className="m-0 mt-1.5 text-xs text-texto-fraco">
-                {a}
-              </p>
-            ))}
-          </Card>
+            </Card>
 
-          {d.eixos.map((eixo) => {
-            const itens: ItemComparativo[] = d.itens.filter((i) => i.eixo === eixo);
-            return (
-              <Card key={eixo} titulo={eixo} data-eixo={eixo}>
-                <div className="overflow-x-auto">
-                  <table aria-label={`Comparativo de ${eixo}`} className="w-full min-w-[34rem] border-collapse text-sm">
-                    <thead>
-                      <tr className="border-b border-borda text-left text-xs text-texto-fraco">
-                        <th scope="col" className="py-2 pr-3 font-semibold">
-                          Indicador
-                        </th>
-                        <th scope="col" className="px-2 py-2 text-right font-semibold tabular-nums">
-                          {d.ano_a}
-                        </th>
-                        <th scope="col" className="px-2 py-2 text-right font-semibold tabular-nums">
-                          {d.ano_b}
-                        </th>
-                        <th scope="col" className="px-2 py-2 text-right font-semibold">
-                          Variação
-                        </th>
-                        <th scope="col" className="py-2 pl-2 font-semibold">
-                          Tendência
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {itens.map((i) => (
-                        <tr key={i.chave} data-linha={i.chave} data-tendencia={i.tendencia} className="border-b border-borda last:border-b-0">
-                          <th scope="row" className="py-2 pr-3 text-left font-normal text-texto">
-                            <span className="flex flex-wrap items-center gap-1.5">
-                              {i.rotulo}
-                              <SeloOrigem origem={i.origem} />
-                              <SeloTipo tipo={i.tipo} />
-                            </span>
+            <Card data-comparativo="">
+              <div className="overflow-x-auto">
+                <table aria-label={`Comparativo ${d.ano_a} → ${d.ano_b}`} className="w-full min-w-[34rem] border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-borda text-left text-xs text-texto-fraco">
+                      <th scope="col" className="py-2 pr-3 font-semibold">
+                        Indicador
+                      </th>
+                      <th scope="col" className="px-2 py-2 text-right font-semibold tabular-nums">
+                        {colunaDoAno(d.ano_a)}
+                      </th>
+                      <th scope="col" className="px-2 py-2 text-right font-semibold tabular-nums">
+                        {colunaDoAno(d.ano_b)}
+                      </th>
+                      <th scope="col" className="px-2 py-2 text-right font-semibold">
+                        Variação
+                      </th>
+                      <th scope="col" className="py-2 pl-2 font-semibold">
+                        Tendência
+                      </th>
+                    </tr>
+                  </thead>
+                  {d.eixos.map((eixo) => {
+                    const itens: ItemComparativo[] = d.itens.filter((i) => i.eixo === eixo);
+                    return (
+                      <tbody key={eixo} data-eixo={eixo}>
+                        <tr className="bg-trilho/50">
+                          <th scope="colgroup" colSpan={5} className="px-2 py-1.5 text-left text-xs font-semibold text-texto">
+                            {eixo}
                           </th>
-                          <td className="px-2 py-2 text-right text-texto tabular-nums">{numero(i.valor_a)}</td>
-                          <td className="px-2 py-2 text-right font-semibold text-texto tabular-nums">{numero(i.valor_b)}</td>
-                          <td className="px-2 py-2 text-right">
-                            <Variacao valor={i.variacao_pct} className="justify-end" />
-                          </td>
-                          <td className="py-2 pl-2">
-                            <SeloTendencia tendencia={i.tendencia} />
-                          </td>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </Card>
-            );
-          })}
-          <Nota>{d.nota_metodologica}</Nota>
-        </div>
-      )}
+                        {itens.map((i) => (
+                          <tr key={i.chave} data-linha={i.chave} data-tendencia={i.tendencia} className="border-b border-borda last:border-b-0">
+                            <th scope="row" className="py-2 pr-3 text-left font-normal text-texto">
+                              <span className="flex flex-wrap items-center gap-1.5">
+                                {i.rotulo}
+                                <SeloOrigem origem={i.origem} chave={i.chave} />
+                                <SeloTipo tipo={i.tipo} />
+                              </span>
+                            </th>
+                            <td className="px-2 py-2 text-right text-texto tabular-nums">{numero(i.valor_a)}</td>
+                            <td className="px-2 py-2 text-right font-semibold text-texto tabular-nums">{numero(i.valor_b)}</td>
+                            <td className="px-2 py-2 text-right">
+                              <Variacao valor={i.variacao_pct} className="justify-end" />
+                            </td>
+                            <td className="py-2 pl-2">
+                              <SeloTendencia tendencia={i.tendencia} />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    );
+                  })}
+                </table>
+              </div>
+              <Nota>{d.nota_metodologica}</Nota>
+            </Card>
+          </div>
+        );
+      }}
     </Esperar>
   );
 }

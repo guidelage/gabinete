@@ -1,4 +1,4 @@
-import { Snowflake } from "lucide-react";
+import { BookOpen, Snowflake } from "lucide-react";
 import { useId, useMemo, useState, type FormEvent } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -22,14 +22,25 @@ import { anoDeBrasilia } from "./pecas";
 
 type Aba = "visao" | "digital" | "institucional" | "comparativo" | "snapshots";
 
-function CongelarSnapshot({ cliente, ano, recorte, aoFechar, aoCriado }: { cliente: ClienteCockpit; ano: number; recorte: Recorte; aoFechar: () => void; aoCriado: () => void }) {
+function CongelarSnapshot({ cliente, anos, anoInicial, recorteInicial, aoFechar, aoCriado }: { cliente: ClienteCockpit; anos: readonly number[]; anoInicial: number; recorteInicial: Recorte; aoFechar: () => void; aoCriado: () => void }) {
   const { avisar } = useAvisos();
   const id = useId();
-  const [titulo, setTitulo] = useState(`${ROTULO_RECORTE[recorte]} de ${ano}`);
+  // O recorte e o ano valem só para este snapshot: quem congela confirma aqui, sem depender do filtro da tela.
+  const [ano, setAno] = useState(anoInicial);
+  const [recorte, setRecorte] = useState<Recorte>(recorteInicial);
+  const [titulo, setTitulo] = useState(`${ROTULO_RECORTE[recorteInicial]} de ${anoInicial}`);
+  const [tituloEditado, setTituloEditado] = useState(false);
   const [comLeitura, setComLeitura] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const tituloValido = titulo.trim().length >= 3 && titulo.trim().length <= 120;
+
+  // Enquanto a pessoa não mexe no título, ele acompanha o período escolhido.
+  const trocarPeriodo = (novoAno: number, novoRecorte: Recorte) => {
+    setAno(novoAno);
+    setRecorte(novoRecorte);
+    if (!tituloEditado) setTitulo(`${ROTULO_RECORTE[novoRecorte]} de ${novoAno}`);
+  };
 
   const enviar = (e: FormEvent) => {
     e.preventDefault();
@@ -62,10 +73,42 @@ function CongelarSnapshot({ cliente, ano, recorte, aoFechar, aoCriado }: { clien
       <form id={`${id}-form`} onSubmit={enviar} noValidate>
         {erro !== null && <Alert variante="perigo">{erro}</Alert>}
         <p className="m-0 mb-4 text-sm text-texto-fraco">
-          Guarda os números de <span className="font-semibold tabular-nums">{ROTULO_RECORTE[recorte]} de {ano}</span> como estão agora. Depois de congelado, o snapshot não muda; só pode ser excluído.
+          Guarda os números do período escolhido como estão agora. Depois de congelado, o snapshot não muda; só pode ser excluído.
         </p>
+        <div className="mb-4 flex flex-wrap items-end gap-3">
+          <div>
+            <Label htmlFor={`${id}-ano`}>Ano</Label>
+            <Select id={`${id}-ano`} value={ano} onChange={(e) => trocarPeriodo(Number(e.target.value), recorte)} className="w-28">
+              {anos.map((a) => (
+                <option key={a} value={a}>
+                  {a}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <Label htmlFor={`${id}-recorte`}>Recorte</Label>
+            <Select id={`${id}-recorte`} value={recorte} onChange={(e) => trocarPeriodo(ano, e.target.value as Recorte)} className="w-36">
+              {RECORTES.map((r) => (
+                <option key={r} value={r}>
+                  {ROTULO_RECORTE[r]}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </div>
         <Campo id={`${id}-titulo`} rotulo="Título" dica="De 3 a 120 caracteres.">
-          <Input id={`${id}-titulo`} value={titulo} maxLength={120} autoComplete="off" aria-describedby={`${id}-titulo-dica`} onChange={(e) => setTitulo(e.target.value)} />
+          <Input
+            id={`${id}-titulo`}
+            value={titulo}
+            maxLength={120}
+            autoComplete="off"
+            aria-describedby={`${id}-titulo-dica`}
+            onChange={(e) => {
+              setTitulo(e.target.value);
+              setTituloEditado(true);
+            }}
+          />
         </Campo>
         <Interruptor checked={comLeitura} onChange={(e) => setComLeitura(e.target.checked)}>
           Incluir a leitura estratégica
@@ -74,6 +117,45 @@ function CongelarSnapshot({ cliente, ano, recorte, aoFechar, aoCriado }: { clien
     </Dialog>
   );
 }
+
+/**
+ * Como ler os números: o texto que antes se repetia em rodapés de cada bloco mora aqui, uma vez. As frases seguem as notas do
+ * servidor (`cockpit/montagem.py`): nada novo é afirmado aqui.
+ */
+const METODOLOGIA: readonly { titulo: string; texto: string }[] = [
+  { titulo: "Fluxo × estoque", texto: "Fluxo é o que foi produzido no período; estoque é a base acumulada (seguidores, contatos). Os dois não se somam." },
+  {
+    titulo: "Base somada (heterogênea)",
+    texto: "Soma seguidores e inscritos de redes diferentes com contatos cadastrados no CRM30. Uma mesma pessoa pode estar em mais de um canal, então o total não é número de pessoas únicas.",
+  },
+  { titulo: "Sem dado (—) × zero (0)", texto: "Mês ou período sem coleta ou registro aparece como — (sem dado); o Cockpit nunca estima nem preenche com zero. O 0 é um registro real de nada ocorrido." },
+  { titulo: "Período em andamento", texto: "Os valores são parciais e não há variação contra o período anterior, que já está fechado." },
+  { titulo: "Só números agregados", texto: "Nenhum dado de cidadão passa por aqui: só contagens e rótulos de categoria, e a leitura estratégica usa apenas esses números." },
+];
+
+function Metodologia({ aoFechar }: { aoFechar: () => void }) {
+  return (
+    <Dialog aberto aoFechar={aoFechar} titulo="Como ler os números" sobretitulo="Metodologia">
+      <dl data-metodologia="" className="m-0 space-y-3">
+        {METODOLOGIA.map((m) => (
+          <div key={m.titulo}>
+            <dt className="text-sm font-semibold text-texto">{m.titulo}</dt>
+            <dd className="m-0 mt-0.5 text-sm leading-relaxed text-texto-fraco">{m.texto}</dd>
+          </div>
+        ))}
+      </dl>
+    </Dialog>
+  );
+}
+
+/** Cada filtro só aparece na aba em que atua: Recorte na Visão Geral; Ano nas abas de ano único; o Comparativo tem os seus. */
+const FILTROS: Record<Aba, { ano: boolean; recorte: boolean }> = {
+  visao: { ano: true, recorte: true },
+  digital: { ano: true, recorte: false },
+  institucional: { ano: true, recorte: false },
+  comparativo: { ano: false, recorte: false },
+  snapshots: { ano: true, recorte: false },
+};
 
 /**
  * Cockpit Executivo (#/cockpit): números agregados do mandato (Flow30, Disk30, CRM30, Agenda, Redes, Imprensa, Território e
@@ -89,7 +171,11 @@ export function CockpitTela({ cliente, anoAtual }: { cliente?: ClienteCockpit; a
   const [ano, setAno] = useState(hoje);
   const [recorte, setRecorte] = useState<Recorte>("ANUAL");
   const [congelando, setCongelando] = useState(false);
+  const [metodologia, setMetodologia] = useState(false);
   const [versao, setVersao] = useState(0);
+  const filtros = FILTROS[aba];
+  // Um único aviso de período parcial, no cabeçalho (antes, cada cartão repetia "período em andamento").
+  const periodoAberto = ano === hoje ? `${ano} em andamento` : ano > hoje ? `${ano} ainda não começou` : null;
 
   return (
     <div className="space-y-5 pb-4">
@@ -98,32 +184,44 @@ export function CockpitTela({ cliente, anoAtual }: { cliente?: ClienteCockpit; a
           <div className="min-w-0">
             <p className="etiqueta m-0 text-texto-fraco">Visão executiva do mandato</p>
             <h1 className="m-0 mt-1 font-display text-2xl font-extrabold tracking-tight text-texto">Cockpit de Gestão do Mandato</h1>
-            <p className="m-0 mt-1 flex flex-wrap items-center gap-2 text-sm text-texto-fraco">
+            <p className="m-0 mt-1.5 flex flex-wrap items-center gap-2 text-sm text-texto-fraco">
               <Badge variante="sucesso">Base30 · tempo real</Badge>
-              Só números agregados: nenhum dado de cidadão passa por aqui.
+              {periodoAberto !== null && aba !== "comparativo" && (
+                <Badge data-periodo-aberto="" className="tabular-nums">
+                  {periodoAberto}
+                </Badge>
+              )}
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-3">
-            <div>
-              <Label htmlFor={idAno}>Ano</Label>
-              <Select id={idAno} value={ano} onChange={(e) => setAno(Number(e.target.value))} className="w-28">
-                {anos.map((a) => (
-                  <option key={a} value={a}>
-                    {a}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div>
-              <Label htmlFor={idRecorte}>Recorte</Label>
-              <Select id={idRecorte} value={recorte} onChange={(e) => setRecorte(e.target.value as Recorte)} className="w-36">
-                {RECORTES.map((r) => (
-                  <option key={r} value={r}>
-                    {ROTULO_RECORTE[r]}
-                  </option>
-                ))}
-              </Select>
-            </div>
+            {filtros.ano && (
+              <div>
+                <Label htmlFor={idAno}>Ano</Label>
+                <Select id={idAno} value={ano} onChange={(e) => setAno(Number(e.target.value))} className="w-28">
+                  {anos.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
+            {filtros.recorte && (
+              <div>
+                <Label htmlFor={idRecorte}>Recorte</Label>
+                <Select id={idRecorte} value={recorte} onChange={(e) => setRecorte(e.target.value as Recorte)} className="w-36">
+                  {RECORTES.map((r) => (
+                    <option key={r} value={r}>
+                      {ROTULO_RECORTE[r]}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
+            <Button variante="secundaria" onClick={() => setMetodologia(true)}>
+              <BookOpen aria-hidden="true" focusable="false" size={16} />
+              Metodologia
+            </Button>
             <Button variante="primaria" onClick={() => setCongelando(true)}>
               <Snowflake aria-hidden="true" focusable="false" size={16} />
               Congelar snapshot
@@ -134,6 +232,7 @@ export function CockpitTela({ cliente, anoAtual }: { cliente?: ClienteCockpit; a
           rotulo="Seções do Cockpit"
           valor={aba}
           aoMudar={setAba}
+          className="w-fit"
           opcoes={[
             { valor: "visao", rotulo: "Visão Geral" },
             { valor: "digital", rotulo: "Digital" },
@@ -148,13 +247,15 @@ export function CockpitTela({ cliente, anoAtual }: { cliente?: ClienteCockpit; a
       {aba === "digital" && <AbaDigital cliente={api} ano={ano} />}
       {aba === "institucional" && <AbaInstitucional cliente={api} ano={ano} />}
       {aba === "comparativo" && <AbaComparativo cliente={api} anos={anos} anoInicial={ano} recorteInicial={recorte} />}
-      {aba === "snapshots" && <AbaSnapshotsMetas cliente={api} ano={ano} versao={versao} />}
+      {aba === "snapshots" && <AbaSnapshotsMetas cliente={api} ano={ano} versao={versao} aoCongelar={() => setCongelando(true)} />}
 
+      {metodologia && <Metodologia aoFechar={() => setMetodologia(false)} />}
       {congelando && (
         <CongelarSnapshot
           cliente={api}
-          ano={ano}
-          recorte={recorte}
+          anos={anos}
+          anoInicial={ano}
+          recorteInicial={recorte}
           aoFechar={() => setCongelando(false)}
           aoCriado={() => {
             setCongelando(false);

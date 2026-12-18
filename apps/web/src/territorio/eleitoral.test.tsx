@@ -231,6 +231,29 @@ describe("Território com as duas abas", () => {
     expect(e.painel).toHaveBeenCalled();
     expect(document.querySelector("[aria-label='Indicadores eleitorais']")).not.toBeNull();
   });
+
+  it("“#/territorio?aba=eleitoral” (atalho do Cockpit para importar o CSV do TSE) abre direto a aba Eleitoral", async () => {
+    const atende = {
+      territorio: vi.fn(async () => ok({ total: 0, georreferenciadas: 0, sem_municipio: 0, municipios_atingidos: 0, por_municipio: [], por_regiao: [], por_orgao: [], por_status: [], por_canal: [] })),
+      listar: vi.fn(async () => ok({ itens: [], proximo_cursor: null, por_status: {}, pode_escrever: false })),
+    } as unknown as ClienteAtende;
+    const e = api();
+    window.location.hash = "#/territorio?aba=eleitoral";
+    try {
+      tela = montar();
+      await tela.render(
+        <ProvedorAvisos>
+          <TerritorioTela cliente={atende} eleitoral={e} />
+        </ProvedorAvisos>,
+      );
+      await esperar();
+      const abas = [...document.querySelectorAll("[aria-label='Seções do Território'] [role='tab']")];
+      expect(abas[1]?.getAttribute("aria-selected")).toBe("true");
+      expect(e.painel).toHaveBeenCalled();
+    } finally {
+      window.location.hash = "";
+    }
+  });
 });
 
 describe("cliente do Território Eleitoral", () => {

@@ -44,7 +44,8 @@ const nomeDaRegiao = (id: RegiaoId): string => REGIOES_RJ.find((r) => r.id === i
  * códigos: o servidor não manda dado pessoal e esta tela não mostra nome de cidadão nem põe nada pessoal na URL.
  */
 export function TerritorioTela({ cliente, eleitoral }: TerritorioTelaProps) {
-  const [aba, setAba] = useState<AbaTerritorio>("presenca");
+  // "#/territorio?aba=eleitoral" (atalho do Cockpit para importar o CSV do TSE) abre direto a aba Eleitoral.
+  const [aba, setAba] = useState<AbaTerritorio>(() => (/[?&]aba=eleitoral(?:&|$)/.test(window.location.hash) ? "eleitoral" : "presenca"));
   return (
     <div className="space-y-5">
       <SegmentedControl<AbaTerritorio>

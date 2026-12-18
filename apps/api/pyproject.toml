@@ -4,22 +4,22 @@ version = "0.0.1"
 description = "API do gabinete (Onda 0): Mesa de demandas, atendimento, GIP. Dado real só depois do portão de segurança."
 requires-python = ">=3.14,<3.15"
 dependencies = [
-  "fastapi==0.165.0",
+  "fastapi==0.167.0",
   "starlette==1.10.0",
   "pydantic==2.14.4",
-  "pydantic-settings==2.16.3",
-  "uvicorn[standard]==0.54.0",
+  "pydantic-settings==2.16.4",
+  "uvicorn[standard]==0.56.0",
   "SQLAlchemy==2.1.9",
   "alembic==1.20.1",
-  "psycopg[binary,pool]==3.3.9",
+  "psycopg[binary,pool]==3.3.10",
   # OIDC no BFF: Authlib (PKCE e montagem do pedido de autorização) e joserfc (JWS/JWT do ID token e JWKS).
-  "authlib==1.9.10",
+  "authlib==1.9.11",
   "joserfc==1.8.0",
   # Cifra do contato do cidadão (ADR 0005): AES-256-GCM nos campos e RSA-OAEP-256 na chave de cada contato. Já vinha
   # no lock pelo Authlib e pelo joserfc; agora é dependência direta, na mesma versão.
   "cryptography==50.0.2",
   # Cliente HTTP do BFF para o IdP (discovery, token, JWKS). O mesmo que o starlette.testclient já usa.
-  "httpx2==2.16.2",
+  "httpx2==2.18.1",
   # Anexos (ADR 0006): Pillow sanea toda imagem (recodifica sem metadados) e o SDK do Azure Blob fala com o storage
   # (Azurite em dev; identidade gerenciada na S4). Versões com mais de 7 dias de publicação (conferido em 03/12/2026).
   "pillow==13.0.0",
@@ -39,7 +39,7 @@ dependencies = [
 [dependency-groups]
 dev = [
   "pytest==9.2.0",
-  "ruff==0.17.6",
+  "ruff==0.17.7",
   "mypy==2.4.1",
 ]
 

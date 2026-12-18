@@ -949,6 +949,30 @@ def test_retencao_do_outbox_em_lotes_e_com_limite_valido(db: psycopg.Connection)
     assert [retencao(db, TER, limite=3)[2] for _ in range(4)] == [3, 3, 1, 0]
 
 
+def test_retencao_respeita_o_limite_mesmo_com_o_plano_de_semi_join_aninhado(db: psycopg.Connection) -> None:
+    """Fixa a causa do flake de `[4, 3, 0, 0]` em vez de `[3, 3, 1, 0]` (bug da 0020, corrigido na 0054).
+
+    `DELETE ... WHERE id IN (SELECT ... LIMIT n FOR UPDATE SKIP LOCKED)` pode virar um Nested Loop Semi Join com o
+    subselect no lado interno: ele é reexecutado a cada linha externa e o LockRows pula as linhas que o próprio comando
+    já apagou, então cada rescan devolve outras `n` linhas e o DELETE passa do limite. Qual plano sai depende das
+    estatísticas da tabela (o autovacuum roda no meio da suíte); aqui o plano é forçado pelos GUCs do planejador, que
+    valem só nesta transação, para o teste ser determinístico. A CTE `MATERIALIZED` da 0054 roda o subselect uma vez.
+    """
+    pessoas = _pessoas_novas(db, 1)
+    relogio(db, TER)
+    como(db, "app_migrator")
+    db.execute(
+        "INSERT INTO mesa.saida_externa (chave_idempotencia, canal, tipo, usuario_id, estado, disponivel_em,"
+        " proxima_tentativa_em, criado_em, concluido_em)"
+        " SELECT 'lote-plano-' || g, 'email', 'resumo_diario', %s, 'enviado', app.agora(), app.agora(),"
+        " app.agora() - interval '40 days', app.agora() - interval '40 days' FROM generate_series(1, 7) g",
+        (pessoas[0],),
+    )
+    for guc in ("hashjoin", "mergejoin", "hashagg", "sort", "material"):
+        db.execute(f"SET LOCAL enable_{guc} = off")  # nome vem da tupla fixa acima, não de entrada
+    assert [retencao(db, TER, limite=3)[2] for _ in range(4)] == [3, 3, 1, 0]
+
+
 def test_auditoria_do_outbox_so_tem_ids_e_a_cadeia_fecha(db: psycopg.Connection) -> None:
     t, saida = card_com_email(db)
     (_, token), = reservar(db)  # fmt: skip

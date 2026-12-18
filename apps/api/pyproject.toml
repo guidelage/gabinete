@@ -62,7 +62,10 @@ target-version = "py314"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
+# DTZ (flake8-datetimez): barra `date.today()`, `datetime.now()` sem fuso, `utcnow()` e datetime ingênuo. Servidor em UTC erra
+# o "hoje" entre 21h e 24h de Brasília (REVIEW.md, seção 2): use `datetime.now(ZoneInfo("America/Sao_Paulo"))` ou `UTC`.
+# db/ruff.toml e scripts/ruff.toml herdam esta lista.
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF", "DTZ"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]

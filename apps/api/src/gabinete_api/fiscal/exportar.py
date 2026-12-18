@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from gabinete_api.cockpit.exportar import dia_de_brasilia
 from gabinete_api.fiscal.conectores.base import CAUTELA
 from gabinete_api.fiscal.minuta import NOMES_MODELO, _brl, _data_br
 
@@ -53,9 +54,9 @@ def dossie_markdown(
         L.append("_Nenhuma evidência coletada._")
     for e in evidencias:
         L.append(f"### {_md(e['titulo'], 300)}")
-        L.append(
-            f"- **Fonte:** {_ROTULO_FONTE.get(e['fonte'], e['fonte'])} · coletada em {_data_br(str(e.get('coletado_em') or '')[:10]) or '—'}"
-        )
+        # `coletado_em` é timestamptz e chega em UTC: o dia de Brasília vem de `dia_de_brasilia`, não do corte do texto.
+        coletada = _data_br(dia_de_brasilia(e["coletado_em"])) if e.get("coletado_em") else None
+        L.append(f"- **Fonte:** {_ROTULO_FONTE.get(e['fonte'], e['fonte'])} · coletada em {coletada or '—'}")
         if e.get("subtitulo"):
             L.append(f"- {_md(e['subtitulo'], 500)}")
         if e.get("valor_centavos") is not None:

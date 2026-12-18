@@ -397,7 +397,7 @@ def test_dia_de_congelamento_e_o_de_brasilia_e_nao_o_do_utc() -> None:
     assert exportar.dia_de_brasilia(datetime(2027, 1, 1, 2, 59, tzinfo=UTC)) == "2026-12-31"  # 23h59 BRT
     assert exportar.dia_de_brasilia(datetime(2027, 1, 1, 3, 0, tzinfo=UTC)) == "2027-01-01"  # 00h00 BRT
     assert exportar.dia_de_brasilia("2027-01-01T01:30:00+00:00") == "2026-12-31"
-    assert exportar.dia_de_brasilia(datetime(2027, 1, 1, 1, 30)) == "2026-12-31"  # sem fuso: lido como UTC
+    assert exportar.dia_de_brasilia(datetime(2027, 1, 1, 1, 30)) == "2026-12-31"  # noqa: DTZ001  (naive de propósito: sem fuso, lido como UTC)
 
 
 def test_markdown_do_snapshot_nao_se_contradiz_na_virada_do_dia() -> None:

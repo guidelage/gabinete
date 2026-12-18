@@ -91,8 +91,8 @@ def test_numero_negativo_so_onde_permitido_e_invalidos() -> None:
 
 
 def test_datas_ambiguas_assumem_dia_mes_e_inequivoca_aceita_mes_dia() -> None:
-    assert importador.data_hora("03/04/2026")[0] == datetime(2026, 4, 3)
-    assert importador.data_hora("12/25/2026 08:05")[0] == datetime(2026, 12, 25, 8, 5)
+    assert importador.data_hora("03/04/2026")[0] == datetime(2026, 4, 3, tzinfo=importador.FUSO)
+    assert importador.data_hora("12/25/2026 08:05")[0] == datetime(2026, 12, 25, 8, 5, tzinfo=importador.FUSO)
     with pytest.raises(ValueError, match="data_invalida"):
         importador.data_hora("31/31/2026")
 

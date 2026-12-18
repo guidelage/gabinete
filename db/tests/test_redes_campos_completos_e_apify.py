@@ -11,8 +11,9 @@ O que cada bloco prova:
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import psycopg
 
@@ -21,7 +22,8 @@ from helpers import como, consulta, recusa, um
 
 IP = psycopg.errors.InsufficientPrivilege
 CV = psycopg.errors.CheckViolation
-HOJE = date.today() - timedelta(days=1)  # o relógio do banco é o de São Paulo: ontem nunca é futuro
+# O relógio do banco é o de São Paulo: ontem (em São Paulo) nunca é futuro.
+HOJE = datetime.now(ZoneInfo("America/Sao_Paulo")).date() - timedelta(days=1)
 
 
 def _coletar(db: psycopg.Connection, payload: dict[str, Any]) -> dict[str, Any]:

@@ -15,6 +15,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -59,6 +60,7 @@ from gabinete_api.seguranca.pessoa import (
 router = APIRouter(prefix="/crm", tags=["crm"])
 Ctx = Annotated[Contexto, Depends(contexto_do_usuario)]
 _SEM_CACHE = {"Cache-Control": "no-store"}
+FUSO = ZoneInfo("America/Sao_Paulo")
 
 _LISTAR = "SELECT * FROM crm.listar_pessoas(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 LISTAR_GRUPO = "SELECT * FROM crm.listar_pessoas_grupo(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
@@ -442,4 +444,5 @@ def exportar(
         if incluir_contato:
             linha += [clara.telefone, clara.email]
         saida.append(linha)
-    return responder_csv(f"crm30-cidadaos-{datetime.now().strftime('%Y%m%d-%H%M')}.csv", cabecalho, saida)
+    carimbo = datetime.now(FUSO).strftime("%Y%m%d-%H%M")  # horário de Brasília, não o do fuso do servidor (UTC)
+    return responder_csv(f"crm30-cidadaos-{carimbo}.csv", cabecalho, saida)

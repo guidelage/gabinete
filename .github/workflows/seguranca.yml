@@ -85,6 +85,7 @@ jobs:
             "$RUNNER_TEMP/semgrep-testes.json")
           # gabinete-cripto-so-no-modulo: os 3 imports de rotas/cripto_fora.py (nenhum de seguranca/cifra_ok.py).
           # gabinete-crm-so-por-funcoes: os 3 SQL diretos de rotas/crm_fora.py (a chamada da função não é achado).
+          # gabinete-data-do-timestamptz-sem-fuso: os 5 cortes de rotas/data_utc.py (nenhum de data_ok.py).
           # gabinete-log-evento-fixo: as 10 chamadas de logs_ruins.py (nenhuma de logs_bons.py).
           # gabinete-pillow-so-no-modulo-de-arquivos: os 3 imports de rotas/pillow_fora.py (nenhum de arquivos/pillow_ok.py).
           # gabinete-smtp-so-nos-canais: os 3 imports de rotas/smtp_fora.py (nenhum de canais/smtp_ok.py).
@@ -93,6 +94,8 @@ jobs:
               echo "gabinete-cripto-so-no-modulo apps/api/src/gabinete_api/rotas/cripto_fora.py"; done
             for _ in $(seq 3); do
               echo "gabinete-crm-so-por-funcoes apps/api/src/gabinete_api/rotas/crm_fora.py"; done
+            for _ in $(seq 5); do
+              echo "gabinete-data-do-timestamptz-sem-fuso apps/api/src/gabinete_api/rotas/data_utc.py"; done
             for _ in $(seq 10); do
               echo "gabinete-log-evento-fixo apps/api/src/gabinete_api/logs_ruins.py"; done
             for _ in $(seq 3); do

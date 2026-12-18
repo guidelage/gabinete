@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import os
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
@@ -173,7 +174,7 @@ def test_falha_no_meio_nao_grava_nada(cliente: TestClient, monkeypatch: pytest.M
 
 
 def test_resultados_roll_forward_ancora_e_base_obrigatoria(cliente: TestClient) -> None:
-    hoje = date.today() - timedelta(days=3)
+    hoje = datetime.now(ZoneInfo("America/Sao_Paulo")).date() - timedelta(days=3)
     dias = [(hoje - timedelta(days=i), 100 + i, -2) for i in (2, 1, 0)]
     arquivo = _resultados(dias)
     previa = _enviar(cliente, PREVIA, arquivo).json()

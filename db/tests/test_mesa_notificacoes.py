@@ -543,6 +543,24 @@ def test_poda_limita_a_200_por_pessoa_e_apaga_as_mais_antigas(db: psycopg.Connec
     )
 
 
+def test_poda_respeita_o_lote_de_25_mesmo_com_o_plano_de_semi_join_aninhado(db: psycopg.Connection) -> None:
+    """Fixa o defeito da 0018, corrigido na 0055: `IN (SELECT ... LIMIT 25 FOR UPDATE SKIP LOCKED)` pode virar um
+    Nested Loop Semi Join com o subselect no lado interno; ele é reexecutado a cada linha externa e o LockRows pula as
+    que o próprio DELETE já apagou, então cada rescan devolve OUTRAS 25 e a poda passa do lote. O plano depende das
+    estatísticas da tabela; aqui ele é forçado pelos GUCs do planejador (valem só nesta transação)."""
+    t = tarefa(db, "atendimento", COORD_ATEND)
+    _encher(db, ESTAGIARIA_ATEND, t, 40)
+    como(db, "app_migrator")
+    db.execute(
+        "UPDATE mesa.notificacao SET atualizada_em = now() - interval '100 days' WHERE usuario_id = %s",
+        (ESTAGIARIA_ATEND,),
+    )
+    for guc in ("hashjoin", "mergejoin", "hashagg", "sort", "material"):
+        db.execute(f"SET LOCAL enable_{guc} = off")  # nome vem da tupla fixa acima, não de entrada
+    db.execute("SELECT mesa.notificacao_podar(%s)", (ESTAGIARIA_ATEND,))
+    assert um(db, "SELECT count(*) FROM mesa.notificacao WHERE usuario_id = %s", (ESTAGIARIA_ATEND,)) == 15  # 40 - 25
+
+
 def test_poda_apaga_lida_com_mais_de_30_dias_e_qualquer_uma_com_mais_de_90(db: psycopg.Connection) -> None:
     t = tarefa(db, "atendimento", COORD_ATEND)
     como(db, "app_migrator")

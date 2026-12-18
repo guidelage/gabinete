@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
-from datetime import date, timedelta
+from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
@@ -65,7 +66,7 @@ DEMAIS = {
     "auditor": AUDITOR,
     "admin_identidade": ADMIN_ID,
 }
-HOJE = date.today()
+HOJE = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
 JANELA = {"de": str(HOJE - timedelta(days=3)), "ate": str(HOJE + timedelta(days=20))}
 ROTAS = {
     "cards": "/mesa/cards",

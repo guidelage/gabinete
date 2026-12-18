@@ -481,6 +481,15 @@ def test_gerar_sem_ia_usa_modelo_local_e_com_ia_nao_envia_dado_pessoal() -> None
     assert r3["origem"] == "local" and r3["aviso"] == "ia_indisponivel"
 
 
+def test_markdown_data_a_coleta_pelo_dia_de_brasilia_e_nao_pelo_utc() -> None:
+    """`coletado_em` é timestamptz e chega em UTC: 01h30 UTC de 15/12 ainda é 22h30 de 14/12 em Brasília."""
+    evidencia = {**EVID[0], "coletado_em": datetime(2026, 12, 15, 1, 30, tzinfo=UTC)}
+    md = dossie_markdown(DOSSIE, [evidencia], [], [])
+    assert "coletada em 14/12/2026" in md and "15/12/2026" not in md
+    sem_data = dossie_markdown(DOSSIE, [{**EVID[0], "coletado_em": None}], [], [])
+    assert "coletada em —" in sem_data
+
+
 def test_markdown_escapa_html_e_nome_do_arquivo_e_seguro() -> None:
     md = dossie_markdown(
         DOSSIE,

@@ -13,9 +13,10 @@ import os
 import unicodedata
 import uuid
 from collections.abc import Iterator
-from datetime import date, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
@@ -294,7 +295,7 @@ def test_deputado_ve_mas_nao_aplica_e_outra_area_e_404(cliente: TestClient) -> N
 @pytest.fixture(scope="module")
 def cenario(cliente: TestClient) -> dict[str, Any]:
     marcador = f"filtro-{uuid.uuid4().hex[:10]}"
-    hoje = date.today()
+    hoje = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
     h = _h(CHEFIA)
     a = _criar(cliente, CHEFIA, None, f"A {marcador}").json()["id"]
     b = _criar(cliente, CHEFIA, "atendimento", f"B {marcador}").json()["id"]

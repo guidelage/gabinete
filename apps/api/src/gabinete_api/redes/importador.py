@@ -177,7 +177,7 @@ _BR = re.compile(r"^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?:[ ,]+(\d{1,2}):(\d{2})
 
 
 def data_hora(bruto: str) -> tuple[datetime, bool]:
-    """(data e hora, tinha fuso explícito). Sem fuso: relógio local (o chamador aplica São Paulo). `ValueError` se
+    """(data e hora com fuso, tinha fuso explícito). Sem fuso na célula: relógio de São Paulo (`FUSO`). `ValueError` se
     não reconhece. `dd/mm/aaaa` é o padrão; `mm/dd/aaaa` só quando o 2º número passa de 12 (inequívoco)."""
     texto = bruto.strip()
     try:
@@ -192,7 +192,7 @@ def data_hora(bruto: str) -> tuple[datetime, bool]:
             fuso = None
         else:
             raise ValueError("data_invalida")
-        base = datetime(ano, mes, dia, h, mi, s)
+        base = datetime(ano, mes, dia, h, mi, s, tzinfo=FUSO)
     except ValueError:
         raise ValueError("data_invalida") from None
     if fuso is None:
@@ -410,8 +410,7 @@ def _ler_conteudo(res: Resultado, dados: list[list[str]], celula: Any) -> None:
     vistas: dict[str, PublicacaoLinha] = {}
     for linha in dados:
         try:
-            momento, com_fuso = data_hora(celula(linha, "publicado_em"))
-            momento = momento if com_fuso else momento.replace(tzinfo=FUSO)
+            momento = data_hora(celula(linha, "publicado_em"))[0]
             visu = numero(celula(linha, "visualizacoes"))
             impr = numero(celula(linha, "impressoes"))
             valores = {

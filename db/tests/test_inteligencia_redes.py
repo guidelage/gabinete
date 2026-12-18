@@ -18,8 +18,9 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from datetime import date, timedelta
+from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
@@ -39,7 +40,7 @@ TABELAS = (
     "pauta_radar",
     "coleta_execucao",
 )
-ONTEM = date.today() - timedelta(days=1)
+ONTEM = datetime.now(ZoneInfo("America/Sao_Paulo")).date() - timedelta(days=1)
 
 
 # --- apoio ---------------------------------------------------------------------------------------------------------
@@ -203,7 +204,7 @@ def test_metrica_de_concorrente_nao_aceita_linha_vazia_nem_data_futura(db: psyco
     como(db, "app_migrator")
     ins = "INSERT INTO social.concorrente_metrica_diaria (concorrente_id, data, seguidores, fonte_coleta) VALUES (%s, %s, %s, 'manual')"
     recusa(db, ins, (c, ONTEM, None), erro=CV)  # nada informado = nada inventado
-    recusa(db, ins, (c, date.today() + timedelta(days=3), 5), erro=CV)
+    recusa(db, ins, (c, datetime.now(ZoneInfo("America/Sao_Paulo")).date() + timedelta(days=3), 5), erro=CV)
     db.execute(ins, (c, ONTEM, 5))
     recusa(db, ins, (c, ONTEM, 6), erro=UV)
 

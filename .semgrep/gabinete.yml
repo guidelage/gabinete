@@ -175,3 +175,31 @@ rules:
       - pattern: $X.readAsDataURL(...)
       - pattern: $X.toDataURL(...)
       - pattern-regex: "(?i)[\"'`](blob|data):"
+
+  - id: gabinete-data-do-timestamptz-sem-fuso
+    message: >-
+      Corte de timestamp em texto para virar data. Colunas `*_em` são `timestamptz` e chegam do banco no fuso da sessão
+      (UTC no servidor): `str(...)[:10]` ou `.isoformat()[:10]` devolve o dia UTC, e entre 21h e 24h de Brasília isso é o
+      dia seguinte (bug do PR #82, REVIEW.md seção 2). Converta antes: `.astimezone(FUSO).date()` (FUSO =
+      ZoneInfo("America/Sao_Paulo")) ou use `cockpit.exportar.dia_de_brasilia()`.
+    severity: ERROR
+    languages: [python]
+    paths:
+      include: ["/apps/*/src/**", "/packages/**", "/scripts/**"]
+      exclude: ["/scripts/**/tests/**"]
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: str($X)[:10]
+                  - pattern: str($X)[0:10]
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: (?s).*_em\b.*
+          - patterns:
+              - pattern-either:
+                  - pattern: $X.isoformat()[:10]
+                  - pattern: $X.isoformat()[0:10]
+              - pattern-not: $Y.astimezone(...).isoformat()[:10]
+              - pattern-not: $Y.astimezone(...).isoformat()[0:10]
+              - pattern-not: $Y.date().isoformat()[:10]

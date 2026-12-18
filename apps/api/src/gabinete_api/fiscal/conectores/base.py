@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date
 from typing import Any, Literal
 
 from gabinete_api.apis_publicas.fontes import ClientePublico, limpar
@@ -155,7 +155,7 @@ def data_iso(valor: Any) -> str | None:
     bruto = valor.strip()[:10]
     for formato in ("%Y-%m-%d", "%d/%m/%Y"):
         try:
-            return datetime.strptime(bruto, formato).date().isoformat()
+            return date.strptime(bruto, formato).isoformat()  # date.strptime: 3.14, sem datetime ingênuo
         except ValueError:
             continue
     return None

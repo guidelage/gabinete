@@ -1,0 +1,38 @@
+# Sobreposição do E2E (suíte Playwright, e2e/): usada SEMPRE junto do compose.yaml, num projeto próprio:
+#   docker compose -p gabinete-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --env-file <env do e2e> up --build --wait api
+# Isolamento: o nome do projeto dá volumes próprios (gabinete-e2e_pgdata...), então o banco `gabinete` do dev local NUNCA é
+# tocado; o Postgres não publica porta; API e Dex usam 18000 e 15556 (a stack de dev fica em 8000 e 5556 e pode estar de pé).
+# O e2e/stack.mjs gera o env com chaves descartáveis, derruba tudo com `down -v` e recusa qualquer outro nome de projeto.
+# Sobe só o que o login e as telas pedem (db, papeis, migrate, dex, azurite e api): sem worker, e-mail, antivírus nem busca.
+services:
+  db:
+    ports: !reset []
+  migrate:
+    image: gabinete-api-e2e
+  api:
+    image: gabinete-api-e2e
+    ports: !override
+      - "127.0.0.1:18000:8000"
+    environment:
+      GABINETE_ORIGEM_PUBLICA: http://localhost:18000
+      GABINETE_OIDC_EMISSOR: http://localhost:15556/dex
+    # Sem o bind mount do código-fonte do dev e sem --reload: o E2E roda a imagem como ela foi construída, com o bundle de
+    # apps/web/dist compilado dentro dela (GABINETE_WEB_DIST).
+    volumes: !reset []
+    command:
+      - uvicorn
+      - gabinete_api.main:app_padrao
+      - --factory
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --no-server-header
+      - --no-access-log
+      - --log-config
+      - /app/apps/api/src/gabinete_api/log_config.json
+  dex:
+    ports: !override
+      - "127.0.0.1:15556:5556"
+    volumes:
+      - ./dex/config.e2e.yaml:/etc/dex/config.yaml:ro

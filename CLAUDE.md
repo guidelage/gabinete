@@ -39,6 +39,7 @@
 \- Antes de grandes alterações ou novos arquivos, explique brevemente o plano e os trade-offs.
 
 \- Sempre rode os linters e testes afetados (`ruff`, `mypy`, `pytest`) e reporte exatamente o que foi testado e o que não foi.
+- **E2E (Playwright, `e2e/`):** `cd e2e && pnpm stack:up && pnpm test && pnpm stack:down`. Roda só contra a stack isolada `gabinete-e2e` (`infra/compose.e2e.yaml`, banco descartável, portas 18000 e 15556), **nunca** contra o banco local `gabinete`; o Playwright não entra em `apps/web`. O job `e2e-smoke` do `ci` roda o mesmo comando.
 
 \- Toda alteração entra por PR curto e atômico (um assunto só), aberto com `.github/pull_request_template.md` preenchido, e só depois de `ruff`, `mypy` e `pytest` passarem. Correção de bug cita o PR de origem em `Fixes bug introduced in #N`; o `REVIEW.md` na raiz guia o `/code-review`.
 

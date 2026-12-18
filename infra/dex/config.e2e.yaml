@@ -1,0 +1,41 @@
+# Dex do E2E (suíte Playwright, e2e/): MESMOS usuários e cliente do config.dev.yaml, em outra porta, para o projeto
+# compose `gabinete-e2e` conviver com a stack de dev (que usa 5556 e 8000). Só teste: senha pública, nada real.
+# O issuer, o redirect e a origem da API (infra/compose.e2e.yaml) têm que andar juntos.
+issuer: http://localhost:15556/dex
+
+storage:
+  type: memory
+
+web:
+  http: 0.0.0.0:5556
+
+frontend:
+  dir: /srv/dex/web
+  theme: base30
+  issuer: Base30
+
+oauth2:
+  skipApprovalScreen: true
+  responseTypes: ["code"]
+  pkce:
+    enforce: true
+    codeChallengeMethodsSupported: ["S256"]
+
+enablePasswordDB: true
+
+staticClients:
+  - id: gabinete-bff
+    name: Gabinete (e2e)
+    secret: dev-secret-nao-usar-fora-daqui
+    redirectURIs:
+      - http://localhost:18000/auth/callback
+
+staticPasswords:
+  - email: chefia@exemplo.invalid
+    username: chefia
+    userID: "dev-chefia"
+    hash: "$2a$10$XqzX9ynzZ0.qoK1m0uRvFetVDyH6sLIBUO9gD3LEhH.4SAn3eJAXC"
+  - email: assessor.fiscalizacao@exemplo.invalid
+    username: assessor
+    userID: "dev-assessor"
+    hash: "$2a$10$XqzX9ynzZ0.qoK1m0uRvFetVDyH6sLIBUO9gD3LEhH.4SAn3eJAXC"

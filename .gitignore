@@ -21,6 +21,12 @@ data/
 node_modules/
 apps/web/dist/
 
+# E2E (Playwright): relatórios, sessões salvas e o env descartável da stack (node_modules já está acima)
+e2e/test-results/
+e2e/playwright-report/
+e2e/.auth/
+e2e/.stack/
+
 # cache do pnpm e build incremental do tsc (gerados nos scripts de teste em container)
 .pnpm-store/
 *.tsbuildinfo

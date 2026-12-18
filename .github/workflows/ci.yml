@@ -4,9 +4,10 @@
 # SHAs e digests conferidos em 28/11/2026 na API do GitHub e nos registries. Para atualizar, troque SHA e comentário
 # juntos (nunca use tag: tag é móvel, e foi assim que o trivy-action foi comprometido em março/2026).
 #
-# Minutos do repositório privado: um job só, em sequência. Cada job é cobrado arredondado para cima e o preparo
-# (checkout, uv, dependências) custa mais que os testes. As checagens rodam todas mesmo se uma falhar, para um
-# único run mostrar todos os problemas.
+# Minutos do repositório privado: dois jobs. `qualidade-e-testes` concentra lint, tipos e testes em sequência (cada job é
+# cobrado arredondado para cima e o preparo custa mais que os testes), e as checagens rodam todas mesmo se uma falhar, para
+# um único run mostrar todos os problemas. `e2e-smoke` é o segundo, em paralelo: constrói a imagem da API (~5 min) e sobe a
+# stack real do Playwright, e não deve atrasar o primeiro.
 name: ci
 
 on:
@@ -135,3 +136,82 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         working-directory: scripts
         run: uv run --no-sync --project ../apps/api pytest -ra -p no:cacheprovider coletor_redes
+
+  # Fumaça E2E (Playwright, só Chromium) contra a stack REAL, sem mock de rota: Postgres 18 migrado até a cabeça (inclui o
+  # canário da chave de cifra, migration 0056), seeds sintéticos, Dex e a API servindo o bundle compilado de apps/web/dist,
+  # tudo pelo projeto compose `gabinete-e2e` (infra/compose.e2e.yaml; chaves descartáveis geradas por e2e/stack.mjs).
+  # Job à parte e em paralelo: não soma ao tempo do job de qualidade e não toca em apps/web (nada do Playwright entra no bundle).
+  e2e-smoke:
+    name: e2e smoke (Playwright, stack real)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30  # build da imagem da API (~5 min) + subida da stack + 4 testes (~1 min)
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: e2e
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Mesmo Node do Dockerfile.dev (a engine do e2e/package.json é a mesma do apps/web).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.13.1"
+
+      - name: pnpm e dependências do E2E (lockfile travado)
+        run: |
+          npm install --global --no-fund --no-audit pnpm@12.23.0
+          pnpm install --frozen-lockfile
+
+      - name: tsc --noEmit do E2E
+        run: pnpm tipos
+
+      # O Chromium baixado fica em cache pela versão do Playwright (que vem do pnpm-lock.yaml). Com cache, só as bibliotecas
+      # do sistema (apt) são instaladas; sem cache, baixa o navegador junto.
+      - name: cache do Chromium do Playwright
+        id: cache-chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('e2e/pnpm-lock.yaml') }}
+
+      - name: Chromium (download só sem cache) e dependências do sistema
+        env:
+          CACHE_HIT: ${{ steps.cache-chromium.outputs.cache-hit }}
+        run: |
+          if [ "$CACHE_HIT" = "true" ]; then
+            pnpm exec playwright install-deps chromium
+          else
+            pnpm exec playwright install --with-deps chromium
+          fi
+
+      - name: subir a stack real (build da imagem, migrations, seeds, Dex e API)
+        run: node stack.mjs up
+
+      - name: suíte E2E
+        run: pnpm test
+
+      # Só em falha: o relatório HTML traz screenshots e o trace de cada teste que caiu; os logs da stack mostram o servidor.
+      - name: logs da stack (só em falha)
+        if: ${{ failure() }}
+        run: node stack.mjs logs
+
+      - name: screenshots e trace (só em falha)
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-falha
+          path: |
+            e2e/test-results
+            e2e/playwright-report
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: derrubar a stack
+        if: ${{ !cancelled() }}
+        run: node stack.mjs down

@@ -63,6 +63,8 @@ class ConversaResumo(BaseModel):
     responsavel_id: UUID | None
     nao_lidas: int
     ultima_mensagem_em: datetime
+    #: As chaves carregadas não abrem o contato desta conversa: nome e telefone vêm nulos; o resto da linha é válido.
+    cifra_invalida: bool = False
 
 
 class ListaConversas(BaseModel):

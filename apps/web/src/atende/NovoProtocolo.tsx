@@ -2,6 +2,7 @@ import { Check, ContactRound, Copy, Unlink } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { Alert } from "../components/ui/alert";
+import { AvisoCifra } from "../components/ui/aviso-cifra";
 import { Button } from "../components/ui/button";
 import { Campo, Select } from "../components/ui/campos";
 import { Combobox } from "../components/ui/combobox";
@@ -113,7 +114,7 @@ export function NovoProtocolo({ cliente, areasDestino, aoFechar, aoCriar, client
 
   function vincular(p: SugestaoPessoa) {
     setVinculada(p);
-    setNome(p.nome);
+    setNome(p.nome ?? "");
     setTelefone(p.contato.telefone ?? "");
     setEmail(p.contato.email ?? "");
     if (p.municipio_ibge) setMunicipio(p.municipio_ibge);
@@ -364,10 +365,13 @@ export function NovoProtocolo({ cliente, areasDestino, aoFechar, aoCriar, client
                       <button
                         type="button"
                         data-sugestao={p.id}
+                        disabled={p.cifra_invalida === true}
                         onClick={() => vincular(p)}
-                        className="flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-0.5 rounded-campo border border-borda-cartao bg-cartao px-3 py-2 text-left text-texto transicao [@media(any-hover:hover)]:hover:bg-selecao"
+                        className="flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-0.5 rounded-campo border border-borda-cartao bg-cartao px-3 py-2 text-left text-texto transicao disabled:cursor-not-allowed disabled:opacity-80 [@media(any-hover:hover)]:hover:enabled:bg-selecao"
                       >
-                        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{p.nome}</span>
+                        <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+                          {p.cifra_invalida ? <AvisoCifra /> : (p.nome ?? "Sem nome")}
+                        </span>
                         <span className="text-xs text-texto-fraco tabular-nums">{textoProtocolosAnteriores(p.total_protocolos)}</span>
                         <span className="w-full truncate text-xs text-texto-fraco tabular-nums">
                           {[p.contato.telefone, p.contato.email, [p.bairro, nomeMunicipioRj(p.municipio_ibge)].filter(Boolean).join(", ")]

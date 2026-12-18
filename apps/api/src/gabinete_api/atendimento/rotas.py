@@ -79,7 +79,7 @@ from gabinete_api.seguranca.contato import (
     ContatoInvalido,
     cifrar_contato,
     ler_contato,
-    ler_contatos_lote,
+    ler_contatos_lote_com_falhas,
 )
 from gabinete_api.seguranca.indice import (
     ValorInvalido,
@@ -223,21 +223,18 @@ def _contato_visivel(
     provedor: ProvedorDeChaves | None,
     demanda_id: UUID,
     acesso: _AcessoAtende,
-    *,
-    estrito: bool,
-) -> tuple[ContatoVisivel | None, ContatoClaro | None]:
-    """Lê (e audita `contato.ver`) o contato de UM protocolo pela `ver_contato()`; falha de cifra vira erro 500."""
+) -> tuple[ContatoVisivel | None, ContatoClaro | None, bool]:
+    """Lê (e audita `contato.ver`) o contato de UM protocolo pela `ver_contato()`. Cifra inválida não derruba o
+    protocolo: devolve `(None, None, True)` e o detalhe sai com `cifra_invalida` (o resto do protocolo segue)."""
     if provedor is None:
-        return None, None
+        return None, None, False
     try:
         claro = ler_contato(conn, provedor, demanda_id)
-    except cifra.CifraInvalida as erro:
-        if estrito:
-            raise HTTPException(status_code=500, detail="cifra_invalida") from erro
-        return None, None
+    except cifra.CifraInvalida:
+        return None, None, True
     if claro is None:
-        return None, None
-    return _contato_para_acesso(claro, acesso), claro
+        return None, None, False
+    return _contato_para_acesso(claro, acesso), claro, False
 
 
 def _resumos(
@@ -248,14 +245,22 @@ def _resumos(
 ) -> list[DemandaResumo]:
     """Resumos de uma página. O contato vem em LOTE: um único evento `contato.listar` com a contagem (E16)."""
     claros: dict[UUID, ContatoClaro] = {}
+    invalidas: set[UUID] = set()
     if provedor is not None and linhas:
-        claros = ler_contatos_lote(conn, provedor, [r["id"] for r in linhas])
+        claros, invalidas = ler_contatos_lote_com_falhas(conn, provedor, [r["id"] for r in linhas])
     return [
-        _para_resumo(r, _contato_para_acesso(claros[r["id"]], acesso) if r["id"] in claros else None) for r in linhas
+        _para_resumo(
+            r,
+            _contato_para_acesso(claros[r["id"]], acesso) if r["id"] in claros else None,
+            cifra_invalida=r["id"] in invalidas,
+        )
+        for r in linhas
     ]
 
 
-def _para_resumo(row: dict[str, Any], contato: ContatoVisivel | None = None) -> DemandaResumo:
+def _para_resumo(
+    row: dict[str, Any], contato: ContatoVisivel | None = None, *, cifra_invalida: bool = False
+) -> DemandaResumo:
     card = None
     if row.get("card_id") is not None:
         card = CardResumo(
@@ -278,6 +283,7 @@ def _para_resumo(row: dict[str, Any], contato: ContatoVisivel | None = None) -> 
         atualizada_em=row["atualizada_em"],
         aguardando_dias=row["aguardando_dias"],
         contato=contato,
+        cifra_invalida=cifra_invalida,
         orgao_rj=_orgao_resumo(row),
         card=card,
     )
@@ -396,7 +402,7 @@ def _carregar_detalhe(
             (demanda_id,),
         ).fetchall()
 
-    contato, claro = _contato_visivel(conn, provedor, demanda_id, acesso, estrito=True)
+    contato, claro, cifra_invalida = _contato_visivel(conn, provedor, demanda_id, acesso)
     pessoa_id, total_cidadao = _pessoa_do_protocolo(conn, demanda_id)
     endereco = EnderecoVisivel(
         cep=claro.cep if claro else None,
@@ -420,6 +426,7 @@ def _carregar_detalhe(
         atualizada_em=linha["atualizada_em"],
         aguardando_dias=linha["aguardando_dias"],
         contato=contato,
+        cifra_invalida=cifra_invalida,
         endereco=endereco,
         orgao_rj=_orgao_resumo(linha),
         card_vinculado=_para_card_vinculado(cards[0]) if cards else None,

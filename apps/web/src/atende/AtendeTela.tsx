@@ -2,6 +2,7 @@ import { ChevronRight, Download, Plus, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
+import { AvisoCifra } from "../components/ui/aviso-cifra";
 import { Badge } from "../components/ui/badge";
 import { Button, ButtonLink } from "../components/ui/button";
 import { Select } from "../components/ui/campos";
@@ -474,6 +475,7 @@ export function AtendeTela({
                   const podeResponder = d.card?.status === "concluido" && d.status_publico !== "respondida";
                   const quem = d.contato?.nome ?? "Sem identificação";
                   const contatoLinha = [d.contato?.telefone, d.contato?.email].filter(Boolean).join(" · ");
+                  const ilegivel = d.cifra_invalida === true;
                   return (
                     <li
                       key={d.id}
@@ -486,9 +488,11 @@ export function AtendeTela({
                           onClick={() => setAberto({ id: d.id, aba: "resumo" })}
                           className="block w-full min-w-0 cursor-pointer border-0 bg-transparent p-0 text-left text-texto after:absolute after:inset-0 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-foco"
                         >
-                          <span className="block truncate text-sm font-semibold text-texto">{quem}</span>
+                          <span className="block truncate text-sm font-semibold text-texto">
+                            {ilegivel ? <AvisoCifra /> : quem}
+                          </span>
                           <span className="block truncate text-xs text-texto-fraco tabular-nums">
-                            {contatoLinha || "Sem telefone nem e-mail"}
+                            {contatoLinha || (ilegivel ? "Contato indisponível com as chaves atuais" : "Sem telefone nem e-mail")}
                           </span>
                           <span className="sr-only">, protocolo {d.protocolo}</span>
                         </button>

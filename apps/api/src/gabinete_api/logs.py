@@ -52,6 +52,11 @@ CAMPOS = frozenset(
         "status_idp",
         "motivo",
         "acao",
+        # Cifra (migration 0056 e degradação das listagens): versão da chave, origem da tabela cifrada e o id técnico da
+        # linha (nunca nome, telefone, e-mail nem qualquer campo do cidadão).
+        "chave_versao",
+        "origem",
+        "recurso_id",
         # Worker (ADR 0009): só contagens e o nome fixo da tarefa; nunca id de card, de pessoa nem argumento de job.
         "n",
         "n_notificacoes",

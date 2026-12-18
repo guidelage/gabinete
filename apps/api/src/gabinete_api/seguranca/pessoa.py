@@ -44,6 +44,9 @@ class PessoaClara:
     email: str | None = field(default=None)
     endereco: str | None = field(default=None)
     observacao: str | None = field(default=None)
+    #: A linha existe mas as chaves carregadas não a abrem (chave errada, blob adulterado). Não é dado do cidadão: é o
+    #: aviso que a lista leva até a tela (campos vêm vazios).
+    cifra_invalida: bool = field(default=False)
 
     def __repr__(self) -> str:
         return "PessoaClara(<oculto>)"

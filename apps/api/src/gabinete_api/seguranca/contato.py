@@ -185,7 +185,14 @@ def ler_contato(
     try:
         return decifrar_contato(provedor, linha)
     except cifra.CifraInvalida as erro:
-        log.error("contato.decifrar_falhou", extra={"tipo_erro": type(erro).__name__})
+        log.critical(
+            "contato.decifrar_falhou",
+            extra={
+                "tipo_erro": type(erro).__name__,
+                "recurso_id": str(demanda_id),
+                "chave_versao": linha.get("chave_versao"),
+            },
+        )
         raise
 
 
@@ -195,22 +202,48 @@ def ler_contatos_lote(
     """Lê o contato de VÁRIAS demandas por `atendimento.ver_contatos_lote()` (uma leitura, UM evento `contato.listar`
     com só a contagem; E16). Demanda sem contato, ou com cifra inválida, fica fora do dicionário (a lista não cai por
     causa de uma linha). O detalhe de um protocolo continua por `ler_contato()` (`contato.ver` por protocolo)."""
+    claros, _ = ler_contatos_lote_com_falhas(conn, provedor, demanda_ids)
+    return claros
+
+
+def ler_contatos_lote_com_falhas(
+    conn: psycopg.Connection, provedor: ProvedorDeChaves, demanda_ids: list[UUID]
+) -> tuple[dict[UUID, ContatoClaro], set[UUID]]:
+    """Como `ler_contatos_lote`, e devolve também as demandas cujo contato EXISTE mas não abriu (cifra inválida), para a
+    listagem avisar a tela em vez de mostrar a linha como se não tivesse contato."""
     if not demanda_ids:
-        return {}
+        return {}, set()
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute("SELECT * FROM atendimento.ver_contatos_lote(%s)", (demanda_ids,))
         linhas = cur.fetchall()
-    return decifrar_linhas_de_contato(provedor, linhas)
+    return decifrar_linhas_com_falhas(provedor, linhas)
 
 
 def decifrar_linhas_de_contato(provedor: ProvedorDeChaves, linhas: list[dict[str, Any]]) -> dict[UUID, ContatoClaro]:
     """Decifra linhas de `atendimento.contato` por demanda. Linha vazia ou com cifra inválida fica de fora."""
+    return decifrar_linhas_com_falhas(provedor, linhas)[0]
+
+
+def decifrar_linhas_com_falhas(
+    provedor: ProvedorDeChaves, linhas: list[dict[str, Any]]
+) -> tuple[dict[UUID, ContatoClaro], set[UUID]]:
+    """`(claros, invalidas)`: `invalidas` são as demandas com contato que não abriu. Só o id técnico vai ao log."""
     saida: dict[UUID, ContatoClaro] = {}
+    invalidas: set[UUID] = set()
     for linha in linhas:
         if linha.get("id") is None:
             continue
+        demanda_id = UUID(str(linha["demanda_id"]))
         try:
-            saida[UUID(str(linha["demanda_id"]))] = decifrar_contato(provedor, linha)
+            saida[demanda_id] = decifrar_contato(provedor, linha)
         except cifra.CifraInvalida:
-            log.error("contato.decifrar_falhou", extra={"tipo_erro": "CifraInvalida"})
-    return saida
+            invalidas.add(demanda_id)
+            log.critical(
+                "contato.decifrar_falhou",
+                extra={
+                    "tipo_erro": "CifraInvalida",
+                    "recurso_id": str(demanda_id),
+                    "chave_versao": linha.get("chave_versao"),
+                },
+            )
+    return saida, invalidas

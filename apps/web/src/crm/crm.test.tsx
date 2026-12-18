@@ -10,6 +10,8 @@ import { crmDoHash, hashDoDossie, rotaDoHash } from "../rota";
 import {
   SEGMENTOS,
   corpoBuscaCrm,
+  criarClienteCrm,
+  ehPessoaCrm,
   ehResumoCrm,
   mensagemErroCrm,
   queryCrm,
@@ -545,5 +547,59 @@ describe("Importar CSV geral na aba Contatos (PR #68)", () => {
       "/crm/importar-csv?grupo_id=a%2Fb",
       "/crm/importar-csv?novo_grupo_nome=Baixada+%26+Cia",
     ]);
+  });
+});
+
+// PR #87: uma linha que as chaves de cifra do servidor não abrem chega com `cifra_invalida: true` e sem nome nem contato.
+describe("CRM30 — chave de cifra incompatível em uma linha (PR #87)", () => {
+  const ID_RUIM = "10000000-0000-4000-8000-0000000000bb";
+  const ruim = (extra: Partial<PessoaCrm> = {}): PessoaCrm =>
+    pessoa({ id: ID_RUIM, nome: null, contato: { telefone: null, email: null, mascarado: false }, cifra_invalida: true, ...extra });
+  const fetchFalso = (corpo: unknown, status = 200) =>
+    vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify(corpo), { status }));
+
+  it("o validador aceita a linha ilegível (nome nulo + aviso) e recusa aviso que não é booleano", () => {
+    expect(ehPessoaCrm(ruim())).toBe(true);
+    expect(ehPessoaCrm(pessoa())).toBe(true); // resposta sem o campo (servidor antigo) continua valendo
+    expect(ehPessoaCrm({ ...ruim(), cifra_invalida: "sim" })).toBe(false);
+    expect(ehPessoaCrm({ ...pessoa(), nome: 42 })).toBe(false); // o resto do contrato segue estrito
+  });
+
+  it("lista mista (válidas + 1 ilegível): o cliente valida, a tela mostra as válidas e o rótulo, sem erro nem alerta", async () => {
+    const pagina: PaginaPessoas = { ...PAGINA, itens: [pessoa(), ruim(), pessoa({ id: ID_JOSE, nome: "José Pereira" })], total: 3 };
+    const f = fetchFalso(pagina);
+    const real = criarClienteCrm(f as unknown as typeof fetch);
+    expect((await real.listar({})).ok).toBe(true); // nada de "resposta_invalida" para a lista inteira
+
+    const c = cliente({ listar: vi.fn(real.listar) });
+    tela = montar();
+    await renderizar(c);
+    const lista = document.querySelector("section[aria-label='Pessoas da base']")!;
+    expect(lista.textContent).toContain("Maria da Silva");
+    expect(lista.textContent).toContain("José Pereira");
+    const linha = lista.querySelector(`li[data-pessoa='${ID_RUIM}']`)!;
+    expect(linha.querySelector("[data-cifra-invalida]")?.textContent).toContain("Chave de cifra incompatível");
+    expect(lista.querySelectorAll("[data-cifra-invalida]")).toHaveLength(1); // só a linha afetada
+    expect(document.body.textContent).not.toContain("Não foi possível concluir");
+    expect(document.querySelector("[role='alert']")).toBeNull();
+  });
+
+  it("clicar na linha ilegível abre o dossiê sem quebrar, avisa e bloqueia a edição", async () => {
+    const dossie: Dossie = { ...DOSSIE, pessoa: { ...ruim(), endereco: null, observacao: null } };
+    const c = cliente({ listar: vi.fn(async () => ok({ ...PAGINA, itens: [ruim()], total: 1 })), dossie: vi.fn(async () => ok(dossie)) });
+    tela = montar();
+    await renderizar(c);
+    await clicar(document.querySelector(`li[data-pessoa='${ID_RUIM}'] button`));
+    const gaveta = document.querySelector("dialog")!;
+    expect(c.dossie).toHaveBeenCalledWith(ID_RUIM);
+    expect(gaveta.textContent).toContain("não abrem os dados desta pessoa");
+    expect(gaveta.querySelector("[data-cifra-invalida]")).not.toBeNull();
+    expect(gaveta.textContent).toContain("2026-000123"); // protocolos e cards seguem visíveis
+    const selects = [...gaveta.querySelectorAll("select")] as HTMLSelectElement[];
+    expect(selects.length).toBeGreaterThan(0);
+    expect(selects.every((x) => x.disabled)).toBe(true); // categoria e situação
+    const adicionar = botaoPor("Adicionar", gaveta) as HTMLButtonElement;
+    expect(adicionar.disabled).toBe(true);
+    expect(c.editar).not.toHaveBeenCalled();
   });
 });

@@ -212,6 +212,8 @@ export interface DemandaResumo {
   /** Dias desde a abertura enquanto não houve resposta; nulo em respondida e arquivada. */
   aguardando_dias: number | null;
   contato: ContatoVisivel | null;
+  /** PR #87: o contato existe, mas as chaves de cifra do servidor não o abrem (`contato` vem nulo). */
+  cifra_invalida?: boolean;
   orgao_rj: OrgaoResumo | null;
   card: CardResumo | null;
 }
@@ -230,6 +232,7 @@ export interface DemandaDetalhe {
   atualizada_em: string;
   aguardando_dias: number | null;
   contato: ContatoVisivel | null;
+  cifra_invalida?: boolean;
   endereco: EnderecoVisivel | null;
   orgao_rj: OrgaoResumo | null;
   card_vinculado: CardVinculado | null;
@@ -436,6 +439,8 @@ const ehStr = (v: unknown): v is string => typeof v === "string";
 const ehStrOuNull = (v: unknown): v is string | null => v === null || typeof v === "string";
 const ehNumOuNull = (v: unknown): v is number | null => v === null || typeof v === "number";
 const ehLista = (v: unknown, teste: (x: unknown) => boolean): boolean => Array.isArray(v) && v.every(teste);
+/** `cifra_invalida` (PR #87): ausente (resposta antiga) ou booleano. */
+const ehAvisoCifra = (v: unknown): boolean => v === undefined || typeof v === "boolean";
 
 function ehAreaDestino(v: unknown): v is AreaDestino {
   return ehObj(v) && ehStr(v.id) && ehStr(v.codigo) && ehStr(v.nome);
@@ -534,6 +539,7 @@ function ehDemandaResumo(v: unknown): v is DemandaResumo {
     ehStr(v.atualizada_em) &&
     ehNumOuNull(v.aguardando_dias) &&
     (v.contato === null || ehContato(v.contato)) &&
+    ehAvisoCifra(v.cifra_invalida) &&
     (v.orgao_rj === null || ehOrgaoResumo(v.orgao_rj)) &&
     (v.card === null || ehCardResumo(v.card))
   );
@@ -555,6 +561,7 @@ function ehDemandaDetalhe(v: unknown): v is DemandaDetalhe {
     ehStr(v.atualizada_em) &&
     ehNumOuNull(v.aguardando_dias) &&
     (v.contato === null || ehContato(v.contato)) &&
+    ehAvisoCifra(v.cifra_invalida) &&
     (v.endereco === null || ehEndereco(v.endereco)) &&
     (v.orgao_rj === null || ehOrgaoResumo(v.orgao_rj)) &&
     (v.card_vinculado === null || ehCardVinculado(v.card_vinculado)) &&

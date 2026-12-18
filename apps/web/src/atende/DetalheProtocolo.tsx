@@ -2,6 +2,7 @@ import { Check, CheckCircle2, Clock, ContactRound, Copy, ExternalLink, RotateCcw
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
+import { AvisoCifra } from "../components/ui/aviso-cifra";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Campo, Select, Textarea } from "../components/ui/campos";
@@ -549,7 +550,15 @@ export function DetalheProtocolo({
                     </span>
                   )}
                 </div>
-                {demanda.contato === null && !demanda.endereco?.logradouro && !demanda.endereco?.cep ? (
+                {demanda.cifra_invalida === true ? (
+                  <div className="mt-2.5 space-y-1.5">
+                    <AvisoCifra />
+                    <p className="m-0 text-sm text-texto-fraco">
+                      As chaves de cifra do servidor não abrem o contato do denunciante deste protocolo. O relato, os
+                      andamentos e as respostas seguem disponíveis.
+                    </p>
+                  </div>
+                ) : demanda.contato === null && !demanda.endereco?.logradouro && !demanda.endereco?.cep ? (
                   <p className="m-0 mt-2.5 text-sm text-texto-fraco">Protocolo sem identificação do denunciante.</p>
                 ) : (
                   <dl className="m-0 mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">

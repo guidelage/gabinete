@@ -196,6 +196,7 @@ def sugerir(corpo: BuscaSugestao, ctx: Ctx, request: Request, response: Response
                 municipio_ibge=r["o_municipio_ibge"],
                 bairro=r["o_bairro"],
                 total_protocolos=r["o_total_protocolos"],
+                cifra_invalida=clara.cifra_invalida,
             )
         )
     return Sugestoes(itens=itens)
@@ -340,6 +341,9 @@ def editar(
     linha = _ler(ctx, pessoa_id, "editar")
     hidratadas = servico.hidratar(ctx.conn, provedor, [linha])
     antes = servico.clara_da_linha(provedor, linha, hidratadas)
+    if antes.cifra_invalida:
+        # Recifrar a partir de campos vazios apagaria o que ainda é recuperável com a chave certa.
+        raise HTTPException(status_code=500, detail="cifra_invalida")
 
     def novo(campo: str, atual: Any) -> Any:
         return getattr(corpo, campo) if campo in enviados else atual
@@ -430,7 +434,7 @@ def exportar(
     for r in linhas:
         clara = servico.clara_da_linha(provedor, r, {})
         linha = [
-            clara.nome,
+            "[dados ilegíveis]" if clara.cifra_invalida else clara.nome,
             r["o_categoria"],
             r["o_situacao"],
             r["o_municipio_ibge"],

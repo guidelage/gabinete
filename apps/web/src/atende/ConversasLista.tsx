@@ -2,6 +2,7 @@ import { ClipboardList, FlaskConical, Search, X } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 
 import { Avatar } from "../components/ui/avatar";
+import { AvisoCifra } from "../components/ui/aviso-cifra";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Select } from "../components/ui/campos";
@@ -168,18 +169,20 @@ export function ConversasLista({
             <li key={c.id}>
               <button
                 type="button"
+                // PR #87: a conversa cujo contato as chaves não abrem não tem o que mostrar (o servidor recusa abrir).
+                disabled={c.cifra_invalida === true}
                 onClick={() => aoSelecionar(c.id)}
                 aria-current={selecionada === c.id ? "true" : undefined}
                 className={cn(
-                  "flex w-full cursor-pointer items-start gap-3 rounded-painel border bg-cartao px-3 py-2.5 text-left transicao",
-                  selecionada === c.id ? "border-borda-campo bg-selecao" : "border-borda-cartao hover:bg-selecao",
+                  "flex w-full cursor-pointer items-start gap-3 rounded-painel border bg-cartao px-3 py-2.5 text-left transicao disabled:cursor-not-allowed",
+                  selecionada === c.id ? "border-borda-campo bg-selecao" : "border-borda-cartao [@media(any-hover:hover)]:hover:enabled:bg-selecao",
                 )}
               >
-                <Avatar nome={rotuloDaConversa(c)} tamanho="medio" decorativo />
+                <Avatar nome={c.cifra_invalida ? "?" : rotuloDaConversa(c)} tamanho="medio" decorativo />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline justify-between gap-2">
                     <span className={cn("truncate text-sm", c.nao_lidas > 0 ? "font-bold text-texto" : "font-semibold text-texto")}>
-                      {rotuloDaConversa(c)}
+                      {c.cifra_invalida ? <AvisoCifra /> : rotuloDaConversa(c)}
                     </span>
                     <span className="shrink-0 text-xs tabular-nums text-texto-fraco">{tempoRelativo(c.ultima_mensagem_em)}</span>
                   </span>

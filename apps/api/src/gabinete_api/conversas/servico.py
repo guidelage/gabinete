@@ -118,8 +118,26 @@ def decifrar_contato(chaves: ProvedorDeChaves, linha: dict[str, Any]) -> tuple[s
     return nome, telefone
 
 
-def resumo_da_linha(chaves: ProvedorDeChaves, linha: dict[str, Any], *, mascarar: bool) -> ConversaResumo:
-    nome, telefone = decifrar_contato(chaves, linha)
+def resumo_da_linha(
+    chaves: ProvedorDeChaves, linha: dict[str, Any], *, mascarar: bool, tolerante: bool = False
+) -> ConversaResumo:
+    """`tolerante` (listagem): uma conversa cujo contato não abre sai com `cifra_invalida` e sem nome nem telefone, em
+    vez de derrubar a lista inteira. Fora da listagem (abrir a conversa) a falha de cifra segue subindo."""
+    invalida = False
+    try:
+        nome, telefone = decifrar_contato(chaves, linha)
+    except cifra.CifraInvalida:
+        if not tolerante:
+            raise
+        log.critical(
+            "conversas.decifrar_falhou",
+            extra={
+                "tipo_erro": "CifraInvalida",
+                "recurso_id": str(linha["o_id"]),
+                "chave_versao": linha.get("o_chave_versao"),
+            },
+        )
+        nome, telefone, invalida = None, None, True
     return ConversaResumo(
         id=linha["o_id"],
         canal=linha["o_canal"],
@@ -132,6 +150,7 @@ def resumo_da_linha(chaves: ProvedorDeChaves, linha: dict[str, Any], *, mascarar
         responsavel_id=linha["o_responsavel_id"],
         nao_lidas=int(linha.get("o_nao_lidas") or 0),
         ultima_mensagem_em=linha.get("o_ultima_mensagem_em") or datetime.now().astimezone(),
+        cifra_invalida=invalida,
     )
 
 

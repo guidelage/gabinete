@@ -161,7 +161,10 @@ def listar(corpo: ListarConversas, request: Request, response: Response, ctx: Ct
                 (corpo.aba, corpo.status, telefone_hmac, termos, corpo.limite, corpo.deslocamento),
             ).fetchall()
             c = cur.execute("SELECT * FROM atendimento.conversa_contadores()").fetchone()
-        itens = [servico.resumo_da_linha(chaves, linha, mascarar=acesso.estagiario_apenas) for linha in linhas]
+        itens = [
+            servico.resumo_da_linha(chaves, linha, mascarar=acesso.estagiario_apenas, tolerante=True)
+            for linha in linhas
+        ]
     contadores = Contadores(
         minhas=int(c["o_minhas"]) if c else 0,
         fila=int(c["o_fila"]) if c else 0,

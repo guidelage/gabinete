@@ -73,7 +73,8 @@ export interface EtiquetaComTotal extends EtiquetaCrm {
 
 export interface PessoaCrm {
   id: string;
-  nome: string;
+  /** Nulo quando a casca ainda não foi hidratada ou quando `cifra_invalida` (as chaves do servidor não abrem a linha). */
+  nome: string | null;
   contato: ContatoCrm;
   categoria: Categoria;
   situacao: Situacao;
@@ -84,6 +85,8 @@ export interface PessoaCrm {
   total_protocolos: number;
   ultima_interacao: string | null;
   criado_em: string;
+  /** PR #87: a linha existe, mas as chaves de cifra carregadas não a abrem; nome e contato vêm vazios. */
+  cifra_invalida?: boolean;
 }
 
 export interface PessoaDossie extends PessoaCrm {
@@ -115,11 +118,12 @@ export interface ResumoCrm {
 
 export interface SugestaoPessoa {
   id: string;
-  nome: string;
+  nome: string | null;
   contato: ContatoCrm;
   municipio_ibge: string | null;
   bairro: string | null;
   total_protocolos: number;
+  cifra_invalida?: boolean;
 }
 
 /** O que o Disk30 precisa para abrir um protocolo já vinculado a uma pessoa (uma `PessoaCrm` também serve). */
@@ -239,6 +243,8 @@ const dentro = (lista: readonly string[], v: unknown): boolean => typeof v === "
 function ehContato(v: unknown): v is ContatoCrm {
   return ehObj(v) && ehStrOuNull(v.telefone) && ehStrOuNull(v.email) && typeof v.mascarado === "boolean";
 }
+/** Ausente (resposta antiga) ou booleano. */
+const ehAvisoCifra = (v: unknown): boolean => v === undefined || typeof v === "boolean";
 function ehEtiqueta(v: unknown): v is EtiquetaCrm {
   return ehObj(v) && ehStr(v.id) && ehStr(v.nome);
 }
@@ -246,7 +252,8 @@ export function ehPessoaCrm(v: unknown): v is PessoaCrm {
   return (
     ehObj(v) &&
     ehStr(v.id) &&
-    ehStr(v.nome) &&
+    ehStrOuNull(v.nome) &&
+    ehAvisoCifra(v.cifra_invalida) &&
     ehContato(v.contato) &&
     dentro(CATEGORIAS, v.categoria) &&
     dentro(SITUACOES, v.situacao) &&
@@ -286,7 +293,8 @@ function ehSugestoes(v: unknown): v is { itens: SugestaoPessoa[] } {
       (s) =>
         ehObj(s) &&
         ehStr(s.id) &&
-        ehStr(s.nome) &&
+        ehStrOuNull(s.nome) &&
+        ehAvisoCifra(s.cifra_invalida) &&
         ehContato(s.contato) &&
         ehStrOuNull(s.municipio_ibge) &&
         ehStrOuNull(s.bairro) &&

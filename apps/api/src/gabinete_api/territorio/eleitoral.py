@@ -72,13 +72,24 @@ def normalizar(texto: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", sem_acento(texto).casefold()).strip()
 
 
-def neutralizar(texto: str) -> str:
+_CONTROLES = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # o `[[:cntrl:]]` dos CHECKs da 0052, com TAB, LF e CR
+LIMITE_TEXTO = 120  # `candidato_nome` e `bairro` na 0052
+
+
+def _controles(texto: str) -> str:
+    """Tira todo caractere de controle: TAB, LF, CR, VT e FF viram espaço (separam palavras); os demais somem."""
+    return _CONTROLES.sub(lambda m: " " if m.group() in "\t\n\r\v\f" else "", texto)
+
+
+def neutralizar(texto: str, limite: int = LIMITE_TEXTO) -> str:
     """Formula injection: texto que começa por `=`, `+`, `-`, `@`, TAB ou CR ganha um apóstrofo na frente (a planilha
-    passa a tratá-lo como texto). Controles são removidos; o resultado é cortado em 200 caracteres."""
-    limpo = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", texto).strip()
+    passa a tratá-lo como texto). Todo caractere de controle (inclusive TAB, LF e CR, que o CHECK `[[:cntrl:]]` do
+    banco recusa) é tirado (TAB, LF e CR viram espaço); o resultado é cortado em `limite` caracteres (120, o teto das
+    colunas `candidato_nome` e `bairro` da 0052)."""
+    limpo = _controles(texto).strip()
     if limpo.startswith(_PERIGOSOS):
         limpo = "'" + limpo
-    return limpo[:200]
+    return limpo[:limite].strip()
 
 
 def decodificar(corpo: bytes) -> str:

@@ -267,6 +267,26 @@ def _pauta(cliente: TestClient) -> str:
     return str(r.json()["id"])
 
 
+def test_promover_pauta_com_caractere_de_controle_limpa_antes_de_gravar(cliente: TestClient) -> None:
+    with _su() as su:
+        (pid,) = su.execute(
+            "INSERT INTO social.pauta_radar (titulo, fonte_nome, fonte_url, categoria)"
+            " VALUES (%s, %s, %s, 'alerj') RETURNING id",
+            (
+                "Titulo\tcom\ncontrole\r" + "T" * 279,  # 300 caracteres, o teto da pauta
+                "Fonte\tcom\x07controle " + "F" * 100,  # a pauta já limita a fonte em 120
+                f"https://teste.exemplo.invalid/{uuid.uuid4().hex}",
+            ),
+        ).fetchone() or (None,)
+    r = cliente.post(f"/redes/radar/pautas/{pid}/promover-imprensa", json={"formato": "site"}, headers=_h(CHEFIA))
+    assert r.status_code == 201, r.text
+    v = r.json()
+    assert v["titulo"] == "Titulo com controle " + "T" * 279
+    assert v["veiculo"] == "Fonte comcontrole " + "F" * 100
+    for campo in ("titulo", "veiculo"):
+        assert not any(ord(c) < 32 or 127 <= ord(c) < 160 for c in v[campo])
+
+
 def test_promover_pauta_do_radar_uma_vez_so(cliente: TestClient) -> None:
     pid = _pauta(cliente)
     r = cliente.post(

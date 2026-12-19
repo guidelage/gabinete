@@ -60,7 +60,14 @@ export function isoDeBrasilia(dia: string, hora: string): string {
 export function somarDias(dia: string, n: number): string {
   const [a, m, d] = dia.split("-").map(Number);
   const t = new Date(Date.UTC(a ?? 1970, (m ?? 1) - 1, (d ?? 1) + n));
-  return t.toISOString().slice(0, 10);
+  // Aritmética de calendário pura (UTC só como régua, sem relógio nem fuso): monta o texto pelas partes UTC.
+  const dois = (x: number): string => String(x).padStart(2, "0");
+  return `${String(t.getUTCFullYear()).padStart(4, "0")}-${dois(t.getUTCMonth() + 1)}-${dois(t.getUTCDate())}`;
+}
+
+/** O dia de hoje em Brasília, "AAAA-MM-DD". Nunca adianta para amanhã entre 21h e 23h59 (o UTC já virou o dia). */
+export function hojeBrasilia(agora: Date = new Date()): string {
+  return agora.toLocaleDateString("en-CA", { timeZone: FUSO });
 }
 
 /** "2026-12-14" -> "14/12". */

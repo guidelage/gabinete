@@ -27,6 +27,21 @@ def test_csv_neutraliza_formula_injection() -> None:
     assert eleitoral.neutralizar("a\x00b\x07c") == "abc"
 
 
+def test_csv_celula_longa_e_com_controles_cabe_nos_checks_da_0052() -> None:
+    longo = "A" * 130 + "\tB\nC\rD"
+    assert eleitoral.neutralizar(longo) == "A" * 120
+    assert eleitoral.neutralizar("Rua\tdo\nCentro\r") == "Rua do Centro"
+    assert len(eleitoral.neutralizar("=" + "x" * 300)) == 120  # o apóstrofo entra na conta do limite
+    corpo = (
+        "ano_eleicao;municipio;bairro;candidato_nome;votos\n"
+        f'2022;Niteroi;"{"Bairro" * 30}\tX\nY\rZ";"Fulano\tde\nTal\r{"B" * 200}";10\n'
+    ).encode()
+    (item,) = eleitoral.ler_csv(corpo, MUNICIPIOS).itens
+    for campo in ("bairro", "candidato_nome"):
+        assert len(item[campo]) <= 120 and not any(ord(c) < 32 or 127 <= ord(c) < 160 for c in item[campo])
+    assert item["candidato_nome"].startswith("Fulano de Tal B")
+
+
 def test_csv_aceita_ponto_e_virgula_e_latin1_e_casa_municipio_sem_acento() -> None:
     latin1 = "ano_eleicao;municipio;votos\n2022;NITERÓI;1.234\n2022;aperibe;7\n".encode("latin-1")
     r = eleitoral.ler_csv(latin1, MUNICIPIOS)

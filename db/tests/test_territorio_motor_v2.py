@@ -143,7 +143,7 @@ def test_checks_das_colunas_novas_em_votacao_eleitoral(db: psycopg.Connection) -
     como(db, "app_api", CHEFIA)
     for campo in ("colocacao_local", "votos_validos_local"):
         for ruim in (0, -1):
-            recusa(db, "SELECT territorio.importar_votacao(%s::jsonb)", (json.dumps([_item(**{campo: ruim})]),), CV)
+            recusa(db, "SELECT territorio.importar_votacao(%s::jsonb)", (json.dumps([{**_item(), campo: ruim}]),), CV)
 
 
 # --- 2. votacao_local: acesso e escrita -------------------------------------------------------------------------------------

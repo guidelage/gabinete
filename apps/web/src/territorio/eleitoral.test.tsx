@@ -73,7 +73,9 @@ const VAZIO: PainelEleitoral = { vazio: true, nivel: "municipio", anos_disponive
 function api(parcial: Partial<Record<keyof ClienteEleitoral, unknown>> = {}) {
   return {
     painel: vi.fn(async () => ok(PAINEL)),
-    importar: vi.fn(async () => ok({ linhas_lidas: 3, inseridos: 2, atualizados: 0, rejeitadas_total: 1, rejeitadas: [{ linha: 4, motivo: "municipio_fora_do_rj" }], anos: [2022] })),
+    importarArquivo: vi.fn(async () =>
+      ok({ formato: "planilha", linhas_lidas: 3, inseridos: 2, atualizados: 0, locais_inseridos: 0, locais_atualizados: 0, rejeitadas_total: 1, rejeitadas: [{ linha: 4, motivo: "municipio_fora_do_rj" }], anos: [2022], candidatos: ["Mandato"], municipios: 2, bairros: 5, locais: 7 }),
+    ),
     apagarAno: vi.fn(async () => ok({ ano: 2018, linhas_removidas: 3 })),
     ...parcial,
   } as unknown as ClienteEleitoral & { [K in keyof ClienteEleitoral]: ReturnType<typeof vi.fn> };
@@ -114,7 +116,7 @@ describe("aba Eleitoral (TSE)", () => {
     expect(document.querySelectorAll("td[data-nivel='2'] .bg-calor-maximo\\/40")).toHaveLength(1);
     const html = tela?.caixa.innerHTML ?? "";
     // O indicador do SegmentedControl usa style= do motion/react (permitido pela ADR 0014); os gráficos não.
-    const graficos = [...document.querySelectorAll("section[aria-label]")].map((s) => s.innerHTML).join("");
+    const graficos = [...document.querySelectorAll("section[aria-label]:not([aria-label='Mapa territorial'])")].map((s) => s.innerHTML).join("");
     expect(graficos).not.toMatch(/\sstyle=/);
     expect(html).not.toMatch(/\stitle=/);
     expect(html).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
@@ -134,7 +136,7 @@ describe("aba Eleitoral (TSE)", () => {
     const c = api({ painel: vi.fn(async (f: { nivel: string }) => ok(f.nivel === "bairro" ? { ...PAINEL, nivel: "bairro", cruzamento: undefined } : PAINEL)) });
     await abrir(c);
     expect(document.getElementById("eleitoral-cidade")).toBeNull();
-    await clicar([...document.querySelectorAll("[role='tab']")].find((t) => t.textContent === "Bairros"));
+    await clicar([...document.querySelectorAll("[role='tab']")].find((t) => t.textContent === "Bairro"));
     expect(document.getElementById("eleitoral-cidade")).not.toBeNull();
     expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "bairro", municipio_ibge: "3304557" }));
     expect(document.querySelector("[aria-label='Voto × Presença do Gabinete']")).toBeNull();
@@ -162,18 +164,17 @@ describe("aba Eleitoral (TSE)", () => {
   });
 });
 
-describe("importar CSV (TSE)", () => {
+describe("importar votação (TSE)", () => {
   async function abrirDialogo(c: ClienteEleitoral) {
     await abrir(c);
-    await clicar(botao(document.body, "Importar CSV (TSE)"));
+    await clicar(botao(document.body, "Importar votação"));
     return document.querySelector("dialog") as HTMLDialogElement;
   }
   it("explica as colunas, baixa o modelo pela API (sem blob:) e importa o arquivo", async () => {
     const c = api();
     const d = await abrirDialogo(c);
+    expect(d.textContent).toContain("votos-costenaro-2026.xlsx");
     expect(d.textContent).toContain("ano_eleicao");
-    expect(d.textContent).toContain("municipio_ibge");
-    expect(d.textContent).toContain("candidato_nome");
     const link = d.querySelector("a[download]") as HTMLAnchorElement;
     expect(link.getAttribute("href")).toBe(URL_MODELO_CSV);
     const arquivo = new File(["ano_eleicao;municipio;votos\n2022;Niterói;5\n"], "tse.csv", { type: "text/csv" });
@@ -185,14 +186,15 @@ describe("importar CSV (TSE)", () => {
       await act(async () => entrada.dispatchEvent(new Event("change", { bubbles: true })));
     })();
     await clicar(botao(d, "Importar"));
-    expect(c.importar).toHaveBeenCalledWith(arquivo);
-    expect(d.textContent).toContain("2");
+    expect(c.importarArquivo).toHaveBeenCalledWith(expect.objectContaining({ arquivo }));
+    expect(d.textContent).toContain("5 bairros");
+    expect(d.textContent).toContain("7 locais de votação");
     expect(d.textContent).toContain("Linha 4: município fora do RJ");
     expect(c.painel.mock.calls.length).toBeGreaterThan(1); // recarregou o painel
   });
 
   it("mostra a mensagem do arquivo inválido e corrige uma carga errada só com confirmação", async () => {
-    const c = api({ importar: vi.fn(async () => falha(422, "colunas_obrigatorias")) });
+    const c = api({ importarArquivo: vi.fn(async () => falha(422, "colunas_obrigatorias")) });
     const d = await abrirDialogo(c);
     const arquivo = new File(["x"], "x.csv", { type: "text/csv" });
     const entrada = d.querySelector("input[type='file']") as HTMLInputElement;

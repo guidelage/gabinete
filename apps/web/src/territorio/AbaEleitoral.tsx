@@ -1,7 +1,7 @@
 import { FileDown, FileUp, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { MUNICIPIOS_RJ } from "../atende/municipios-rj";
+import { nomeMunicipioRj } from "../atende/municipios-rj";
 import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -16,18 +16,18 @@ import {
   MOTIVO_REJEICAO,
   URL_MODELO_CSV,
   type ClienteEleitoral,
+  type NivelPainel,
   type PainelEleitoral,
-  type ResumoImportacao,
+  type ResumoArquivo,
 } from "./eleitoral-api";
+import { PainelTerritorial, RIO } from "./PainelTerritorial";
 import { BarrasDivergentes, BarrasTop, comSinal, MapaDeCalorEleitoral, numero, percentual, TabelaVotoPresenca, Trajetoria } from "./graficos-eleitorais";
 
 const CARTAO = "rounded-painel border border-borda-cartao bg-cartao p-4 shadow-cartao";
-type Nivel = "municipio" | "bairro";
-const RIO = "3304557";
 
-function Kpi({ rotulo, valor, detalhe, carregando }: { rotulo: string; valor: string; detalhe: string; carregando: boolean }) {
+function Kpi({ rotulo, valor, detalhe, carregando, filete }: { rotulo: string; valor: string; detalhe: string; carregando: boolean; filete: string }) {
   return (
-    <div className="flex flex-col justify-between gap-3 rounded-painel border border-borda-cartao bg-cartao p-4 text-texto shadow-cartao">
+    <div className={`flex flex-col justify-between gap-3 rounded-painel border border-t-[3px] border-borda-cartao bg-cartao p-4 text-texto shadow-cartao ${filete}`}>
       <span className="flex items-center justify-between gap-2">
         <span className="etiqueta text-texto-fraco">{rotulo}</span>
         <Badge>TSE</Badge>
@@ -38,7 +38,14 @@ function Kpi({ rotulo, valor, detalhe, carregando }: { rotulo: string; valor: st
   );
 }
 
-/** Diálogo de importação do CSV do TSE: instruções, modelo (link direto da API, sem blob:), envio e resumo. */
+type ModoImportacao = "planilha" | "tse";
+
+const CAMPO_TEXTO =
+  "h-9 w-full rounded-campo border border-borda-campo bg-superficie px-2.5 text-sm text-texto placeholder:text-texto-fraco focus-visible:outline-2 focus-visible:outline-foco";
+const CAMPO_ARQUIVO =
+  "block w-full cursor-pointer text-sm text-texto file:mr-3 file:cursor-pointer file:rounded-campo file:border file:border-borda-campo file:bg-superficie file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-texto";
+
+/** Diálogo de importação v2: planilha consolidada (.xlsx/.csv) ou arquivo bruto do TSE (+ locais de votação), por multipart. */
 function ImportarDialogo({
   aberto,
   aoFechar,
@@ -53,16 +60,29 @@ function ImportarDialogo({
   aoImportar: () => void;
 }) {
   const { avisar } = useAvisos();
+  const [modo, setModo] = useState<ModoImportacao>("planilha");
   const [arquivo, setArquivo] = useState<File | null>(null);
+  const [locais, setLocais] = useState<File | null>(null);
+  const [cargo, setCargo] = useState("");
+  const [ano, setAno] = useState("");
+  const [candidato, setCandidato] = useState("");
+  const [numeroCand, setNumeroCand] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const [resumo, setResumo] = useState<ResumoImportacao | null>(null);
+  const [resumo, setResumo] = useState<ResumoArquivo | null>(null);
   const [anoApagar, setAnoApagar] = useState("");
   const [confirmando, setConfirmando] = useState(false);
   const entrada = useRef<HTMLInputElement>(null);
+  const entradaLocais = useRef<HTMLInputElement>(null);
 
-  const fechar = () => {
+  const limpar = () => {
     setArquivo(null);
+    setLocais(null);
+    if (entrada.current) entrada.current.value = "";
+    if (entradaLocais.current) entradaLocais.current.value = "";
+  };
+  const fechar = () => {
+    limpar();
     setErro(null);
     setResumo(null);
     setConfirmando(false);
@@ -72,41 +92,52 @@ function ImportarDialogo({
     if (arquivo === null) return;
     setOcupado(true);
     setErro(null);
-    const r = await cliente.importar(arquivo);
+    const r = await cliente.importarArquivo({
+      arquivo,
+      ...(modo === "tse" && locais ? { locais_votacao: locais } : {}),
+      cargo,
+      ano,
+      candidato,
+      ...(modo === "tse" ? { numero: numeroCand } : {}),
+    });
     setOcupado(false);
     if (!r.ok) {
       setErro(mensagemImportacao(r.codigo, r.status));
       return;
     }
     setResumo(r.dados);
-    setArquivo(null);
-    if (entrada.current) entrada.current.value = "";
-    if (r.dados.inseridos + r.dados.atualizados > 0) {
+    limpar();
+    if (r.dados.inseridos + r.dados.atualizados + r.dados.locais_inseridos + r.dados.locais_atualizados > 0) {
       avisar(`Votação importada: ${numero(r.dados.inseridos)} novas e ${numero(r.dados.atualizados)} atualizadas.`, "sucesso");
       aoImportar();
     }
   };
   const apagar = async () => {
-    const ano = Number(anoApagar);
-    if (!ano) return;
+    const alvo = Number(anoApagar);
+    if (!alvo) return;
     setOcupado(true);
-    const r = await cliente.apagarAno(ano);
+    const r = await cliente.apagarAno(alvo);
     setOcupado(false);
     setConfirmando(false);
     if (!r.ok) {
       setErro(r.status === 403 ? "Só a chefia e o deputado apagam uma carga." : mensagemDeErro(r));
       return;
     }
-    avisar(`Carga de ${ano} apagada (${numero(r.dados.linhas_removidas)} linhas).`, "sucesso");
+    avisar(`Carga de ${alvo} apagada (${numero(r.dados.linhas_removidas)} linhas).`, "sucesso");
     setAnoApagar("");
     aoImportar();
+  };
+  const escolher = (set: (f: File | null) => void) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    set(e.target.files?.[0] ?? null);
+    setResumo(null);
+    setErro(null);
   };
 
   return (
     <Dialog
       aberto={aberto}
       aoFechar={fechar}
-      titulo="Importar CSV (TSE)"
+      titulo="Importar votação (TSE)"
       sobretitulo="Território Eleitoral"
       tamanho="largo"
       rodape={
@@ -120,45 +151,102 @@ function ImportarDialogo({
         </>
       }
     >
-      <p className="m-0 mb-2 text-sm text-texto-fraco">
-        Só votação agregada pública do TSE (total de votos por município ou bairro): nenhum dado de eleitor. Reimportar atualiza os números, sem duplicar.
+      <p className="m-0 mb-3 text-sm text-texto-fraco">
+        Só votação agregada pública do TSE (total de votos por município, bairro ou local de votação): nenhum dado de eleitor. Reimportar atualiza os números, sem duplicar.
       </p>
-      <ul className="m-0 mb-3 list-disc pl-5 text-sm text-texto">
-        <li>
-          Colunas obrigatórias: <code>ano_eleicao</code>, <code>municipio</code> (ou <code>municipio_ibge</code>) e <code>votos</code>.
-        </li>
-        <li>
-          Opcionais: <code>bairro</code>, <code>cargo</code> e <code>candidato_nome</code>.
-        </li>
-        <li>Separador vírgula ou ponto e vírgula; UTF-8 ou Latin-1; até 5 MB e 20 mil linhas. Só os 92 municípios do RJ entram.</li>
-      </ul>
-      <p className="m-0 mb-4">
-        <a href={URL_MODELO_CSV} download className="inline-flex items-center gap-1.5 text-sm text-link underline">
-          <FileDown aria-hidden="true" focusable="false" size={15} />
-          Baixar modelo CSV
-        </a>
-      </p>
+      <div className="mb-3">
+        <SegmentedControl<ModoImportacao>
+          rotulo="Tipo de arquivo"
+          valor={modo}
+          aoMudar={(m) => {
+            setModo(m);
+            limpar();
+            setErro(null);
+            setResumo(null);
+          }}
+          opcoes={[
+            { valor: "planilha", rotulo: "Planilha consolidada" },
+            { valor: "tse", rotulo: "Arquivo bruto do TSE" },
+          ]}
+        />
+      </div>
+      {modo === "planilha" ? (
+        <>
+          <ul className="m-0 mb-3 list-disc pl-5 text-sm text-texto">
+            <li>
+              Planilha <code>.xlsx</code> ou <code>.csv</code> consolidada, como <code>votos-costenaro-2026.xlsx</code>: <code>Bairro | Município | Candidato (AAAA)</code>.
+            </li>
+            <li>
+              O CSV do modelo antigo (<code>ano_eleicao</code>, <code>municipio</code>, <code>votos</code>) também vale. Só os 92 municípios do RJ entram.
+            </li>
+          </ul>
+          <p className="m-0 mb-4">
+            <a href={URL_MODELO_CSV} download className="inline-flex items-center gap-1.5 text-sm text-link underline">
+              <FileDown aria-hidden="true" focusable="false" size={15} />
+              Baixar modelo CSV
+            </a>
+          </p>
+        </>
+      ) : (
+        <Alert variante="atencao">Suba o .zip original direto do TSE, sem abrir no Excel (o Excel trunca após 1 milhão de linhas).</Alert>
+      )}
       {erro !== null && <Alert variante="perigo">{erro}</Alert>}
-      <Campo id="eleitoral-arquivo" rotulo="Arquivo .csv (até 5 MB)">
+      <Campo id="eleitoral-arquivo" rotulo={modo === "planilha" ? "Planilha (.xlsx ou .csv)" : "Votação por seção (votacao_secao_AAAA_RJ.zip ou .csv)"}>
         <input
           ref={entrada}
           id="eleitoral-arquivo"
           type="file"
-          accept=".csv,text/csv"
-          onChange={(e) => {
-            setArquivo(e.target.files?.[0] ?? null);
-            setResumo(null);
-            setErro(null);
-          }}
-          className="block w-full cursor-pointer text-sm text-texto file:mr-3 file:cursor-pointer file:rounded-campo file:border file:border-borda-campo file:bg-superficie file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-texto"
+          accept={modo === "planilha" ? ".xlsx,.csv,text/csv" : ".zip,.csv,application/zip,text/csv"}
+          onChange={escolher(setArquivo)}
+          className={CAMPO_ARQUIVO}
         />
       </Campo>
+      {modo === "tse" && (
+        <Campo id="eleitoral-locais" rotulo="Locais de votação (opcional: eleitorado_local_votacao.zip ou .csv)">
+          <input
+            ref={entradaLocais}
+            id="eleitoral-locais"
+            type="file"
+            accept=".zip,.csv,application/zip,text/csv"
+            onChange={escolher(setLocais)}
+            className={CAMPO_ARQUIVO}
+          />
+        </Campo>
+      )}
+      <div className="grid gap-x-3 sm:grid-cols-2">
+        <Campo id="eleitoral-imp-cargo" rotulo="Cargo (opcional)">
+          <input id="eleitoral-imp-cargo" value={cargo} onChange={(e) => setCargo(e.target.value)} placeholder="Deputado Estadual" maxLength={60} className={CAMPO_TEXTO} />
+        </Campo>
+        <Campo id="eleitoral-imp-ano" rotulo="Ano da eleição (opcional)">
+          <input id="eleitoral-imp-ano" inputMode="numeric" value={ano} onChange={(e) => setAno(e.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="2026" className={CAMPO_TEXTO} />
+        </Campo>
+        <Campo id="eleitoral-imp-candidato" rotulo={modo === "tse" ? "Nome do candidato (NM_VOTAVEL, opcional)" : "Candidato (opcional)"}>
+          <input id="eleitoral-imp-candidato" value={candidato} onChange={(e) => setCandidato(e.target.value)} maxLength={120} className={CAMPO_TEXTO} />
+        </Campo>
+        {modo === "tse" && (
+          <Campo id="eleitoral-imp-numero" rotulo="Número do candidato (NR_VOTAVEL, opcional)">
+            <input id="eleitoral-imp-numero" inputMode="numeric" value={numeroCand} onChange={(e) => setNumeroCand(e.target.value.replace(/\D/g, "").slice(0, 9))} className={CAMPO_TEXTO} />
+          </Campo>
+        )}
+      </div>
       {resumo !== null && (
         <section aria-label="Resultado da importação" className="mb-4 space-y-2 rounded-painel border border-borda-cartao bg-cartao p-4">
+          <p className="m-0 text-sm font-semibold text-texto">Importação concluída ({resumo.formato})</p>
           <p className="m-0 text-sm text-texto tabular-nums">
             <strong>{numero(resumo.inseridos)}</strong> inseridas · <strong>{numero(resumo.atualizados)}</strong> atualizadas ·{" "}
             <strong>{numero(resumo.rejeitadas_total)}</strong> rejeitadas (de {numero(resumo.linhas_lidas)} linhas lidas)
           </p>
+          <p className="m-0 text-sm text-texto tabular-nums">
+            <strong>{numero(resumo.municipios)}</strong> municípios · <strong>{numero(resumo.bairros)}</strong> bairros · <strong>{numero(resumo.locais)}</strong> locais de votação
+            {resumo.anos.length > 0 ? ` · eleição ${resumo.anos.join(", ")}` : ""}
+          </p>
+          {resumo.candidatos.length > 0 && <p className="m-0 text-xs text-texto-fraco">Candidatos: {resumo.candidatos.join(", ")}</p>}
+          {resumo.rejeitadas_total > 0 && (
+            <p className="m-0 text-xs text-texto-fraco tabular-nums">
+              Linhas rejeitadas: {numero(resumo.rejeitadas_total)}
+              {resumo.rejeitadas.length < resumo.rejeitadas_total ? ` (as primeiras ${numero(resumo.rejeitadas.length)} abaixo)` : ""}.
+            </p>
+          )}
           {resumo.rejeitadas.length > 0 && (
             <ul className="m-0 max-h-40 list-disc overflow-y-auto pl-5 text-xs text-texto-fraco">
               {resumo.rejeitadas.map((r) => (
@@ -203,11 +291,18 @@ function ImportarDialogo({
 function mensagemImportacao(codigo: string, status: number): string {
   const textos: Record<string, string> = {
     arquivo_vazio: "O arquivo está vazio.",
-    csv_invalido: "Não consegui ler o arquivo como CSV.",
+    arquivo_ausente: "Escolha o arquivo principal.",
+    multipart_invalido: "O envio veio malformado. Tente de novo.",
+    csv_invalido: "Não consegui ler o arquivo.",
     colunas_obrigatorias: "Faltam colunas obrigatórias: ano_eleicao, municipio (ou municipio_ibge) e votos.",
     colunas_demais: "O arquivo tem colunas demais.",
-    linhas_demais: "O arquivo passa de 20 mil linhas.",
-    arquivo_grande_demais: "O arquivo passa de 5 MB.",
+    linhas_demais: "O arquivo tem linhas demais para uma importação.",
+    arquivo_grande_demais: "O arquivo passa do limite de tamanho.",
+    cargo_invalido: "Cargo inválido: use, por exemplo, Deputado Estadual.",
+    ano_invalido: "Ano inválido.",
+    numero_invalido: "Número do candidato inválido.",
+    candidato_invalido: "Nome do candidato longo demais.",
+    envio_demorou_demais: "O envio demorou demais. Tente de novo com uma conexão melhor.",
   };
   if (status === 403) return "Só chefia, deputado e a Articulação Política importam votação.";
   return textos[codigo] ?? mensagemDeErro({ status, codigo });
@@ -219,7 +314,7 @@ function mensagemImportacao(codigo: string, status: number): string {
  */
 export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
   const api = useMemo(() => cliente ?? criarClienteEleitoral(), [cliente]);
-  const [nivel, setNivel] = useState<Nivel>("municipio");
+  const [nivel, setNivel] = useState<NivelPainel>("municipio");
   const [cidade, setCidade] = useState(RIO);
   const [ano, setAno] = useState<number | null>(null);
   const [comparacao, setComparacao] = useState<number | null>(null);
@@ -234,7 +329,7 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
   const carregar = useCallback(async () => {
     const meu = ++pedido.current;
     setCarregando(true);
-    const r = await api.painel({ ano, ano_comparacao: comparacao, nivel, municipio_ibge: cidade, candidato });
+    const r = await api.painel({ ano, ano_comparacao: comparacao, nivel, municipio_ibge: cidade || null, candidato, limite: 500 });
     if (meu !== pedido.current) return;
     setCarregando(false);
     if (!r.ok) {
@@ -251,8 +346,8 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
   const primeira = painel === null && falha === null;
   const k = painel?.kpis;
   const anos = painel?.anos_disponiveis ?? [];
-  const nomeCidade = MUNICIPIOS_RJ.find((m) => m.codigo === cidade)?.nome ?? "";
-  const unidade = nivel === "bairro" ? "bairros" : "municípios";
+  const nomeCidade = cidade ? (nomeMunicipioRj(cidade) ?? "") : "o estado";
+  const unidade = nivel === "bairro" ? "bairros" : nivel === "local" ? "locais" : "municípios";
 
   return (
     <div className="space-y-5 pb-4">
@@ -261,82 +356,12 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
           <div>
             <p className="etiqueta m-0 text-texto-fraco">Base30 · Território Eleitoral</p>
             <h2 className="m-0 mt-1 font-display text-xl font-extrabold tracking-tight text-texto">Votação do mandato (TSE)</h2>
-            <p className="m-0 mt-1 text-sm text-texto-fraco">Só totais públicos por município e bairro: nenhum dado de eleitor.</p>
+            <p className="m-0 mt-1 text-sm text-texto-fraco">Só totais públicos por município, bairro e local de votação: nenhum dado de eleitor.</p>
           </div>
           <Button variante="primaria" onClick={() => setImportando(true)}>
             <FileUp aria-hidden="true" focusable="false" size={16} />
-            Importar CSV (TSE)
+            Importar votação
           </Button>
-        </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <SegmentedControl<Nivel>
-            rotulo="Nível"
-            valor={nivel}
-            aoMudar={setNivel}
-            opcoes={[
-              { valor: "municipio", rotulo: "Municípios do RJ" },
-              { valor: "bairro", rotulo: "Bairros" },
-            ]}
-          />
-          {nivel === "bairro" && (
-            <div className="w-56">
-              <Campo id="eleitoral-cidade" rotulo="Cidade">
-                <Select id="eleitoral-cidade" value={cidade} onChange={(e) => setCidade(e.target.value)}>
-                  {MUNICIPIOS_RJ.map((m) => (
-                    <option key={m.codigo} value={m.codigo}>
-                      {m.nome}
-                    </option>
-                  ))}
-                </Select>
-              </Campo>
-            </div>
-          )}
-          {anos.length > 0 && (
-            <>
-              <div className="w-32">
-                <Campo id="eleitoral-ano" rotulo="Eleição">
-                  <Select id="eleitoral-ano" value={painel?.ano ?? ""} onChange={(e) => setAno(Number(e.target.value))}>
-                    {anos.map((a) => (
-                      <option key={a} value={a}>
-                        {a}
-                      </option>
-                    ))}
-                  </Select>
-                </Campo>
-              </div>
-              <div className="w-40">
-                <Campo id="eleitoral-comparacao" rotulo="Comparar com">
-                  <Select
-                    id="eleitoral-comparacao"
-                    value={painel?.ano_comparacao ?? ""}
-                    onChange={(e) => setComparacao(e.target.value === "" ? null : Number(e.target.value))}
-                  >
-                    <option value="">Sem comparação</option>
-                    {anos
-                      .filter((a) => a !== painel?.ano)
-                      .map((a) => (
-                        <option key={a} value={a}>
-                          {a}
-                        </option>
-                      ))}
-                  </Select>
-                </Campo>
-              </div>
-            </>
-          )}
-          {(painel?.candidatos.length ?? 0) > 1 && (
-            <div className="w-56">
-              <Campo id="eleitoral-candidato" rotulo="Candidato">
-                <Select id="eleitoral-candidato" value={painel?.candidato ?? ""} onChange={(e) => setCandidato(e.target.value)}>
-                  {painel?.candidatos.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </Select>
-              </Campo>
-            </div>
-          )}
         </div>
       </header>
 
@@ -355,23 +380,40 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
 
       {painel?.vazio === true && (
         <Alert variante="neutro">
-          Nenhuma votação importada ainda{nivel === "bairro" ? " para este recorte" : ""}. Use <strong>Importar CSV (TSE)</strong> para carregar os totais por município.
+          Nenhuma votação importada ainda{nivel !== "municipio" ? " para este recorte" : ""}. Use <strong>Importar votação</strong> para carregar a planilha consolidada ou o arquivo do TSE.
         </Alert>
       )}
 
       <section aria-label="Indicadores eleitorais" aria-busy={carregando}>
         <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-4">
-          <Kpi rotulo="Votos no ano" carregando={primeira} valor={k ? numero(k.total_votos) : "—"} detalhe={painel?.ano ? `Eleição de ${painel.ano}${nivel === "bairro" ? ` · ${nomeCidade}` : ""}` : "Sem votação"} />
-          <Kpi rotulo="Maior praça" carregando={primeira} valor={k?.maior_praca?.nome ?? "—"} detalhe={k?.maior_praca ? `${numero(k.maior_praca.votos)} votos · ${percentual(k.maior_praca.pct)}` : "Sem votação"} />
+          <Kpi filete="border-t-marca-azul" rotulo="Votos no ano" carregando={primeira} valor={k ? numero(k.total_votos) : "—"} detalhe={painel?.ano ? `Eleição de ${painel.ano}${nivel !== "municipio" && cidade ? ` · ${nomeCidade}` : ""}` : "Sem votação"} />
+          <Kpi filete="border-t-marca-verde" rotulo="Maior praça" carregando={primeira} valor={k?.maior_praca?.nome ?? "—"} detalhe={k?.maior_praca ? `${numero(k.maior_praca.votos)} votos · ${percentual(k.maior_praca.pct)}` : "Sem votação"} />
           <Kpi
+            filete="border-t-marca-ouro"
             rotulo="Crescimento vs. anterior"
             carregando={primeira}
             valor={k?.crescimento ? comSinal(k.crescimento.absoluto) : "—"}
             detalhe={k?.crescimento ? `${percentual(k.crescimento.pct)} sobre ${painel?.ano_comparacao}` : "Sem eleição anterior"}
           />
-          <Kpi rotulo="Concentração Top 10" carregando={primeira} valor={k ? percentual(k.concentracao_top10) : "—"} detalhe={k ? `${numero(k.total_pracas)} ${unidade} com voto` : "Sem votação"} />
+          <Kpi filete="border-t-marca-azul" rotulo="Concentração Top 10" carregando={primeira} valor={k ? percentual(k.concentracao_top10) : "—"} detalhe={k ? `${numero(k.total_pracas)} ${unidade} com voto` : "Sem votação"} />
         </div>
       </section>
+
+      {painel?.vazio !== true && falha === null && (
+        <PainelTerritorial
+          painel={painel?.nivel === nivel ? painel : null}
+          carregando={carregando}
+          nivel={nivel}
+          cidade={cidade}
+          aoNavegar={(n, c) => {
+            setNivel(n);
+            setCidade(n === "municipio" ? cidade : c);
+          }}
+          aoMudarAno={setAno}
+          aoMudarComparacao={setComparacao}
+          aoMudarCandidato={setCandidato}
+        />
+      )}
 
       {primeira && (
         <Carregando>

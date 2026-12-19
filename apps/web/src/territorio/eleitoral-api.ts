@@ -1,5 +1,6 @@
 // Cliente do Território Eleitoral (`/territorio/eleitoral/*`, migration 0052): votação agregada pública do TSE.
-// O arquivo do modelo vem da própria API (link direto, sem URL temporária de arquivo); a importação envia o próprio .csv como corpo.
+// O arquivo do modelo vem da própria API (link direto, sem URL temporária de arquivo). A importação v2 envia multipart
+// (`importar-arquivo`: planilha consolidada ou arquivo bruto do TSE + locais de votação); `importar` (CSV legado) segue.
 
 import { pedir, type Buscar } from "../mesa/api";
 
@@ -34,9 +35,48 @@ export interface LinhaCruzamento {
   demandas: number;
   classe: ClasseOportunidade | null;
 }
+/** Uma praça do ranking completo (`linhas` do painel). Os campos de local só vêm em `nivel=local`. */
+export interface LinhaPainel {
+  chave: string;
+  nome: string;
+  votos: number;
+  pct: number | null;
+  percentual_local: number | null;
+  colocacao_local: number | null;
+  votos_comparacao: number | null;
+  delta_votos: number | null;
+  delta_percentual: number | null;
+  municipio_ibge?: string;
+  municipio?: string;
+  nr_zona?: number;
+  nr_local_votacao?: number;
+  nm_local_votacao?: string;
+  endereco?: string;
+  bairro?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  eleitores_aptos?: number | null;
+  percentual_eleitorado?: number | null;
+}
+/** Conferência dos números: a soma exibida tem de bater com `total_votos`. */
+export interface Reconciliacao {
+  total_votos: number;
+  /** Votos da linha `Sem bairro` onde HÁ abertura por bairro. */
+  votos_sem_bairro: number;
+  municipios_com_voto: number;
+  locais_com_voto: number;
+  municipios_divergentes: number;
+  /** Municípios carregados só no nível municipal (não é "Sem bairro": é carga sem abertura). */
+  municipios_sem_detalhe_bairro: number;
+  tem_detalhe_bairro: boolean;
+}
+export type NivelPainel = "municipio" | "bairro" | "local";
 export interface PainelEleitoral {
   vazio: boolean;
-  nivel: "municipio" | "bairro";
+  nivel: NivelPainel;
+  linhas?: LinhaPainel[];
+  paginacao?: { pagina: number; limite: number; total: number };
+  reconciliacao?: Reconciliacao;
   anos_disponiveis: number[];
   candidatos: string[];
   candidato?: string;
@@ -65,10 +105,36 @@ export interface ResumoImportacao {
   rejeitadas: { linha: number; motivo: string }[];
   anos: number[];
 }
+export interface ResumoArquivo {
+  formato: string;
+  linhas_lidas: number;
+  inseridos: number;
+  atualizados: number;
+  locais_inseridos: number;
+  locais_atualizados: number;
+  rejeitadas_total: number;
+  rejeitadas: { linha: number; motivo: string }[];
+  anos: number[];
+  candidatos: string[];
+  municipios: number;
+  bairros: number;
+  locais: number;
+}
+/** O que vai no multipart: o arquivo principal, os locais (opcional) e os filtros de texto (opcionais). */
+export interface EnvioArquivo {
+  arquivo: File;
+  locais_votacao?: File | null;
+  cargo?: string;
+  ano?: string;
+  candidato?: string;
+  numero?: string;
+}
 export interface FiltrosPainel {
   ano?: number | null;
   ano_comparacao?: number | null;
-  nivel: "municipio" | "bairro";
+  nivel: NivelPainel;
+  limite?: number;
+  pagina?: number;
   municipio_ibge?: string | null;
   candidato?: string | null;
 }
@@ -77,6 +143,7 @@ export const MOTIVO_REJEICAO: Record<string, string> = {
   ano_invalido: "ano inválido",
   votos_invalidos: "votos inválidos (use inteiro, sem sinal)",
   municipio_fora_do_rj: "município fora do RJ",
+  linha_invalida: "linha inválida",
   municipio_ausente: "município ausente",
   cargo_invalido: "cargo inválido",
 };
@@ -85,6 +152,8 @@ const ehObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const ehPainel = (v: unknown): v is PainelEleitoral => ehObj(v) && typeof v.vazio === "boolean" && Array.isArray(v.anos_disponiveis);
 const ehResumo = (v: unknown): v is ResumoImportacao =>
   ehObj(v) && typeof v.inseridos === "number" && typeof v.atualizados === "number" && Array.isArray(v.rejeitadas);
+const ehResumoArquivo = (v: unknown): v is ResumoArquivo =>
+  ehObj(v) && typeof v.inseridos === "number" && typeof v.atualizados === "number" && Array.isArray(v.rejeitadas) && Array.isArray(v.anos);
 const ehRemocao = (v: unknown): v is { ano: number; linhas_removidas: number } => ehObj(v) && typeof v.linhas_removidas === "number";
 
 export function criarClienteEleitoral(buscar: Buscar = fetch) {
@@ -93,11 +162,23 @@ export function criarClienteEleitoral(buscar: Buscar = fetch) {
       const q = new URLSearchParams({ nivel: f.nivel });
       if (f.ano != null) q.set("ano", String(f.ano));
       if (f.ano_comparacao != null) q.set("ano_comparacao", String(f.ano_comparacao));
-      if (f.nivel === "bairro" && f.municipio_ibge) q.set("municipio_ibge", f.municipio_ibge);
+      if (f.nivel !== "municipio" && f.municipio_ibge) q.set("municipio_ibge", f.municipio_ibge);
       if (f.candidato) q.set("candidato", f.candidato);
+      if (f.limite != null) q.set("limite", String(f.limite));
+      if (f.pagina != null) q.set("pagina", String(f.pagina));
       return pedir(buscar, `/territorio/eleitoral/painel?${q.toString()}`, ehPainel);
     },
     importar: (arquivo: File) => pedir(buscar, "/territorio/eleitoral/importar-csv", ehResumo, { metodo: "POST", arquivo }),
+    importarArquivo: (e: EnvioArquivo) => {
+      const formulario = new FormData();
+      formulario.append("arquivo", e.arquivo);
+      if (e.locais_votacao) formulario.append("locais_votacao", e.locais_votacao);
+      for (const campo of ["cargo", "ano", "candidato", "numero"] as const) {
+        const valor = e[campo]?.trim();
+        if (valor) formulario.append(campo, valor);
+      }
+      return pedir(buscar, "/territorio/eleitoral/importar-arquivo", ehResumoArquivo, { metodo: "POST", formulario });
+    },
     apagarAno: (ano: number) => pedir(buscar, `/territorio/eleitoral/anos/${encodeURIComponent(String(ano))}`, ehRemocao, { metodo: "DELETE" }),
   };
 }

@@ -703,6 +703,8 @@ export async function pedir<T>(
     metodo?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     corpo?: unknown;
     arquivo?: File;
+    /** Multipart: o navegador define o `Content-Type` com o boundary (nunca o escrevemos à mão). */
+    formulario?: FormData;
     semNomeDoArquivo?: boolean;
     /** Cancela o pedido (a tela trocou de área, por exemplo). Cancelado devolve o código "cancelado", que ninguém mostra. */
     signal?: AbortSignal;
@@ -714,8 +716,10 @@ export async function pedir<T>(
       credentials: "same-origin",
       cache: "no-store",
       ...(init.signal !== undefined ? { signal: init.signal } : {}),
-      headers: cabecalhos(init.corpo, init.arquivo, init.semNomeDoArquivo ?? false),
-      ...(init.arquivo !== undefined
+      headers: init.formulario !== undefined ? { Accept: "application/json" } : cabecalhos(init.corpo, init.arquivo, init.semNomeDoArquivo ?? false),
+      ...(init.formulario !== undefined
+        ? { body: init.formulario }
+        : init.arquivo !== undefined
         ? { body: init.arquivo }
         : init.corpo === undefined
           ? {}

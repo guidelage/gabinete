@@ -598,3 +598,26 @@ Testes: `hub/HubInicio.test.tsx` (ordem e seções por papel: `chefia`, `deputad
 Cada token tem duas versões: a do tema (600 no claro, 400 no escuro) e a `-vivo`, fixa e clara, para o cartão invertido (que é escuro nos dois modos). A cor é **sinal, nunca a informação**: a fonte (`SOCIAL`, `CRM30`…) e o número vão sempre escritos. `identidade.test.ts` trava o contraste nas 4 paletas × 2 modos; `cockpit.test.tsx` trava o mapeamento fonte → cor. Os selos de um cartão estreito agora quebram de linha em vez de vazar da borda.
 
 **Polimento editorial do Cockpit (PR #84).** Sem mudar token nem cor: os filtros passaram a aparecer só na aba em que atuam, o aviso de período parcial e as notas de metodologia viraram um pill e um `Dialog` em vez de repetição em cada cartão e rodapé, a Visão Geral deixou de repetir na grade os três cartões da faixa, o Comparativo virou uma tabela agrupada e a Institucional ganhou quebras de Fiscalização, micro-barras e estados vazios com ação. Nenhum item novo é conteúdo encaminhável pelo chat (o `Dialog` de Metodologia é texto fixo e os atalhos são links de navegação), então **Encaminhar pelo chat** segue fora, como no PR #82.
+
+## Mapa territorial eleitoral v2 (PR #97)
+
+Aba Eleitoral (TSE) do Território: split analítico com ranking à esquerda e mapa à direita. Cor por classe discreta
+(`data-esc` no `<svg>` + `data-faixa` na área), nunca por `style=`; as escalas são variáveis `--mapa-*` do `estilo.css`
+(claro e escuro, hex só nos blocos de tema).
+
+| Componente | Arquivo | Contrato |
+| --- | --- | --- |
+| `PainelTerritorial` | `territorio/PainelTerritorial.tsx` | Alternador `Município \| Bairro \| Local` (`SegmentedControl`), eleição e comparação, busca (sem acento) e ranking completo; camadas `Votos TSE`, `Delta AAAA×AAAA` (desabilitada sem ano de comparação), `Demandas Disk30`, `Contatos CRM30` e `Votos × Presença` (só no nível Município). Drill-down: no Rio abre os bairros da Capital; nos outros 91, ranking de bairros sem malha e atalho para os locais. "Voltar para Estado do RJ" |
+| `MapaCoropletico` | `territorio/MapaCoropletico.tsx` | Núcleo SVG: pan e zoom pelo `viewBox` (`usePanZoom`, botões `+`, `−`, `Resetar`, roda, arrasto), uma área = um botão (roving `tabindex`, setas vão ao vizinho, Enter/Espaço seleciona, Esc limpa), legenda em botões `aria-pressed` que destacam a faixa, tooltip em SVG, marcadores clicáveis e rodapé com fonte e eleição. Seleção: filete da marca por baixo e Amarelo Ouro por cima |
+| `MapaEstadoEleitoral` e `MapaBairrosRio` | `territorio/Mapa*.tsx` | Os 92 municípios (`geometria-rj.ts`) e os bairros oficiais da Capital (`geometria-bairros-rio.ts`, gerado por `scripts/geometria_bairros_rio.py` a partir da malha do IPP/Data.Rio, Barra Olímpica incluída) |
+| `ListaRanking`, `BadgeVariacao`, `BarraProporcional` | `territorio/RankingTerritorial.tsx` | Barra em `<svg><rect>` (largura por atributo), votos em `tabular-nums`, `% local`, `Nº lugar` e variação com seta e sinal (verde alta, vermelho queda) |
+
+- **Reconciliação:** `bairros-rio.ts` normaliza (acento, caixa) e aplica aliases (`RECREIO`, `FREGUESIA JPA`, `FUNDÃO`…); o que
+  não tem polígono (`RIO DAS PEDRAS`, `CATIRI`, `Sem bairro`…) fica no ranking e no chip "Votos em sub-bairros / sem polígono
+  mapeado", e a conferência mostra mapa + sem polígono = total. `votos_sem_bairro` (linha "Sem bairro") e
+  `tem_detalhe_bairro=false` (carga só municipal) têm avisos diferentes.
+- **Locais de votação:** lista paginada e pesquisável dos 500 maiores; marcadores (até 60, com `latitude` e `longitude`
+  válidas) projetados com a mesma projeção da malha (`projecao.ts`).
+- **Importação:** `ImportarDialogo` envia `multipart/form-data` para `importar-arquivo` (planilha `.xlsx`/`.csv` ou `.zip`
+  bruto do TSE + `locais_votacao` opcional, com cargo, ano, candidato e número).
+

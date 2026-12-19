@@ -12,7 +12,14 @@ const semComentarios = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace
 
 const ARQUIVOS = [
   "./geometria-rj.ts",
+  "./geometria-bairros-rio.ts",
   "./MapaRJ.tsx",
+  "./MapaCoropletico.tsx",
+  "./MapaEstadoEleitoral.tsx",
+  "./MapaBairrosRio.tsx",
+  "./PainelTerritorial.tsx",
+  "./RankingTerritorial.tsx",
+  "./AbaEleitoral.tsx",
   "./HorizontalRankBars.tsx",
   "./FiltrosTerritorio.tsx",
   "./TerritorioTela.tsx",
@@ -61,6 +68,13 @@ describe("mapa do território e CSP (ADR 0014)", () => {
       expect(g.d, g.codigo).toMatch(/^[MLZmlz0-9.\s-]+$/);
       expect(g.codigo).toMatch(/^33\d{5}$/);
     }
+  });
+
+  it("a malha dos bairros da Capital tem os bairros oficiais e as cores do mapa eleitoral são variáveis", () => {
+    const css = ler("../estilo.css");
+    for (const v of ["mapa-fundo", "mapa-v0", "mapa-v5", "mapa-dn3", "mapa-dp3", "mapa-ouro"]) expect(css).toContain(`--${v}:`);
+    // Só variáveis nas regras do mapa eleitoral (os hex ficam nos blocos de tema).
+    expect(css.slice(css.indexOf(".mapa-area {"))).not.toMatch(/#[0-9a-fA-F]{6}/);
   });
 
   it("#/territorio é rota, e o hash nunca carrega filtro", () => {

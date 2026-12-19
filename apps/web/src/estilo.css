@@ -106,6 +106,28 @@
   --marca-sup-floresta: #e8f4ed;
   --marca-sup-grafite: #e4e4e7;
   --marca-sup-novo: #fff1e8;
+  /* Mapas eleitorais (Votos, Delta, Disk30, CRM30, Cruzamento): escalas discretas da identidade. Só aqui entram hex. */
+  --mapa-fundo: #f8f9fa;
+  --mapa-contorno: #ffffff;
+  --mapa-v0: #f1f5f9;
+  --mapa-v1: #e6eef7;
+  --mapa-v2: #b8d0ea;
+  --mapa-v3: #7fa8d6;
+  --mapa-v4: #3b6ea5;
+  --mapa-v5: #133a68;
+  --mapa-dn3: #b91c1c;
+  --mapa-dn2: #e06666;
+  --mapa-dn1: #f9c6c6;
+  --mapa-d0: #f1f5f9;
+  --mapa-dp1: #cfe8d8;
+  --mapa-dp2: #6fb48a;
+  --mapa-dp3: #0a6230;
+  --mapa-x: #e2e8f0;
+  --mapa-o1: #ffd000;
+  --mapa-o2: #7fa8d6;
+  --mapa-o3: #0a6230;
+  --mapa-ouro: #ffd000;
+  --mapa-realce-base: #133a68;
   /* Etiquetas (0015): 8 pares fundo + texto. O nome sempre vai escrito: a cor só reforça. */
   --etiqueta-cinza: #e8ecf2;
   --sobre-etiqueta-cinza: #3b475c;
@@ -239,6 +261,27 @@
   --marca-sup-floresta: #e8f4ed;
   --marca-sup-grafite: #e4e4e7;
   --marca-sup-novo: #fff1e8;
+  --mapa-fundo: #0c2645;
+  --mapa-contorno: #0c2645;
+  --mapa-v0: #17314f;
+  --mapa-v1: #1d4272;
+  --mapa-v2: #2b5a94;
+  --mapa-v3: #4a7fb8;
+  --mapa-v4: #86b0dc;
+  --mapa-v5: #cfe3f7;
+  --mapa-dn3: #ef6b6b;
+  --mapa-dn2: #8f3340;
+  --mapa-dn1: #4a2530;
+  --mapa-d0: #17314f;
+  --mapa-dp1: #1e4a38;
+  --mapa-dp2: #2e8a5b;
+  --mapa-dp3: #5fd08f;
+  --mapa-x: #1d3350;
+  --mapa-o1: #ffd000;
+  --mapa-o2: #4a7fb8;
+  --mapa-o3: #2e8a5b;
+  --mapa-ouro: #ffd000;
+  --mapa-realce-base: #0c2645;
   /* Etiquetas (0015): 8 pares fundo + texto. O nome sempre vai escrito: a cor só reforça. */
   --etiqueta-cinza: #2b3038;
   --sobre-etiqueta-cinza: #d8dce3;
@@ -371,6 +414,27 @@
     --marca-sup-floresta: #e8f4ed;
     --marca-sup-grafite: #e4e4e7;
     --marca-sup-novo: #fff1e8;
+    --mapa-fundo: #0c2645;
+    --mapa-contorno: #0c2645;
+    --mapa-v0: #17314f;
+    --mapa-v1: #1d4272;
+    --mapa-v2: #2b5a94;
+    --mapa-v3: #4a7fb8;
+    --mapa-v4: #86b0dc;
+    --mapa-v5: #cfe3f7;
+    --mapa-dn3: #ef6b6b;
+    --mapa-dn2: #8f3340;
+    --mapa-dn1: #4a2530;
+    --mapa-d0: #17314f;
+    --mapa-dp1: #1e4a38;
+    --mapa-dp2: #2e8a5b;
+    --mapa-dp3: #5fd08f;
+    --mapa-x: #1d3350;
+    --mapa-o1: #ffd000;
+    --mapa-o2: #4a7fb8;
+    --mapa-o3: #2e8a5b;
+    --mapa-ouro: #ffd000;
+    --mapa-realce-base: #0c2645;
     /* Etiquetas (0015): 8 pares fundo + texto. O nome sempre vai escrito: a cor só reforça. */
     --etiqueta-cinza: #2b3038;
     --sobre-etiqueta-cinza: #d8dce3;
@@ -665,6 +729,7 @@
   --color-marca-sup-novo: var(--marca-sup-novo);
   --color-selecao: var(--selecao);
   --color-mapa-barra: var(--mapa-barra);
+  --color-mapa-fundo: var(--mapa-fundo);
   --color-logo-bloco: var(--logo-bloco);
   --color-palco-fundo: var(--palco-fundo);
   --color-palco-fundo-alto: var(--palco-fundo-alto);
@@ -1882,5 +1947,89 @@ html.transicao-paleta ::after {
   &:focus-visible > circle {
     stroke: var(--palco-n4);
     stroke-width: 3.5;
+  }
+}
+
+
+/* Mapas eleitorais (MapaCoropletico): a cor é discreta e vem por atributo (`data-esc` no <svg> + `data-faixa` na área), nunca
+   por style=. Só variáveis aqui: os hex ficam nos blocos de tema do começo do arquivo. */
+.mapa-area {
+  fill: var(--mapa-v0);
+  stroke: var(--mapa-contorno);
+  stroke-width: 0.6;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  cursor: pointer;
+  outline: none;
+  transition: fill-opacity var(--dur-toque) var(--ease-suave);
+}
+.mapa-area[data-esmaecido="true"] {
+  fill-opacity: 0.3;
+}
+.mapa-area:focus-visible {
+  stroke: var(--mapa-ouro);
+  stroke-width: 2.5;
+}
+.mapa-amostra-faixa {
+  fill: var(--mapa-v0);
+  stroke: var(--mapa-realce-base);
+  stroke-opacity: 0.35;
+  stroke-width: 1;
+}
+[data-esc="votos"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="0"],
+[data-esc="oportunidade"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="o0"] { fill: var(--mapa-v0); }
+[data-esc="votos"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="1"] { fill: var(--mapa-v1); }
+[data-esc="votos"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="2"] { fill: var(--mapa-v2); }
+[data-esc="votos"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="3"] { fill: var(--mapa-v3); }
+[data-esc="votos"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="4"] { fill: var(--mapa-v4); }
+[data-esc="votos"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="5"] { fill: var(--mapa-v5); }
+[data-esc="delta"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="x"] { fill: var(--mapa-x); }
+[data-esc="delta"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="0"] { fill: var(--mapa-d0); }
+[data-esc="delta"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="-1"] { fill: var(--mapa-dn1); }
+[data-esc="delta"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="-2"] { fill: var(--mapa-dn2); }
+[data-esc="delta"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="-3"] { fill: var(--mapa-dn3); }
+[data-esc="delta"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="1"] { fill: var(--mapa-dp1); }
+[data-esc="delta"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="2"] { fill: var(--mapa-dp2); }
+[data-esc="delta"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="3"] { fill: var(--mapa-dp3); }
+[data-esc="oportunidade"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="o1"] { fill: var(--mapa-o1); }
+[data-esc="oportunidade"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="o2"] { fill: var(--mapa-o2); }
+[data-esc="oportunidade"] :is(.mapa-area, .mapa-amostra-faixa)[data-faixa="o3"] { fill: var(--mapa-o3); }
+
+/* Seleção e foco: filete da marca por baixo e Amarelo Ouro por cima (nítido nos dois temas). */
+.mapa-realce-base,
+.mapa-realce-ouro {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.mapa-realce-base {
+  stroke: var(--mapa-realce-base);
+  stroke-width: 5;
+}
+.mapa-realce-ouro {
+  stroke: var(--mapa-ouro);
+  stroke-width: 2.5;
+}
+.mapa-realce-ouro[data-realce="ativo"] {
+  stroke-width: 1.8;
+}
+
+/* Marcador de local de votação: ouro com aro da marca; o ativo cresce (o tamanho vem do atributo r). */
+.mapa-marcador {
+  fill: var(--mapa-ouro);
+  stroke: var(--mapa-realce-base);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  cursor: pointer;
+  outline: none;
+}
+.mapa-marcador:focus-visible,
+.mapa-marcador[data-ativo="true"] {
+  stroke-width: 3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mapa-area {
+    transition: none;
   }
 }

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -34,10 +34,14 @@ CHEFIA = UUID("00000000-0000-4000-8000-000000000002")
 COORD_ATEND = UUID("00000000-0000-4000-8000-000000000003")
 ASSESSOR_FISC = UUID("00000000-0000-4000-8000-000000000004")
 ESTAGIARIA = UUID("00000000-0000-4000-8000-000000000005")
-SEGUNDA = date(2026, 12, 14)
-SEXTA = date(2026, 12, 18)
 SEGREDO = "SENTINELA-OBSERVACAO-DA-ESCALA"
 FUSO = ZoneInfo("America/Sao_Paulo")  # o mesmo fuso do banco (v_hoje em equipe.escala_semana)
+# O calendário é relativo a hoje (em BRT): a regra só aparece em `regras` enquanto vigente, então uma data fixa
+# expira e quebra a main (foi o que aconteceu com a sexta 18/12/2026). SEGUNDA é a próxima segunda-feira
+# estritamente depois de hoje, logo SEXTA nunca é passado, em qualquer dia da semana e em qualquer ano.
+HOJE = datetime.now(FUSO).date()
+SEGUNDA = HOJE + timedelta(days=7 - HOJE.weekday())
+SEXTA = SEGUNDA + timedelta(days=4)
 
 pytestmark = pytest.mark.skipif(not (URL and PG) and not EXIGIR_BANCO, reason="banco de teste não configurado")
 
@@ -90,8 +94,8 @@ def _h(usuario: UUID) -> dict[str, str]:
 def _regra(
     tipo: str = "gabinete",
     dias: list[int] | None = None,
-    ini: date = date(2026, 12, 1),
-    fim: date = date(2027, 2, 28),
+    ini: date = HOJE - timedelta(days=30),
+    fim: date = HOJE + timedelta(days=120),
     obs: str | None = None,
 ) -> dict[str, Any]:
     corpo: dict[str, Any] = {
@@ -141,9 +145,10 @@ def test_matriz_da_semana_com_excecao_vigencia_e_pode_gerir(cliente: TestClient)
         _regra("ferias", None, SEXTA, SEXTA, SEGREDO),
     )
     esc = _escala(cliente, ESTAGIARIA)
-    assert esc["inicio"] == "2026-12-14" and esc["fim"] == "2026-12-20" and len(esc["dias"]) == 7
+    assert esc["inicio"] == SEGUNDA.isoformat() and esc["fim"] == (SEGUNDA + timedelta(days=6)).isoformat()
+    assert len(esc["dias"]) == 7
     pessoa = _pessoa(esc, ASSESSOR_FISC)
-    sexta = next(d for d in pessoa["dias"] if d["dia"] == "2026-12-18")
+    sexta = next(d for d in pessoa["dias"] if d["dia"] == SEXTA.isoformat())
     assert sexta["tipo"] in ("ferias", "gabinete")  # a precedência é provada no banco; aqui só a forma
     assert set(sexta) == {"dia", "tipo", "origem", "regra_id"}
     assert esc["pode_gerir"] is False and pessoa["pode_gerir"] is False and pessoa["regras"] == []
@@ -166,9 +171,12 @@ def test_excecao_vence_a_recorrente_so_no_dia(cliente: TestClient) -> None:
     (rec,) = _criar(cliente, CHEFIA, ASSESSOR_FISC, _regra("gabinete", [5]))
     (exc,) = _criar(cliente, CHEFIA, ASSESSOR_FISC, _regra("folga", None, SEXTA, SEXTA))
     dias = {d["dia"]: d for d in _pessoa(_escala(cliente, CHEFIA), ASSESSOR_FISC)["dias"]}
-    assert dias["2026-12-18"] == {"dia": "2026-12-18", "tipo": "folga", "origem": "excecao", "regra_id": exc["id"]}
-    outra = {d["dia"]: d for d in _pessoa(_escala(cliente, CHEFIA, date(2026, 12, 21)), ASSESSOR_FISC)["dias"]}
-    assert outra["2026-12-25"]["origem"] == "recorrente" and outra["2026-12-25"]["regra_id"] == rec["id"]
+    sexta = SEXTA.isoformat()
+    assert dias[sexta] == {"dia": sexta, "tipo": "folga", "origem": "excecao", "regra_id": exc["id"]}
+    semana_seguinte = SEGUNDA + timedelta(days=7)
+    outra = {d["dia"]: d for d in _pessoa(_escala(cliente, CHEFIA, semana_seguinte), ASSESSOR_FISC)["dias"]}
+    sexta_seguinte = (SEXTA + timedelta(days=7)).isoformat()
+    assert outra[sexta_seguinte]["origem"] == "recorrente" and outra[sexta_seguinte]["regra_id"] == rec["id"]
 
 
 def test_semana_padrao_e_a_atual_e_sem_sessao_e_401(cliente: TestClient) -> None:
@@ -190,7 +198,7 @@ def test_lote_cria_tudo_e_avisa_uma_vez_so_com_o_ponteiro(cliente: TestClient) -
         ASSESSOR_FISC,
         _regra("gabinete", [2, 3, 5]),
         _regra("home_office", [1, 4]),
-        _regra("ferias", None, date(2027, 1, 4), date(2027, 1, 18), SEGREDO),
+        _regra("ferias", None, SEGUNDA + timedelta(days=14), SEGUNDA + timedelta(days=28), SEGREDO),
     )
     assert len(regras) == 3 and {r["ativa"] for r in regras} == {True}
     assert {
@@ -253,8 +261,8 @@ def test_pessoa_inexistente_e_404_e_corpo_invalido_e_422(cliente: TestClient) ->
         {**base, "regras": [{**_regra("gabinete", [5]), "dias_semana": [5, 5]}]},
         {**base, "regras": [{**_regra("gabinete", [5]), "dias_semana": None}]},  # recorrente sem dias
         {**base, "regras": [{**_regra("folga"), "dias_semana": [1]}]},  # pontual com dias
-        {**base, "regras": [_regra("gabinete", [5], date(2026, 12, 20), date(2026, 12, 10))]},
-        {**base, "regras": [_regra("gabinete", [5], date(2026, 1, 1), date(2027, 1, 3))]},  # 367 dias
+        {**base, "regras": [_regra("gabinete", [5], SEGUNDA + timedelta(days=10), SEGUNDA)]},
+        {**base, "regras": [_regra("gabinete", [5], SEGUNDA, SEGUNDA + timedelta(days=367))]},  # 367 dias de diferença
         {**base, "regras": [{**_regra("cafe"), "tipo": "cafe"}]},
         {**base, "regras": [_regra("folga", obs="x" * 201)]},
         {**base, "regras": [{**_regra("folga"), "extra": 1}]},
@@ -265,11 +273,12 @@ def test_pessoa_inexistente_e_404_e_corpo_invalido_e_422(cliente: TestClient) ->
 
 def test_renovar_nao_avisa_mudar_o_tipo_avisa_e_encerrar_tira_do_calendario(cliente: TestClient) -> None:
     (regra,) = _criar(cliente, CHEFIA, ASSESSOR_FISC, _regra("gabinete", [2, 5]))
+    nova_fim = (HOJE + timedelta(days=240)).isoformat()
     with _su() as su:
         su.execute("DELETE FROM mesa.notificacao WHERE tipo = 'escala_atualizada'")
-    r = cliente.patch(f"/agenda/escala/{regra['id']}", headers=_h(CHEFIA), json={"data_fim": "2027-05-31"})
+    r = cliente.patch(f"/agenda/escala/{regra['id']}", headers=_h(CHEFIA), json={"data_fim": nova_fim})
     assert r.status_code == 200, r.text
-    assert r.json()["data_fim"] == "2027-05-31" and r.json()["dias_semana"] == [2, 5] and r.json()["tipo"] == "gabinete"
+    assert r.json()["data_fim"] == nova_fim and r.json()["dias_semana"] == [2, 5] and r.json()["tipo"] == "gabinete"
     assert _avisos(cliente, ASSESSOR_FISC) == []
     r = cliente.patch(
         f"/agenda/escala/{regra['id']}", headers=_h(CHEFIA), json={"tipo": "home_office", "observacao": SEGREDO}
@@ -302,8 +311,8 @@ def test_o_kpi_folgas_e_ferias_soma_a_escala_da_semana(cliente: TestClient) -> N
             "titulo": "Folga avulsa",
             "categoria": "folga",
             "escopo": "equipe",
-            "inicio_em": "2026-12-15T12:00:00+00:00",
-            "fim_em": "2026-12-15T13:00:00+00:00",
+            "inicio_em": datetime.combine(SEGUNDA + timedelta(days=1), time(12), tzinfo=UTC).isoformat(),
+            "fim_em": datetime.combine(SEGUNDA + timedelta(days=1), time(13), tzinfo=UTC).isoformat(),
         },
     )
     assert r.status_code == 201, r.text
@@ -318,9 +327,8 @@ def test_o_kpi_folgas_e_ferias_soma_a_escala_da_semana(cliente: TestClient) -> N
 
 
 def test_encaminhar_a_regra_pelo_chat_com_previa_sem_a_observacao(cliente: TestClient) -> None:
-    (regra,) = _criar(
-        cliente, CHEFIA, ASSESSOR_FISC, _regra("ferias", None, date(2027, 1, 4), date(2027, 1, 18), SEGREDO)
-    )
+    inicio_ferias, fim_ferias = SEGUNDA + timedelta(days=14), SEGUNDA + timedelta(days=28)
+    (regra,) = _criar(cliente, CHEFIA, ASSESSOR_FISC, _regra("ferias", None, inicio_ferias, fim_ferias, SEGREDO))
     r = cliente.post(
         "/equipe/encaminhar",
         headers=_h(ESTAGIARIA),
@@ -329,7 +337,7 @@ def test_encaminhar_a_regra_pelo_chat_com_previa_sem_a_observacao(cliente: TestC
     assert r.status_code == 201, r.text
     ref = r.json()["referencia"]
     assert ref["tipo"] == "escala" and ref["disponivel"] is True and ref["titulo"] == "Escala: Férias"
-    assert ref["subtitulo"].endswith("· 04/01 a 18/01") and ref["status"] == "ativa"
+    assert ref["subtitulo"].endswith(f"· {inicio_ferias:%d/%m} a {fim_ferias:%d/%m}") and ref["status"] == "ativa"
     assert SEGREDO not in r.text
     assert cliente.delete(f"/agenda/escala/{regra['id']}", headers=_h(CHEFIA)).status_code == 204
     r = cliente.post(

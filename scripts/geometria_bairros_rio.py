@@ -22,6 +22,7 @@ import sys
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 URL_BASE = "https://pgeo3.rio.rj.gov.br/arcgis/rest/services/Cartografia/Limites_administrativos/FeatureServer/4/query"
 CONSULTA = {
@@ -39,12 +40,13 @@ DESTINO = Path(__file__).resolve().parent.parent / "apps/web/src/territorio/geom
 Ponto = tuple[float, float]
 
 
-def baixar() -> dict:
+def baixar() -> dict[str, Any]:
     url = f"{URL_BASE}?{urllib.parse.urlencode(CONSULTA)}"
     if not url.startswith("https://"):
         raise SystemExit("fonte precisa ser https")
     with urllib.request.urlopen(url, timeout=90) as resposta:  # noqa: S310 - https fixo e validado acima
-        return json.load(resposta)
+        dados: dict[str, Any] = json.load(resposta)
+        return dados
 
 
 def douglas_peucker(pontos: list[Ponto], tolerancia: float) -> list[Ponto]:
@@ -84,11 +86,12 @@ def area_e_centro(anel: list[Ponto]) -> tuple[float, float, float]:
     return a / 2, cx / (6 * (a / 2)), cy / (6 * (a / 2))
 
 
-def poligonos(geometria: dict) -> list[list[list[tuple[float, float]]]]:
+def poligonos(geometria: dict[str, Any]) -> list[list[list[tuple[float, float]]]]:
+    coordenadas: Any = geometria["coordinates"]
     if geometria["type"] == "Polygon":
-        return [geometria["coordinates"]]
+        return [coordenadas]
     if geometria["type"] == "MultiPolygon":
-        return geometria["coordinates"]
+        return list(coordenadas)
     raise SystemExit(f"geometria inesperada: {geometria['type']}")
 
 
@@ -97,7 +100,7 @@ def numero(v: float) -> str:
     return texto[:-2] if texto.endswith(".0") else texto
 
 
-def gerar(geojson: dict) -> str:
+def gerar(geojson: dict[str, Any]) -> str:
     feicoes = geojson.get("features", [])
     if len(feicoes) < PISO_DE_FEICOES:
         raise SystemExit(f"fonte devolveu {len(feicoes)} feições (piso {PISO_DE_FEICOES}); nada foi escrito")
@@ -145,10 +148,11 @@ def gerar(geojson: dict) -> str:
 
     linhas = [
         "/**",
-        " * Geometria vetorial LOCAL dos bairros do Município do Rio de Janeiro (Barra Olímpica incluída, LC 270/2024).",
-        " * GERADO por `scripts/geometria_bairros_rio.py` a partir da malha OFICIAL da Prefeitura (Data.Rio / IPP, camada",
-        f" * \"Limite de Bairros\"): {len(saidas)} feições, projeção equiretangular com correção da latitude média e",
-        " * simplificação Douglas-Peucker. NÃO EDITE À MÃO: rode o script. Nenhuma chamada externa em runtime.",
+        " * Geometria vetorial LOCAL dos bairros do Município do Rio (Barra Olímpica incluída, LC 270/2024).",
+        " * GERADO por `scripts/geometria_bairros_rio.py` a partir da malha OFICIAL da Prefeitura",
+        f' * (Data.Rio / IPP, camada "Limite de Bairros"): {len(saidas)} feições, projeção equiretangular com correção',
+        " * da latitude média e simplificação Douglas-Peucker.",
+        " * NÃO EDITE À MÃO: rode o script. Nenhuma chamada externa em runtime.",
         " */",
         "",
         f'export const VIEWBOX_BAIRROS_RIO = "0 0 {numero(LARGURA)} {numero(altura)}";',

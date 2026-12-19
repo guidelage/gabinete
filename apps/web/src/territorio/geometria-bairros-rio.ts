@@ -1,8 +1,9 @@
 /**
- * Geometria vetorial LOCAL dos bairros do Município do Rio de Janeiro (Barra Olímpica incluída, LC 270/2024).
- * GERADO por `scripts/geometria_bairros_rio.py` a partir da malha OFICIAL da Prefeitura (Data.Rio / IPP, camada
- * "Limite de Bairros"): 167 feições, projeção equiretangular com correção da latitude média e
- * simplificação Douglas-Peucker. NÃO EDITE À MÃO: rode o script. Nenhuma chamada externa em runtime.
+ * Geometria vetorial LOCAL dos bairros do Município do Rio (Barra Olímpica incluída, LC 270/2024).
+ * GERADO por `scripts/geometria_bairros_rio.py` a partir da malha OFICIAL da Prefeitura
+ * (Data.Rio / IPP, camada "Limite de Bairros"): 167 feições, projeção equiretangular com correção
+ * da latitude média e simplificação Douglas-Peucker.
+ * NÃO EDITE À MÃO: rode o script. Nenhuma chamada externa em runtime.
  */
 
 export const VIEWBOX_BAIRROS_RIO = "0 0 1000 523.6";

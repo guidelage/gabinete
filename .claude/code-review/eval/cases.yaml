@@ -1,0 +1,115 @@
+cases:
+  - name: pr-62
+    base: 3bcb8648b9e6e7d5c5c9afa7380162885874a815
+    head: e6d5f75d1214c50d3bef66f52855610957eb4f7d
+    expected_findings:
+      - file: apps/api/src/gabinete_api/agenda/google.py
+        line: 215
+        severity: important
+        summary: "criar_evento_com_meet manda um requestId sorteado a cada chamada e nenhum id de evento. Repetir a chamada para o mesmo compromisso (retry, duplo clique, ou falha ao gravar o link local depois de o Google já ter criado o evento) cria outro evento com outra sala do Meet, e o primeiro fica órfão no calendário da pessoa."
+        failure_scenario: "Para o compromisso X o Google cria o evento A, mas compromisso_definir_meet falha. A pessoa tenta de novo, link_meet ainda está vazio e o Google cria o evento B com outra sala. O evento A fica solto na agenda dela."
+    source: corrigido no PR 78
+  - name: pr-75
+    base: f8c26b020338248638ab91c8c276a76d8280d9a2
+    head: bcbee264c516542e907dc55c0a3da2a99002b434
+    expected_findings:
+      - file: apps/api/src/gabinete_api/fiscal/minuta.py
+        line: 131
+        severity: important
+        summary: "minuta_local data o ofício e o requerimento com date.today(), que segue o fuso do servidor (UTC). Entre 21h e 24h de Brasília o documento sai com a data do dia seguinte."
+        failure_scenario: O servidor está em UTC e são 02:30 de 10/03/2027 (23:30 de 09/03 em Brasília). O ofício sai datado 10/03/2027.
+      - file: apps/api/src/gabinete_api/fiscal/rotas.py
+        line: 184
+        severity: important
+        summary: "O resumo calcula hoje com datetime.now(UTC).astimezone().date(). astimezone() sem argumento usa o fuso do servidor (UTC), então ano e quadrimestre_atual viram às 21h de Brasília e não à meia-noite local."
+        failure_scenario: São 23:30 de 30/04 em Brasília (02:30 de 01/05 em UTC). GET /fiscal/resumo devolve quadrimestre_atual = 2 em vez de 1.
+      - file: apps/api/src/gabinete_api/fiscal/exportar.py
+        line: 57
+        severity: important
+        summary: "O Markdown do dossiê data a coleta da evidência com str(coletado_em)[:10]. O timestamptz chega em UTC, então entre 21h e 24h de Brasília a data \"coletada em\" sai um dia à frente."
+        failure_scenario: "Uma evidência foi coletada às 22:30 de 09/03 em Brasília (01:30 de 10/03 em UTC). O Markdown do dossiê mostra \"coletada em 10/03/2027\"."
+    source: "corrigido nos PRs 79, 81 e 86"
+  - name: pr-37
+    base: cac5658f031fd26e3cb55542bda0fc91e6d9528c
+    head: ec7d8a0d9f5a8f665bf75d418887a7025b982129
+    expected_findings:
+      - file: db/migrations/sql/0020_preferencias_e_saida_externa.sql
+        line: 578
+        severity: important
+        summary: "mesa.retencao_manter apaga e atualiza em lote com WHERE id IN (SELECT ... LIMIT p_limite FOR UPDATE SKIP LOCKED). O Postgres pode executar isso como semi join aninhado: o subselect roda de novo a cada linha externa e o LockRows pula as linhas que o próprio comando já apagou, então o lote passa de p_limite. O mesmo padrão se repete nos outros blocos da função."
+        failure_scenario: "retencao_manter(3) roda com 7 notificações vencidas. O planejador escolhe o semi join aninhado e o primeiro DELETE apaga 7 linhas em vez de 3, estourando o teto que existe para limitar a duração do lock."
+    source: corrigido no PR 85
+  - name: pr-63
+    base: e6d5f75d1214c50d3bef66f52855610957eb4f7d
+    head: 9e8c6128ae04870a2fe0691a07c61ef68c746b21
+    expected_findings: []
+    source: "PR saudável, controle do PR 62"
+    labels:
+      - answer: real
+        file: apps/web/src/notificacoes/api.ts
+        line: 9
+        summary: "The Sininho (notification bell) breaks for anyone who receives a Disk30 conversation notification. Migration 0044 and `mesa/notificacoes.py` now return the types `mencao_conversa` and `conversa_atribuida` with `conversa_id`. The web client's `TIPOS_NOTIFICACAO`, `ehNotificacao`, `texto.ts` and `Sini… [+334 chars]"
+      - answer: real
+        file: apps/api/src/gabinete_api/conversas/rotas.py
+        line: 519
+        summary: "An internal note (`nota_interna`) that has only a file and no text always fails with 422 `regra_da_conversa`. `enviar_anexo` calls `cifrar_mensagem(chaves, legenda)`, which gives `conteudo_cifrado = NULL` when there is no caption. The CHECK `conversa_mensagem_direcao_origem` (0043 lines 73-74) and `… [+434 chars]"
+      - answer: real
+        file: apps/api/src/gabinete_api/conversas/servico.py
+        line: 327
+        summary: "When an inbound media message is refused, the citizen's message is lost without a trace. `registrar_entrada` commits the message first. Then `guardar_midia_de_entrada` returns False on any download, antivirus, type or storage failure, and `_processar` also skips media when `app.state.anexos` is miss… [+325 chars]"
+      - answer: real
+        file: apps/api/src/gabinete_api/atendimento/territorio.py
+        line: 168
+        summary: "The 'entrada automática' channel summary groups only by `d.canal IN ('formulario','email','whatsapp_business')`. `abrir_protocolo` now creates human-handled protocols with `canal='whatsapp_business'` and a null `entrada_id`. These inflate the WhatsApp row's `aguardando`, `em_andamento`, `concluidas_… [+164 chars]"
+      - answer: real
+        file: apps/api/src/gabinete_api/conversas/integracoes.py
+        line: 106
+        summary: "Inbound messages from some Brazilian WhatsApp numbers are dropped silently. `_processar` passes the provider's digits to `normalizar_telefone`, which only accepts DDD plus a 9-digit mobile starting with 9 or an 8-digit landline starting with 2-5. Meta Cloud API often sends `wa_id` for older Brazilia… [+249 chars]"
+      - answer: real
+        file: apps/api/src/gabinete_api/conversas/integracoes.py
+        line: 206
+        summary: "The gateway webhook reads the body with the default `ler_corpo_limitado` cap of 256 KiB (`LIMITE_CORPO_WEBHOOK`). `interpretar_gateway` expects the media as base64 inside the same JSON (`message.base64`). Any image, PDF or voice note above about 190 KB of raw data returns 413, and the whole message … [+192 chars]"
+      - answer: real
+        file: apps/web/src/atende/ConversasTela.tsx
+        line: 76
+        summary: "The history that 'Ver mensagens anteriores' loaded is thrown away on the next refresh. `carregarDetalhe` does `setDetalhe(r.dados)`, which replaces the message list with only the latest 50. `recarregar` runs on the 20 s poll and after every send, assign or status change. Fix: when the open conversat… [+127 chars]"
+      - answer: real
+        file: apps/web/src/atende/ConversasTela.tsx
+        line: 114
+        summary: "While the Conversas tab is open, the screen polls every 20 s. Each poll calls `conversa_listar` and `conversa_abrir`, and both write `auditoria.evento` rows. `conversa_abrir` also zeroes `nao_lidas`. Opening the Disk30 page also fires one extra `conversa_listar` for the tab badge. Fix: make the poll… [+204 chars]"
+  - name: pr-76
+    base: bcbee264c516542e907dc55c0a3da2a99002b434
+    head: f1fd4c7bb4f508e8119448bac7ed638f2ba47091
+    expected_findings: []
+    source: "PR saudável, controle do PR 75"
+    labels:
+      - answer: real
+        file: apps/web/src/redes/AbaImprensa.tsx
+        line: 116
+        summary: "The default publication date for a new clipping comes from `new Date().toISOString().slice(0, 10)`, which is the UTC date. Between 21:00 and 23:59 in Brasília it pre-fills tomorrow's date. Fix: build the date from local or `America/Sao_Paulo` parts, for example `Intl.DateTimeFormat('en-CA', {timeZon… [+45 chars]"
+      - answer: real
+        file: apps/api/src/gabinete_api/territorio/eleitoral.py
+        line: 75
+        summary: "One bad text cell in a TSE CSV makes the whole import fail, instead of becoming a rejected row. `neutralizar()` caps text at 200 characters and strips only some control characters. It lets TAB, LF and CR through, and it accepts whitespace-only text. The database CHECKs on `territorio.votacao_eleitor… [+316 chars]"
+      - answer: real
+        file: apps/api/src/gabinete_api/redes/imprensa.py
+        line: 266
+        summary: "Promoting a Radar pauta to Imprensa copies `titulo` and `fonte_nome` without cleaning them, but `social.veiculacao_imprensa` rejects control characters. Radar titles come from external feeds, and `social.pauta_radar` has no such check, so promotion can fail for them. Fix: strip or replace control ch… [+106 chars]"
+  - name: pr-38
+    base: ec7d8a0d9f5a8f665bf75d418887a7025b982129
+    head: 4bac98b1a8ee6d87d6e3d2ea83ea1e6fcabeb807
+    expected_findings: []
+    source: "PR saudável, controle do PR 37"
+    labels:
+      - answer: real
+        file: db/migrations/sql/0021_checklists_nomeados.sql
+        line: 160
+        summary: "The migration runs `ALTER TABLE mesa.tarefa DROP COLUMN checklist` and `DROP FUNCTION mesa.checklist_valido(jsonb)` in the same PR that changes the API code using them. REVIEW.md §1 says to report this: the previous API version stops working on the new schema. Fix: ship a first PR that stops using t… [+154 chars]"
+      - answer: real
+        file: apps/api/src/gabinete_api/mesa/rotas.py
+        line: 496
+        summary: "The web app rejects the responses from creating, editing and moving a card, even though the change was saved. Only `ver_card` adds `card[\"checklists\"]`. `criar_card` (line 496), `editar_card` (538) and `mover_card` (558) return plain `_ler_card(...)`, and the old `t.checklist` column was removed fro… [+265 chars]"
+      - answer: real
+        file: db/migrations/sql/0021_checklists_nomeados.sql
+        line: 283
+        summary: "`mesa.checklist_reordenar` is SECURITY DEFINER and only checks `pode_escrever_area(area_da_tarefa(p_tarefa))`. It never checks that the caller can see the card (`restrito` confidentiality). Every RLS policy on `mesa.checklist` requires the card to be visible, so this function is weaker than they are… [+184 chars]"

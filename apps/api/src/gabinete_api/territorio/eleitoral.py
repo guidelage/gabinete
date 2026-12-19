@@ -13,6 +13,7 @@ import io
 import math
 import re
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -120,6 +121,17 @@ def _cargo(bruto: str) -> str | None:
     return slug if re.fullmatch(r"[a-z][a-z_]{2,39}", slug) else None
 
 
+slug_cargo = _cargo
+
+# Grafias do TSE que diferem do nome oficial do IBGE (depois de `normalizar`).
+_APELIDOS_MUNICIPIO = {"parati": "paraty", "trajano de morais": "trajano de moraes"}
+
+
+def achar_municipio(nome: str, por_nome: dict[str, Municipio]) -> Municipio | None:
+    chave = normalizar(nome)
+    return por_nome.get(_APELIDOS_MUNICIPIO.get(chave, chave))
+
+
 @dataclass(frozen=True)
 class Municipio:
     ibge: str
@@ -128,7 +140,12 @@ class Municipio:
 
 @dataclass
 class ResultadoCsv:
+    """`itens` -> `importar_votacao`; `locais` -> `importar_votacao_local` (só o arquivo do TSE)."""
+
     itens: list[dict[str, Any]] = field(default_factory=list)
+    locais: list[dict[str, Any]] = field(default_factory=list)
+    formato: str = "legado"
+    rejeitadas_total: int = 0
     rejeitadas: list[dict[str, Any]] = field(default_factory=list)
     linhas_lidas: int = 0
 
@@ -145,42 +162,49 @@ def ler_csv(corpo: bytes, municipios: list[Municipio]) -> ResultadoCsv:
     texto = decodificar(corpo)
     if "\x00" in texto:
         raise ErroCsv("csv_invalido")
-    por_nome, por_ibge = indice_de_municipios(municipios)
     try:
         leitor = csv.reader(io.StringIO(texto, newline=""), delimiter=_separador(texto), strict=True)
         linhas = iter(leitor)
         cabecalho = next(linhas, None)
         if cabecalho is None:
             raise ErroCsv("arquivo_vazio")
-        if len(cabecalho) > LIMITE_COLUNAS:
-            raise ErroCsv("colunas_demais")
-        colunas: dict[str, int] = {}
-        for pos, nome in enumerate(cabecalho):
-            campo = _ALIAS.get(re.sub(r"[^a-z0-9]+", "_", sem_acento(nome).casefold()).strip("_"))
-            if campo and campo not in colunas:
-                colunas[campo] = pos
-        if "ano" not in colunas or "votos" not in colunas or not ({"municipio", "ibge"} & set(colunas)):
-            raise ErroCsv("colunas_obrigatorias")
-        resultado = ResultadoCsv()
-        for numero, linha in enumerate(linhas, start=2):
-            if not any(c.strip() for c in linha):
-                continue
-            resultado.linhas_lidas += 1
-            if resultado.linhas_lidas > LIMITE_LINHAS:
-                raise ErroCsv("linhas_demais")
-
-            def celula(campo: str, linha: list[str] = linha) -> str:
-                pos = colunas.get(campo)
-                return linha[pos].strip() if pos is not None and pos < len(linha) else ""
-
-            item, motivo = _linha(celula, por_nome, por_ibge)
-            if motivo:
-                resultado.rejeitadas.append({"linha": numero, "motivo": motivo})
-            elif item:
-                resultado.itens.append(item)
-        return resultado
+        return ler_tabela_legada(cabecalho, linhas, municipios)
     except csv.Error:
         raise ErroCsv("csv_invalido") from None
+
+
+def ler_tabela_legada(cabecalho: list[str], linhas: Iterator[list[str]], municipios: list[Municipio]) -> ResultadoCsv:
+    """Formato `ano_eleicao;municipio;bairro;votos` (CSV ou planilha). Bairros que só diferem por acento ou caixa
+    são somados numa grafia única (`consolidar_itens`)."""
+    por_nome, por_ibge = indice_de_municipios(municipios)
+    if len(cabecalho) > LIMITE_COLUNAS:
+        raise ErroCsv("colunas_demais")
+    colunas: dict[str, int] = {}
+    for pos, nome in enumerate(cabecalho):
+        campo = _ALIAS.get(re.sub(r"[^a-z0-9]+", "_", sem_acento(nome).casefold()).strip("_"))
+        if campo and campo not in colunas:
+            colunas[campo] = pos
+    if "ano" not in colunas or "votos" not in colunas or not ({"municipio", "ibge"} & set(colunas)):
+        raise ErroCsv("colunas_obrigatorias")
+    resultado = ResultadoCsv()
+    for numero, linha in enumerate(linhas, start=2):
+        if not any(c.strip() for c in linha):
+            continue
+        resultado.linhas_lidas += 1
+        if resultado.linhas_lidas > LIMITE_LINHAS:
+            raise ErroCsv("linhas_demais")
+
+        def celula(campo: str, linha: list[str] = linha) -> str:
+            pos = colunas.get(campo)
+            return linha[pos].strip() if pos is not None and pos < len(linha) else ""
+
+        item, motivo = _linha(celula, por_nome, por_ibge)
+        if motivo:
+            resultado.rejeitadas.append({"linha": numero, "motivo": motivo})
+        elif item:
+            resultado.itens.append(item)
+    resultado.itens = consolidar_itens(resultado.itens)
+    return resultado
 
 
 def _linha(
@@ -195,7 +219,7 @@ def _linha(
     ibge_txt, nome_txt = celula("ibge"), celula("municipio")
     municipio = por_ibge.get(ibge_txt) if ibge_txt else None
     if municipio is None and nome_txt:
-        municipio = por_nome.get(normalizar(nome_txt))
+        municipio = achar_municipio(nome_txt, por_nome)
     if municipio is None:
         return None, "municipio_fora_do_rj" if (ibge_txt or nome_txt) else "municipio_ausente"
     cargo_txt = celula("cargo")
@@ -206,13 +230,76 @@ def _linha(
         {
             "ano_eleicao": int(ano_txt),
             "cargo": cargo,
-            "candidato_nome": neutralizar(celula("candidato")) or CANDIDATO_PADRAO,
+            "candidato_nome": espacos(neutralizar(celula("candidato"))) or CANDIDATO_PADRAO,
             "municipio_ibge": municipio.ibge,
-            "bairro": neutralizar(celula("bairro")),
+            "bairro": espacos(neutralizar(celula("bairro"))),
             "votos": votos,
         },
         "",
     )
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Unificação de bairros (vale para todos os formatos de importação)
+# ---------------------------------------------------------------------------------------------------------------------
+SEM_BAIRRO = "Sem bairro"  # bairro de verdade: o voto não some, só não tem endereço conhecido
+_BAIRRO_NULO = {"", "nulo", "ne", "nao informado", "sem bairro", "nao se aplica"}
+
+
+def espacos(texto: str) -> str:
+    """Espaço único entre palavras (a planilha e o TSE trazem duplos e nas pontas)."""
+    return re.sub(r"\s+", " ", texto).strip()
+
+
+def chave_bairro(bairro: str) -> str:
+    """Chave de unificação: sem acento, sem caixa, espaços únicos. `TOMÁS COELHO` e `Tomas  Coelho` dão a mesma."""
+    return espacos(sem_acento(bairro)).upper()
+
+
+def _acentuacao(bairro: str) -> int:
+    return sum(1 for c in bairro if ord(c) > 127)
+
+
+def bairro_do_tse(bruto: str) -> str:
+    """Bairro do cadastro do TSE já limpo; vazio e marcadores como `#NULO#` viram `Sem bairro`."""
+    limpo = espacos(neutralizar(bruto))
+    return SEM_BAIRRO if normalizar(limpo) in _BAIRRO_NULO else limpo
+
+
+def mapa_canonico(pesos: dict[tuple[str, str], int]) -> dict[tuple[str, str], str]:
+    """`pesos[(ibge, bairro)] = peso` (votos ou nº de locais) -> `(ibge, chave) -> grafia canônica`. Vence a variante
+    com mais caracteres acentuados (`TOMÁS COELHO` sobre `TOMAS COELHO`); empate: a de maior peso; depois a ordem."""
+    variantes: dict[tuple[str, str], list[tuple[str, int]]] = {}
+    for (ibge, bairro), peso in pesos.items():
+        if bairro:
+            variantes.setdefault((ibge, chave_bairro(bairro)), []).append((bairro, peso))
+    return {chave: min(lista, key=lambda v: (-_acentuacao(v[0]), -v[1], v[0]))[0] for chave, lista in variantes.items()}
+
+
+def consolidar_itens(itens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Soma os itens de bairros que só diferem por acento, caixa ou espaço, na grafia canônica. Nenhum voto some: a soma
+    dos bairros de um município fica igual à de antes. Bairro vazio (município consolidado) e `Sem bairro` ficam."""
+    pesos: dict[tuple[str, str], int] = {}
+    for i in itens:
+        chave = (str(i["municipio_ibge"]), str(i.get("bairro") or ""))
+        pesos[chave] = pesos.get(chave, 0) + int(i["votos"])
+    canonico = mapa_canonico(pesos)
+    somados: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for i in itens:
+        bairro = str(i.get("bairro") or "")
+        if bairro:
+            bairro = canonico[(str(i["municipio_ibge"]), chave_bairro(bairro))]
+        grupo = (i["ano_eleicao"], i["cargo"], i["candidato_nome"], i["municipio_ibge"], bairro)
+        atual = somados.get(grupo)
+        if atual is None:
+            somados[grupo] = {**i, "bairro": bairro}
+        else:
+            atual["votos"] += i["votos"]
+            for campo, escolher in (("votos_validos_local", max), ("colocacao_local", min)):
+                valores = [v for v in (atual.get(campo), i.get(campo)) if v is not None]
+                if valores:
+                    atual[campo] = escolher(valores)
+    return list(somados.values())
 
 
 # ---------------------------------------------------------------------------------------------------------------------

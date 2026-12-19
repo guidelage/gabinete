@@ -16,7 +16,7 @@ reescreva. Este arquivo cobre o que o `CLAUDE.md` não cobre.
 - Só comente bug que você consegue descrever com **arquivo:linha, o que quebra e um cenário com valores concretos**. Sem
   cenário, não comente.
 - Marque como `important` o que a equipe ou um cidadão atendido sentiria: dado errado, evento duplicado, tela vazia, migration
-  que derruba o deploy. Qualquer outra coisa é nit e, pela seção 4, quase sempre fica de fora.
+  que derruba o deploy. Qualquer outra coisa é nit: não comente.
 - Uma causa, um comentário. Não repita o mesmo achado em cada arquivo que o contém.
 
 ## 1. PostgreSQL e migrations

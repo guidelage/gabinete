@@ -50,6 +50,7 @@ def _limpar() -> None:
     with _su() as su:
         su.execute("SET session_replication_role = 'replica'")
         su.execute("DELETE FROM territorio.votacao_eleitoral")
+        su.execute("DELETE FROM territorio.votacao_local")
         su.execute("DELETE FROM social.veiculacao_imprensa")
         su.execute("DELETE FROM social.pauta_radar WHERE fonte_url LIKE 'https://teste.exemplo.invalid/%'")
         su.execute("DELETE FROM equipe.compromisso WHERE titulo LIKE 'T52 %'")

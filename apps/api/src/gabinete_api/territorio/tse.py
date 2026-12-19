@@ -1,0 +1,647 @@
+# ruff: noqa: E501
+"""Motor Eleitoral v2: planilha consolidada (`.xlsx`/`.csv`) e arquivo bruto do TSE (`votacao_secao_AAAA_RJ`) em fluxo.
+
+O arquivo do TSE tem milhões de linhas (uma por seção e por votável): é lido linha a linha, nunca inteiro na memória. Só
+o que o ranking exige fica em dicionários (votos por local e votável). Nenhum conteúdo do arquivo vai para log ou erro.
+
+Regras do TSE que o código respeita:
+- `CD_MUNICIPIO` é código TSE (5 dígitos), NÃO IBGE. O município casa pelo `NM_MUNICIPIO` (sem acento e caixa) com os 92 oficiais;
+  `(CD_MUNICIPIO, NR_ZONA, NR_LOCAL_VOTACAO)` é a chave interna do local e cruza com `eleitorado_local_votacao`.
+- `NR_VOTAVEL` 95 a 98 são branco, nulo e anulado: fora dos votos válidos. "Voto de legenda" é válido, mas não é candidato
+  (não entra na colocação).
+- `votos_validos_local` e `colocacao_local` só existem quando o arquivo traz MAIS DE UM candidato do cargo; arquivo já
+  filtrado para um candidato deixa os dois como `null`.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+import zipfile
+from collections import defaultdict
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from gabinete_api.territorio import arquivos
+from gabinete_api.territorio.eleitoral import (
+    ANO_MAX,
+    ANO_MIN,
+    CANDIDATO_PADRAO,
+    CARGO_PADRAO,
+    LIMITE_COLUNAS,
+    LIMITE_LINHAS,
+    ErroCsv,
+    Municipio,
+    ResultadoCsv,
+    achar_municipio,
+    bairro_do_tse,
+    chave_bairro,
+    consolidar_itens,
+    espacos,
+    indice_de_municipios,
+    interpretar_votos,
+    ler_tabela_legada,
+    mapa_canonico,
+    neutralizar,
+    normalizar,
+    sem_acento,
+    slug_cargo,
+)
+
+LIMITE_LINHAS_TSE = 40_000_000
+LIMITE_CHAVES = 4_000_000  # (local, votável) distintos guardados para a colocação
+PRAZO_S = 900
+MAX_REJEITADAS = 50
+ESPECIAIS = frozenset({95, 96, 97, 98})  # branco, nulo, anulado
+_VALOR = re.compile(r"^\s*(.+?)\s*\(\s*(\d{4})\s*\)\s*$")
+
+
+def _chave(texto: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", sem_acento(texto).casefold()).strip("_")
+
+
+@dataclass
+class Alvo:
+    numero: int | None = None
+    nome: str | None = None
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Detecção e planilha consolidada (`Bairro | Município | Candidato (AAAA)`)
+# ---------------------------------------------------------------------------------------------------------------------
+def detectar_formato(cabecalho: list[str]) -> str:
+    chaves = {_chave(c) for c in cabecalho}
+    if {"cd_municipio", "nr_votavel", "qt_votos"} <= chaves:
+        return "tse_secao"
+    if any(_VALOR.match(c) for c in cabecalho) and "bairro" in chaves:
+        return "consolidada"
+    if {"ano", "ano_eleicao"} & chaves and ({"votos", "qt_votos", "qt_votos_nominais", "votos_nominais"} & chaves):
+        return "legado"
+    raise ErroCsv("formato_desconhecido")
+
+
+def ler_consolidada(
+    cabecalho: list[str],
+    linhas: Iterator[list[str]],
+    municipios: list[Municipio],
+    *,
+    cargo: str | None = None,
+    ano: int | None = None,
+    candidato: str | None = None,
+) -> ResultadoCsv:
+    """`Bairro | Município | Nome (AAAA) ...`: uma ou mais colunas de votos, cada uma com candidato e ano no cabeçalho.
+    Município em branco herda o da linha de cima (planilha agrupada); linhas `Total` são ignoradas."""
+    if len(cabecalho) > LIMITE_COLUNAS:
+        raise ErroCsv("colunas_demais")
+    por_nome, _ = indice_de_municipios(municipios)
+    pos_bairro = pos_municipio = None
+    valores: list[tuple[int, str, int]] = []
+    for pos, nome in enumerate(cabecalho):
+        chave = _chave(nome)
+        if chave in ("bairro", "nm_bairro") and pos_bairro is None:
+            pos_bairro = pos
+        elif chave in ("municipio", "nm_municipio", "cidade", "nome_municipio") and pos_municipio is None:
+            pos_municipio = pos
+        elif achou := _VALOR.match(nome):
+            valores.append((pos, achou.group(1), int(achou.group(2))))
+    if pos_bairro is None or pos_municipio is None or not valores:
+        raise ErroCsv("colunas_obrigatorias")
+    if (candidato or ano is not None) and len(valores) > 1:
+        raise ErroCsv("candidato_ou_ano_ambiguo")  # sobrescrever só faz sentido com uma coluna de votos
+    cargo_final = slug_cargo(cargo) if cargo else CARGO_PADRAO
+    if cargo_final is None:
+        raise ErroCsv("cargo_invalido")
+    colunas: list[tuple[int, str, int]] = []
+    for pos, nome, ano_cab in valores:
+        ano_final = ano if ano is not None else ano_cab
+        if not ANO_MIN <= ano_final <= ANO_MAX:
+            raise ErroCsv("ano_invalido")
+        colunas.append((pos, espacos(neutralizar(candidato or nome)) or CANDIDATO_PADRAO, ano_final))
+
+    resultado = ResultadoCsv(formato="consolidada")
+    ultimo_municipio = ""
+    for numero, linha in enumerate(linhas, start=2):
+        if not any(c.strip() for c in linha):
+            continue
+        resultado.linhas_lidas += 1
+        if resultado.linhas_lidas > LIMITE_LINHAS:
+            raise ErroCsv("linhas_demais")
+        bairro_txt = linha[pos_bairro].strip() if pos_bairro < len(linha) else ""
+        municipio_txt = linha[pos_municipio].strip() if pos_municipio < len(linha) else ""
+        if normalizar(bairro_txt) in ("total", "total geral") or normalizar(municipio_txt) in ("total", "total geral"):
+            continue
+        if municipio_txt:
+            ultimo_municipio = municipio_txt
+        elif bairro_txt:
+            municipio_txt = ultimo_municipio
+        municipio = achar_municipio(municipio_txt, por_nome) if municipio_txt else None
+        if municipio is None:
+            resultado.rejeitadas.append(
+                {"linha": numero, "motivo": "municipio_fora_do_rj" if municipio_txt else "municipio_ausente"}
+            )
+            continue
+        bairro = espacos(neutralizar(bairro_txt))
+        for pos, nome_candidato, ano_final in colunas:
+            bruto = linha[pos].strip() if pos < len(linha) else ""
+            if not bruto:
+                continue
+            votos = interpretar_votos(bruto)
+            if votos is None:
+                resultado.rejeitadas.append({"linha": numero, "motivo": "votos_invalidos"})
+                continue
+            resultado.itens.append(
+                {
+                    "ano_eleicao": ano_final,
+                    "cargo": cargo_final,
+                    "candidato_nome": nome_candidato,
+                    "municipio_ibge": municipio.ibge,
+                    "bairro": bairro,
+                    "votos": votos,
+                }
+            )
+    resultado.itens = consolidar_itens(resultado.itens)
+    resultado.rejeitadas_total = len(resultado.rejeitadas)
+    return resultado
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Arquivo bruto do TSE
+# ---------------------------------------------------------------------------------------------------------------------
+@dataclass
+class _DadosLocal:
+    nome: str = ""
+    endereco: str = ""
+    bairro: str = ""
+    latitude: float | None = None
+    longitude: float | None = None
+    aptos: int = 0
+    tem_aptos: bool = False
+
+
+@dataclass
+class _Eleitorado:
+    locais: dict[tuple[int, int, int], _DadosLocal] = field(default_factory=dict)
+    secao_para_local: dict[tuple[int, int, int], int] = field(default_factory=dict)
+    municipios: dict[int, str] = field(default_factory=dict)
+
+
+def _int(texto: str) -> int | None:
+    texto = texto.strip()
+    return int(texto) if texto.isdigit() and len(texto) <= 9 else None
+
+
+def _zona(texto: str) -> int | None:
+    """Mesma faixa do CHECK de `territorio.votacao_local.nr_zona` (0057): fora dela a linha é rejeitada aqui, não no banco."""
+    valor = _int(texto)
+    return valor if valor is not None and 1 <= valor <= 999 else None
+
+
+def _local(texto: str) -> int | None:
+    """Mesma faixa do CHECK de `nr_local_votacao` (0057): 0 a 99.999.999."""
+    valor = _int(texto)
+    return valor if valor is not None and valor <= 99_999_999 else None
+
+
+def _coordenada(texto: str, limite: float) -> float | None:
+    bruto = texto.strip().replace(",", ".")
+    if not re.fullmatch(r"-?\d{1,3}(\.\d+)?", bruto) or bruto in (
+        "-1",
+        "0",
+    ):  # `-1` e `0` são o "sem coordenada" do TSE
+        return None
+    valor = float(bruto)
+    return round(valor, 6) if -limite <= valor <= limite else None
+
+
+def _indices(cabecalho: list[str]) -> dict[str, int]:
+    achados: dict[str, int] = {}
+    for pos, nome in enumerate(cabecalho):
+        achados.setdefault(_chave(nome), pos)
+    return achados
+
+
+class _Relogio:
+    def __init__(self) -> None:
+        self.limite = time.monotonic() + PRAZO_S
+
+    def conferir(self) -> None:
+        if time.monotonic() > self.limite:
+            raise ErroCsv("tempo_excedido")
+
+
+class _Fonte:
+    """Abre o CSV de um arquivo `.csv` ou `.zip` como fluxo de linhas (o zip é inspecionado antes de qualquer leitura)."""
+
+    def __init__(self, caminho: Path, prefixos: tuple[str, ...]) -> None:
+        self.caminho = caminho
+        self.prefixos = prefixos
+        self._zip: zipfile.ZipFile | None = None
+        self._arquivo: Any = None
+        self._linhas: Iterator[list[str]] | None = None
+
+    def __enter__(self) -> Iterator[list[str]]:
+        try:
+            return self._abrir()
+        except BaseException:
+            self.__exit__()  # `__exit__` não roda se `__enter__` levanta: solta o zip e a entrada já abertos
+            raise
+
+    def _abrir(self) -> Iterator[list[str]]:
+        if arquivos.e_zip(self.caminho):
+            self._zip = arquivos.abrir_zip(self.caminho)
+            csvs = [i for i in self._zip.infolist() if not i.is_dir() and i.filename.lower().endswith(".csv")]
+            preferidos = [i for i in csvs if i.filename.rsplit("/", 1)[-1].lower().startswith(self.prefixos)]
+            escolhidos = preferidos or csvs
+            if len(escolhidos) != 1:
+                raise ErroCsv("zip_sem_csv" if not escolhidos else "zip_csv_ambiguo")
+            entrada = escolhidos[0]
+            with arquivos.abrir_entrada(self._zip, entrada) as prova:  # 1ª leitura: só a codificação (O(1) RAM)
+                codificacao = arquivos.detectar_codificacao(prova)
+            self._arquivo = arquivos.abrir_entrada(self._zip, entrada)  # 2ª leitura: o parse, do início
+        else:
+            with self.caminho.open("rb") as prova:
+                codificacao = arquivos.detectar_codificacao(prova)
+            self._arquivo = self.caminho.open("rb")
+        self._linhas = arquivos.linhas_csv(self._arquivo, codificacao)
+        return self._linhas
+
+    def __exit__(self, *_: object) -> None:
+        if self._linhas is not None:
+            self._linhas.close()  # type: ignore[attr-defined]  # antes do arquivo: o gerador solta o invólucro de texto
+        if self._arquivo is not None:
+            self._arquivo.close()
+        if self._zip is not None:
+            self._zip.close()
+
+
+def _ler_eleitorado(caminho: Path, relogio: _Relogio) -> _Eleitorado:
+    """`eleitorado_local_votacao`: bairro, endereço, coordenadas e eleitores APTOS por local. A linha é por SEÇÃO, então
+    os aptos do colégio são a soma das seções (cada seção conta uma vez)."""
+    resultado = _Eleitorado()
+    with _Fonte(caminho, ("eleitorado_local_votacao", "eleitorado")) as linhas:
+        cabecalho = next(linhas, None)
+        if cabecalho is None or len(cabecalho) > LIMITE_COLUNAS:
+            raise ErroCsv("locais_invalido")
+        ix = _indices(cabecalho)
+        if not {"cd_municipio", "nr_zona", "nr_local_votacao"} <= ix.keys():
+            raise ErroCsv("locais_colunas_obrigatorias")
+        pos_aptos = next(
+            (ix[k] for k in ("qt_eleitor", "qt_eleitor_secao", "qt_eleitor_eleitorado_apto") if k in ix), None
+        )
+        pos_secao, pos_uf = ix.get("nr_secao"), ix.get("sg_uf")
+        vistas: set[tuple[int, int, int]] = set()
+        for n, linha in enumerate(linhas, start=1):
+            if n > LIMITE_LINHAS_TSE:
+                raise ErroCsv("linhas_demais")
+            if n % 200_000 == 0:
+                relogio.conferir()
+
+            def cel(pos: int | None, linha: list[str] = linha) -> str:
+                return linha[pos] if pos is not None and pos < len(linha) else ""
+
+            if pos_uf is not None and cel(pos_uf).strip().upper() != "RJ":
+                continue
+            cd, zona, local = (
+                _int(cel(ix["cd_municipio"])),
+                _zona(cel(ix["nr_zona"])),
+                _local(cel(ix["nr_local_votacao"])),
+            )
+            if cd is None or zona is None or local is None:
+                continue
+            if "nm_municipio" in ix:
+                resultado.municipios.setdefault(cd, cel(ix["nm_municipio"]))
+            secao = _int(cel(pos_secao))
+            if secao is not None:
+                resultado.secao_para_local[(cd, zona, secao)] = local
+            dados = resultado.locais.setdefault((cd, zona, local), _DadosLocal())
+            if not dados.nome:
+                dados.nome = neutralizar(cel(ix.get("nm_local_votacao")), 200)
+                dados.endereco = neutralizar(cel(ix.get("ds_endereco")), 300)
+                dados.bairro = bairro_do_tse(cel(ix.get("nm_bairro")))
+                dados.latitude = _coordenada(cel(ix.get("nr_latitude")), 90)
+                dados.longitude = _coordenada(cel(ix.get("nr_longitude")), 180)
+            aptos = _int(cel(pos_aptos))
+            if aptos is not None and (secao is None or (cd, zona, secao) not in vistas):
+                dados.aptos += aptos
+                dados.tem_aptos = True
+                if secao is not None:
+                    vistas.add((cd, zona, secao))
+    return resultado
+
+
+def importar_tse(
+    principal: Path,
+    locais: Path | None,
+    municipios: list[Municipio],
+    *,
+    cargo: str | None = None,
+    ano: int | None = None,
+    alvo: Alvo | None = None,
+) -> ResultadoCsv:
+    """Arquivo `votacao_secao_AAAA_UF` (`.csv` ou `.zip`) + opcional `eleitorado_local_votacao`. Só o candidato-alvo é
+    gravado; os demais servem para os votos válidos e a colocação."""
+    cargo_final = slug_cargo(cargo) if cargo else CARGO_PADRAO
+    if cargo_final is None:
+        raise ErroCsv("cargo_invalido")
+    alvo = alvo or Alvo()
+    relogio = _Relogio()
+    eleitorado = _ler_eleitorado(locais, relogio) if locais else _Eleitorado()
+    por_nome, _ = indice_de_municipios(municipios)
+
+    validos: dict[tuple[int, int, int], int] = defaultdict(int)
+    por_votavel: dict[tuple[int, int, int, int], int] = defaultdict(int)
+    nomes: dict[int, str] = {}
+    info_local: dict[tuple[int, int, int], tuple[str, str]] = {}
+    mun_nome: dict[int, str] = {}
+    anos: set[int] = set()
+    cargos_cache: dict[str, str | None] = {}
+    resultado = ResultadoCsv(formato="tse_secao")
+    rejeitadas_linhas = 0
+
+    with _Fonte(principal, ("votacao_secao", "votacao")) as linhas:
+        cabecalho = next(linhas, None)
+        if cabecalho is None or len(cabecalho) > LIMITE_COLUNAS:
+            raise ErroCsv("arquivo_vazio")
+        ix = _indices(cabecalho)
+        if not {"cd_municipio", "nr_zona", "nr_votavel", "qt_votos"} <= ix.keys():
+            raise ErroCsv("colunas_obrigatorias")
+        p_cd, p_zona, p_nr, p_qt = ix["cd_municipio"], ix["nr_zona"], ix["nr_votavel"], ix["qt_votos"]
+        p_nome, p_uf, p_turno, p_ano = ix.get("nm_votavel"), ix.get("sg_uf"), ix.get("nr_turno"), ix.get("ano_eleicao")
+        p_cargo, p_local, p_secao = ix.get("ds_cargo"), ix.get("nr_local_votacao"), ix.get("nr_secao")
+        p_nm_local, p_end, p_nm_mun = (
+            ix.get("nm_local_votacao"),
+            ix.get("ds_local_votacao_endereco"),
+            ix.get("nm_municipio"),
+        )
+        largura = len(cabecalho)
+        for n, linha in enumerate(linhas, start=1):
+            if n > LIMITE_LINHAS_TSE:
+                raise ErroCsv("linhas_demais")
+            if n % 200_000 == 0:
+                relogio.conferir()
+            resultado.linhas_lidas += 1
+            if len(linha) < largura:
+                rejeitadas_linhas += 1
+                continue
+            if p_uf is not None and linha[p_uf].strip().upper() != "RJ":
+                continue
+            if p_turno is not None and linha[p_turno].strip() not in ("", "1"):
+                continue
+            if p_cargo is not None:
+                bruto_cargo = linha[p_cargo]
+                if bruto_cargo not in cargos_cache:
+                    cargos_cache[bruto_cargo] = slug_cargo(bruto_cargo)
+                if cargos_cache[bruto_cargo] != cargo_final:
+                    continue
+            if p_ano is not None:
+                ano_linha = _int(linha[p_ano])
+                if ano_linha is None:
+                    rejeitadas_linhas += 1
+                    continue
+                if ano is not None and ano_linha != ano:
+                    continue
+                anos.add(ano_linha)
+            votos, cd, zona, votavel = (
+                interpretar_votos(linha[p_qt]),
+                _int(linha[p_cd]),
+                _zona(linha[p_zona]),
+                _int(linha[p_nr]),
+            )
+            if votos is None or cd is None or zona is None or votavel is None:
+                rejeitadas_linhas += 1
+                continue
+            if votavel in ESPECIAIS:
+                continue
+            if p_local is not None:
+                local = _local(linha[p_local])
+                if (
+                    local is None and linha[p_local].strip()
+                ):  # número presente mas fora da faixa do banco: rejeita a linha
+                    rejeitadas_linhas += 1
+                    continue
+            else:
+                secao = _int(linha[p_secao]) if p_secao is not None else None
+                local = eleitorado.secao_para_local.get((cd, zona, secao)) if secao is not None else None
+            if local is None:
+                local = -1
+            chave_local = (cd, zona, local)
+            validos[chave_local] += votos
+            nome = linha[p_nome] if p_nome is not None else ""
+            if cd not in mun_nome and p_nm_mun is not None:
+                mun_nome[cd] = linha[p_nm_mun]
+            if local != -1 and chave_local not in info_local and p_nm_local is not None:
+                info_local[chave_local] = (linha[p_nm_local], linha[p_end] if p_end is not None else "")
+            if votavel not in nomes:
+                nomes[votavel] = nome
+            if normalizar(nome) in ("voto de legenda", "legenda"):
+                continue
+            if votos > 0:
+                por_votavel[(cd, zona, local, votavel)] += votos
+                if len(por_votavel) > LIMITE_CHAVES:
+                    raise ErroCsv("arquivo_candidatos_demais")
+
+    if not nomes:
+        raise ErroCsv("nenhuma_linha_do_cargo")
+    if len(anos) > 1:
+        raise ErroCsv("arquivo_com_varios_anos")
+    ano_final = ano if ano is not None else (next(iter(anos)) if anos else None)
+    if ano_final is None or not ANO_MIN <= ano_final <= ANO_MAX:
+        raise ErroCsv("ano_obrigatorio")
+
+    # --- candidato-alvo -------------------------------------------------------------------------------------------
+    candidatos_reais = {k[3] for k in por_votavel}
+    alvo_nr = _escolher_alvo(alvo, nomes, candidatos_reais)
+    nome_alvo = espacos(neutralizar(alvo.nome or nomes.get(alvo_nr, ""))) or CANDIDATO_PADRAO
+    multi = len(candidatos_reais) > 1
+
+    alvo_v = {(cd, zona, local): v for (cd, zona, local, nr), v in por_votavel.items() if nr == alvo_nr}
+    acima_local: dict[tuple[int, int, int], int] = defaultdict(int)
+    mun_cand: dict[tuple[int, int], int] = defaultdict(int)
+    for (cd, zona, local, nr), v in por_votavel.items():
+        mun_cand[(cd, nr)] += v
+        if multi and nr != alvo_nr and v > alvo_v.get((cd, zona, local), 0) > 0:
+            acima_local[(cd, zona, local)] += 1
+
+    mun_outros: dict[int, list[int]] = defaultdict(list)
+    for (cd, nr), v in mun_cand.items():
+        if nr != alvo_nr:
+            mun_outros[cd].append(v)
+
+    # --- município do TSE -> IBGE -----------------------------------------------------------------------------------
+    ibge_de: dict[int, Municipio | None] = {}
+    for cd in {k[0] for k in validos} | set(eleitorado.municipios):
+        nome_mun = mun_nome.get(cd) or eleitorado.municipios.get(cd, "")
+        ibge_de[cd] = achar_municipio(nome_mun, por_nome) if nome_mun else None
+    sem_municipio = sorted(
+        {mun_nome.get(cd) or eleitorado.municipios.get(cd, "") for cd, m in ibge_de.items() if m is None}
+    )
+    for nome_mun in sem_municipio[:MAX_REJEITADAS]:
+        resultado.rejeitadas.append({"municipio": neutralizar(nome_mun, 60), "motivo": "municipio_fora_do_rj"})
+
+    base = {"ano_eleicao": ano_final, "cargo": cargo_final, "candidato_nome": nome_alvo}
+    # --- por município ----------------------------------------------------------------------------------------------
+    votos_mun: dict[int, int] = defaultdict(int)
+    for (cd, _z, _l), v in alvo_v.items():
+        votos_mun[cd] += v
+    validos_mun: dict[int, int] = defaultdict(int)
+    for (cd, _z, _l), v in validos.items():
+        validos_mun[cd] += v
+    for cd, v in sorted(votos_mun.items()):
+        municipio = ibge_de.get(cd)
+        if municipio is None:
+            resultado.rejeitadas_total += 1
+            continue
+        resultado.itens.append(
+            {
+                **base,
+                "municipio_ibge": municipio.ibge,
+                "bairro": "",
+                "votos": v,
+                "votos_validos_local": validos_mun[cd] if multi and validos_mun[cd] > 0 else None,
+                "colocacao_local": 1 + sum(1 for vv in mun_outros[cd] if vv > v) if multi else None,
+            }
+        )
+
+    # --- por bairro (só com o arquivo de locais) e por local ----------------------------------------------------------
+    tem_locais = bool(eleitorado.locais)
+    bairro_do_local: dict[tuple[int, int, int], str] = {}
+    if tem_locais:
+        pesos: dict[tuple[str, str], int] = defaultdict(int)
+        for (cd, _z, _l), dados in eleitorado.locais.items():
+            if (m := ibge_de.get(cd)) is not None:
+                pesos[(m.ibge, dados.bairro)] += 1
+        canonico = mapa_canonico(pesos)
+        for chave_local in validos:
+            m = ibge_de.get(chave_local[0])
+            do_local = eleitorado.locais.get(chave_local)
+            if m is None:
+                continue
+            bruto = do_local.bairro if do_local else ""
+            bairro_do_local[chave_local] = canonico.get((m.ibge, chave_bairro(bruto)), bruto) if bruto else "Sem bairro"
+        votos_bairro: dict[tuple[int, str], int] = defaultdict(int)
+        validos_bairro: dict[tuple[int, str], int] = defaultdict(int)
+        bairro_cand: dict[tuple[int, str, int], int] = defaultdict(int)
+        bairro_outros: dict[tuple[int, str], list[int]] = defaultdict(list)
+        for chave_local, v in validos.items():
+            if chave_local in bairro_do_local:
+                validos_bairro[(chave_local[0], bairro_do_local[chave_local])] += v
+        for chave_local, v in alvo_v.items():
+            if chave_local in bairro_do_local:
+                votos_bairro[(chave_local[0], bairro_do_local[chave_local])] += v
+        if multi:
+            for (cd, zona, local, nr), v in por_votavel.items():
+                if (cd, zona, local) in bairro_do_local:
+                    bairro_cand[(cd, bairro_do_local[(cd, zona, local)], nr)] += v
+            for (cd, bairro, nr), v in bairro_cand.items():
+                if nr != alvo_nr:
+                    bairro_outros[(cd, bairro)].append(v)
+        for (cd, bairro), v in sorted(votos_bairro.items()):
+            municipio = ibge_de[cd]
+            if municipio is None:
+                continue
+            resultado.itens.append(
+                {
+                    **base,
+                    "municipio_ibge": municipio.ibge,
+                    "bairro": bairro,
+                    "votos": v,
+                    "votos_validos_local": validos_bairro[(cd, bairro)]
+                    if multi and validos_bairro[(cd, bairro)] > 0
+                    else None,
+                    "colocacao_local": 1 + sum(1 for vv in bairro_outros[(cd, bairro)] if vv > v) if multi else None,
+                }
+            )
+
+    for chave_local, v in sorted(alvo_v.items()):
+        cd, zona, local = chave_local
+        municipio = ibge_de.get(cd)
+        if municipio is None or local == -1:
+            continue
+        do_local = eleitorado.locais.get(chave_local)
+        nome_local, endereco = info_local.get(chave_local, ("", ""))
+        resultado.locais.append(
+            {
+                **base,
+                "municipio_ibge": municipio.ibge,
+                "nr_zona": zona,
+                "nr_local_votacao": local,
+                "nm_local_votacao": neutralizar(nome_local, 200) or (do_local.nome if do_local else ""),
+                "endereco": neutralizar(endereco, 300) or (do_local.endereco if do_local else ""),
+                "bairro": bairro_do_local.get(chave_local, ""),
+                "latitude": do_local.latitude if do_local else None,
+                "longitude": do_local.longitude if do_local else None,
+                "votos": v,
+                "eleitores_aptos": do_local.aptos if do_local and do_local.tem_aptos else None,
+                "votos_validos_local": validos[chave_local] if multi and validos[chave_local] > 0 else None,
+                "colocacao_local": 1 + acima_local[chave_local] if multi else None,
+            }
+        )
+    resultado.rejeitadas_total += rejeitadas_linhas
+    if not resultado.itens:
+        raise ErroCsv("candidato_sem_votos")
+    return resultado
+
+
+def _escolher_alvo(alvo: Alvo, nomes: dict[int, str], candidatos_reais: set[int]) -> int:
+    if alvo.numero is not None:
+        if alvo.numero not in candidatos_reais:
+            raise ErroCsv("candidato_nao_encontrado")
+        return alvo.numero
+    if alvo.nome:
+        procurado = normalizar(alvo.nome)
+        achados = [nr for nr in candidatos_reais if normalizar(nomes.get(nr, "")) == procurado]
+        if len(achados) != 1:
+            raise ErroCsv("candidato_nao_encontrado" if not achados else "candidato_ambiguo")
+        return achados[0]
+    if len(candidatos_reais) == 1:
+        return next(iter(candidatos_reais))
+    raise ErroCsv("candidato_obrigatorio")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Porta de entrada: descobre o formato do arquivo principal
+# ---------------------------------------------------------------------------------------------------------------------
+def importar_arquivo(
+    principal: Path,
+    locais: Path | None,
+    municipios: list[Municipio],
+    *,
+    cargo: str | None = None,
+    ano: int | None = None,
+    candidato: str | None = None,
+    numero: int | None = None,
+) -> ResultadoCsv:
+    """`.xlsx`, `.csv` ou `.zip` (planilha consolidada, CSV legado ou arquivo bruto do TSE). O formato vem do cabeçalho."""
+    if arquivos.e_xlsx(principal):
+        linhas = arquivos.linhas_xlsx(principal, LIMITE_LINHAS + 1, LIMITE_COLUNAS)
+        if not linhas:
+            raise ErroCsv("arquivo_vazio")
+        return _tabela(linhas[0], iter(linhas[1:]), municipios, cargo, ano, candidato)
+    with _Fonte(principal, ("votacao_secao", "votacao")) as leitura:
+        cabecalho = next(leitura, None)
+        if cabecalho is None:
+            raise ErroCsv("arquivo_vazio")
+        formato = detectar_formato(cabecalho)
+        if formato != "tse_secao":
+            return _tabela(cabecalho, leitura, municipios, cargo, ano, candidato)
+    return importar_tse(principal, locais, municipios, cargo=cargo, ano=ano, alvo=Alvo(numero, candidato))
+
+
+def _tabela(
+    cabecalho: list[str],
+    linhas: Iterator[list[str]],
+    municipios: list[Municipio],
+    cargo: str | None,
+    ano: int | None,
+    candidato: str | None,
+) -> ResultadoCsv:
+    formato = detectar_formato(cabecalho)
+    if formato == "consolidada":
+        return ler_consolidada(cabecalho, linhas, municipios, cargo=cargo, ano=ano, candidato=candidato)
+    if formato == "legado":
+        resultado = ler_tabela_legada(cabecalho, linhas, municipios)
+        resultado.rejeitadas_total = len(resultado.rejeitadas)
+        return resultado
+    raise ErroCsv("formato_desconhecido")

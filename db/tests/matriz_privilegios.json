@@ -226,6 +226,7 @@
   "funcao territorio.apagar_ano(p_ano integer): EXECUTE",
   "funcao territorio.e_gestor(): EXECUTE",
   "funcao territorio.importar_votacao(p_itens jsonb): EXECUTE",
+  "funcao territorio.importar_votacao_local(p_itens jsonb): EXECUTE",
   "funcao territorio.pode_importar(): EXECUTE",
   "funcao territorio.pode_ler(): EXECUTE",
   "funcao territorio.presenca_por_municipio(): EXECUTE",
@@ -422,6 +423,7 @@
   "politica social.video_acervo: video_acervo_inserir (INSERT)",
   "politica social.video_acervo: video_acervo_ler (SELECT)",
   "politica territorio.votacao_eleitoral: votacao_eleitoral_ler (SELECT)",
+  "politica territorio.votacao_local: votacao_local_ler (SELECT)",
   "schema app: USAGE",
   "schema atendimento: USAGE",
   "schema auditoria: USAGE",
@@ -637,7 +639,8 @@
   "tabela social.video_acervo: INSERT(canal_id,concorrente_id,rede,chave_externa,titulo,url_externa,publicado_em,duracao_segundos,visualizacoes,curtidas,comentarios,compartilhamentos,transcricao_texto,transcricao_idioma,transcricao_status,transcricao_fonte,gancho_abertura,tema_principal,formato_roteiro,notas_roteiro)",
   "tabela social.video_acervo: SELECT",
   "tabela social.video_acervo: UPDATE(titulo,url_externa,publicado_em,duracao_segundos,visualizacoes,curtidas,comentarios,compartilhamentos,transcricao_texto,transcricao_idioma,transcricao_status,transcricao_fonte,gancho_abertura,tema_principal,formato_roteiro,notas_roteiro)",
-  "tabela territorio.votacao_eleitoral: SELECT"
+  "tabela territorio.votacao_eleitoral: SELECT",
+  "tabela territorio.votacao_local: SELECT"
  ],
  "app_auditor": [
   "funcao auditoria.cabeca_atual(): EXECUTE",

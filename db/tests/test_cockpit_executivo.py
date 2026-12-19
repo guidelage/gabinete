@@ -376,3 +376,39 @@ def test_eleitoral_resumo_concentracao_dos_dez_maiores(db: psycopg.Connection) -
     assert top10 == sum(1000 - i * 10 for i in range(10))
     como(db, "app_api", COORD_ATEND)
     recusa(db, "SELECT * FROM cockpit.eleitoral_resumo()", erro=IP)
+
+
+def test_eleitoral_resumo_nao_conta_em_dobro_carga_bruta_do_tse(db: psycopg.Connection) -> None:
+    """Carga bruta do TSE grava a linha do município (`bairro = ''`) E as de bairro: 100 mil votos, não 200 mil.
+    O líder do Cockpit tem de ser o mesmo do painel (ranking `_CANDIDATOS`: município OU soma dos bairros)."""
+    rio, niteroi = "3304557", "3303302"
+
+    def item(nome: str, ibge: str, bairro: str, votos: int) -> dict[str, object]:
+        return {
+            "ano_eleicao": 2022,
+            "cargo": "deputado_estadual",
+            "candidato_nome": nome,
+            "municipio_ibge": ibge,
+            "bairro": bairro,
+            "votos": votos,
+        }
+
+    bruto = [  # `Bruto TSE`: linha do município + bairros que somam o mesmo total = 100 mil votos
+        item("Bruto TSE", rio, "", 100_000),
+        item("Bruto TSE", rio, "Tijuca", 60_000),
+        item("Bruto TSE", rio, "Centro", 40_000),
+    ]
+    consolidado = [item("Consolidado", rio, "", 90_000), item("Consolidado", niteroi, "", 60_000)]  # 150 mil
+    como(db, "app_api", CHEFIA)
+    um(db, "SELECT territorio.importar_votacao(%s::jsonb)", (json.dumps(bruto + consolidado),))
+    ano, total, _top10, municipios = consulta(db, "SELECT * FROM cockpit.eleitoral_resumo()")[0]
+    assert (ano, total, municipios) == (
+        2022,
+        150_000,
+        2,
+    )  # Consolidado (150 mil) vence Bruto TSE (100 mil, não 200 mil)
+    # sem linha de município, só bairros: soma dos bairros, uma vez
+    como(db, "app_migrator")
+    db.execute("DELETE FROM territorio.votacao_eleitoral WHERE candidato_nome = 'Bruto TSE' AND bairro = ''")
+    como(db, "app_api", CHEFIA)
+    assert consulta(db, "SELECT o_total FROM cockpit.eleitoral_resumo()") == [(150_000,)]

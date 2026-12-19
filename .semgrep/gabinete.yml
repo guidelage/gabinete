@@ -203,3 +203,20 @@ rules:
               - pattern-not: $Y.astimezone(...).isoformat()[:10]
               - pattern-not: $Y.astimezone(...).isoformat()[0:10]
               - pattern-not: $Y.date().isoformat()[:10]
+
+  - id: gabinete-web-dia-sem-toisostring-slice
+    message: >-
+      `.toISOString().slice(0, 10)` devolve o dia em UTC: entre 21h e 23h59 de Brasília isso já é o dia seguinte (bug do
+      PR #76, REVIEW.md seção 2). Para "hoje" use `hojeBrasilia()` e, para o dia de um instante, `diaLocal(iso)`, ambos
+      de `agenda/regras.ts` (fuso America/Sao_Paulo).
+    severity: ERROR
+    languages: [javascript, typescript]
+    paths:
+      include: ["/apps/web/src/**"]
+      exclude:
+        - "*.test.ts"
+        - "*.test.tsx"
+    pattern-either:
+      - pattern: $X.toISOString().slice(0, 10)
+      - pattern: $X.toISOString().substring(0, 10)
+      - pattern: $X.toISOString().split("T")[0]

@@ -263,8 +263,8 @@ def promover(pauta_id: UUID, corpo: PromoverPauta, ctx: Ctx, response: Response)
             "INSERT INTO social.veiculacao_imprensa (titulo, veiculo, formato, tier, data_publicacao, url, tom,"
             " pauta_radar_id, observacao, criado_por) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
             (
-                pauta["titulo"][:300],
-                pauta["fonte_nome"][:120],
+                _texto_do_banco(pauta["titulo"], 300, "Pauta sem título"),
+                _texto_do_banco(pauta["fonte_nome"], 120, "Fonte não informada"),
                 corpo.formato,
                 corpo.tier,
                 quando.astimezone(FUSO).date(),
@@ -277,6 +277,21 @@ def promover(pauta_id: UUID, corpo: PromoverPauta, ctx: Ctx, response: Response)
         )
         novo = cur.fetchone()
     return _um(ctx, novo["id"] if novo else None)
+
+
+_CONTROLES = re.compile(r"[\x00-\x1f\x7f-\x9f]")  # o `[[:cntrl:]]` dos CHECKs da 0052
+
+
+def _controles(texto: str) -> str:
+    """Tira todo caractere de controle: TAB, LF, CR, VT e FF viram espaço (separam palavras); os demais somem."""
+    return _CONTROLES.sub(lambda m: " " if m.group() in "\t\n\r\v\f" else "", texto)
+
+
+def _texto_do_banco(texto: str | None, limite: int, vazio: str) -> str:
+    """Texto da pauta (vem de fonte externa) no formato que o CHECK de `veiculacao_imprensa` aceita: controles viram
+    espaço, corta em `limite` e nunca fica vazio (a coluna exige 1 caractere depois do `btrim`)."""
+    limpo = _controles(texto or "").strip()[:limite].strip()
+    return limpo or vazio
 
 
 @router.get("/imprensa/resumo")

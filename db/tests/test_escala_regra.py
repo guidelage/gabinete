@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
@@ -29,16 +30,21 @@ IP = psycopg.errors.InsufficientPrivilege
 NDF = psycopg.errors.NoDataFound
 
 SEGREDO = "Observação reservada da escala"
-SEGUNDA = date(2026, 12, 14)  # segunda-feira
-SEXTA = date(2026, 12, 18)
+FUSO = ZoneInfo("America/Sao_Paulo")  # o mesmo fuso do banco (v_hoje em equipe.escala_semana)
+# O calendário é relativo a hoje (em BRT): a regra só vale enquanto vigente, então uma data fixa expira e quebra a main
+# (como a sexta 18/12/2026 em #94). SEGUNDA é a próxima segunda-feira estritamente depois de hoje, logo SEXTA nunca é
+# passado, em qualquer dia da semana e em qualquer ano.
+HOJE = datetime.now(FUSO).date()
+SEGUNDA = HOJE + timedelta(days=7 - HOJE.weekday())
+SEXTA = SEGUNDA + timedelta(days=4)
 
 
 # --- apoio ---------------------------------------------------------------------------------------------------------
 def _regra(
     tipo: str = "gabinete",
     dias: list[int] | None = None,
-    inicio: date = date(2026, 12, 1),
-    fim: date = date(2027, 2, 28),
+    inicio: date = HOJE - timedelta(days=30),
+    fim: date = HOJE + timedelta(days=120),
     obs: str | None = None,
 ) -> dict[str, Any]:
     return {
@@ -157,8 +163,8 @@ def test_coordenador_so_gere_as_pessoas_das_areas_que_coordena(db: psycopg.Conne
         um(
             db,
             "INSERT INTO equipe.escala_regra (usuario_id, tipo, data_inicio, data_fim, criado_por) "
-            "VALUES (%s, 'folga', '2026-12-18', '2026-12-18', %s) RETURNING id",
-            (ASSESSOR_FISC, CHEFIA),
+            "VALUES (%s, 'folga', %s, %s, %s) RETURNING id",
+            (ASSESSOR_FISC, SEXTA, SEXTA, CHEFIA),
         )
     )
     como(db, "app_api", COORD_ATEND)
@@ -197,8 +203,8 @@ def _inserir(db: psycopg.Connection, **campos: Any) -> None:
         "tipo": "gabinete",
         "recorrente": False,
         "dias_semana": None,
-        "data_inicio": "2026-12-14",
-        "data_fim": "2026-12-14",
+        "data_inicio": SEGUNDA.isoformat(),
+        "data_fim": SEGUNDA.isoformat(),
         "observacao": None,
         "criado_por": CHEFIA,
     }
@@ -211,7 +217,9 @@ def _inserir(db: psycopg.Connection, **campos: Any) -> None:
 def test_formato_da_regra_e_conferido_pelo_banco(db: psycopg.Connection) -> None:
     como(db, "app_migrator")
     _inserir(db)  # pontual simples
-    _inserir(db, recorrente=True, dias_semana=[1, 2, 3, 4, 5, 6, 7], data_fim="2027-12-15")  # 366 dias: o limite
+    _inserir(
+        db, recorrente=True, dias_semana=[1, 2, 3, 4, 5, 6, 7], data_fim=(SEGUNDA + timedelta(days=366)).isoformat()
+    )  # 366 dias de diferença: o limite
     casos: list[tuple[dict[str, Any], str]] = [
         ({"tipo": "cafe"}, "escala_regra_tipo_valido"),
         ({"recorrente": True, "dias_semana": None}, "escala_regra_dias_semana_valido"),
@@ -220,8 +228,11 @@ def test_formato_da_regra_e_conferido_pelo_banco(db: psycopg.Connection) -> None
         ({"recorrente": True, "dias_semana": [0, 2]}, "escala_regra_dias_semana_valido"),
         ({"recorrente": True, "dias_semana": [8]}, "escala_regra_dias_semana_valido"),
         ({"recorrente": False, "dias_semana": [1]}, "escala_regra_dias_semana_valido"),
-        ({"data_inicio": "2026-12-15", "data_fim": "2026-12-14"}, "escala_regra_periodo_valido"),
-        ({"data_fim": "2027-12-16"}, "escala_regra_duracao_max"),  # 367 dias
+        (
+            {"data_inicio": (SEGUNDA + timedelta(days=1)).isoformat(), "data_fim": SEGUNDA.isoformat()},
+            "escala_regra_periodo_valido",
+        ),
+        ({"data_fim": (SEGUNDA + timedelta(days=367)).isoformat()}, "escala_regra_duracao_max"),  # 367 dias
         ({"observacao": ""}, "escala_regra_observacao_valida"),
         ({"observacao": "x" * 201}, "escala_regra_observacao_valida"),
         ({"observacao": "linha\x07"}, "escala_regra_observacao_valida"),
@@ -253,7 +264,7 @@ def test_pontual_vence_a_recorrente_no_dia_e_so_nesse_dia(db: psycopg.Connection
     (exc,) = _criar(db, CHEFIA, ASSESSOR_FISC, _regra("ferias", None, SEXTA, SEXTA))
     s = _semana(db, ASSESSOR_FISC)
     assert _dia(s, ASSESSOR_FISC, SEXTA) == {
-        "dia": "2026-12-18",
+        "dia": SEXTA.isoformat(),
         "tipo": "ferias",
         "origem": "excecao",
         "regra_id": exc["id"],
@@ -261,14 +272,14 @@ def test_pontual_vence_a_recorrente_no_dia_e_so_nesse_dia(db: psycopg.Connection
     for dia in (
         SEGUNDA,
         SEGUNDA + timedelta(days=1),
-        date(2026, 12, 19),
-        date(2026, 12, 20),
+        SEXTA + timedelta(days=1),
+        SEXTA + timedelta(days=2),
     ):  # fora dos dias da semana
         assert _dia(s, ASSESSOR_FISC, dia) == {"dia": dia.isoformat(), "tipo": None, "origem": None, "regra_id": None}
     # na semana seguinte a recorrente volta (a exceção não a apagou)
-    s2 = _semana(db, ASSESSOR_FISC, date(2026, 12, 21))
-    assert _dia(s2, ASSESSOR_FISC, date(2026, 12, 25)) == {
-        "dia": "2026-12-25",
+    s2 = _semana(db, ASSESSOR_FISC, SEGUNDA + timedelta(days=7))
+    assert _dia(s2, ASSESSOR_FISC, SEXTA + timedelta(days=7)) == {
+        "dia": (SEXTA + timedelta(days=7)).isoformat(),
         "tipo": "gabinete",
         "origem": "recorrente",
         "regra_id": rec["id"],
@@ -287,7 +298,9 @@ def test_empate_no_mesmo_grupo_vence_a_regra_mais_recente(db: psycopg.Connection
 
 
 def test_regra_encerrada_ou_fora_da_vigencia_nao_vale(db: psycopg.Connection) -> None:
-    (regra,) = _criar(db, CHEFIA, ASSESSOR_FISC, _regra("gabinete", [5], date(2026, 12, 1), date(2026, 12, 11)))
+    (regra,) = _criar(
+        db, CHEFIA, ASSESSOR_FISC, _regra("gabinete", [5], HOJE - timedelta(days=30), SEGUNDA - timedelta(days=1))
+    )
     assert _dia(_semana(db, CHEFIA), ASSESSOR_FISC, SEXTA)["tipo"] is None  # vigência acabou antes
     (outra,) = _criar(db, CHEFIA, ASSESSOR_FISC, _regra("plantao", None, SEXTA, SEXTA))
     assert _dia(_semana(db, CHEFIA), ASSESSOR_FISC, SEXTA)["tipo"] == "plantao"
@@ -303,7 +316,11 @@ def test_a_semana_traz_toda_a_equipe_ordenada_sem_contas_de_servico(db: psycopg.
     nomes = [p["nome"].lower() for p in s["pessoas"]]
     assert nomes == sorted(nomes)
     assert {CHEFIA, DEPUTADO, COORD_ATEND, ASSESSOR_FISC, ESTAGIARIA_ATEND} <= {p["id"] for p in s["pessoas"]}
-    assert s["inicio"] == "2026-12-14" and s["fim"] == "2026-12-20" and len(s["dias"]) == 7
+    assert (
+        s["inicio"] == SEGUNDA.isoformat()
+        and s["fim"] == (SEGUNDA + timedelta(days=6)).isoformat()
+        and len(s["dias"]) == 7
+    )
     assert all(len(p["dias"]) == 7 for p in s["pessoas"])
 
 
@@ -363,7 +380,7 @@ def test_lote_gera_uma_unica_notificacao_sem_dado_da_escala(db: psycopg.Connecti
         ASSESSOR_FISC,
         _regra("gabinete", [2, 3, 5]),
         _regra("home_office", [1, 4]),
-        _regra("ferias", None, date(2027, 1, 4), date(2027, 1, 18), SEGREDO),
+        _regra("ferias", None, SEGUNDA + timedelta(days=14), SEGUNDA + timedelta(days=28), SEGREDO),
     )
     assert len(regras) == 3
     (notif,) = _notificacoes(db, ASSESSOR_FISC)
@@ -388,8 +405,9 @@ def test_renovar_so_a_data_final_nao_avisa_mas_mudar_tipo_ou_dias_avisa(db: psyc
     (regra,) = _criar(db, CHEFIA, ASSESSOR_FISC, _regra("gabinete", [2, 5]))
     como(db, "app_migrator")
     db.execute("DELETE FROM mesa.notificacao WHERE tipo = 'escala_atualizada'")
-    novo = _editar(db, CHEFIA, regra["id"], data_fim=date(2027, 5, 31))
-    assert novo["data_fim"] == "2027-05-31" and novo["dias_semana"] == [2, 5] and novo["tipo"] == "gabinete"
+    nova_fim = HOJE + timedelta(days=240)
+    novo = _editar(db, CHEFIA, regra["id"], data_fim=nova_fim)
+    assert novo["data_fim"] == nova_fim.isoformat() and novo["dias_semana"] == [2, 5] and novo["tipo"] == "gabinete"
     assert _notificacoes(db, ASSESSOR_FISC) == []  # renovou
     _editar(db, CHEFIA, regra["id"], tipo="home_office")
     assert len(_notificacoes(db, ASSESSOR_FISC)) == 1
@@ -433,7 +451,7 @@ def test_folgas_e_ferias_resolvidas_somam_pessoa_dia(db: psycopg.Connection) -> 
 
 def test_a_auditoria_leva_ids_tipo_e_datas_nunca_a_observacao(db: psycopg.Connection) -> None:
     (regra,) = _criar(db, CHEFIA, ASSESSOR_FISC, _regra("gabinete", [2], obs=SEGREDO))
-    _editar(db, CHEFIA, regra["id"], data_fim=date(2027, 3, 1), observacao=SEGREDO)
+    _editar(db, CHEFIA, regra["id"], data_fim=HOJE + timedelta(days=60), observacao=SEGREDO)
     como(db, "app_api", CHEFIA)
     db.execute("SELECT equipe.escala_encerrar(%s)", (regra["id"],))
     como(db, "app_migrator")
@@ -454,7 +472,12 @@ def _previa(db: psycopg.Connection, quem: str, ref: str) -> tuple[Any, ...]:
 
 
 def test_escala_ativa_vai_a_qualquer_colega_e_a_previa_nunca_leva_a_observacao(db: psycopg.Connection) -> None:
-    (regra,) = _criar(db, CHEFIA, ASSESSOR_FISC, _regra("ferias", None, date(2027, 1, 4), date(2027, 1, 18), SEGREDO))
+    (regra,) = _criar(
+        db,
+        CHEFIA,
+        ASSESSOR_FISC,
+        _regra("ferias", None, SEGUNDA + timedelta(days=14), SEGUNDA + timedelta(days=28), SEGREDO),
+    )
     como(db, "app_api", ESTAGIARIA_ATEND)  # qualquer membro encaminha (a escala é da equipe)
     mid = um(db, "SELECT equipe.encaminhar('escala', %s, %s, NULL, NULL)", (regra["id"], COORD_ATEND))
     como(db, "app_api", COORD_ATEND)

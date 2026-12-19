@@ -12,6 +12,7 @@ import { MenuAcoes, type AcaoDoMenu } from "../components/ui/menu-acoes";
 import { SegmentedControl } from "../components/ui/segmented-control";
 import { Tooltip } from "../components/ui/Tooltip";
 import { useAvisos } from "../components/ui/toast";
+import { hojeBrasilia } from "../agenda/regras";
 import { mensagemDeErro } from "../mesa/regras";
 import { dataBr } from "./formato";
 import {
@@ -113,7 +114,7 @@ function FormularioDialogo({
     setCampos(
       edicao
         ? { titulo: edicao.titulo, veiculo: edicao.veiculo, formato: edicao.formato, tier: edicao.tier, tom: edicao.tom, data: edicao.data_publicacao, url: edicao.url ?? "", observacao: edicao.observacao ?? "" }
-        : { titulo: "", veiculo: "", formato: "site", tier: "tier_2", tom: "neutro", data: new Date().toISOString().slice(0, 10), url: "", observacao: "" },
+        : { titulo: "", veiculo: "", formato: "site", tier: "tier_2", tom: "neutro", data: hojeBrasilia(), url: "", observacao: "" },
     );
   }, [aberto, edicao]);
   const mudar = <K extends keyof typeof campos>(k: K, v: (typeof campos)[K]) => setCampos((c) => ({ ...c, [k]: v }));

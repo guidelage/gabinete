@@ -9,7 +9,7 @@ import { retornoGoogleDoHash, rotaDoHash } from "../rota";
 import { criarClienteAgenda, ehCompromisso, type ClienteAgenda } from "./api";
 import { AgendaTela } from "./AgendaTela";
 import { CONECTADO, EU, LOCAL, OUTRA, clienteFalso, compromisso, semana } from "./teste-apoio";
-import { horaLocal, isoDeBrasilia, somarDias } from "./regras";
+import { horaLocal, hojeBrasilia, isoDeBrasilia, somarDias } from "./regras";
 
 let tela: ReturnType<typeof montar>;
 afterEach(() => tela?.desmontar());
@@ -66,6 +66,12 @@ describe("regras de tempo", () => {
     expect(horaLocal("2026-12-14T12:00:00+00:00")).toBe("09:00");
     expect(isoDeBrasilia("2026-12-14", "09:30")).toBe("2026-12-14T09:30:00-03:00");
     expect(somarDias("2026-12-31", 1)).toBe("2027-01-01");
+  });
+
+  it("hoje é o dia de Brasília: às 23h30 BRT (02h30 UTC do dia seguinte) ainda é o mesmo dia", () => {
+    expect(hojeBrasilia(new Date("2026-12-20T02:30:00Z"))).toBe("2026-12-19");
+    expect(hojeBrasilia(new Date("2026-12-19T03:00:00Z"))).toBe("2026-12-19");
+    expect(hojeBrasilia(new Date("2026-12-19T02:59:00Z"))).toBe("2026-12-18");
   });
 
   it("o retorno do Google vem no hash e a query não muda a rota", () => {

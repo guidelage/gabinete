@@ -5,6 +5,7 @@ traversal, XML com DOCTYPE/ENTITY, multipart)."""
 
 from __future__ import annotations
 
+import io
 import zipfile
 from collections.abc import Sequence
 from pathlib import Path
@@ -325,7 +326,7 @@ def test_zip_cifrado_ou_corrompido_e_recusado(tmp_path: Path) -> None:
 def _multipart(partes: list[tuple[str, str | None, bytes]], boundary: str = "XyZ") -> bytes:
     corpo = b""
     for nome, arquivo, dados in partes:
-        disp = f'form-data; name="{nome}"' + (f'; filename="{arquivo}"' if arquivo else "")
+        disp = f'form-data; name="{nome}"' + (f'; filename="{arquivo}"' if arquivo is not None else "")
         corpo += f"--{boundary}\r\nContent-Disposition: {disp}\r\n\r\n".encode() + dados + b"\r\n"
     return corpo + f"--{boundary}--\r\n".encode()
 
@@ -679,3 +680,92 @@ def test_corpo_do_zip_lido_por_fluxo_aceita_utf8_e_latin1(tmp_path: Path) -> Non
         caminho.write_bytes(texto.encode(codificacao))
         with caminho.open("rb") as f:
             assert list(arquivos.linhas_csv(f)) == [["a", "b"], ["Icaraí", "1"]]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Revisão do PR #96: encoding só pelo começo, faixas do banco e parte de arquivo vazia
+# ---------------------------------------------------------------------------------------------------------------------
+MUNICIPIOS_ACENTO = [
+    *MUNICIPIOS,
+    Municipio("3304904", "São Gonçalo"),
+    Municipio("3300233", "Armação dos Búzios"),
+]
+SAO_GONCALO, BUZIOS = 58335, 58050
+
+
+def _csv_latin1_com_acento_so_no_fim() -> str:
+    """Mais de 64 KiB de ASCII puro (Rio) e só DEPOIS os municípios com acento: o começo do arquivo parece UTF-8."""
+    linhas = [CAB_VOTACAO]
+    for sec in range(1, 1501):
+        linhas.append(_linha(RIO, "RIO DE JANEIRO", 2, sec, A, "COSTENARO", 1, 2001, "ESCOLA MUNICIPAL"))
+    linhas += [
+        _linha(NITEROI, "NITERÓI", 1, 1, A, "COSTENARO", 10, 1015, "ESCOLA ICARAÍ"),
+        _linha(SAO_GONCALO, "SÃO GONÇALO", 3, 1, A, "COSTENARO", 20, 3001, "COLÉGIO GONÇALENSE"),
+        _linha(BUZIOS, "ARMAÇÃO DOS BÚZIOS", 4, 1, A, "COSTENARO", 30, 4001, "ESCOLA DOS BÚZIOS"),
+    ]
+    return "\n".join(linhas) + "\n"
+
+
+@pytest.mark.parametrize("empacotar", [False, True], ids=["csv", "zip"])
+def test_latin1_com_acento_so_depois_dos_primeiros_64kib_nao_vira_caractere_de_substituicao(
+    tmp_path: Path, empacotar: bool
+) -> None:
+    conteudo = _csv_latin1_com_acento_so_no_fim()
+    bruto = conteudo.encode("latin-1")
+    assert len(bruto.split(b"NITER")[0]) > 64 * 1024 and bruto[: 64 * 1024].isascii()  # a premissa do cenário
+    if empacotar:
+        principal = _zip(tmp_path / "votacao_secao_2022_RJ.zip", "votacao_secao_2022_RJ.csv", conteudo, "latin-1")
+    else:
+        principal = tmp_path / "votacao_secao_2022_RJ.csv"
+        principal.write_bytes(bruto)
+
+    r = tse.importar_arquivo(principal, None, MUNICIPIOS_ACENTO, numero=A)
+
+    assert r.rejeitadas == [] and r.rejeitadas_total == 0
+    por = {i["municipio_ibge"]: i["votos"] for i in r.itens if i["bairro"] == ""}
+    assert por == {"3304557": 1500, "3303302": 10, "3304904": 20, "3300233": 30}  # 100% dos votos, nenhum perdido
+    assert "\ufffd" not in repr(r.itens) + repr(r.locais)
+    assert {i["nm_local_votacao"] for i in r.locais} >= {"COLÉGIO GONÇALENSE", "ESCOLA DOS BÚZIOS"}
+
+
+def test_deteccao_de_codificacao_bom_utf8_valido_e_latin1_em_qualquer_ponto() -> None:
+    assert arquivos.detectar_codificacao(io.BytesIO(b"\xef\xbb\xbfa;b\n")) == "utf-8-sig"
+    assert arquivos.detectar_codificacao(io.BytesIO(("a" * 200_000 + "ç\n").encode())) == "utf-8"
+    assert arquivos.detectar_codificacao(io.BytesIO(b"a" * 200_000 + b"\xe7\n")) == "latin-1"
+    assert arquivos.detectar_codificacao(io.BytesIO(b"abc\xc3")) == "latin-1"  # caractere UTF-8 cortado no fim
+
+
+def test_zona_e_local_fora_da_faixa_do_banco_viram_rejeitadas_sem_abortar_o_lote(tmp_path: Path) -> None:
+    principal = tmp_path / "v.csv"
+    ruins = [
+        _linha(NITEROI, "NITERÓI", 0, 1, A, "COSTENARO", 7, 1015, "X"),  # zona 0
+        _linha(NITEROI, "NITERÓI", 1000, 1, A, "COSTENARO", 7, 1015, "X"),  # zona 1000
+        _linha(NITEROI, "NITERÓI", 1, 1, A, "COSTENARO", 7, 123456789, "X"),  # local de 9 dígitos
+    ]
+    principal.write_text(votacao_csv() + "\n".join(ruins) + "\n", encoding="utf-8")
+    locais = tmp_path / "l.csv"
+    locais.write_text(
+        eleitorado_csv()
+        + f"RJ;{NITEROI};NITERÓI;0;1;1;X;Y;ICARAÍ;-22,9;-43,1;10\n"
+        + f"RJ;{NITEROI};NITERÓI;1000;1;1;X;Y;ICARAÍ;-22,9;-43,1;10\n"
+        + f"RJ;{NITEROI};NITERÓI;1;1;123456789;X;Y;ICARAÍ;-22,9;-43,1;10\n",
+        encoding="utf-8",
+    )
+    r = tse.importar_arquivo(principal, locais, MUNICIPIOS, numero=A)
+    assert r.rejeitadas_total == 3  # as três linhas ruins, contadas
+    assert sum(i["votos"] for i in r.itens if i["bairro"] == "") == 135  # o resto do lote entrou
+    assert all(1 <= i["nr_zona"] <= 999 and 0 <= i["nr_local_votacao"] <= 99_999_999 for i in r.locais)
+    assert {(i["nr_zona"], i["nr_local_votacao"]) for i in r.locais} == {(1, 1015), (1, 1023), (2, 2001)}
+
+
+def test_multipart_parte_de_arquivo_vazia_e_tratada_como_ausente(tmp_path: Path) -> None:
+    corpo = tmp_path / "corpo.bin"
+    corpo.write_bytes(
+        _multipart([("arquivo", "v.csv", b"a;b"), ("locais_votacao", "", b""), ("cargo", None, b"deputado_estadual")])
+    )
+    partes = arquivos.separar_multipart(corpo, b"XyZ", tmp_path, limite_arquivo=arquivos.MIB)
+    assert set(partes.arquivos) == {"arquivo"} and partes.campos == {"cargo": "deputado_estadual"}
+    assert sorted(p.name for p in tmp_path.glob("parte-*")) == ["parte-1.bin"]  # a parte vazia não deixa arquivo
+    # e o arquivo principal vazio vira "ausente" (a rota responde 422 `arquivo_ausente`)
+    corpo.write_bytes(_multipart([("arquivo", "", b"")]))
+    assert arquivos.separar_multipart(corpo, b"XyZ", tmp_path, limite_arquivo=arquivos.MIB).arquivos == {}

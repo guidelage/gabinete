@@ -270,6 +270,8 @@ def test_xlsx_consolidado_pelo_corpo_bruto_unifica_bairros_e_preserva_sem_bairro
         "municipios_com_voto": 2,
         "locais_com_voto": 0,
         "municipios_divergentes": 0,
+        "municipios_sem_detalhe_bairro": 0,
+        "tem_detalhe_bairro": True,
     }
 
 
@@ -300,6 +302,8 @@ def test_painel_municipio_traz_campos_novos_sem_perder_os_antigos(cliente: TestC
         "municipios_com_voto": 2,
         "locais_com_voto": 3,
         "municipios_divergentes": 0,
+        "municipios_sem_detalhe_bairro": 0,
+        "tem_detalhe_bairro": True,
     }
     assert p["kpis"]["total_votos"] == 135  # município + bairros na mesma carga não contam duas vezes
     assert p["candidatos"] == ["Costenaro"]
@@ -413,6 +417,67 @@ def test_reconciliacao_acusa_municipio_cuja_soma_dos_bairros_nao_bate(cliente: T
     p = cliente.get(f"{RAIZ}/painel", headers=_h(CHEFIA)).json()
     assert p["reconciliacao"]["municipios_divergentes"] == 1 and p["reconciliacao"]["total_votos"] == 100
     assert p["reconciliacao"]["votos_sem_bairro"] == 30
+
+
+def test_carga_tse_so_municipal_nao_vira_100_por_cento_sem_bairro(cliente: TestClient) -> None:
+    r = _enviar_tse(cliente, locais=False)
+    assert r.status_code == 201, r.text
+    rec = cliente.get(f"{RAIZ}/painel", headers=_h(CHEFIA)).json()["reconciliacao"]
+    assert rec["total_votos"] == 135
+    assert rec["votos_sem_bairro"] == 0  # nada se perdeu: só não há abertura por bairro
+    assert (rec["municipios_com_voto"], rec["municipios_sem_detalhe_bairro"], rec["tem_detalhe_bairro"]) == (
+        2,
+        2,
+        False,
+    )
+
+
+def test_reconciliacao_mistura_municipio_com_bairros_e_municipio_so_municipal(cliente: TestClient) -> None:
+    csv = (
+        "ano_eleicao;municipio;bairro;votos\n2022;Niterói;;100\n2022;Niterói;Centro;70\n2022;Niterói;Sem bairro;30\n"
+        "2022;Rio de Janeiro;;50\n"
+    )
+    r = cliente.post(f"{RAIZ}/importar-csv", content=csv.encode(), headers={**_h(CHEFIA), "Content-Type": "text/csv"})
+    assert r.status_code == 201, r.text
+    rec = cliente.get(f"{RAIZ}/painel", headers=_h(CHEFIA)).json()["reconciliacao"]
+    assert (rec["total_votos"], rec["votos_sem_bairro"]) == (150, 30)  # só a linha `Sem bairro` de quem TEM bairros
+    assert (rec["municipios_sem_detalhe_bairro"], rec["tem_detalhe_bairro"]) == (1, True)  # o Rio é carga municipal
+
+
+def test_reimportacao_legada_nao_apaga_votos_validos_nem_colocacao_da_carga_bruta(cliente: TestClient) -> None:
+    assert _enviar_tse(cliente).status_code == 201
+    legado = "ano_eleicao;municipio;bairro;votos;candidato_nome;cargo\n2022;Niterói;;36;Costenaro;deputado_estadual\n"
+    r = cliente.post(
+        f"{RAIZ}/importar-csv", content=legado.encode(), headers={**_h(CHEFIA), "Content-Type": "text/csv"}
+    )
+    assert r.status_code == 201 and (r.json()["inseridos"], r.json()["atualizados"]) == (0, 1), r.text
+    with _su() as su:
+        linha = su.execute(
+            "SELECT votos, votos_validos_local, colocacao_local FROM territorio.votacao_eleitoral"
+            " WHERE municipio_ibge = '3303302' AND bairro = ''"
+        ).fetchone()
+    assert linha == (36, 98, 2)  # o voto foi corrigido; o contexto competitivo ficou
+
+
+def test_multipart_com_locais_votacao_vazio_importa_normalmente(cliente: TestClient) -> None:
+    r = cliente.post(
+        f"{RAIZ}/importar-arquivo",
+        files={
+            "arquivo": ("votacao_secao_2022_RJ.zip", _zip("votacao_secao_2022_RJ.csv", votacao()), "application/zip"),
+            "locais_votacao": ("", b"", "application/octet-stream"),
+        },
+        data={"candidato": "Costenaro", "numero": str(A)},
+        headers=_h(CHEFIA),
+    )
+    assert r.status_code == 201, r.text  # a rota responde 201 (criação), não 200
+    assert (r.json()["municipios"], r.json()["bairros"]) == (2, 0)  # sem locais: só nível municipal
+    vazio = cliente.post(
+        f"{RAIZ}/importar-arquivo",
+        files={"arquivo": ("", b"", "application/octet-stream")},
+        data={"candidato": "Costenaro"},
+        headers=_h(CHEFIA),
+    )
+    assert vazio.status_code == 422 and vazio.json()["detail"] == "arquivo_ausente"
 
 
 # --- compatibilidade --------------------------------------------------------------------------------------------------------

@@ -106,8 +106,11 @@ BEGIN
            e.colocacao_local, v_lote, v_ator
       FROM entrada e JOIN core.municipio_rj m ON m.ibge = e.municipio_ibge
     ON CONFLICT (ano_eleicao, cargo, candidato_nome, municipio_ibge, bairro)
-      DO UPDATE SET votos = EXCLUDED.votos, votos_validos_local = EXCLUDED.votos_validos_local,
-                    colocacao_local = EXCLUDED.colocacao_local, importacao_lote_id = EXCLUDED.importacao_lote_id
+      DO UPDATE SET votos = EXCLUDED.votos,
+                    -- reimportação legada/consolidada manda NULL aqui: não apaga o contexto que a carga bruta do TSE gravou
+                    votos_validos_local = coalesce(EXCLUDED.votos_validos_local, v.votos_validos_local),
+                    colocacao_local = coalesce(EXCLUDED.colocacao_local, v.colocacao_local),
+                    importacao_lote_id = EXCLUDED.importacao_lote_id
     RETURNING (xmax = 0) AS inserida, v.ano_eleicao
   )
   SELECT count(*) FILTER (WHERE inserida), count(*) FILTER (WHERE NOT inserida),

@@ -118,10 +118,18 @@ def test_item_sem_os_campos_novos_continua_valendo_e_os_novos_sao_gravados(db: p
     assert consulta(db, "SELECT votos, votos_validos_local, colocacao_local FROM territorio.votacao_eleitoral") == [
         (1200, 4000, 3)
     ]
-    _importar(db, [_item(votos=1300)])  # reimportar sem ranking apaga o ranking velho (não deixa número de outra carga)
+    # reimportação legada/consolidada (sem os campos) corrige os votos e PRESERVA o contexto competitivo da carga bruta
+    _importar(db, [_item(votos=1300)])
     como(db, "app_api", CHEFIA)
     assert consulta(db, "SELECT votos, votos_validos_local, colocacao_local FROM territorio.votacao_eleitoral") == [
-        (1300, None, None)
+        (1300, 4000, 3)
+    ]
+    # carga bruta nova com ranking novo sobrescreve; um campo ausente preserva só ele
+    _importar(db, [_item(votos=1300, votos_validos_local=5000, colocacao_local=2)])
+    _importar(db, [_item(votos=1301, colocacao_local=1)])
+    como(db, "app_api", CHEFIA)
+    assert consulta(db, "SELECT votos, votos_validos_local, colocacao_local FROM territorio.votacao_eleitoral") == [
+        (1301, 5000, 1)
     ]
 
 

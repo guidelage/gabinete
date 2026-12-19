@@ -192,6 +192,18 @@ def _int(texto: str) -> int | None:
     return int(texto) if texto.isdigit() and len(texto) <= 9 else None
 
 
+def _zona(texto: str) -> int | None:
+    """Mesma faixa do CHECK de `territorio.votacao_local.nr_zona` (0057): fora dela a linha é rejeitada aqui, não no banco."""
+    valor = _int(texto)
+    return valor if valor is not None and 1 <= valor <= 999 else None
+
+
+def _local(texto: str) -> int | None:
+    """Mesma faixa do CHECK de `nr_local_votacao` (0057): 0 a 99.999.999."""
+    valor = _int(texto)
+    return valor if valor is not None and valor <= 99_999_999 else None
+
+
 def _coordenada(texto: str, limite: float) -> float | None:
     bruto = texto.strip().replace(",", ".")
     if not re.fullmatch(r"-?\d{1,3}(\.\d+)?", bruto) or bruto in (
@@ -244,10 +256,15 @@ class _Fonte:
             escolhidos = preferidos or csvs
             if len(escolhidos) != 1:
                 raise ErroCsv("zip_sem_csv" if not escolhidos else "zip_csv_ambiguo")
-            self._arquivo = arquivos.abrir_entrada(self._zip, escolhidos[0])
+            entrada = escolhidos[0]
+            with arquivos.abrir_entrada(self._zip, entrada) as prova:  # 1ª leitura: só a codificação (O(1) RAM)
+                codificacao = arquivos.detectar_codificacao(prova)
+            self._arquivo = arquivos.abrir_entrada(self._zip, entrada)  # 2ª leitura: o parse, do início
         else:
+            with self.caminho.open("rb") as prova:
+                codificacao = arquivos.detectar_codificacao(prova)
             self._arquivo = self.caminho.open("rb")
-        self._linhas = arquivos.linhas_csv(self._arquivo)
+        self._linhas = arquivos.linhas_csv(self._arquivo, codificacao)
         return self._linhas
 
     def __exit__(self, *_: object) -> None:
@@ -286,7 +303,11 @@ def _ler_eleitorado(caminho: Path, relogio: _Relogio) -> _Eleitorado:
 
             if pos_uf is not None and cel(pos_uf).strip().upper() != "RJ":
                 continue
-            cd, zona, local = _int(cel(ix["cd_municipio"])), _int(cel(ix["nr_zona"])), _int(cel(ix["nr_local_votacao"]))
+            cd, zona, local = (
+                _int(cel(ix["cd_municipio"])),
+                _zona(cel(ix["nr_zona"])),
+                _local(cel(ix["nr_local_votacao"])),
+            )
             if cd is None or zona is None or local is None:
                 continue
             if "nm_municipio" in ix:
@@ -385,7 +406,7 @@ def importar_tse(
             votos, cd, zona, votavel = (
                 interpretar_votos(linha[p_qt]),
                 _int(linha[p_cd]),
-                _int(linha[p_zona]),
+                _zona(linha[p_zona]),
                 _int(linha[p_nr]),
             )
             if votos is None or cd is None or zona is None or votavel is None:
@@ -394,7 +415,12 @@ def importar_tse(
             if votavel in ESPECIAIS:
                 continue
             if p_local is not None:
-                local = _int(linha[p_local])
+                local = _local(linha[p_local])
+                if (
+                    local is None and linha[p_local].strip()
+                ):  # número presente mas fora da faixa do banco: rejeita a linha
+                    rejeitadas_linhas += 1
+                    continue
             else:
                 secao = _int(linha[p_secao]) if p_secao is not None else None
                 local = eleitorado.secao_para_local.get((cd, zona, secao)) if secao is not None else None

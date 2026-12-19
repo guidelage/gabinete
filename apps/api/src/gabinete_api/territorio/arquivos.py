@@ -124,22 +124,34 @@ def abrir_entrada(zf: zipfile.ZipFile, info: zipfile.ZipInfo, limite: int = LIMI
 # ---------------------------------------------------------------------------------------------------------------------
 # CSV em fluxo
 # ---------------------------------------------------------------------------------------------------------------------
-def _codificacao(amostra: bytes) -> str:
-    """UTF-8 (com ou sem BOM) se a amostra decodifica; senão Latin-1 (padrão dos arquivos do TSE e do Excel brasileiro)."""
-    decodificador = codecs.getincrementaldecoder("utf-8-sig")()
+def detectar_codificacao(leitor: IO[bytes]) -> str:
+    """Consome o fluxo INTEIRO (blocos de 64 KiB, RAM constante). BOM UTF-8 → `utf-8-sig`; UTF-8 estrito em todo o arquivo →
+    `utf-8`; qualquer byte inválido, em qualquer ponto → `latin-1` (padrão do TSE e do Excel brasileiro). Decidir só pelo
+    começo erra quando as primeiras milhares de linhas são ASCII puro e o acento só aparece depois."""
+    decodificador = codecs.getincrementaldecoder("utf-8")("strict")
+    primeiro = True
     try:
-        decodificador.decode(amostra, final=False)  # `final=False` tolera um caractere cortado no fim da amostra
+        while bloco := leitor.read(64 * 1024):
+            if primeiro and bloco.startswith(codecs.BOM_UTF8):
+                return "utf-8-sig"
+            primeiro = False
+            decodificador.decode(bloco, final=False)
+        decodificador.decode(b"", final=True)  # caractere cortado no fim do arquivo = não é UTF-8
     except UnicodeDecodeError:
         return "latin-1"
-    return "utf-8-sig"
+    return "utf-8"
 
 
-def linhas_csv(leitor: io.BufferedReader) -> Iterator[list[str]]:
-    """Linhas do CSV, uma a uma, sem ler o arquivo todo. Separador `;` ou `,` pelo cabeçalho. A primeira é o cabeçalho."""
+def linhas_csv(leitor: io.BufferedReader, codificacao: str | None = None) -> Iterator[list[str]]:
+    """Linhas do CSV, uma a uma, sem ler o arquivo todo. Separador `;` ou `,` pelo cabeçalho. A primeira é o cabeçalho.
+    Sem `codificacao`, detecta lendo o arquivo todo e volta ao início (`seek`); fluxo que não volta (entrada de zip) vem
+    com a codificação já detectada por `detectar_codificacao` numa leitura anterior."""
     amostra = leitor.peek(64 * 1024)[: 64 * 1024]
     if not amostra.strip():
         raise ErroCsv("arquivo_vazio")
-    codificacao = _codificacao(amostra)
+    if codificacao is None:
+        codificacao = detectar_codificacao(leitor)
+        leitor.seek(0)
     primeira = amostra.decode(codificacao, errors="replace").splitlines()[0] if amostra else ""
     separador = ";" if primeira.count(";") > primeira.count(",") else ","
     texto = io.TextIOWrapper(leitor, encoding=codificacao, errors="replace", newline="")
@@ -440,6 +452,9 @@ def separar_multipart(origem: Path, boundary: bytes, destino: Path, limite_arqui
             if sink is not None:
                 sink.close()
                 sink = None
+            if escritos == 0:
+                # `<input type=file>` deixado em branco: o navegador manda `filename=""` e corpo vazio. É "ausente".
+                resultado.arquivos.pop(nome).unlink(missing_ok=True)
         else:
             try:
                 resultado.campos[nome] = texto.decode("utf-8")

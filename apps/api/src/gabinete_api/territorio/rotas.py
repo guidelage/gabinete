@@ -303,14 +303,19 @@ def _unir_bairros(linhas: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _reconciliacao(cur: psycopg.Cursor[Any], candidato: str, ano: int, municipio_ibge: str | None) -> dict[str, Any]:
     """Os números têm de bater: o total do município é o mesmo com ou sem a abertura por bairro. `municipios_divergentes`
-    conta onde a soma dos bairros difere da linha do município (carga com erro); `votos_sem_bairro` é o que não tem endereço."""
-    total = sem_bairro = com_voto = divergentes = 0
+    conta onde a soma dos bairros difere da linha do município (carga com erro); `votos_sem_bairro` é só o que não tem
+    endereço onde HÁ abertura por bairro (linha `Sem bairro`). Município carregado só no nível municipal não entra ali:
+    vai em `municipios_sem_detalhe_bairro`, para a UI separar "sem bairro" de "carga apenas municipal"."""
+    total = sem_bairro = com_voto = divergentes = sem_detalhe = 0
     for r in cur.execute(_RECONCILIACAO, (candidato, ano, municipio_ibge, municipio_ibge)).fetchall():
         linha_mun, soma, sem, tem_bairros = r["linha_municipio"], r["soma_bairros"], r["sem_bairro"], r["tem_bairros"]
         total_mun = int(linha_mun) if linha_mun is not None else int(soma or 0)
         total += total_mun
         com_voto += 1 if total_mun > 0 else 0
-        sem_bairro += int(sem) if tem_bairros else total_mun
+        if tem_bairros:
+            sem_bairro += int(sem)
+        elif total_mun > 0:
+            sem_detalhe += 1
         if linha_mun is not None and tem_bairros and int(linha_mun) != int(soma or 0):
             divergentes += 1
     locais = cur.execute(
@@ -324,6 +329,8 @@ def _reconciliacao(cur: psycopg.Cursor[Any], candidato: str, ano: int, municipio
         "municipios_com_voto": com_voto,
         "locais_com_voto": int(locais["count"]) if locais else 0,
         "municipios_divergentes": divergentes,
+        "municipios_sem_detalhe_bairro": sem_detalhe,
+        "tem_detalhe_bairro": com_voto > sem_detalhe,
     }
 
 

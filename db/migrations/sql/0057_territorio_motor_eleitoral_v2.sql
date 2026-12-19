@@ -7,7 +7,10 @@
 --  B) `territorio.votacao_local`: o mesmo dado agregado e público no nível do local de votação (escola). Zero dado de eleitor:
 --     só totais de votos e a contagem de eleitores APTOS do colégio. FORCE RLS; app_api só LÊ; a escrita e a limpeza passam por
 --     funções SECURITY DEFINER (mesmos portões da 0052: pode_importar e e_gestor) com UM evento de auditoria por lote, só contagens.
---  C) `territorio.apagar_ano(integer)` limpa também `votacao_local` do ano.
+--  C) `territorio.apagar_ano(integer)` limpa também `votacao_local` do ano e devolve o total de linhas removidas (as duas tabelas).
+--  D) `cockpit.eleitoral_resumo()` (0053) escolhia o candidato com `sum(votos)` bruto: uma carga bruta do TSE grava a linha do
+--     município (`bairro = ''`) E as linhas de bairro, e esses votos contavam em dobro. Passa a usar a mesma deduplicação por
+--     município do ranking do painel (`_CANDIDATOS` em `territorio/rotas.py`). Mesma assinatura, mesmos GRANTs.
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- A) Colunas opcionais em votacao_eleitoral
@@ -199,6 +202,50 @@ BEGIN
   END IF;
   PERFORM auditoria.registrar('territorio.votacao_apagar_ano', 'territorio.votacao_eleitoral', p_ano::text,
     jsonb_build_object('ano', p_ano, 'linhas', v_n, 'locais', v_locais));
-  RETURN v_n;
+  RETURN v_n + v_locais;
+END
+$fn$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- D) Cockpit: o candidato líder conta cada voto uma vez (linha do município OU soma dos bairros, nunca as duas).
+-- ---------------------------------------------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION cockpit.eleitoral_resumo()
+RETURNS TABLE (o_ano smallint, o_total bigint, o_top10 bigint, o_municipios integer)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  v_candidato text;
+  v_ano smallint;
+BEGIN
+  IF NOT cockpit.e_gestor() THEN
+    RAISE EXCEPTION 'Sem permissão para o Cockpit' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  SELECT t.candidato_nome INTO v_candidato
+    FROM (
+      SELECT v.candidato_nome, v.ano_eleicao, v.municipio_ibge,
+             CASE WHEN bool_or(v.bairro = '') THEN coalesce(sum(v.votos) FILTER (WHERE v.bairro = ''), 0)
+                  ELSE sum(v.votos) END AS votos
+        FROM territorio.votacao_eleitoral v
+       GROUP BY v.candidato_nome, v.ano_eleicao, v.municipio_ibge
+    ) t
+   GROUP BY t.candidato_nome ORDER BY sum(t.votos) DESC, t.candidato_nome LIMIT 1;
+  IF v_candidato IS NULL THEN
+    RETURN;
+  END IF;
+  SELECT max(v.ano_eleicao) INTO v_ano FROM territorio.votacao_eleitoral v WHERE v.candidato_nome = v_candidato;
+  RETURN QUERY
+  WITH por_municipio AS (
+    SELECT v.municipio_ibge,
+           (CASE WHEN bool_or(v.bairro = '') THEN coalesce(sum(v.votos) FILTER (WHERE v.bairro = ''), 0)
+                 ELSE sum(v.votos) END)::bigint AS votos
+      FROM territorio.votacao_eleitoral v
+     WHERE v.candidato_nome = v_candidato AND v.ano_eleicao = v_ano
+     GROUP BY v.municipio_ibge
+  ), ordenado AS (
+    SELECT votos, row_number() OVER (ORDER BY votos DESC, municipio_ibge) AS pos FROM por_municipio
+  )
+  SELECT v_ano, coalesce(sum(votos), 0)::bigint, coalesce(sum(votos) FILTER (WHERE pos <= 10), 0)::bigint,
+         count(*)::integer
+    FROM ordenado;
 END
 $fn$;

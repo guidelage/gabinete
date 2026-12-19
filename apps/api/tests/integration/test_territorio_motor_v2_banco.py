@@ -377,6 +377,31 @@ def test_painel_junta_cargas_antigas_com_bairro_sem_acento(cliente: TestClient) 
     assert [(x["nome"], x["votos"]) for x in b["linhas"]] == [("TOMÁS COELHO", 15)]
 
 
+def test_cockpit_e_painel_elegem_o_mesmo_lider_sem_contar_em_dobro_a_carga_bruta(cliente: TestClient) -> None:
+    """Bruto do TSE grava `''` + bairros (100 mil, não 200 mil) e não vence um consolidado de 150 mil, nem no Cockpit nem no painel."""
+    linhas = [  # (candidato, município, bairro, votos)
+        ("Bruto TSE", "3304557", "", 100_000),
+        ("Bruto TSE", "3304557", "Tijuca", 60_000),
+        ("Bruto TSE", "3304557", "Centro", 40_000),
+        ("Consolidado", "3304557", "", 90_000),
+        ("Consolidado", "3303302", "", 60_000),
+    ]
+    with _su() as su:
+        for nome, ibge, bairro, votos in linhas:
+            su.execute(
+                "INSERT INTO territorio.votacao_eleitoral (ano_eleicao, candidato_nome, municipio_ibge, municipio_nome, bairro, votos, criado_por)"
+                " SELECT 2022, %s, ibge, nome, %s, %s, %s FROM core.municipio_rj WHERE ibge = %s",
+                (nome, bairro, votos, CHEFIA, ibge),
+            )
+    painel = cliente.get(f"{RAIZ}/painel", headers=_h(CHEFIA)).json()
+    assert painel["candidato"] == "Consolidado" and painel["candidatos"] == ["Consolidado", "Bruto TSE"]
+    assert painel["reconciliacao"]["total_votos"] == 150_000
+    cockpit = cliente.get("/cockpit/visao-geral", headers=_h(CHEFIA)).json()
+    eleitoral = cockpit["faixa"][-1]
+    assert eleitoral["referencia"] == "Eleição 2022"
+    assert eleitoral["partes"][0]["valor"] == painel["reconciliacao"]["total_votos"] == 150_000
+
+
 def test_reconciliacao_acusa_municipio_cuja_soma_dos_bairros_nao_bate(cliente: TestClient) -> None:
     csv = "ano_eleicao;municipio;bairro;votos\n2022;Niterói;;100\n2022;Niterói;Centro;60\n2022;Niterói;Sem bairro;30\n"
     assert (
@@ -433,7 +458,10 @@ def test_apagar_ano_limpa_locais_e_continua_so_da_gestao(cliente: TestClient) ->
     _enviar_tse(cliente)
     assert cliente.delete(f"{RAIZ}/anos/2022", headers=_h(COORD_ATEND)).status_code == 403
     r = cliente.delete(f"{RAIZ}/anos/2022", headers=_h(CHEFIA))
-    assert r.status_code == 200 and r.json() == {"ano": 2022, "linhas_removidas": 4}
+    assert r.status_code == 200 and r.json() == {
+        "ano": 2022,
+        "linhas_removidas": 7,
+    }  # 4 de votacao_eleitoral + 3 locais
     with _su() as su:
         assert su.execute("SELECT count(*) FROM territorio.votacao_local").fetchone() == (0,)
     assert cliente.delete(f"{RAIZ}/anos/2022", headers=_h(CHEFIA)).status_code == 404

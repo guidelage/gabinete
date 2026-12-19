@@ -22,6 +22,7 @@ import zipfile
 import zlib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from email.message import Message
 from pathlib import Path
 from typing import IO, Any
 from xml.parsers import expat
@@ -381,12 +382,15 @@ class PartesRecebidas:
 
 
 def boundary_do_content_type(content_type: str) -> bytes | None:
-    achou = re.fullmatch(
-        r'\s*multipart/form-data\s*;\s*boundary=(?:"([^"\r\n]{1,70})"|([^\s;",]{1,70}))\s*', content_type, re.I
-    )
-    if not achou:
+    """`multipart/form-data` com `boundary` em qualquer posição entre os parâmetros (`charset` etc.), com ou sem aspas."""
+    mensagem = Message()
+    mensagem["Content-Type"] = content_type
+    if mensagem.get_content_type() != "multipart/form-data":
         return None
-    return (achou.group(1) or achou.group(2)).encode("ascii", errors="ignore") or None
+    valor = mensagem.get_param("boundary")
+    if not isinstance(valor, str) or not 1 <= len(valor) <= 70 or re.search(r"[\r\n]", valor):
+        return None
+    return valor.encode("ascii", errors="ignore") or None
 
 
 _NOME = re.compile(rb'(?:^|;)\s*name="([^"\r\n]{1,64})"', re.I)

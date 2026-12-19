@@ -118,7 +118,7 @@ async def _gravar_corpo(request: Request, destino: Path) -> None:
                     total += len(pedaco)
                     if total > LIMITE_UPLOAD:
                         raise ArquivoRecusado("arquivo_grande_demais", 413)
-                    f.write(pedaco)
+                    await run_in_threadpool(f.write, pedaco)  # disco lento não trava o laço de eventos
     except TimeoutError:
         raise ArquivoRecusado("envio_demorou_demais", 408) from None
     if total == 0:

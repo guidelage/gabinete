@@ -230,6 +230,13 @@ class _Fonte:
         self._linhas: Iterator[list[str]] | None = None
 
     def __enter__(self) -> Iterator[list[str]]:
+        try:
+            return self._abrir()
+        except BaseException:
+            self.__exit__()  # `__exit__` não roda se `__enter__` levanta: solta o zip e a entrada já abertos
+            raise
+
+    def _abrir(self) -> Iterator[list[str]]:
         if arquivos.e_zip(self.caminho):
             self._zip = arquivos.abrir_zip(self.caminho)
             csvs = [i for i in self._zip.infolist() if not i.is_dir() and i.filename.lower().endswith(".csv")]

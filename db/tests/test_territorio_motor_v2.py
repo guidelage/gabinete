@@ -266,7 +266,7 @@ def test_apagar_ano_limpa_tambem_os_locais_e_so_esse_ano(db: psycopg.Connection)
     _importar(db, [_item(ano=2018), _item(ano=2022)])
     _importar_locais(db, [_local(ano=2018), _local(ano=2022), _local(ano=2022, zona=2)])
     como(db, "app_api", CHEFIA)
-    assert um(db, "SELECT territorio.apagar_ano(%s)", (2022,)) == 1
+    assert um(db, "SELECT territorio.apagar_ano(%s)", (2022,)) == 3  # 1 linha de votação + 2 locais
     assert consulta(db, "SELECT ano_eleicao FROM territorio.votacao_eleitoral") == [(2018,)]
     assert consulta(db, "SELECT ano_eleicao FROM territorio.votacao_local") == [(2018,)]
     como(db, "app_migrator")
@@ -279,7 +279,7 @@ def test_apagar_ano_limpa_tambem_os_locais_e_so_esse_ano(db: psycopg.Connection)
 def test_apagar_ano_so_com_locais_funciona_e_ano_vazio_continua_404(db: psycopg.Connection) -> None:
     _importar_locais(db, [_local(ano=2014)])
     como(db, "app_api", CHEFIA)
-    assert um(db, "SELECT territorio.apagar_ano(%s)", (2014,)) == 0
+    assert um(db, "SELECT territorio.apagar_ano(%s)", (2014,)) == 1  # só a linha de `votacao_local`
     assert um(db, "SELECT count(*) FROM territorio.votacao_local") == 0
     recusa(db, "SELECT territorio.apagar_ano(%s)", (2014,), ND)
 

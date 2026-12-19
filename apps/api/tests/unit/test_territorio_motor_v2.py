@@ -377,6 +377,31 @@ def test_boundary_do_content_type() -> None:
     assert arquivos.boundary_do_content_type("multipart/form-data") is None
 
 
+@pytest.mark.parametrize(
+    "cabecalho",
+    [
+        "multipart/form-data; boundary=abc; charset=utf-8",
+        "multipart/form-data; charset=utf-8; boundary=abc",
+        'multipart/form-data; boundary="abc"; charset="utf-8"',
+        'Multipart/Form-Data ; charset=utf-8 ; boundary="abc"',
+    ],
+)
+def test_boundary_com_parametros_extras_em_qualquer_ordem(cabecalho: str) -> None:
+    assert arquivos.boundary_do_content_type(cabecalho) == b"abc"
+
+
+@pytest.mark.parametrize(
+    "cabecalho",
+    [
+        "multipart/form-data; charset=utf-8",
+        "multipart/form-data; boundary=",
+        f"multipart/form-data; boundary={'x' * 71}",
+    ],
+)
+def test_boundary_ausente_vazio_ou_longo_demais_e_recusado(cabecalho: str) -> None:
+    assert arquivos.boundary_do_content_type(cabecalho) is None
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Arquivo bruto do TSE (`votacao_secao`) + `eleitorado_local_votacao`
 # ---------------------------------------------------------------------------------------------------------------------
@@ -605,6 +630,28 @@ def test_tse_zip_com_dois_csv_e_ambiguo_e_o_certo_e_escolhido_pelo_nome(tmp_path
         z.writestr("b.csv", "a;b\n1;2\n")
     with pytest.raises(ErroCsv, match="zip_csv_ambiguo"):
         tse.importar_arquivo(caminho2, None, MUNICIPIOS)
+
+
+def test_fonte_fecha_o_zip_quando_o_enter_falha(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`__exit__` não roda se `__enter__` levanta: o `ZipFile` aberto tem de ser fechado no próprio `__enter__`."""
+    caminho = tmp_path / "ambiguo.zip"
+    with zipfile.ZipFile(caminho, "w") as z:
+        z.writestr("a.csv", "a;b\n1;2\n")
+        z.writestr("b.csv", "a;b\n1;2\n")
+    abertos: list[zipfile.ZipFile] = []
+    original = arquivos.abrir_zip
+
+    def espiao(c: Path) -> zipfile.ZipFile:
+        z = original(c)
+        abertos.append(z)
+        return z
+
+    monkeypatch.setattr(arquivos, "abrir_zip", espiao)
+    with pytest.raises(ErroCsv, match="zip_csv_ambiguo"), tse._Fonte(caminho, ("votacao_secao",)):
+        pass
+    assert len(abertos) == 1 and abertos[0].fp is None  # fechado
+    caminho.unlink()  # no Windows, descritor vazado impediria remover
+    assert not caminho.exists()
 
 
 def test_tse_streaming_nao_carrega_o_arquivo_inteiro(tmp_path: Path) -> None:

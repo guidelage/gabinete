@@ -152,8 +152,16 @@ const ehObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const ehPainel = (v: unknown): v is PainelEleitoral => ehObj(v) && typeof v.vazio === "boolean" && Array.isArray(v.anos_disponiveis);
 const ehResumo = (v: unknown): v is ResumoImportacao =>
   ehObj(v) && typeof v.inseridos === "number" && typeof v.atualizados === "number" && Array.isArray(v.rejeitadas);
-const ehResumoArquivo = (v: unknown): v is ResumoArquivo =>
-  ehObj(v) && typeof v.inseridos === "number" && typeof v.atualizados === "number" && Array.isArray(v.rejeitadas) && Array.isArray(v.anos);
+const ehNumero = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+export const ehResumoArquivo = (v: unknown): v is ResumoArquivo =>
+  ehObj(v) &&
+  typeof v.formato === "string" &&
+  ["linhas_lidas", "inseridos", "atualizados", "rejeitadas_total", "municipios", "bairros", "locais"].every((c) => ehNumero(v[c])) &&
+  Array.isArray(v.rejeitadas) &&
+  Array.isArray(v.anos) &&
+  v.anos.every(ehNumero) &&
+  Array.isArray(v.candidatos) &&
+  v.candidatos.every((c) => typeof c === "string");
 const ehRemocao = (v: unknown): v is { ano: number; linhas_removidas: number } => ehObj(v) && typeof v.linhas_removidas === "number";
 
 export function criarClienteEleitoral(buscar: Buscar = fetch) {

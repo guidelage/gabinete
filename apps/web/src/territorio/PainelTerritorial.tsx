@@ -507,7 +507,9 @@ function Conferencia({
       </p>
     );
   }
-  const divergente = soma !== rec.total_votos;
+  const totalRegistros = painel.paginacao?.total ?? linhas.length;
+  const parcial = totalRegistros > linhas.length;
+  const divergente = !parcial && soma !== rec.total_votos;
   const semDetalhe = nivel === "bairro" && !rec.tem_detalhe_bairro;
   return (
     <div data-conferencia className="mt-3 grid gap-2 text-xs text-texto-fraco tabular-nums">
@@ -534,11 +536,17 @@ function Conferencia({
           {numero(rec.municipios_sem_detalhe_bairro)} {rec.municipios_sem_detalhe_bairro === 1 ? "município tem" : "municípios têm"} só carga municipal (sem abertura por bairro).
         </p>
       )}
+      {parcial && (
+        <p data-lista-parcial className="m-0">
+          Exibindo <strong className="text-texto">{numero(linhas.length)}</strong> de {numero(totalRegistros)} registros — total conferido no servidor:{" "}
+          <strong className="text-texto">{numero(rec.total_votos)}</strong> votos.
+        </p>
+      )}
       {divergente || rec.municipios_divergentes > 0 ? (
         <Alert variante="perigo">
           A soma exibida ({numero(soma)}) difere do total conferido ({numero(rec.total_votos)}){rec.municipios_divergentes > 0 ? `; ${numero(rec.municipios_divergentes)} município(s) com soma dos bairros diferente da linha do município` : ""}. Revise a carga.
         </Alert>
-      ) : (
+      ) : parcial ? null : (
         <p data-soma-confere className="m-0">
           Conferência: {nivel === "bairro" && particao ? `${numero(particao.votosNoMapa)} no mapa + ${numero(particao.votosSemPoligono)} sem polígono = ` : ""}
           <strong className="text-texto">{numero(soma)}</strong> votos, igual ao total de {numero(rec.total_votos)}.

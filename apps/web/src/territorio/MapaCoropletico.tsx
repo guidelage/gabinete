@@ -172,6 +172,9 @@ export function MapaCoropletico({
             <RotateCcw aria-hidden="true" focusable="false" size={14} />
             Resetar
           </BotaoMapa>
+          <span data-dica-zoom className="hidden text-xs text-texto-fraco [@media(any-hover:hover)]:inline">
+            Ctrl + roda para zoom
+          </span>
           <span role="status" aria-live="polite" data-zoom className="min-w-10 text-right text-xs text-texto-fraco tabular-nums">
             {zoom.toFixed(1).replace(".", ",")}×
           </span>

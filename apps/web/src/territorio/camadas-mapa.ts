@@ -34,7 +34,7 @@ export interface Colorido {
 }
 
 const fmt = (n: number) => n.toLocaleString("pt-BR");
-const sinal = (n: number) => `${n > 0 ? "+" : "−"}${fmt(Math.abs(n))}`;
+const sinal = (n: number) => (n === 0 ? "0" : `${n > 0 ? "+" : "−"}${fmt(Math.abs(n))}`);
 
 function sequencial(entradas: readonly EntradaCamada[], valor: (e: EntradaCamada) => number): Colorido {
   const limites = limitesQuantilicos(entradas.map(valor));
@@ -54,11 +54,11 @@ export function colorir(camada: Camada, entradas: readonly EntradaCamada[]): Col
     );
     const limite = (teto: number, i: number) => Math.ceil((teto * i) / 3);
     const legenda: ItemLegenda[] = [{ faixa: "x", rotulo: "Sem comparação" }];
-    for (const i of [3, 2, 1]) {
+    for (const i of maxQueda === 0 ? [] : [3, 2, 1]) {
       legenda.push({ faixa: String(-i), rotulo: i === 3 ? `Queda: até ${sinal(-maxQueda)}` : `${sinal(-limite(maxQueda, i))} a ${sinal(-limite(maxQueda, i - 1) - 1)}` });
     }
     legenda.push({ faixa: "0", rotulo: "Sem variação" });
-    for (const i of [1, 2, 3]) {
+    for (const i of maxAlta === 0 ? [] : [1, 2, 3]) {
       legenda.push({ faixa: String(i), rotulo: i === 1 ? `+1 a ${sinal(limite(maxAlta, 1))}` : `${sinal(limite(maxAlta, i - 1) + 1)} a ${sinal(limite(maxAlta, i))}` });
     }
     return { escala: "delta", faixas, padrao: "x", legenda };

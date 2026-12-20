@@ -399,7 +399,7 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
         </div>
       </section>
 
-      {painel?.vazio !== true && falha === null && (
+      {(painel?.vazio !== true || nivel !== "municipio") && falha === null && (
         <PainelTerritorial
           painel={painel?.nivel === nivel ? painel : null}
           carregando={carregando}

@@ -260,7 +260,7 @@ describe("CSP e marca nos mapas", () => {
     await abrir(api());
     for (const nivel of ["Município", "Bairro", "Local"]) {
       await clicar(aba(nivel));
-      for (const svg of mapa().querySelectorAll("svg[data-esc]")) {
+      for (const svg of mapa().querySelectorAll("svg[role='group'][data-esc]")) {
         const html = svg.outerHTML;
         expect(html).not.toMatch(/\sstyle=/);
         expect(html).not.toMatch(/\stitle=/);
@@ -326,5 +326,69 @@ describe("upload multipart (importar-arquivo)", () => {
     }) as unknown as typeof fetch;
     await criarClienteEleitoral(buscar).painel({ nivel: "local", municipio_ibge: "3304557", limite: 500, pagina: 2 });
     expect(pedidos[0]).toBe("/territorio/eleitoral/painel?nivel=local&municipio_ibge=3304557&limite=500&pagina=2");
+  });
+});
+
+describe("recorte vazio e lista parcial", () => {
+  it("recorte vazio em Bairro mantém o aviso e os controles, e dá para voltar a Município", async () => {
+    const c = api({ bairro: { vazio: true, nivel: "bairro", municipio_ibge: "3303302", anos_disponiveis: [2024, 2026], candidatos: ["Mandato"] } });
+    await abrir(c);
+    await clicar(aba("Bairro"));
+    expect(document.body.textContent).toContain("Nenhuma votação importada ainda para este recorte");
+    expect(aba("Município")).toBeDefined();
+    expect(document.querySelector("#eleitoral-cidade")).not.toBeNull();
+    expect(document.querySelector("#eleitoral-ano")).not.toBeNull();
+    await clicar(aba("Município"));
+    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "municipio" }));
+    expect(areas()).toHaveLength(92);
+  });
+
+  it("lista truncada pelo limite não acusa divergência: mostra o aviso informativo de lista parcial", async () => {
+    const parcial: PainelEleitoral = { ...MUNICIPIO, paginacao: { pagina: 1, limite: 500, total: 1200 }, reconciliacao: { ...REC, total_votos: 9000 } };
+    await abrir(api({ municipio: parcial }));
+    expect(mapa().querySelector("[data-lista-parcial]")?.textContent).toContain("Exibindo 3 de 1.200 registros");
+    expect(mapa().querySelector("[data-lista-parcial]")?.textContent).toContain("9.000 votos");
+    expect(mapa().textContent).not.toContain("Revise a carga");
+    expect(mapa().querySelector("[data-soma-confere]")).toBeNull();
+  });
+
+  it("lista completa com soma diferente do total continua acusando divergência", async () => {
+    const completo: PainelEleitoral = { ...MUNICIPIO, paginacao: { pagina: 1, limite: 500, total: 3 }, reconciliacao: { ...REC, total_votos: 9000 } };
+    await abrir(api({ municipio: completo }));
+    expect(mapa().textContent).toContain("Revise a carga");
+    expect(mapa().querySelector("[data-lista-parcial]")).toBeNull();
+  });
+});
+
+describe("zoom do mapa pela roda", () => {
+  const roda = async (init: WheelEventInit) => {
+    const el = mapa().querySelector("svg[role='group'][data-esc]") as SVGSVGElement;
+    vi.spyOn(el, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: 800, bottom: 572, width: 800, height: 572, toJSON: () => ({}) });
+    const e = new WheelEvent("wheel", { deltaY: -300, clientX: 400, clientY: 286, bubbles: true, cancelable: true, ...init });
+    // O happy-dom descarta as teclas modificadoras no `WheelEvent`: define-as no evento, como o navegador entrega.
+    for (const k of ["ctrlKey", "metaKey"] as const) Object.defineProperty(e, k, { value: init[k] ?? false });
+    await act(async () => {
+      el.dispatchEvent(e);
+    });
+    return e;
+  };
+  const zoom = () => Number(mapa().querySelector("svg[role='group'][data-esc]")?.getAttribute("data-zoom"));
+
+  it("sem Ctrl/Cmd a roda rola a página: não chama preventDefault nem muda o zoom", async () => {
+    await abrir(api());
+    const e = await roda({});
+    expect(e.defaultPrevented).toBe(false);
+    expect(zoom()).toBe(1);
+  });
+
+  it("com Ctrl (ou Cmd) a roda dá zoom e chama preventDefault; a dica aparece na barra", async () => {
+    await abrir(api());
+    expect(mapa().querySelector("[data-dica-zoom]")?.textContent).toBe("Ctrl + roda para zoom");
+    const e = await roda({ ctrlKey: true });
+    expect(e.defaultPrevented).toBe(true);
+    expect(zoom()).toBeGreaterThan(1.3);
+    const m = await roda({ metaKey: true, deltaY: 2000 });
+    expect(m.defaultPrevented).toBe(true);
+    expect(zoom()).toBe(1);
   });
 });

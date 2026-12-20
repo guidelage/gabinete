@@ -94,11 +94,13 @@ export function usePanZoom(largura: number, altura: number): PanZoom {
   );
   useEffect(() => parar, [parar]);
 
-  // Roda do mouse: ouvinte nativo e não passivo (o React registra a roda como passiva).
+  // Ctrl/Cmd + roda do mouse: ouvinte nativo e não passivo (o React registra a roda como passiva).
   useEffect(() => {
     const el = svg.current;
     if (!el) return;
     const aoRolar = (e: WheelEvent) => {
+      // Sem Ctrl/Cmd a roda rola a página normalmente.
+      if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       parar();
       const caixa = el.getBoundingClientRect();

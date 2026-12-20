@@ -36,6 +36,7 @@ const REC: Reconciliacao = {
   municipios_divergentes: 0,
   municipios_sem_detalhe_bairro: 0,
   tem_detalhe_bairro: true,
+  locais_com_coordenada: 2,
 };
 const BASE: Pick<PainelEleitoral, "vazio" | "anos_disponiveis" | "candidatos" | "candidato" | "ano" | "ano_comparacao" | "fonte"> = { vazio: false, anos_disponiveis: [2024, 2026], candidatos: ["Mandato"], candidato: "Mandato", ano: 2026, ano_comparacao: 2024, fonte: "TSE" };
 
@@ -88,6 +89,8 @@ function api(por: Partial<Record<string, PainelEleitoral>> = {}) {
     painel: vi.fn(async (f: { nivel: string }) => ok(base[f.nivel])),
     importarArquivo: vi.fn(),
     apagarAno: vi.fn(),
+    bases: vi.fn(async () => ok({ bases: [] })),
+    apagarBase: vi.fn(),
   } as unknown as ClienteEleitoral & { painel: ReturnType<typeof vi.fn> };
 }
 async function abrir(c: ClienteEleitoral) {

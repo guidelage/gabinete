@@ -224,6 +224,7 @@
   "funcao social.radar_pautas_lote(p_acao text, p_ids uuid[]): EXECUTE",
   "funcao social.radar_pendentes(p_limite integer): EXECUTE",
   "funcao territorio.apagar_ano(p_ano integer): EXECUTE",
+  "funcao territorio.apagar_base(p_ano integer, p_candidato text): EXECUTE",
   "funcao territorio.e_gestor(): EXECUTE",
   "funcao territorio.importar_votacao(p_itens jsonb): EXECUTE",
   "funcao territorio.importar_votacao_local(p_itens jsonb): EXECUTE",

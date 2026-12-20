@@ -14,6 +14,7 @@ import type { LinhaPainel, NivelPainel, PainelEleitoral } from "./eleitoral-api"
 import { numero, percentual } from "./graficos-eleitorais";
 import { coordenadaDoRj } from "./projecao";
 import { MapaBairrosRio, marcadoresNaCapital } from "./MapaBairrosRio";
+import { LocaisSemDetalhe, TabelaLocais } from "./LocaisVotacao";
 import { MapaEstadoEleitoral, marcadoresNoEstado } from "./MapaEstadoEleitoral";
 import { ListaRanking, type ItemRanking } from "./RankingTerritorial";
 
@@ -32,6 +33,8 @@ export interface PainelTerritorialProps {
   aoMudarAno: (ano: number) => void;
   aoMudarComparacao: (ano: number | null) => void;
   aoMudarCandidato: (nome: string) => void;
+  /** Abre o diálogo de importação (estado vazio dos Locais). */
+  aoImportar: () => void;
 }
 
 const ordinal = (n: number | null | undefined) => (n == null ? null : `${n}º lugar`);
@@ -51,7 +54,7 @@ function Resumo({ rotulo, valor, filete }: { rotulo: string; valor: string; file
  * Os dados vêm todos do `painel` (nada é calculado fora do que o servidor devolve); o que a malha não tem polígono para
  * mostrar fica no ranking e na conferência, para a soma bater com o total.
  */
-export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar, aoMudarAno, aoMudarComparacao, aoMudarCandidato }: PainelTerritorialProps) {
+export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar, aoMudarAno, aoMudarComparacao, aoMudarCandidato, aoImportar }: PainelTerritorialProps) {
   const [camada, setCamada] = useState<Camada>("votos");
   const [busca, setBusca] = useState("");
   const [selecionado, setSelecionado] = useState<string | null>(null);
@@ -121,6 +124,12 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
   const locaisDaPagina = locaisFiltrados.slice((paginaAtual - 1) * PAGINA_LOCAIS, paginaAtual * PAGINA_LOCAIS);
   const ativo = nivel === "local" ? linhas.find((l) => l.chave === localAtivo) : undefined;
 
+  // Locais: sem escola (planilha) = estado vazio; escola sem coordenada = tabela ampla; com coordenada = mapa.
+  const locaisCadastrados = rec?.locais_com_voto ?? linhas.length;
+  const locaisComCoordenada = rec?.locais_com_coordenada ?? linhas.filter((l) => coordenadaDoRj(l.latitude, l.longitude) !== null).length;
+  const casoLocal: "sem_locais" | "sem_coordenadas" | "mapa" =
+    nivel !== "local" || !pronto ? "mapa" : locaisCadastrados === 0 ? "sem_locais" : locaisComCoordenada === 0 ? "sem_coordenadas" : "mapa";
+
   const marcadores = useMemo(() => {
     if (nivel !== "local") return [];
     const comCoordenada = linhas.flatMap((l) => {
@@ -177,8 +186,8 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
   const selecionarNoRanking = (id: string) => setSelecionado((atual) => (atual === id ? null : id));
 
   return (
-    <section aria-label="Mapa territorial" aria-busy={carregando} className="grid gap-4 lg:grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)]">
-      <div className={cn(CARTAO, "flex min-w-0 flex-col gap-3 lg:order-1")}>
+    <section aria-label="Mapa territorial" aria-busy={carregando} className={cn("grid gap-4", casoLocal === "mapa" && "lg:grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)]")}>
+      <div className={cn(CARTAO, "min-w-0 lg:order-1", casoLocal === "mapa" ? "flex flex-col gap-3" : "grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end")}>
         <div className="grid grid-cols-2 gap-2">
           {anos.length > 0 && (
             <>
@@ -249,6 +258,8 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
           </Campo>
         )}
 
+        {casoLocal === "mapa" && (
+          <>
         <label className="relative block">
           <span className="sr-only">Buscar no ranking</span>
           <Search aria-hidden="true" focusable="false" size={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-texto-fraco" />
@@ -287,10 +298,16 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
             rotulo={nivel === "bairro" ? `Ranking de bairros de ${nomeCidade}` : "Ranking de municípios"}
           />
         )}
+          </>
+        )}
       </div>
 
       <div className={cn(CARTAO, "min-w-0 lg:order-2")}>
-        {nivel !== "local" && (
+        {casoLocal === "sem_locais" && (
+          <LocaisSemDetalhe aoVerBairro={() => aoNavegar("bairro", cidade || RIO)} aoVerMunicipio={() => aoNavegar("municipio", cidade)} aoImportar={aoImportar} />
+        )}
+        {casoLocal === "sem_coordenadas" && <TabelaLocais linhas={linhas} totalNoServidor={painel?.paginacao?.total ?? linhas.length} />}
+        {casoLocal === "mapa" && nivel !== "local" && (
           <div role="group" aria-label="Camada do mapa" className="mb-3 flex flex-wrap items-center gap-1.5">
             <Layers aria-hidden="true" focusable="false" size={15} className="text-texto-fraco" />
             {CAMADAS.map((c) => (
@@ -312,7 +329,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
           </div>
         )}
 
-        {nivel === "municipio" && (
+        {casoLocal === "mapa" && nivel === "municipio" && (
           <MapaEstadoEleitoral
             linhas={linhas}
             cores={cores}
@@ -323,7 +340,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
             acoes={acoesEstado}
           />
         )}
-        {nivel === "bairro" && capital && particao && (
+        {casoLocal === "mapa" && nivel === "bairro" && capital && particao && (
           <MapaBairrosRio
             bairros={particao.noMapa}
             cores={cores}
@@ -341,7 +358,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
             }
           />
         )}
-        {nivel === "bairro" && !capital && (
+        {casoLocal === "mapa" && nivel === "bairro" && !capital && (
           <div data-sem-malha className="grid gap-3">
             <Alert variante="neutro">
               A malha vetorial de bairros cobre só a Capital. Para <strong>{nomeCidade}</strong>, o ranking de bairros está ao lado.
@@ -355,7 +372,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
             </div>
           </div>
         )}
-        {nivel === "local" &&
+        {casoLocal === "mapa" && nivel === "local" &&
           (capital ? (
             <MapaBairrosRio
               bairros={new Map()}
@@ -383,8 +400,8 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
             />
           ))}
 
-        {ativo && <DetalheLocal l={ativo} />}
-        {pronto && <Conferencia nivel={nivel} painel={painel} linhas={linhas} particao={particao} nomeCidade={nomeCidade} />}
+        {casoLocal === "mapa" && ativo && <DetalheLocal l={ativo} />}
+        {pronto && casoLocal === "mapa" && <Conferencia nivel={nivel} painel={painel} linhas={linhas} particao={particao} nomeCidade={nomeCidade} />}
       </div>
     </section>
   );
@@ -466,12 +483,13 @@ function DetalheLocal({ l }: { l: LinhaPainel }) {
     <section aria-label="Detalhe do colégio" className="mt-3 rounded-campo border border-borda-cartao border-t-[3px] border-t-marca-ouro bg-superficie p-3">
       <h3 className="m-0 font-display text-base font-extrabold text-texto">{l.nm_local_votacao || l.nome}</h3>
       <p className="m-0 mt-0.5 text-sm text-texto-fraco">{[l.endereco, l.bairro, l.municipio].filter(Boolean).join(" · ")}</p>
-      <dl className="m-0 mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums sm:grid-cols-4">
+      <dl className="m-0 mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm tabular-nums sm:grid-cols-3 lg:grid-cols-5">
         {[
           ["Votos", numero(l.votos)],
           ["Zona", l.nr_zona != null ? String(l.nr_zona) : "—"],
+          ["Bairro", l.bairro || "—"],
           ["Eleitores aptos", l.eleitores_aptos != null ? numero(l.eleitores_aptos) : "—"],
-          ["% do colégio", percentual(l.percentual_eleitorado ?? null)],
+          ["% do eleitorado", percentual(l.percentual_eleitorado ?? null)],
         ].map(([rotulo, valor]) => (
           <div key={rotulo}>
             <dt className="etiqueta text-texto-fraco">{rotulo}</dt>

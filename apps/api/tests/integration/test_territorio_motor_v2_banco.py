@@ -233,7 +233,8 @@ def test_campos_da_query_e_corpo_bruto_tambem_servem(cliente: TestClient) -> Non
     sem_alvo = cliente.post(
         f"{RAIZ}/importar-arquivo", content=corpo, headers={**_h(CHEFIA), "Content-Type": "application/zip"}
     )
-    assert sem_alvo.status_code == 422 and sem_alvo.json()["detail"] == "candidato_obrigatorio"
+    assert sem_alvo.status_code == 422 and sem_alvo.json()["detail"] == "filtro_candidato_obrigatorio"
+    assert "Informe o número (ex.: 30333) ou nome do candidato" in sem_alvo.json()["mensagem"]
 
 
 def test_xlsx_consolidado_pelo_corpo_bruto_unifica_bairros_e_preserva_sem_bairro(cliente: TestClient) -> None:
@@ -269,6 +270,7 @@ def test_xlsx_consolidado_pelo_corpo_bruto_unifica_bairros_e_preserva_sem_bairro
         "votos_sem_bairro": 7,
         "municipios_com_voto": 2,
         "locais_com_voto": 0,
+        "locais_com_coordenada": 0,
         "municipios_divergentes": 0,
         "municipios_sem_detalhe_bairro": 0,
         "tem_detalhe_bairro": True,
@@ -301,6 +303,7 @@ def test_painel_municipio_traz_campos_novos_sem_perder_os_antigos(cliente: TestC
         "votos_sem_bairro": 100,
         "municipios_com_voto": 2,
         "locais_com_voto": 3,
+        "locais_com_coordenada": 2,
         "municipios_divergentes": 0,
         "municipios_sem_detalhe_bairro": 0,
         "tem_detalhe_bairro": True,
@@ -574,7 +577,7 @@ def test_arquivo_malicioso_vira_422_com_codigo_fixo_e_sem_eco_do_conteudo(
     cliente: TestClient, corpo: bytes, codigo: str
 ) -> None:
     r = cliente.post(f"{RAIZ}/importar-arquivo", content=corpo, headers=_h(CHEFIA))
-    assert r.status_code == 422 and r.json() == {"detail": codigo}
+    assert r.status_code == 422 and r.json()["detail"] == codigo and r.json()["mensagem"]
     with _su() as su:
         assert su.execute("SELECT count(*) FROM territorio.votacao_eleitoral").fetchone() == (0,)
 

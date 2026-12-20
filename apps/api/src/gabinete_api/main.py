@@ -80,6 +80,7 @@ from gabinete_api.relatorios import rotas as relatorios_rotas
 from gabinete_api.seguranca import canario
 from gabinete_api.seguranca.chaves import ProvedorDeChaves, ProvedorLocal
 from gabinete_api.territorio import rotas as territorio_eleitoral_rotas
+from gabinete_api.territorio.erros import ErroImportacao
 from gabinete_api.webhooks import rotas as webhooks_rotas
 
 log = logging.getLogger("gabinete_api")
@@ -335,6 +336,11 @@ def _instalar_tratadores_de_arquivo(app: FastAPI) -> None:
             raise erro
         return JSONResponse({"detail": erro.codigo}, status_code=erro.status)
 
+    async def importacao_recusada(_: Request, erro: Exception) -> JSONResponse:
+        if not isinstance(erro, ErroImportacao):
+            raise erro
+        return JSONResponse({"detail": erro.codigo, "mensagem": erro.mensagem}, status_code=erro.status)
+
     async def antivirus_fora(_: Request, __: Exception) -> JSONResponse:
         return JSONResponse({"detail": "antivirus_indisponivel"}, status_code=503)
 
@@ -342,6 +348,7 @@ def _instalar_tratadores_de_arquivo(app: FastAPI) -> None:
         return JSONResponse({"detail": "storage_indisponivel"}, status_code=503)
 
     app.add_exception_handler(ArquivoRecusado, recusado)
+    app.add_exception_handler(ErroImportacao, importacao_recusada)
     app.add_exception_handler(AntivirusIndisponivel, antivirus_fora)
     app.add_exception_handler(StorageIndisponivel, storage_fora)
 

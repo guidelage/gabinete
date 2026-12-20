@@ -287,6 +287,10 @@ def _ler_eleitorado(caminho: Path, relogio: _Relogio) -> _Eleitorado:
         ix = _indices(cabecalho)
         if not {"cd_municipio", "nr_zona", "nr_local_votacao"} <= ix.keys():
             raise ErroCsv("locais_colunas_obrigatorias")
+        if (
+            "nr_votavel" in ix and "qt_votos" in ix
+        ):  # é o votacao_secao colocado no campo errado (traz o voto, não o endereço)
+            raise ErroCsv("locais_arquivo_errado")
         pos_aptos = next(
             (ix[k] for k in ("qt_eleitor", "qt_eleitor_secao", "qt_eleitor_eleitorado_apto") if k in ix), None
         )
@@ -359,6 +363,8 @@ def importar_tse(
     cargos_cache: dict[str, str | None] = {}
     resultado = ResultadoCsv(formato="tse_secao")
     rejeitadas_linhas = 0
+    sem_filtro = alvo.numero is None and not alvo.nome
+    votaveis_vistos: set[int] = set()
 
     with _Fonte(principal, ("votacao_secao", "votacao")) as linhas:
         cabecalho = next(linhas, None)
@@ -438,6 +444,10 @@ def importar_tse(
             if normalizar(nome) in ("voto de legenda", "legenda"):
                 continue
             if votos > 0:
+                if sem_filtro:
+                    votaveis_vistos.add(votavel)
+                    if len(votaveis_vistos) > 1:  # arquivo de vários candidatos sem filtro: não vale ler o resto
+                        raise ErroCsv("filtro_candidato_obrigatorio")
                 por_votavel[(cd, zona, local, votavel)] += votos
                 if len(por_votavel) > LIMITE_CHAVES:
                     raise ErroCsv("arquivo_candidatos_demais")
@@ -597,7 +607,7 @@ def _escolher_alvo(alvo: Alvo, nomes: dict[int, str], candidatos_reais: set[int]
         return achados[0]
     if len(candidatos_reais) == 1:
         return next(iter(candidatos_reais))
-    raise ErroCsv("candidato_obrigatorio")
+    raise ErroCsv("filtro_candidato_obrigatorio")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -619,6 +629,7 @@ def importar_arquivo(
         if not linhas:
             raise ErroCsv("arquivo_vazio")
         return _tabela(linhas[0], iter(linhas[1:]), municipios, cargo, ano, candidato)
+    alvo = Alvo(numero, candidato)
     with _Fonte(principal, ("votacao_secao", "votacao")) as leitura:
         cabecalho = next(leitura, None)
         if cabecalho is None:
@@ -626,7 +637,67 @@ def importar_arquivo(
         formato = detectar_formato(cabecalho)
         if formato != "tse_secao":
             return _tabela(cabecalho, leitura, municipios, cargo, ano, candidato)
-    return importar_tse(principal, locais, municipios, cargo=cargo, ano=ano, alvo=Alvo(numero, candidato))
+        if cargo is None:
+            cargo = _descobrir_cargo(cabecalho, leitura, alvo, ano)
+    return importar_tse(principal, locais, municipios, cargo=cargo, ano=ano, alvo=alvo)
+
+
+def _descobrir_cargo(cabecalho: list[str], linhas: Iterator[list[str]], alvo: Alvo, ano: int | None) -> str | None:
+    """Cargo do arquivo quando o usuário não o informou (o TSE mistura Prefeito e Vereador, ou os cargos estaduais, no mesmo
+    arquivo; assumir um cargo fixo devolvia `nenhuma_linha_do_cargo` para quem importava Vereador).
+
+    Com número ou nome do candidato, vale o cargo da PRIMEIRA linha dele (sai cedo: o candidato aparece nas primeiras seções
+    do município). Sem filtro, o arquivo só serve se for de UM candidato; ao ver o segundo votável, devolve
+    `filtro_candidato_obrigatorio` sem ler o resto. Arquivo sem coluna de cargo devolve `None` (o padrão vale)."""
+    ix = _indices(cabecalho)
+    p_cargo = ix.get("ds_cargo")
+    if p_cargo is None or not {"cd_municipio", "nr_votavel", "qt_votos"} <= ix.keys():
+        return None
+    p_nr, p_qt = ix["nr_votavel"], ix["qt_votos"]
+    p_nome, p_uf, p_turno, p_ano = ix.get("nm_votavel"), ix.get("sg_uf"), ix.get("nr_turno"), ix.get("ano_eleicao")
+    procurado = normalizar(alvo.nome) if alvo.nome and alvo.numero is None else None
+    largura = len(cabecalho)
+    primeiro_cargo: str | None = None
+    votaveis: set[int] = set()
+    do_recorte = (
+        0  # linhas do RJ, 1º turno e ano pedido: zero aqui é "arquivo sem o que foi pedido", não "candidato ausente"
+    )
+    for linha in linhas:
+        if len(linha) < largura:
+            continue
+        if p_uf is not None and linha[p_uf].strip().upper() != "RJ":
+            continue
+        if p_turno is not None and linha[p_turno].strip() not in ("", "1"):
+            continue
+        if p_ano is not None and ano is not None and _int(linha[p_ano]) != ano:
+            continue
+        do_recorte += 1
+        votavel, votos = _int(linha[p_nr]), interpretar_votos(linha[p_qt])
+        if votavel is None or votavel in ESPECIAIS or not votos:
+            continue
+        nome = linha[p_nome] if p_nome is not None else ""
+        if normalizar(nome) in ("voto de legenda", "legenda"):
+            continue
+        slug = slug_cargo(linha[p_cargo])
+        if slug is None:
+            continue
+        if alvo.numero is not None:
+            if votavel == alvo.numero:
+                return slug
+            continue
+        if procurado is not None:
+            if normalizar(nome) == procurado:
+                return slug
+            continue
+        votaveis.add(votavel)
+        if len(votaveis) > 1:
+            raise ErroCsv("filtro_candidato_obrigatorio")
+        primeiro_cargo = primeiro_cargo or slug
+    if not do_recorte:
+        raise ErroCsv("nenhuma_linha_do_cargo")
+    if alvo.numero is not None or procurado is not None:
+        raise ErroCsv("candidato_nao_encontrado")
+    return primeiro_cargo
 
 
 def _tabela(

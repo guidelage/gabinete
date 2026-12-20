@@ -30,9 +30,13 @@ from xml.parsers import expat
 from gabinete_api.territorio.eleitoral import ErroCsv
 
 MIB = 1024 * 1024
-LIMITE_ENTRADA_ZIP = 2048 * MIB  # um CSV do TSE por seção do RJ passa de 500 MiB descomprimido
-LIMITE_TOTAL_ZIP = 3072 * MIB
-RAZAO_MAXIMA = 150  # CSV de texto comprime ~10x a 30x; bomba de zip passa de 1000x
+# Medido nos arquivos oficiais do TSE (RJ): votacao_secao_2024 tem 157 MB no zip e 987 MB no .csv (razão 6,3x); o de 2026 tem
+# 296 MB e passa de 1,8 GB descomprimido. O teto antigo (2 GiB por entrada) ficava rente ao de 2026.
+LIMITE_ENTRADA_ZIP = 4096 * MIB
+LIMITE_TOTAL_ZIP = 5120 * MIB
+# CSV de texto repetitivo do TSE comprime de 5x a 40x (campos fixos por linha); bomba de zip passa de 1000x. 150x segue como
+# teto: folga de quase 4x sobre o pior caso medido e ainda barra de longe qualquer bomba.
+RAZAO_MAXIMA = 150
 RAZAO_A_PARTIR_DE = 4 * MIB  # abaixo disso a razão não importa (arquivo pequeno cheio de zeros é inofensivo)
 MAX_ENTRADAS_ZIP = 64
 LIMITE_PARTE_XML = 64 * MIB  # sharedStrings e a planilha, descomprimidos

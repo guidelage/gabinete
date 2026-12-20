@@ -23,19 +23,21 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from gabinete_api.arquivos.corpo import ler_corpo
-from gabinete_api.arquivos.erros import ArquivoRecusado
 from gabinete_api.auth.contexto import Contexto, SessaoDeTrabalho, contexto_do_usuario, sessao_do_usuario
 from gabinete_api.equipe.erros import erros_do_banco
 from gabinete_api.territorio import arquivos, eleitoral, tse
 from gabinete_api.territorio.eleitoral import ErroCsv, Municipio
+from gabinete_api.territorio.erros import ErroImportacao
 
 router = APIRouter(prefix="/territorio/eleitoral", tags=["territorio-eleitoral"])
 Ctx = Annotated[Contexto, Depends(contexto_do_usuario)]
 Sessao = Annotated[SessaoDeTrabalho, Depends(sessao_do_usuario)]
 LIMITE_BYTES = 5 * 1024 * 1024
 _SEM_CACHE = {"Cache-Control": "no-store"}
-LIMITE_UPLOAD = 200 * 1024 * 1024  # `.zip` do TSE comprimido (o descomprimido tem teto próprio em `arquivos.py`)
-TEMPO_UPLOAD_S = 300
+# `.zip` do TSE comprimido ou `.csv` bruto (o descomprimido tem teto próprio em `arquivos.py`). Medido: o `.zip` de 2026 do RJ
+# tem 296 MB e o `.csv` solto de 2024 tem 987 MB; o teto antigo de 200 MiB barrava os dois (413).
+LIMITE_UPLOAD = 1024 * 1024 * 1024
+TEMPO_UPLOAD_S = 600
 LOTE_ITENS = 20_000  # teto de `territorio.importar_votacao` e `importar_votacao_local` por chamada
 Nivel = Literal["municipio", "bairro", "local"]
 
@@ -109,7 +111,7 @@ def _exigir_importacao(sessao: SessaoDeTrabalho) -> None:
 async def _gravar_corpo(request: Request, destino: Path) -> None:
     declarado = request.headers.get("content-length")
     if declarado is not None and (not declarado.isdigit() or int(declarado) > LIMITE_UPLOAD):
-        raise ArquivoRecusado("arquivo_grande_demais", 413)
+        raise ErroImportacao("arquivo_grande_demais")
     total = 0
     try:
         async with asyncio.timeout(TEMPO_UPLOAD_S):
@@ -117,28 +119,28 @@ async def _gravar_corpo(request: Request, destino: Path) -> None:
                 async for pedaco in request.stream():
                     total += len(pedaco)
                     if total > LIMITE_UPLOAD:
-                        raise ArquivoRecusado("arquivo_grande_demais", 413)
+                        raise ErroImportacao("arquivo_grande_demais")
                     await run_in_threadpool(f.write, pedaco)  # disco lento não trava o laço de eventos
     except TimeoutError:
-        raise ArquivoRecusado("envio_demorou_demais", 408) from None
+        raise ErroImportacao("envio_demorou_demais") from None
     if total == 0:
-        raise ArquivoRecusado("arquivo_vazio", 422)
+        raise ErroImportacao("arquivo_vazio")
 
 
 def _parametros(campos: dict[str, str]) -> dict[str, Any]:
     """`cargo`, `ano`, `candidato` e `numero` (número do candidato no TSE): todos opcionais e validados."""
     cargo = campos.get("cargo", "").strip() or None
     if cargo is not None and eleitoral.slug_cargo(cargo) is None:
-        raise HTTPException(status_code=422, detail="cargo_invalido")
+        raise ErroImportacao("cargo_invalido")
     ano_txt = campos.get("ano", "").strip()
     if ano_txt and not (re.fullmatch(r"\d{4}", ano_txt) and eleitoral.ANO_MIN <= int(ano_txt) <= eleitoral.ANO_MAX):
-        raise HTTPException(status_code=422, detail="ano_invalido")
+        raise ErroImportacao("ano_invalido")
     numero_txt = campos.get("numero", "").strip()
     if numero_txt and not re.fullmatch(r"\d{1,9}", numero_txt):
-        raise HTTPException(status_code=422, detail="numero_invalido")
+        raise ErroImportacao("numero_invalido")
     candidato = campos.get("candidato", "").strip() or None
     if candidato is not None and len(candidato) > eleitoral.LIMITE_TEXTO:
-        raise HTTPException(status_code=422, detail="candidato_invalido")
+        raise ErroImportacao("candidato_invalido")
     return {
         "cargo": cargo,
         "ano": int(ano_txt) if ano_txt else None,
@@ -160,7 +162,7 @@ def _importar_arquivo(
     try:
         resultado = tse.importar_arquivo(principal, locais, municipios, **parametros)
     except ErroCsv as erro:
-        raise HTTPException(status_code=422, detail=erro.codigo) from None
+        raise ErroImportacao(erro.codigo) from None
     contagem = {"inseridos": 0, "atualizados": 0, "locais_inseridos": 0, "locais_atualizados": 0}
     with sessao.transacao() as ctx, erros_do_banco():  # tudo ou nada
         for lote in _em_lotes(resultado.itens):
@@ -220,12 +222,12 @@ async def importar_arquivo(
             try:
                 partes = await run_in_threadpool(arquivos.separar_multipart, corpo, boundary, pasta, LIMITE_UPLOAD)
             except ErroCsv as erro:
-                raise HTTPException(status_code=422, detail=erro.codigo) from None
+                raise ErroImportacao(erro.codigo) from None
             corpo.unlink()
             if not set(partes.arquivos) <= {"arquivo", "locais_votacao"}:
-                raise HTTPException(status_code=422, detail="multipart_invalido")
+                raise ErroImportacao("multipart_invalido")
             if "arquivo" not in partes.arquivos:
-                raise HTTPException(status_code=422, detail="arquivo_ausente")
+                raise ErroImportacao("arquivo_ausente")
             principal, locais = partes.arquivos["arquivo"], partes.arquivos.get("locais_votacao")
             campos |= partes.campos
         parametros = _parametros(campos)
@@ -238,6 +240,65 @@ def apagar_ano(ano: int, ctx: Ctx, response: Response) -> dict[str, Any]:
     with erros_do_banco():
         linha = ctx.conn.execute("SELECT territorio.apagar_ano(%s)", (ano,)).fetchone()
     return {"ano": ano, "linhas_removidas": int(linha[0]) if linha else 0}
+
+
+# Inventário das bases (uma por ano + candidato + cargo). Um voto vale uma vez: por município vale a linha consolidada
+# (`bairro = ''`) OU a soma dos bairros, nunca as duas (mesma regra do ranking do painel). Base só com locais (sem linha de
+# município) usa a soma dos locais. `ultima_importacao_em` é a data da última linha NOVA (reimportar atualiza no lugar).
+_BASES = """
+WITH mun AS (
+  SELECT ano_eleicao AS ano, candidato_nome AS candidato, cargo, municipio_ibge,
+         CASE WHEN bool_or(bairro = '') THEN coalesce(sum(votos) FILTER (WHERE bairro = ''), 0) ELSE sum(votos) END AS votos,
+         count(*) FILTER (WHERE bairro <> '') AS n_bairros,
+         bool_or(colocacao_local IS NOT NULL) AS tem_colocacao, max(criado_em) AS ultima, min(fonte) AS fonte
+    FROM territorio.votacao_eleitoral GROUP BY 1, 2, 3, 4
+), a AS (
+  SELECT ano, candidato, cargo, sum(votos)::bigint AS votos, count(*) FILTER (WHERE votos > 0) AS municipios,
+         sum(n_bairros)::bigint AS bairros, bool_or(tem_colocacao) AS tem_colocacao, max(ultima) AS ultima, min(fonte) AS fonte
+    FROM mun GROUP BY 1, 2, 3
+), l AS (
+  SELECT ano_eleicao AS ano, candidato_nome AS candidato, cargo, count(*) AS locais, sum(votos)::bigint AS votos,
+         count(*) FILTER (WHERE latitude IS NOT NULL AND longitude IS NOT NULL) AS locais_com_coordenada,
+         bool_or(colocacao_local IS NOT NULL) AS tem_colocacao, max(criado_em) AS ultima, min(fonte) AS fonte
+    FROM territorio.votacao_local GROUP BY 1, 2, 3
+)
+SELECT coalesce(a.ano, l.ano)::int AS ano, coalesce(a.candidato, l.candidato) AS candidato, coalesce(a.cargo, l.cargo) AS cargo,
+       coalesce(a.votos, l.votos, 0)::bigint AS total_votos, coalesce(a.municipios, 0)::int AS municipios,
+       coalesce(a.bairros, 0)::int AS bairros, coalesce(l.locais, 0)::int AS locais,
+       coalesce(l.locais_com_coordenada, 0)::int AS locais_com_coordenada,
+       (coalesce(a.tem_colocacao, false) OR coalesce(l.tem_colocacao, false)) AS tem_colocacao,
+       coalesce(a.fonte, l.fonte) AS fonte, greatest(a.ultima, l.ultima) AS ultima_importacao_em
+  FROM a FULL JOIN l ON a.ano = l.ano AND a.candidato = l.candidato AND a.cargo = l.cargo
+ ORDER BY 1 DESC, 2, 3"""
+
+
+@router.get("/bases")
+def bases(ctx: Ctx, response: Response) -> dict[str, Any]:
+    response.headers.update(_SEM_CACHE)
+    _exigir_leitura(ctx.conn)
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        return {"bases": cur.execute(_BASES).fetchall()}
+
+
+@router.delete("/bases")
+def apagar_base(
+    ctx: Ctx,
+    response: Response,
+    ano: Annotated[int, Query(ge=1994, le=2100)],
+    candidato: Annotated[str, Query(min_length=1, max_length=120)],
+) -> dict[str, Any]:
+    """Apaga SÓ o par (ano, candidato) nas duas tabelas (`territorio.apagar_base`, 0058). Só gestão (o banco confere)."""
+    response.headers.update(_SEM_CACHE)
+    if not candidato.strip():
+        raise ErroImportacao("base_invalida")
+    try:
+        with erros_do_banco():
+            linha = ctx.conn.execute("SELECT territorio.apagar_base(%s, %s)", (ano, candidato)).fetchone()
+    except HTTPException as erro:
+        if erro.status_code == 404:
+            raise ErroImportacao("base_nao_encontrada") from None
+        raise
+    return {"ano": ano, "candidato": candidato, "linhas_removidas": int(linha[0]) if linha else 0}
 
 
 # Totais por praça e ano. A coluna `votos_validos_local`/`colocacao_local` só vem preenchida quando o arquivo do TSE trazia
@@ -319,7 +380,8 @@ def _reconciliacao(cur: psycopg.Cursor[Any], candidato: str, ano: int, municipio
         if linha_mun is not None and tem_bairros and int(linha_mun) != int(soma or 0):
             divergentes += 1
     locais = cur.execute(
-        "SELECT count(*) FROM territorio.votacao_local WHERE candidato_nome = %s AND ano_eleicao = %s AND votos > 0"
+        "SELECT count(*), count(*) FILTER (WHERE latitude IS NOT NULL AND longitude IS NOT NULL) AS com_coordenada"
+        "  FROM territorio.votacao_local WHERE candidato_nome = %s AND ano_eleicao = %s AND votos > 0"
         " AND (%s::text IS NULL OR municipio_ibge = %s)",
         (candidato, ano, municipio_ibge, municipio_ibge),
     ).fetchone()
@@ -328,6 +390,7 @@ def _reconciliacao(cur: psycopg.Cursor[Any], candidato: str, ano: int, municipio
         "votos_sem_bairro": sem_bairro,
         "municipios_com_voto": com_voto,
         "locais_com_voto": int(locais["count"]) if locais else 0,
+        "locais_com_coordenada": int(locais["com_coordenada"]) if locais else 0,
         "municipios_divergentes": divergentes,
         "municipios_sem_detalhe_bairro": sem_detalhe,
         "tem_detalhe_bairro": com_voto > sem_detalhe,

@@ -65,6 +65,8 @@ export interface Reconciliacao {
   votos_sem_bairro: number;
   municipios_com_voto: number;
   locais_com_voto: number;
+  /** Locais do recorte com latitude e longitude (0 = carga `votacao_secao` sem `eleitorado_local_votacao`). Ausente na API antiga. */
+  locais_com_coordenada?: number;
   municipios_divergentes: number;
   /** Municípios carregados só no nível municipal (não é "Sem bairro": é carga sem abertura). */
   municipios_sem_detalhe_bairro: number;
@@ -129,6 +131,26 @@ export interface EnvioArquivo {
   candidato?: string;
   numero?: string;
 }
+/** Uma base carregada: um candidato numa eleição e cargo (`GET /territorio/eleitoral/bases`). */
+export interface Base {
+  ano: number;
+  candidato: string;
+  cargo: string;
+  /** Deduplicado no servidor: nunca soma a linha do município com os bairros. */
+  total_votos: number;
+  municipios: number;
+  bairros: number;
+  locais: number;
+  locais_com_coordenada: number;
+  tem_colocacao: boolean;
+  fonte: string;
+  ultima_importacao_em: string | null;
+}
+export interface RemocaoBase {
+  ano: number;
+  candidato: string;
+  linhas_removidas: number;
+}
 export interface FiltrosPainel {
   ano?: number | null;
   ano_comparacao?: number | null;
@@ -162,6 +184,14 @@ export const ehResumoArquivo = (v: unknown): v is ResumoArquivo =>
   v.anos.every(ehNumero) &&
   Array.isArray(v.candidatos) &&
   v.candidatos.every((c) => typeof c === "string");
+const ehBase = (v: unknown): v is Base =>
+  ehObj(v) &&
+  ["ano", "total_votos", "municipios", "bairros", "locais", "locais_com_coordenada"].every((c) => ehNumero(v[c])) &&
+  typeof v.candidato === "string" &&
+  typeof v.cargo === "string" &&
+  typeof v.tem_colocacao === "boolean";
+const ehListaBases = (v: unknown): v is { bases: Base[] } => ehObj(v) && Array.isArray(v.bases) && v.bases.every(ehBase);
+const ehRemocaoBase = (v: unknown): v is RemocaoBase => ehObj(v) && typeof v.candidato === "string" && ehNumero(v.linhas_removidas);
 const ehRemocao = (v: unknown): v is { ano: number; linhas_removidas: number } => ehObj(v) && typeof v.linhas_removidas === "number";
 
 export function criarClienteEleitoral(buscar: Buscar = fetch) {
@@ -187,6 +217,9 @@ export function criarClienteEleitoral(buscar: Buscar = fetch) {
       }
       return pedir(buscar, "/territorio/eleitoral/importar-arquivo", ehResumoArquivo, { metodo: "POST", formulario });
     },
+    bases: () => pedir(buscar, "/territorio/eleitoral/bases", ehListaBases),
+    apagarBase: (ano: number, candidato: string) =>
+      pedir(buscar, `/territorio/eleitoral/bases?${new URLSearchParams({ ano: String(ano), candidato }).toString()}`, ehRemocaoBase, { metodo: "DELETE" }),
     apagarAno: (ano: number) => pedir(buscar, `/territorio/eleitoral/anos/${encodeURIComponent(String(ano))}`, ehRemocao, { metodo: "DELETE" }),
   };
 }

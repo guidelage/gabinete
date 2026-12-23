@@ -263,6 +263,18 @@ describe("importar votação (TSE): modal único", () => {
     expect(c.importarArquivo).toHaveBeenCalledWith(expect.objectContaining({ numero: "30333", locais_votacao: locais }));
   });
 
+  it("avisa que em vereador e prefeito o número se repete e envia número e nome juntos", async () => {
+    const c = api();
+    const d = await abrirDialogo(c);
+    await escolher(d, "#eleitoral-arquivo", TSE_ZIP());
+    expect(d.textContent).toContain("Em vereador e prefeito o número se repete entre municípios");
+    expect(d.textContent).not.toContain("Ou nome do candidato");
+    await digitar(d.querySelector("#eleitoral-imp-numero"), "30333");
+    await digitar(d.querySelector("#eleitoral-imp-candidato"), "GABRIEL COSTENARO DE SOUSA");
+    await clicar(botao(d, "Importar"));
+    expect(c.importarArquivo).toHaveBeenCalledWith(expect.objectContaining({ numero: "30333", candidato: "GABRIEL COSTENARO DE SOUSA" }));
+  });
+
   it("bloqueia também o caminho inverso: escolher no principal o arquivo já posto em locais", async () => {
     const c = api();
     const d = await abrirDialogo(c);
@@ -283,6 +295,7 @@ describe("importar votação (TSE): modal único", () => {
     ["nenhuma_linha_do_cargo", 422, "Deixe o cargo em branco"],
     ["tempo_excedido", 504, "passou do tempo máximo"],
     ["codigo_novo_da_api", 422, "(codigo_novo_da_api)"],
+    ["numero_repetido_informe_nome", 422, "Informe o nome completo"],
   ])("erro %s da API aparece com o motivo real, nunca o genérico", async (codigo, status, trecho) => {
     const c = api({ importarArquivo: vi.fn(async () => falha(status, codigo)) });
     const d = await abrirDialogo(c);

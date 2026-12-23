@@ -191,11 +191,11 @@ export function ImportarDialogo({ aberto, aoFechar, cliente, candidatosCadastrad
           <Alert variante="neutro">
             O arquivo bruto traz todos os candidatos: diga qual importar. O cargo e o ano saem do próprio arquivo.
           </Alert>
-          <Campo id="eleitoral-imp-numero" rotulo="Número do candidato (ex.: 30333)" dica="Recomendado: é o jeito mais seguro de achar o candidato no arquivo.">
+          <Campo id="eleitoral-imp-numero" rotulo="Número do candidato (ex.: 30333)" dica="Em vereador e prefeito o número se repete entre municípios: preencha também o nome.">
             <input id="eleitoral-imp-numero" inputMode="numeric" value={numeroCand} onChange={(e) => setNumeroCand(e.target.value.replace(/\D/g, "").slice(0, 9))} placeholder="30333" className={CAMPO_TEXTO} />
           </Campo>
           <div className="grid gap-x-3 sm:grid-cols-3">
-            <Campo id="eleitoral-imp-candidato" rotulo="Ou nome do candidato (NM_VOTAVEL)">
+            <Campo id="eleitoral-imp-candidato" rotulo="Nome do candidato (NM_VOTAVEL)">
               <input id="eleitoral-imp-candidato" list={idLista} value={candidato} onChange={(e) => setCandidato(e.target.value)} maxLength={120} autoComplete="off" className={CAMPO_TEXTO} />
             </Campo>
             <Campo id="eleitoral-imp-ano" rotulo="Ano (opcional)">

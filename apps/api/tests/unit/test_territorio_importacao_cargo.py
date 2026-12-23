@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from gabinete_api.territorio import arquivos, tse
-from gabinete_api.territorio.eleitoral import ErroCsv, Municipio
+from gabinete_api.territorio.eleitoral import ErroCsv, Municipio, ResultadoCsv
 from gabinete_api.territorio.erros import MENSAGENS, ErroImportacao
 
 MUNICIPIOS = [Municipio("3304557", "Rio de Janeiro"), Municipio("3303302", "Niterói")]
@@ -213,3 +213,78 @@ def test_erro_de_importacao_tem_status_certo_por_codigo() -> None:
     assert ErroImportacao("filtro_candidato_obrigatorio").status == 422
     assert ErroImportacao("base_nao_encontrada").status == 404
     assert ErroImportacao("codigo_novo_sem_mensagem").mensagem  # cai no texto padrão, nunca vazio
+
+
+# --- eleição municipal: o número se repete entre municípios e é gente diferente -----------------------------------------------
+ALVO, XARA = "GABRIEL COSTENARO DE SOUSA", "JOÃO PEDRO RAMOS"
+
+
+def _niteroi(cargo: str, nr: int, nome: str, votos: int) -> str:
+    return _l(cargo, nr, nome, votos, cd=58653, mun="NITERÓI", local=2001)
+
+
+def _dois_municipios(cargo: str = "Vereador", nr: int = VEREADOR) -> list[str]:
+    """A outra pessoa vem PRIMEIRO no arquivo, como acontece no TSE real."""
+    return [
+        _niteroi(cargo, nr, XARA, 99),
+        _niteroi(cargo, OUTRO_VEREADOR, "OUTRO DE NITEROI", 500),
+        _l(cargo, nr, ALVO, 55),
+        _l(cargo, OUTRO_VEREADOR, "BELTRANO", 70),
+    ]
+
+
+def _so_municipios(r: ResultadoCsv) -> list[tuple[str, int]]:
+    return [(i["municipio_ibge"], i["votos"]) for i in r.itens if i["bairro"] == ""]
+
+
+@pytest.mark.parametrize(("cargo", "nr"), [("Vereador", VEREADOR), ("Prefeito", PREFEITO)])
+def test_mesmo_numero_em_dois_municipios_so_soma_a_pessoa_do_nome(tmp_path: Path, cargo: str, nr: int) -> None:
+    r = tse.importar_arquivo(_zip(tmp_path, _dois_municipios(cargo, nr)), None, MUNICIPIOS, numero=nr, candidato=ALVO)
+    assert _so_municipios(r) == [("3304557", 55)]
+    assert [(x["municipio_ibge"], x["votos"]) for x in r.locais] == [("3304557", 55)]
+    assert r.itens[0]["votos_validos_local"] == 55 + 70 and r.itens[0]["colocacao_local"] == 2
+
+
+def test_numero_repetido_entre_municipios_sem_nome_e_recusado_e_pede_o_nome(tmp_path: Path) -> None:
+    for cargo in (None, "vereador"):
+        with pytest.raises(ErroCsv) as erro:
+            tse.importar_arquivo(_zip(tmp_path, _dois_municipios()), None, MUNICIPIOS, numero=VEREADOR, cargo=cargo)
+        assert erro.value.codigo == "numero_repetido_informe_nome"
+
+
+def test_so_o_nome_acha_a_pessoa_mesmo_com_o_xara_de_numero_antes_no_arquivo(tmp_path: Path) -> None:
+    r = tse.importar_arquivo(_zip(tmp_path, _dois_municipios()), None, MUNICIPIOS, candidato=ALVO.lower())
+    assert _so_municipios(r) == [("3304557", 55)]
+
+
+def test_nome_que_nao_confere_com_o_numero_repetido_nao_importa_ninguem(tmp_path: Path) -> None:
+    with pytest.raises(ErroCsv, match="candidato_nao_encontrado"):
+        tse.importar_arquivo(
+            _zip(tmp_path, _dois_municipios()), None, MUNICIPIOS, numero=VEREADOR, candidato="GABRIEL SOUZA COSTENARO"
+        )
+
+
+def test_homonimo_com_o_mesmo_numero_em_dois_municipios_e_ambiguo(tmp_path: Path) -> None:
+    linhas = [_niteroi("Vereador", VEREADOR, ALVO, 9), _l("Vereador", VEREADOR, ALVO, 55)]
+    with pytest.raises(ErroCsv, match="candidato_ambiguo"):
+        tse.importar_arquivo(_zip(tmp_path, linhas), None, MUNICIPIOS, numero=VEREADOR, candidato=ALVO)
+
+
+def test_arquivo_filtrado_so_por_numero_em_varios_municipios_nao_soma_sem_filtro(tmp_path: Path) -> None:
+    linhas = [_niteroi("Vereador", VEREADOR, XARA, 99), _l("Vereador", VEREADOR, ALVO, 55)]
+    with pytest.raises(ErroCsv, match="filtro_candidato_obrigatorio"):
+        tse.importar_arquivo(_arquivo(tmp_path, linhas), None, MUNICIPIOS)
+    r = tse.importar_arquivo(_arquivo(tmp_path, linhas), None, MUNICIPIOS, numero=VEREADOR, candidato=ALVO)
+    assert _so_municipios(r) == [("3304557", 55)]
+    assert r.itens[0]["colocacao_local"] is None  # no município dele o arquivo só tem ele: não há colocação a calcular
+
+
+def test_numero_de_um_municipio_so_continua_aceitando_o_nome_como_rotulo(tmp_path: Path) -> None:
+    r = tse.importar_arquivo(_zip(tmp_path, MISTO), None, MUNICIPIOS, numero=VEREADOR, candidato="Costenaro")
+    assert [i["votos"] for i in r.itens] == [55] and r.itens[0]["candidato_nome"] == "Costenaro"
+
+
+def test_deputado_continua_somando_o_numero_no_estado_inteiro(tmp_path: Path) -> None:
+    linhas = [_niteroi("Deputado Estadual", VEREADOR, ALVO, 9), _l("Deputado Estadual", VEREADOR, ALVO, 55)]
+    r = tse.importar_arquivo(_zip(tmp_path, linhas), None, MUNICIPIOS, numero=VEREADOR)
+    assert sorted(_so_municipios(r)) == [("3303302", 9), ("3304557", 55)]

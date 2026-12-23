@@ -9,6 +9,8 @@ Regras do TSE que o código respeita:
   `(CD_MUNICIPIO, NR_ZONA, NR_LOCAL_VOTACAO)` é a chave interna do local e cruza com `eleitorado_local_votacao`.
 - `NR_VOTAVEL` 95 a 98 são branco, nulo e anulado: fora dos votos válidos. "Voto de legenda" é válido, mas não é candidato
   (não entra na colocação).
+- Em cargo MUNICIPAL (prefeito e vereador) o número só identifica alguém DENTRO do município: o candidato é o par
+  `(CD_MUNICIPIO, NR_VOTAVEL)` e votos de pessoas diferentes nunca se somam.
 - `votos_validos_local` e `colocacao_local` só existem quando o arquivo traz MAIS DE UM candidato do cargo; arquivo já
   filtrado para um candidato deixa os dois como `null`.
 """
@@ -55,6 +57,7 @@ LIMITE_CHAVES = 4_000_000  # (local, votável) distintos guardados para a coloca
 PRAZO_S = 900
 MAX_REJEITADAS = 50
 ESPECIAIS = frozenset({95, 96, 97, 98})  # branco, nulo, anulado
+CARGOS_MUNICIPAIS = frozenset({"prefeito", "vereador"})
 _VALOR = re.compile(r"^\s*(.+?)\s*\(\s*(\d{4})\s*\)\s*$")
 
 
@@ -356,7 +359,8 @@ def importar_tse(
 
     validos: dict[tuple[int, int, int], int] = defaultdict(int)
     por_votavel: dict[tuple[int, int, int, int], int] = defaultdict(int)
-    nomes: dict[int, str] = {}
+    nomes: dict[tuple[int, int], str] = {}  # (município do cargo municipal ou 0, número) -> nome
+    municipal = cargo_final in CARGOS_MUNICIPAIS
     info_local: dict[tuple[int, int, int], tuple[str, str]] = {}
     mun_nome: dict[int, str] = {}
     anos: set[int] = set()
@@ -364,7 +368,7 @@ def importar_tse(
     resultado = ResultadoCsv(formato="tse_secao")
     rejeitadas_linhas = 0
     sem_filtro = alvo.numero is None and not alvo.nome
-    votaveis_vistos: set[int] = set()
+    votaveis_vistos: set[tuple[int, int]] = set()
 
     with _Fonte(principal, ("votacao_secao", "votacao")) as linhas:
         cabecalho = next(linhas, None)
@@ -439,13 +443,14 @@ def importar_tse(
                 mun_nome[cd] = linha[p_nm_mun]
             if local != -1 and chave_local not in info_local and p_nm_local is not None:
                 info_local[chave_local] = (linha[p_nm_local], linha[p_end] if p_end is not None else "")
-            if votavel not in nomes:
-                nomes[votavel] = nome
+            quem = (cd if municipal else 0, votavel)
+            if quem not in nomes:
+                nomes[quem] = nome
             if normalizar(nome) in ("voto de legenda", "legenda"):
                 continue
             if votos > 0:
                 if sem_filtro:
-                    votaveis_vistos.add(votavel)
+                    votaveis_vistos.add(quem)
                     if len(votaveis_vistos) > 1:  # arquivo de vários candidatos sem filtro: não vale ler o resto
                         raise ErroCsv("filtro_candidato_obrigatorio")
                 por_votavel[(cd, zona, local, votavel)] += votos
@@ -461,12 +466,14 @@ def importar_tse(
         raise ErroCsv("ano_obrigatorio")
 
     # --- candidato-alvo -------------------------------------------------------------------------------------------
-    candidatos_reais = {k[3] for k in por_votavel}
-    alvo_nr = _escolher_alvo(alvo, nomes, candidatos_reais)
-    nome_alvo = espacos(neutralizar(alvo.nome or nomes.get(alvo_nr, ""))) or CANDIDATO_PADRAO
-    multi = len(candidatos_reais) > 1
+    candidatos_reais = {(cd if municipal else 0, nr) for (cd, _z, _l, nr) in por_votavel}
+    jurisdicao, alvo_nr = _escolher_alvo(alvo, nomes, candidatos_reais)
+    nome_alvo = espacos(neutralizar(alvo.nome or nomes.get((jurisdicao, alvo_nr), ""))) or CANDIDATO_PADRAO
+    # votos e concorrentes só do município do candidato, quando o cargo é municipal
+    disputa = {k: v for k, v in por_votavel.items() if not municipal or k[0] == jurisdicao}
+    multi = len({k[3] for k in disputa}) > 1
 
-    alvo_v = {(cd, zona, local): v for (cd, zona, local, nr), v in por_votavel.items() if nr == alvo_nr}
+    alvo_v = {(cd, zona, local): v for (cd, zona, local, nr), v in disputa.items() if nr == alvo_nr}
     acima_local: dict[tuple[int, int, int], int] = defaultdict(int)
     mun_cand: dict[tuple[int, int], int] = defaultdict(int)
     for (cd, zona, local, nr), v in por_votavel.items():
@@ -594,20 +601,29 @@ def importar_tse(
     return resultado
 
 
-def _escolher_alvo(alvo: Alvo, nomes: dict[int, str], candidatos_reais: set[int]) -> int:
+def _escolher_alvo(alvo: Alvo, nomes: dict[tuple[int, int], str], candidatos: set[tuple[int, int]]) -> tuple[int, int]:
+    """Devolve `(município, número)` do candidato pedido; município 0 em cargo estadual, onde o número vale no estado todo.
+    Em cargo municipal o mesmo número é gente diferente em cada município: nunca soma, pede o nome."""
+
+    def com_o_nome(grupo: list[tuple[int, int]], nome: str) -> list[tuple[int, int]]:
+        procurado = normalizar(nome)
+        return [c for c in grupo if normalizar(nomes.get(c, "")) == procurado]
+
     if alvo.numero is not None:
-        if alvo.numero not in candidatos_reais:
-            raise ErroCsv("candidato_nao_encontrado")
-        return alvo.numero
-    if alvo.nome:
-        procurado = normalizar(alvo.nome)
-        achados = [nr for nr in candidatos_reais if normalizar(nomes.get(nr, "")) == procurado]
-        if len(achados) != 1:
-            raise ErroCsv("candidato_nao_encontrado" if not achados else "candidato_ambiguo")
-        return achados[0]
-    if len(candidatos_reais) == 1:
-        return next(iter(candidatos_reais))
-    raise ErroCsv("filtro_candidato_obrigatorio")
+        achados = [c for c in candidatos if c[1] == alvo.numero]
+        if len(achados) > 1:
+            if not alvo.nome:
+                raise ErroCsv("numero_repetido_informe_nome")
+            achados = com_o_nome(achados, alvo.nome)
+    elif alvo.nome:
+        achados = com_o_nome(list(candidatos), alvo.nome)
+    elif len(candidatos) == 1:
+        achados = list(candidatos)
+    else:
+        raise ErroCsv("filtro_candidato_obrigatorio")
+    if len(achados) != 1:
+        raise ErroCsv("candidato_nao_encontrado" if not achados else "candidato_ambiguo")
+    return achados[0]
 
 
 # ---------------------------------------------------------------------------------------------------------------------

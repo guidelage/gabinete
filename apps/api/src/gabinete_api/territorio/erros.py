@@ -38,8 +38,9 @@ MENSAGENS: dict[str, str] = {
     "colunas_obrigatorias": "Faltam colunas obrigatórias. Na planilha: Bairro, Município e uma coluna 'Candidato (AAAA)'. No TSE: CD_MUNICIPIO, NR_ZONA, NR_VOTAVEL e QT_VOTOS.",
     # --- arquivo bruto do TSE ---
     "filtro_candidato_obrigatorio": "Informe o número (ex.: 30333) ou nome do candidato para filtrar o arquivo bruto do TSE.",
-    "candidato_nao_encontrado": "Esse candidato não aparece no arquivo. Confira o número (ex.: 30333), o ano e o cargo.",
-    "candidato_ambiguo": "Mais de um candidato tem esse nome no arquivo. Informe o número do candidato.",
+    "candidato_nao_encontrado": "Esse candidato não aparece no arquivo. Confira o número (ex.: 30333), o nome completo como no TSE, o ano e o cargo.",
+    "numero_repetido_informe_nome": "Esse número é de candidatos diferentes em mais de um município. Informe o nome completo, como no TSE, para importar só o dele.",
+    "candidato_ambiguo": "Mais de um candidato tem esse nome no arquivo. Informe também o número ou envie um arquivo só com o município dele.",
     "candidato_sem_votos": "O candidato aparece no arquivo, mas sem votos nos municípios do Rio de Janeiro.",
     "nenhuma_linha_do_cargo": "O arquivo não tem votos para o cargo escolhido no Rio de Janeiro. Deixe o cargo em branco para detectar pelo arquivo.",
     "arquivo_com_varios_anos": "O arquivo mistura mais de um ano de eleição. Envie o arquivo de um ano só.",

@@ -8,7 +8,7 @@ import { Dialog } from "../components/ui/dialog";
 import { useAvisos } from "../components/ui/toast";
 import { MOTIVO_REJEICAO, URL_MODELO_CSV, type ClienteEleitoral, type ResumoArquivo } from "./eleitoral-api";
 import { numero } from "./graficos-eleitorais";
-import { ehArquivoDeVotacao, mensagemImportacao, mesmoArquivo, tipoDoArquivo } from "./importacao-regras";
+import { detectarTipo, ehArquivoDeVotacao, mensagemImportacao, mesmoArquivo, type TipoArquivo } from "./importacao-regras";
 
 const CAMPO_TEXTO =
   "h-9 w-full rounded-campo border border-borda-campo bg-superficie px-2.5 text-sm text-texto placeholder:text-texto-fraco focus-visible:outline-2 focus-visible:outline-foco";
@@ -25,14 +25,16 @@ export interface ImportarDialogoProps {
 }
 
 /**
- * Importação única: um seletor (`.xlsx`, `.csv` ou `.zip`) e o formulário muda conforme o arquivo (nome e extensão). Planilha pede
+ * Importação única: um seletor (`.xlsx`, `.csv` ou `.zip`) e o formulário muda conforme o arquivo (nome e cabeçalho). Planilha pede
  * só Candidato, Ano e Cargo (opcionais); arquivo bruto do TSE destaca o número do candidato e deixa os locais de votação num
  * bloco recolhido. O mesmo arquivo nunca vai nos dois campos e o erro da API sempre aparece com o motivo real.
  */
 export function ImportarDialogo({ aberto, aoFechar, cliente, candidatosCadastrados, aoImportar }: ImportarDialogoProps) {
   const { avisar } = useAvisos();
   const idLista = useId();
-  const [arquivo, setArquivo] = useState<File | null>(null);
+  // Arquivo e tipo mudam juntos: enquanto o cabeçalho do novo é lido, o formulário (e o campo de locais) não desmonta.
+  const [principal, setPrincipal] = useState<{ arquivo: File; tipo: TipoArquivo } | null>(null);
+  const [lendo, setLendo] = useState(false);
   const [locais, setLocais] = useState<File | null>(null);
   const [cargo, setCargo] = useState("");
   const [ano, setAno] = useState("");
@@ -44,16 +46,24 @@ export function ImportarDialogo({ aberto, aoFechar, cliente, candidatosCadastrad
   const [resumo, setResumo] = useState<ResumoArquivo | null>(null);
   const entrada = useRef<HTMLInputElement>(null);
   const entradaLocais = useRef<HTMLInputElement>(null);
+  const escolha = useRef(0); // uma leitura atrasada não sobrepõe o arquivo escolhido depois
 
-  const tipo = arquivo ? tipoDoArquivo(arquivo.name) : null;
+  const arquivo = principal?.arquivo ?? null;
+  const tipo = principal?.tipo ?? null;
 
   const limparLocais = () => {
     setLocais(null);
     if (entradaLocais.current) entradaLocais.current.value = "";
   };
+  // Sem arquivo principal do TSE o campo de locais some da tela: o que estava anexado sai junto.
+  const trocarPrincipal = (novo: { arquivo: File; tipo: TipoArquivo } | null) => {
+    setPrincipal(novo);
+    setLendo(false);
+    if (novo?.tipo !== "tse") limparLocais();
+  };
   const limpar = () => {
-    setArquivo(null);
-    limparLocais();
+    escolha.current += 1;
+    trocarPrincipal(null);
     if (entrada.current) entrada.current.value = "";
   };
   const fechar = () => {
@@ -64,18 +74,25 @@ export function ImportarDialogo({ aberto, aoFechar, cliente, candidatosCadastrad
     aoFechar();
   };
 
-  const escolherPrincipal = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const escolherPrincipal = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0] ?? null;
+    const vez = ++escolha.current;
     setResumo(null);
     setErro(null);
     if (f !== null && mesmoArquivo(f, locais)) {
       setAviso("Esse é o mesmo arquivo do campo de locais de votação. Escolha o votacao_secao aqui e o eleitorado_local_votacao lá.");
       e.target.value = "";
-      setArquivo(null);
+      trocarPrincipal(null);
       return;
     }
     setAviso(null);
-    setArquivo(f);
+    if (f === null) {
+      trocarPrincipal(null);
+      return;
+    }
+    setLendo(true);
+    const novoTipo = await detectarTipo(f);
+    if (vez === escolha.current) trocarPrincipal({ arquivo: f, tipo: novoTipo });
   };
   const escolherLocais = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0] ?? null;
@@ -92,7 +109,7 @@ export function ImportarDialogo({ aberto, aoFechar, cliente, candidatosCadastrad
   };
 
   const enviar = async () => {
-    if (arquivo === null || mesmoArquivo(arquivo, locais)) return;
+    if (arquivo === null || lendo || mesmoArquivo(arquivo, locais)) return;
     setOcupado(true);
     setErro(null);
     const r = await cliente.importarArquivo({
@@ -128,7 +145,7 @@ export function ImportarDialogo({ aberto, aoFechar, cliente, candidatosCadastrad
           <Button variante="fantasma" onClick={fechar}>
             Fechar
           </Button>
-          <Button variante="primaria" disabled={arquivo === null || ocupado} onClick={() => void enviar()}>
+          <Button variante="primaria" disabled={arquivo === null || lendo || ocupado} onClick={() => void enviar()}>
             {ocupado ? "Importando…" : "Importar"}
           </Button>
         </>
@@ -145,7 +162,7 @@ export function ImportarDialogo({ aberto, aoFechar, cliente, candidatosCadastrad
         rotulo="Arquivo (.xlsx, .csv ou .zip)"
         dica="Planilha consolidada (.xlsx ou .csv) ou votacao_secao_AAAA_RJ.zip direto do TSE, sem abrir no Excel."
       >
-        <input ref={entrada} id="eleitoral-arquivo" type="file" accept=".xlsx,.csv,.zip,text/csv,application/zip" onChange={escolherPrincipal} className={CAMPO_ARQUIVO} />
+        <input ref={entrada} id="eleitoral-arquivo" type="file" accept=".xlsx,.csv,.zip,text/csv,application/zip" onChange={(e) => void escolherPrincipal(e)} className={CAMPO_ARQUIVO} />
       </Campo>
 
       {tipo === null && (

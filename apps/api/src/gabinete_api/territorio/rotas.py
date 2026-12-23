@@ -286,19 +286,22 @@ def apagar_base(
     response: Response,
     ano: Annotated[int, Query(ge=1994, le=2100)],
     candidato: Annotated[str, Query(min_length=1, max_length=120)],
+    cargo: Annotated[str, Query(pattern=r"^[a-z][a-z_]{2,39}$")],
 ) -> dict[str, Any]:
-    """Apaga SÓ o par (ano, candidato) nas duas tabelas (`territorio.apagar_base`, 0058). Só gestão (o banco confere)."""
+    """Apaga SÓ a base (ano, candidato, cargo) nas duas tabelas (`territorio.apagar_base`, 0058). Só gestão (o banco
+    confere)."""
     response.headers.update(_SEM_CACHE)
     if not candidato.strip():
         raise ErroImportacao("base_invalida")
     try:
         with erros_do_banco():
-            linha = ctx.conn.execute("SELECT territorio.apagar_base(%s, %s)", (ano, candidato)).fetchone()
+            linha = ctx.conn.execute("SELECT territorio.apagar_base(%s, %s, %s)", (ano, candidato, cargo)).fetchone()
     except HTTPException as erro:
         if erro.status_code == 404:
             raise ErroImportacao("base_nao_encontrada") from None
         raise
-    return {"ano": ano, "candidato": candidato, "linhas_removidas": int(linha[0]) if linha else 0}
+    removidas = int(linha[0]) if linha else 0
+    return {"ano": ano, "candidato": candidato, "cargo": cargo, "linhas_removidas": removidas}
 
 
 # Totais por praça e ano. A coluna `votos_validos_local`/`colocacao_local` só vem preenchida quando o arquivo do TSE trazia
@@ -340,6 +343,16 @@ SELECT municipio_ibge,
   FROM territorio.votacao_eleitoral
  WHERE candidato_nome = %s AND ano_eleicao = %s AND (%s::text IS NULL OR municipio_ibge = %s)
  GROUP BY municipio_ibge"""
+
+
+# Dos anos pedidos, os que têm voto no recorte (a mesma regra do total: a linha do município ou, sem ela, a soma dos bairros).
+_ANOS_COM_VOTO = """
+SELECT DISTINCT ano_eleicao AS ano FROM (
+  SELECT ano_eleicao, coalesce(sum(votos) FILTER (WHERE bairro = ''), sum(votos) FILTER (WHERE bairro <> '')) AS v
+    FROM territorio.votacao_eleitoral
+   WHERE candidato_nome = %s AND ano_eleicao = ANY(%s) AND (%s::text IS NULL OR municipio_ibge = %s)
+   GROUP BY ano_eleicao, municipio_ibge) t
+ WHERE v > 0"""
 
 
 # Onde o candidato teve voto em cada ano e cargo. Só a eleição municipal limita o território: nela, município sem registro
@@ -389,7 +402,8 @@ def _reconciliacao(cur: psycopg.Cursor[Any], candidato: str, ano: int, municipio
     """Os números têm de bater: o total do município é o mesmo com ou sem a abertura por bairro. `municipios_divergentes`
     conta onde a soma dos bairros difere da linha do município (carga com erro); `votos_sem_bairro` é só o que não tem
     endereço onde HÁ abertura por bairro (linha `Sem bairro`). Município carregado só no nível municipal não entra ali:
-    vai em `municipios_sem_detalhe_bairro`, para a UI separar "sem bairro" de "carga apenas municipal"."""
+    vai em `municipios_sem_detalhe_bairro`, para a UI separar "sem bairro" de "carga apenas municipal". `locais_na_base`
+    ignora o município: separa "a base não tem escolas" de "este recorte não teve voto nelas"."""
     total = sem_bairro = com_voto = divergentes = sem_detalhe = 0
     for r in cur.execute(_RECONCILIACAO, (candidato, ano, municipio_ibge, municipio_ibge)).fetchall():
         linha_mun, soma, sem, tem_bairros = r["linha_municipio"], r["soma_bairros"], r["sem_bairro"], r["tem_bairros"]
@@ -403,16 +417,19 @@ def _reconciliacao(cur: psycopg.Cursor[Any], candidato: str, ano: int, municipio
         if linha_mun is not None and tem_bairros and int(linha_mun) != int(soma or 0):
             divergentes += 1
     locais = cur.execute(
-        "SELECT count(*), count(*) FILTER (WHERE latitude IS NOT NULL AND longitude IS NOT NULL) AS com_coordenada"
-        "  FROM territorio.votacao_local WHERE candidato_nome = %s AND ano_eleicao = %s AND votos > 0"
-        " AND (%s::text IS NULL OR municipio_ibge = %s)",
-        (candidato, ano, municipio_ibge, municipio_ibge),
+        "SELECT count(*) AS na_base,"
+        "       count(*) FILTER (WHERE votos > 0 AND (%s::text IS NULL OR municipio_ibge = %s)) AS com_voto,"
+        "       count(*) FILTER (WHERE votos > 0 AND (%s::text IS NULL OR municipio_ibge = %s)"
+        "                          AND latitude IS NOT NULL AND longitude IS NOT NULL) AS com_coordenada"
+        "  FROM territorio.votacao_local WHERE candidato_nome = %s AND ano_eleicao = %s",
+        (municipio_ibge, municipio_ibge, municipio_ibge, municipio_ibge, candidato, ano),
     ).fetchone()
     return {
         "total_votos": total,
         "votos_sem_bairro": sem_bairro,
         "municipios_com_voto": com_voto,
-        "locais_com_voto": int(locais["count"]) if locais else 0,
+        "locais_na_base": int(locais["na_base"]) if locais else 0,
+        "locais_com_voto": int(locais["com_voto"]) if locais else 0,
         "locais_com_coordenada": int(locais["com_coordenada"]) if locais else 0,
         "municipios_divergentes": divergentes,
         "municipios_sem_detalhe_bairro": sem_detalhe,
@@ -528,13 +545,11 @@ def painel(
         disputa = _disputa_municipal(cur, str(escolhido))
         reconciliacao = _reconciliacao(cur, str(escolhido), escolhido_ano, municipio_ibge)
         # Ano com voto no recorte e sem abertura neste nível não é zero: fica fora da comparação e das séries.
-        sem_abertura = {
-            a
-            for a in anos_do_candidato
-            if nivel != "municipio"
-            and a not in anos_com_abertura
-            and _reconciliacao(cur, str(escolhido), a, municipio_ibge)["total_votos"] > 0
-        }
+        faltam = [a for a in anos_do_candidato if nivel != "municipio" and a not in anos_com_abertura]
+        sem_abertura: set[int] = set()
+        if faltam:
+            parametros = (str(escolhido), faltam, municipio_ibge, municipio_ibge)
+            sem_abertura = {int(r["ano"]) for r in cur.execute(_ANOS_COM_VOTO, parametros).fetchall()}
     comparacao_sem_abertura = comparacao is not None and bool(sem_abertura & {escolhido_ano, comparacao})
     base = None if comparacao_sem_abertura else comparacao
     for a in sem_abertura - {escolhido_ano}:

@@ -279,8 +279,10 @@ def test_arquivo_filtrado_so_por_numero_em_varios_municipios_nao_soma_sem_filtro
     assert r.itens[0]["colocacao_local"] is None  # no município dele o arquivo só tem ele: não há colocação a calcular
 
 
-def test_numero_de_um_municipio_so_continua_aceitando_o_nome_como_rotulo(tmp_path: Path) -> None:
-    r = tse.importar_arquivo(_zip(tmp_path, MISTO), None, MUNICIPIOS, numero=VEREADOR, candidato="Costenaro")
+def test_com_o_cargo_informado_o_nome_continua_valendo_como_rotulo_do_numero(tmp_path: Path) -> None:
+    r = tse.importar_arquivo(
+        _zip(tmp_path, MISTO), None, MUNICIPIOS, numero=VEREADOR, candidato="Costenaro", cargo="vereador"
+    )
     assert [i["votos"] for i in r.itens] == [55] and r.itens[0]["candidato_nome"] == "Costenaro"
 
 
@@ -288,3 +290,80 @@ def test_deputado_continua_somando_o_numero_no_estado_inteiro(tmp_path: Path) ->
     linhas = [_niteroi("Deputado Estadual", VEREADOR, ALVO, 9), _l("Deputado Estadual", VEREADOR, ALVO, 55)]
     r = tse.importar_arquivo(_zip(tmp_path, linhas), None, MUNICIPIOS, numero=VEREADOR)
     assert sorted(_so_municipios(r)) == [("3303302", 9), ("3304557", 55)]
+
+
+# --- detecção do cargo: nome e número juntos, legenda com o nome do partido, teto e prazo (T46) ------------------------------
+PARTIDO = "Partido Novo"
+LEGENDA_ANTES = [
+    _l("Vereador", PREFEITO, PARTIDO, 12),  # voto de legenda como o TSE grava: o nome do partido e 2 dígitos
+    _l("Prefeito", PREFEITO, "FULANO PREFEITO", 500),
+    _l("Vereador", VEREADOR, "GABRIEL COSTENARO DE SOUSA", 35),
+]
+
+
+@pytest.mark.parametrize("nome", [None, "Fulano Prefeito"])
+def test_legenda_com_o_nome_do_partido_nao_decide_o_cargo_do_numero_de_dois_digitos(
+    tmp_path: Path, nome: str | None
+) -> None:
+    for cargo_majoritario in ("Prefeito", "Governador"):
+        linhas = [linha.replace(";Prefeito;", f";{cargo_majoritario};") for linha in LEGENDA_ANTES]
+        r = tse.importar_arquivo(_arquivo(tmp_path, linhas), None, MUNICIPIOS, numero=PREFEITO, candidato=nome)
+        assert {i["cargo"] for i in r.itens} == {cargo_majoritario.lower()} and [i["votos"] for i in r.itens] == [500]
+
+
+def test_legenda_com_o_nome_do_partido_conta_nos_validos_mas_nao_na_colocacao(tmp_path: Path) -> None:
+    linhas = [
+        _l("Vereador", 22, "Partido Liberal", 900),
+        _l("Vereador", VEREADOR, "GABRIEL COSTENARO DE SOUSA", 35),
+        _l("Vereador", OUTRO_VEREADOR, "BELTRANO", 70),
+    ]
+    r = tse.importar_arquivo(_arquivo(tmp_path, linhas), None, MUNICIPIOS, numero=VEREADOR)
+    assert r.itens[0]["colocacao_local"] == 2 and r.itens[0]["votos_validos_local"] == 900 + 35 + 70
+    assert r.locais[0]["colocacao_local"] == 2
+
+
+def test_csv_pre_filtrado_com_a_legenda_do_partido_continua_sendo_de_um_candidato_so(tmp_path: Path) -> None:
+    linhas = [_l("Vereador", 30, PARTIDO, 8), *PRE_FILTRADO]
+    r = tse.importar_arquivo(_arquivo(tmp_path, linhas), None, MUNICIPIOS)
+    assert r.itens[0]["candidato_nome"] == "GABRIEL COSTENARO DE SOUSA" and r.itens[0]["votos"] == 55
+
+
+def test_com_numero_e_nome_o_cargo_vem_da_linha_que_casa_os_dois(tmp_path: Path) -> None:
+    linhas = [_l("Deputado Estadual", VEREADOR, "OUTRA PESSOA", 9), *MISTO]
+    r = tse.importar_arquivo(
+        _zip(tmp_path, linhas), None, MUNICIPIOS, numero=VEREADOR, candidato="gabriel costenaro de sousa"
+    )
+    assert {i["cargo"] for i in r.itens} == {"vereador"} and [i["votos"] for i in r.itens] == [55]
+    with pytest.raises(ErroCsv, match="candidato_nao_encontrado"):
+        tse.importar_arquivo(_zip(tmp_path, MISTO), None, MUNICIPIOS, numero=VEREADOR, candidato="Costenaro")
+
+
+def _detectar(tmp_path: Path, numero: int) -> str | None:
+    with tse._Fonte(_arquivo(tmp_path, MISTO), ("votacao",)) as linhas:
+        return tse._descobrir_cargo(next(linhas), linhas, tse.Alvo(numero), None, tse._Relogio())
+
+
+def test_deteccao_do_cargo_respeita_o_prazo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tse, "CONFERIR_A_CADA", 1)
+    monkeypatch.setattr(tse, "PRAZO_S", -1)
+    with pytest.raises(ErroCsv, match="tempo_excedido"):
+        _detectar(tmp_path, 99999)
+
+
+def test_deteccao_do_cargo_respeita_o_teto_de_linhas(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tse, "LIMITE_LINHAS_TSE", 2)
+    with pytest.raises(ErroCsv, match="linhas_demais"):
+        _detectar(tmp_path, 99999)
+
+
+def test_o_prazo_e_um_so_para_a_deteccao_e_para_a_importacao(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    criados: list[object] = []
+
+    class Contado(tse._Relogio):
+        def __init__(self) -> None:
+            super().__init__()
+            criados.append(self)
+
+    monkeypatch.setattr(tse, "_Relogio", Contado)
+    tse.importar_arquivo(_zip(tmp_path, MISTO), None, MUNICIPIOS, numero=VEREADOR)
+    assert len(criados) == 1

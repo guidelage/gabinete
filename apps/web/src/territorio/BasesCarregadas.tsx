@@ -25,8 +25,8 @@ export interface BasesCarregadasProps {
 
 /**
  * Inventário transparente do que está no banco: uma linha por ano, candidato e cargo, com a completude de cada base (só
- * bairros, escolas sem coordenadas, completa) e a remoção de UMA base por vez (com confirmação). Apagar uma duplicada nunca
- * leva o outro candidato do mesmo ano.
+ * bairros, escolas sem coordenadas, completa) e a remoção de UMA base por vez (com confirmação). Apagar uma linha nunca
+ * leva o outro candidato do mesmo ano nem o outro cargo do mesmo nome.
  */
 export function BasesCarregadas({ bases, carregando, erro, aoApagar, aoImportar, aoTentarDeNovo }: BasesCarregadasProps) {
   const [armada, setArmada] = useState<string | null>(null);
@@ -115,7 +115,7 @@ export function BasesCarregadas({ bases, carregando, erro, aoApagar, aoImportar,
                           variante="perigo"
                           tamanho="compacto"
                           disabled={apagando !== null}
-                          aria-label={pergunta ? `Confirmar: apagar a base de ${b.candidato} em ${b.ano}` : `Apagar esta base: ${b.candidato}, ${b.ano}`}
+                          aria-label={pergunta ? `Confirmar: apagar a base de ${b.candidato} em ${b.ano}, ${rotuloCargo(b.cargo)}` : `Apagar esta base: ${b.candidato}, ${b.ano}, ${rotuloCargo(b.cargo)}`}
                           onClick={() => (pergunta ? void confirmar(b) : setArmada(chave))}
                         >
                           <Trash2 aria-hidden="true" focusable="false" size={14} />

@@ -21,7 +21,7 @@ import {
 } from "./eleitoral-api";
 import { BarrasDivergentes, comSinal, MapaDeCalorEleitoral, numero, percentual, TabelaVotoPresenca, Trajetoria } from "./graficos-eleitorais";
 import { ImportarDialogo } from "./ImportarDialogo";
-import { mensagemImportacao } from "./importacao-regras";
+import { mensagemApagarBase } from "./importacao-regras";
 import { PainelTerritorial, RIO } from "./PainelTerritorial";
 
 const CARTAO = "rounded-painel border border-borda-cartao bg-cartao p-4 shadow-cartao";
@@ -74,7 +74,11 @@ async function buscarPainel(api: ClienteEleitoral, filtros: FiltrosPainel, sinal
   const paginas = Math.min(MAX_PAGINAS_LOCAIS, Math.ceil(dados.paginacao.total / LIMITE_PAGINA));
   for (let p = 2; p <= paginas && !sinal.aborted; p += 1) {
     const mais = await api.painel({ ...filtros, pagina: p }, sinal);
-    if (!mais.ok || !mais.dados.linhas) break;
+    // Página que falhou não vira lista menor com cara de completa: sem todas as escolas, a tela mostra o erro.
+    if (!mais.ok || !mais.dados.linhas) {
+      const motivo = mais.ok ? "A resposta do servidor veio incompleta." : mensagemDeErro(mais);
+      return { painel: null, falha: `Não foi possível carregar todos os locais de votação. ${motivo}` };
+    }
     todas.push(...mais.dados.linhas);
   }
   return { painel: { ...dados, linhas: todas }, falha: null };
@@ -155,9 +159,9 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
 
   const recarregar = () => setTentativa((n) => n + 1);
   const apagarBase = async (b: Base): Promise<string | null> => {
-    const r = await api.apagarBase(b.ano, b.candidato);
-    if (!r.ok) return mensagemImportacao(r.codigo, r.status);
-    avisar(`Base de ${b.candidato} (${b.ano}) apagada: ${numero(r.dados.linhas_removidas)} linhas.`, "sucesso");
+    const r = await api.apagarBase(b.ano, b.candidato, b.cargo);
+    if (!r.ok) return mensagemApagarBase(r.codigo, r.status);
+    avisar(`Base de ${b.candidato} (${b.ano}, ${b.cargo.replace(/_/g, " ")}) apagada: ${numero(r.dados.linhas_removidas)} linhas.`, "sucesso");
     recarregar();
     return null;
   };

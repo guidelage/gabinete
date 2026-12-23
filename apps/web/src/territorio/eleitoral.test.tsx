@@ -83,7 +83,7 @@ function api(parcial: Partial<Record<keyof ClienteEleitoral, unknown>> = {}) {
     ),
     apagarAno: vi.fn(async () => ok({ ano: 2018, linhas_removidas: 3 })),
     bases: vi.fn(async () => ok({ bases: BASES })),
-    apagarBase: vi.fn(async (ano: number, candidato: string) => ok({ ano, candidato, linhas_removidas: 4 })),
+    apagarBase: vi.fn(async (ano: number, candidato: string, cargo: string) => ok({ ano, candidato, cargo, linhas_removidas: 4 })),
     ...parcial,
   } as unknown as ClienteEleitoral & { [K in keyof ClienteEleitoral]: ReturnType<typeof vi.fn> };
 }
@@ -191,11 +191,12 @@ describe("aba Eleitoral (TSE)", () => {
   });
 });
 
-async function escolher(raiz: ParentNode, seletor: string, arquivo: File): Promise<void> {
+async function escolher(raiz: ParentNode, seletor: string, arquivo: File | null): Promise<void> {
   const { act } = await import("react");
   const entrada = raiz.querySelector(seletor) as HTMLInputElement;
-  Object.defineProperty(entrada, "files", { value: [arquivo], configurable: true });
+  Object.defineProperty(entrada, "files", { value: arquivo ? [arquivo] : [], configurable: true });
   await act(async () => entrada.dispatchEvent(new Event("change", { bubbles: true })));
+  await esperar(); // o tipo de um `.csv` sai da leitura do cabeçalho
 }
 
 describe("importar votação (TSE): modal único", () => {
@@ -306,6 +307,55 @@ describe("importar votação (TSE): modal único", () => {
   });
 });
 
+describe("trocar o arquivo principal não deixa anexo escondido", () => {
+  const LOCAIS = () => new File(["l"], "eleitorado_local_votacao_2022.zip");
+  const TSE = (nome = "votacao_secao_2022_RJ.zip") => new File(["zip"], nome);
+  const CABECALHO = "DT_GERACAO;ANO_ELEICAO;NR_SECAO;NR_VOTAVEL;NM_VOTAVEL;QT_VOTOS\n";
+
+  async function comLocais(c: ClienteEleitoral) {
+    await abrir(c);
+    await clicar(botao(document.body, "Importar votação"));
+    const d = document.querySelector("dialog") as HTMLDialogElement;
+    await escolher(d, "#eleitoral-arquivo", TSE());
+    await escolher(d, "#eleitoral-locais", LOCAIS());
+    return d;
+  }
+
+  it.each([
+    ["uma planilha", () => new File(["x"], "votos.xlsx")],
+    ["nenhum arquivo", () => null],
+  ])("escolhendo %s, os locais antigos não seguem na importação seguinte", async (_rotulo, outro) => {
+    const c = api();
+    const d = await comLocais(c);
+    await escolher(d, "#eleitoral-arquivo", outro());
+    await escolher(d, "#eleitoral-arquivo", TSE("votacao_secao_2024_RJ.zip"));
+    await clicar(botao(d, "Importar"));
+    expect(c.importarArquivo).toHaveBeenCalledTimes(1);
+    expect(c.importarArquivo.mock.calls[0]?.[0]).not.toHaveProperty("locais_votacao");
+  });
+
+  it("trocar um arquivo do TSE por outro mantém os locais anexados e visíveis", async () => {
+    const c = api();
+    const d = await comLocais(c);
+    await escolher(d, "#eleitoral-arquivo", new File([CABECALHO], "costenaro_2022.csv"));
+    await clicar(botao(d, "Importar"));
+    expect(c.importarArquivo.mock.calls[0]?.[0]).toHaveProperty("locais_votacao");
+  });
+
+  it("CSV bruto do TSE renomeado é reconhecido pelo cabeçalho; planilha .csv continua planilha", async () => {
+    const c = api();
+    await abrir(c);
+    await clicar(botao(document.body, "Importar votação"));
+    const d = document.querySelector("dialog") as HTMLDialogElement;
+    await escolher(d, "#eleitoral-arquivo", new File(["\uFEFF" + CABECALHO.replace(/([A-Z_]+)/g, '"$1"')], "costenaro_2024.csv"));
+    expect(d.querySelector("#eleitoral-imp-numero")).not.toBeNull();
+    expect(d.querySelector("#eleitoral-locais")).not.toBeNull();
+    await escolher(d, "#eleitoral-arquivo", new File(["Bairro;Município;Fulano (2024)\n"], "planilha.csv"));
+    expect(d.querySelector("#eleitoral-imp-numero")).toBeNull();
+    expect(d.querySelector("#eleitoral-imp-candidato")).not.toBeNull();
+  });
+});
+
 describe("Bases carregadas", () => {
   it("lista cada base com completude e permite apagar UMA, só com confirmação", async () => {
     const c = api();
@@ -320,10 +370,10 @@ describe("Bases carregadas", () => {
     expect(texto).toContain("57.087");
     expect(texto).toContain("1 / 0 / 1.141");
     const duplicada = document.querySelector("tr[data-base^='2024|GABRIEL SOUZA COSTENARO']") as HTMLElement;
-    await clicar(botao(duplicada, "Apagar esta base: GABRIEL SOUZA COSTENARO, 2024"));
+    await clicar(botao(duplicada, "Apagar esta base: GABRIEL SOUZA COSTENARO, 2024, vereador"));
     expect(c.apagarBase).not.toHaveBeenCalled();
     await clicar(duplicada.querySelectorAll("button")[0]);
-    expect(c.apagarBase).toHaveBeenCalledWith(2024, "GABRIEL SOUZA COSTENARO");
+    expect(c.apagarBase).toHaveBeenCalledWith(2024, "GABRIEL SOUZA COSTENARO", "vereador");
     expect(c.bases.mock.calls.length).toBeGreaterThan(1); // recarregou o inventário
   });
 
@@ -337,7 +387,19 @@ describe("Bases carregadas", () => {
     expect(c.apagarBase).not.toHaveBeenCalled();
     await clicar(alvo.querySelector("button"));
     await clicar(alvo.querySelector("button"));
-    expect(document.body.textContent).toContain("Só chefia, deputado e a Articulação Política");
+    expect(document.body.textContent).toContain("Só chefia e deputado apagam bases de votação.");
+    expect(document.body.textContent).not.toContain("Articulação Política");
+  });
+
+  it("duas linhas do mesmo nome e ano em cargos diferentes: cada botão tem nome próprio e apaga só o seu cargo", async () => {
+    const deputado: Base = { ...(BASES[0] as Base), cargo: "deputado_estadual" };
+    const c = api({ bases: vi.fn(async () => ok({ bases: [BASES[0] as Base, deputado] })) });
+    await abrir(c);
+    await irPara("Bases carregadas");
+    const alvo = document.querySelector("tr[data-base='2024|GABRIEL SOUZA COSTENARO|deputado_estadual']") as HTMLElement;
+    await clicar(botao(alvo, "Apagar esta base: GABRIEL SOUZA COSTENARO, 2024, deputado estadual"));
+    await clicar(alvo.querySelector("button"));
+    expect(c.apagarBase).toHaveBeenCalledWith(2024, "GABRIEL SOUZA COSTENARO", "deputado_estadual");
   });
 
   it("sem base nenhuma: texto claro e botão de importar nova base", async () => {

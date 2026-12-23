@@ -47,6 +47,49 @@ export function LocaisSemDetalhe({
   );
 }
 
+/** Caso 1b: a base tem escolas, mas não neste recorte (ex.: outra cidade numa eleição de vereador). */
+export function LocaisForaDoRecorte({
+  cidade,
+  votos,
+  aoVerEstado,
+  aoVerMunicipio,
+}: {
+  /** Nome do município filtrado; vazio = estado todo. */
+  cidade: string;
+  /** Total de votos do recorte, contando o que não tem escola. */
+  votos: number;
+  aoVerEstado: () => void;
+  aoVerMunicipio: () => void;
+}) {
+  const onde = cidade ? `em ${cidade}` : "no estado";
+  return (
+    <section aria-label="Sem locais neste recorte" data-fora-do-recorte className="grid gap-3 rounded-campo border border-borda-cartao bg-superficie p-5">
+      <span className="inline-flex items-center gap-2 text-texto-fraco">
+        <MapPinOff aria-hidden="true" focusable="false" size={18} />
+        <span className="etiqueta">Sem locais neste recorte</span>
+      </span>
+      <h3 className="m-0 font-display text-lg font-extrabold text-texto">
+        {votos === 0 ? `Sem votos ${onde} nesta eleição` : `Nenhum local de votação carregado ${onde}`}
+      </h3>
+      <p className="m-0 max-w-prose text-sm text-texto">
+        {votos === 0
+          ? `Esta eleição tem locais de votação carregados, mas nenhum voto ${onde}.`
+          : `Há ${numero(votos)} votos ${onde}, mas sem detalhamento por escola.`}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {cidade !== "" && (
+          <Button variante="secundaria" tamanho="compacto" onClick={aoVerEstado}>
+            Ver locais de todo o estado
+          </Button>
+        )}
+        <Button variante="secundaria" tamanho="compacto" onClick={aoVerMunicipio}>
+          Ver por Município
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 type Coluna = "nome" | "endereco" | "zona" | "bairro" | "votos" | "pct" | "delta";
 const TEXTO: ReadonlySet<Coluna> = new Set(["nome", "endereco", "bairro"]);
 

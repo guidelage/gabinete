@@ -1,4 +1,4 @@
-// Regras puras da importação do Território Eleitoral: tipo do arquivo pelo nome, bloqueio do mesmo arquivo nos dois campos,
+// Regras puras da importação do Território Eleitoral: tipo do arquivo pelo nome e pelo cabeçalho, bloqueio do mesmo arquivo nos dois campos,
 // selo de completude de cada base e as mensagens dos códigos de erro da API (nenhum erro real some atrás de um texto genérico).
 
 import type { Base } from "./eleitoral-api";
@@ -11,6 +11,23 @@ export function tipoDoArquivo(nome: string): TipoArquivo {
   if (n.endsWith(".xlsx")) return "planilha";
   if (n.endsWith(".zip") || /^votacao(_secao)?[_\-. 0-9a-z]*\.csv$/.test(n)) return "tse";
   return "planilha";
+}
+
+/** As mesmas colunas pelas quais a API reconhece o `votacao_secao` (só `NR_SECAO` não basta: o arquivo de locais também tem). */
+export function cabecalhoDoTse(inicio: string): boolean {
+  const colunas = new Set((inicio.split(/\r?\n/, 1)[0] ?? "").split(/[;,]/).map((c) => c.replace(/["\s]/g, "").toUpperCase()));
+  return colunas.has("NR_VOTAVEL") && colunas.has("QT_VOTOS");
+}
+
+/** Um `.csv` bruto do TSE renomeado (`costenaro_2024.csv`) só se reconhece pelo cabeçalho: lê os primeiros 4 KiB. */
+export async function detectarTipo(arquivo: File): Promise<TipoArquivo> {
+  const peloNome = tipoDoArquivo(arquivo.name);
+  if (peloNome === "tse" || !arquivo.name.trim().toLowerCase().endsWith(".csv")) return peloNome;
+  try {
+    return cabecalhoDoTse(await arquivo.slice(0, 4096).text()) ? "tse" : "planilha";
+  } catch {
+    return peloNome; // não deu para ler aqui: o envio dirá o motivo, e a API decide o formato pelo cabeçalho
+  }
 }
 
 export const ehArquivoDeVotacao = (nome: string): boolean => /^votacao_secao/i.test(nome.trim());
@@ -74,14 +91,20 @@ const MENSAGENS: Record<string, string> = {
   http_504: "A leitura do arquivo passou do tempo máximo. Informe o número do candidato para filtrar ou envie o .zip do TSE.",
   sem_conexao: "Sem conexão com o servidor. Confira a internet e tente de novo.",
   base_nao_encontrada: "Essa base não existe mais. Atualize a lista.",
-  base_invalida: "Informe o ano e o candidato da base.",
+  base_invalida: "Informe o ano, o candidato e o cargo da base.",
 };
 
 /** Mensagem acionável para o código da API. 403 e códigos desconhecidos têm texto próprio, nunca o genérico da tela toda. */
 export function mensagemImportacao(codigo: string, status: number): string {
-  if (status === 403) return "Só chefia, deputado e a Articulação Política importam ou apagam votação.";
+  if (status === 403) return "Só chefia, deputado e a Articulação Política importam votação.";
   const achada = MENSAGENS[codigo];
   if (achada !== undefined) return achada;
   if (status === 422 || status === 400) return `O arquivo foi recusado (${codigo}). Confira o formato e os campos preenchidos.`;
   return `Não foi possível concluir (${codigo}). Tente de novo; se repetir, avise a equipe técnica.`;
+}
+
+/** Apagar é mais restrito que importar (só a gestão) e não fala de arquivo nem de formulário. */
+export function mensagemApagarBase(codigo: string, status: number): string {
+  if (status === 403) return "Só chefia e deputado apagam bases de votação.";
+  return MENSAGENS[codigo] ?? `Não foi possível apagar a base (${codigo}). Atualize a lista e tente de novo.`;
 }

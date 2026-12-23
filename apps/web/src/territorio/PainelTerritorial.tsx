@@ -14,7 +14,7 @@ import type { LinhaPainel, NivelPainel, PainelEleitoral } from "./eleitoral-api"
 import { numero, percentual } from "./graficos-eleitorais";
 import { coordenadaDoRj } from "./projecao";
 import { MapaBairrosRio, marcadoresNaCapital } from "./MapaBairrosRio";
-import { LocaisSemDetalhe, TabelaLocais } from "./LocaisVotacao";
+import { LocaisForaDoRecorte, LocaisSemDetalhe, TabelaLocais } from "./LocaisVotacao";
 import { MapaEstadoEleitoral, marcadoresNoEstado } from "./MapaEstadoEleitoral";
 import { ListaRanking, type ItemRanking } from "./RankingTerritorial";
 
@@ -136,11 +136,21 @@ export function PainelTerritorial({ painel, seletores, carregando, nivel, cidade
   const locaisDaPagina = locaisFiltrados.slice((paginaAtual - 1) * PAGINA_LOCAIS, paginaAtual * PAGINA_LOCAIS);
   const ativo = nivel === "local" ? linhas.find((l) => l.chave === localAtivo) : undefined;
 
-  // Locais: sem escola (planilha) = estado vazio; escola sem coordenada = tabela ampla; com coordenada = mapa.
+  // Locais: base sem escola (planilha) e recorte sem escola são vazios diferentes; escola sem coordenada = tabela ampla;
+  // com coordenada = mapa.
   const locaisCadastrados = rec?.locais_com_voto ?? linhas.length;
   const locaisComCoordenada = rec?.locais_com_coordenada ?? linhas.filter((l) => coordenadaDoRj(l.latitude, l.longitude) !== null).length;
-  const casoLocal: "sem_locais" | "sem_coordenadas" | "mapa" =
-    nivel !== "local" || !pronto ? "mapa" : locaisCadastrados === 0 ? "sem_locais" : locaisComCoordenada === 0 ? "sem_coordenadas" : "mapa";
+  const locaisNaBase = rec?.locais_na_base ?? locaisCadastrados;
+  const casoLocal: "sem_locais" | "fora_do_recorte" | "sem_coordenadas" | "mapa" =
+    nivel !== "local" || !pronto
+      ? "mapa"
+      : locaisNaBase === 0
+        ? "sem_locais"
+        : locaisCadastrados === 0
+          ? "fora_do_recorte"
+          : locaisComCoordenada === 0
+            ? "sem_coordenadas"
+            : "mapa";
 
   const marcadores = useMemo(() => {
     if (nivel !== "local") return [];
@@ -324,6 +334,9 @@ export function PainelTerritorial({ painel, seletores, carregando, nivel, cidade
           <>
         {casoLocal === "sem_locais" && (
           <LocaisSemDetalhe aoVerBairro={() => aoNavegar("bairro", cidade || RIO)} aoVerMunicipio={() => aoNavegar("municipio", cidade)} aoImportar={aoImportar} />
+        )}
+        {casoLocal === "fora_do_recorte" && (
+          <LocaisForaDoRecorte cidade={nomeCidade} votos={rec?.total_votos ?? 0} aoVerEstado={() => aoNavegar("local", "")} aoVerMunicipio={() => aoNavegar("municipio", cidade)} />
         )}
         {casoLocal === "sem_coordenadas" && <TabelaLocais linhas={linhas} totalNoServidor={painel?.paginacao?.total ?? linhas.length} />}
         {casoLocal === "mapa" && nivel !== "local" && (

@@ -195,38 +195,44 @@ def test_bases_so_para_quem_le(cliente: TestClient) -> None:
 def test_apagar_base_tira_so_o_par_e_deixa_o_outro_candidato_do_mesmo_ano(cliente: TestClient) -> None:
     assert _csv_solto(cliente, _vereador(nome="GABRIEL SOUZA COSTENARO")).status_code == 201
     assert _csv_solto(cliente, _vereador(nome="GABRIEL COSTENARO DE SOUSA")).status_code == 201
-    r = cliente.delete(
-        f"{RAIZ}/bases", params={"ano": 2024, "candidato": "GABRIEL SOUZA COSTENARO"}, headers=_h(CHEFIA)
-    )
+    duplicada: dict[str, str | int] = {"ano": 2024, "candidato": "GABRIEL SOUZA COSTENARO", "cargo": "vereador"}
+    r = cliente.delete(f"{RAIZ}/bases", params=duplicada, headers=_h(CHEFIA))
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
-    assert r.json() == {
-        "ano": 2024,
-        "candidato": "GABRIEL SOUZA COSTENARO",
-        "linhas_removidas": 2,
-    }  # 1 município + 1 local
+    assert r.json() == {**duplicada, "linhas_removidas": 2}  # 1 município + 1 local
     nomes = [b["candidato"] for b in cliente.get(f"{RAIZ}/bases", headers=_h(CHEFIA)).json()["bases"]]
     assert nomes == ["GABRIEL COSTENARO DE SOUSA"]
-    again = cliente.delete(
-        f"{RAIZ}/bases", params={"ano": 2024, "candidato": "GABRIEL SOUZA COSTENARO"}, headers=_h(CHEFIA)
-    )
+    again = cliente.delete(f"{RAIZ}/bases", params=duplicada, headers=_h(CHEFIA))
     assert again.status_code == 404 and again.json()["detail"] == "base_nao_encontrada" and again.json()["mensagem"]
 
 
 def test_apagar_base_so_da_gestao_e_valida_a_entrada(cliente: TestClient) -> None:
     _csv_solto(cliente, _vereador())
-    params: dict[str, str | int] = {"ano": 2024, "candidato": "GABRIEL COSTENARO DE SOUSA"}
+    params: dict[str, str | int] = {"ano": 2024, "candidato": "GABRIEL COSTENARO DE SOUSA", "cargo": "vereador"}
     assert cliente.delete(f"{RAIZ}/bases", params=params, headers=_h(COORD_ATEND)).status_code == 403
     assert cliente.delete(f"{RAIZ}/bases", params={"ano": 2024}, headers=_h(CHEFIA)).status_code == 422
-    assert (
-        cliente.delete(f"{RAIZ}/bases", params={"ano": 1800, "candidato": "X"}, headers=_h(CHEFIA)).status_code == 422
-    )
-    assert (
-        cliente.delete(f"{RAIZ}/bases", params={"ano": 2024, "candidato": "   "}, headers=_h(CHEFIA)).json()["detail"]
-        == "base_invalida"
-    )
+    for errado in ({"ano": 1800}, {"cargo": "Vereador"}, {"cargo": ""}):
+        assert cliente.delete(f"{RAIZ}/bases", params={**params, **errado}, headers=_h(CHEFIA)).status_code == 422
+    sem_cargo = {k: v for k, v in params.items() if k != "cargo"}
+    assert cliente.delete(f"{RAIZ}/bases", params=sem_cargo, headers=_h(CHEFIA)).status_code == 422
+    em_branco = cliente.delete(f"{RAIZ}/bases", params={**params, "candidato": "   "}, headers=_h(CHEFIA))
+    assert em_branco.json()["detail"] == "base_invalida"
     with _su() as su:
         assert su.execute("SELECT count(*) FROM territorio.votacao_eleitoral").fetchone() == (1,)  # nada saiu
     assert cliente.delete(f"{RAIZ}/bases", params=params, headers=_h(DEPUTADO)).status_code == 200
+
+
+def test_apagar_um_cargo_preserva_o_outro_cargo_do_mesmo_nome_no_mesmo_ano(cliente: TestClient) -> None:
+    assert _csv_solto(cliente, _vereador()).status_code == 201
+    assert _csv_solto(cliente, _vereador().replace(";Vereador;", ";Deputado Estadual;")).status_code == 201
+
+    def bases() -> dict[str, tuple[int, int]]:
+        todas = cliente.get(f"{RAIZ}/bases", headers=_h(CHEFIA)).json()["bases"]
+        return {b["cargo"]: (b["total_votos"], b["locais"]) for b in todas}
+
+    assert bases() == {"deputado_estadual": (57, 1), "vereador": (57, 1)}
+    alvo: dict[str, str | int] = {"ano": 2024, "candidato": "GABRIEL COSTENARO DE SOUSA", "cargo": "deputado_estadual"}
+    assert cliente.delete(f"{RAIZ}/bases", params=alvo, headers=_h(CHEFIA)).json()["linhas_removidas"] == 2
+    assert bases() == {"vereador": (57, 1)}
 
 
 def test_apagar_ano_continua_valendo(cliente: TestClient) -> None:
@@ -239,3 +245,42 @@ def test_painel_local_informa_quantos_locais_tem_coordenada(cliente: TestClient)
     _enviar_tse(cliente)
     rec = cliente.get(f"{RAIZ}/painel?nivel=local", headers=_h(CHEFIA)).json()["reconciliacao"]
     assert rec["locais_com_voto"] == 3 and rec["locais_com_coordenada"] == 2
+
+
+def test_painel_local_separa_base_sem_escolas_de_municipio_sem_voto(cliente: TestClient) -> None:
+    def rec(candidato: str, ibge: str) -> dict[str, int]:
+        url = f"{RAIZ}/painel?nivel=local&candidato={candidato}&municipio_ibge={ibge}"
+        dados = cliente.get(url, headers=_h(CHEFIA)).json()["reconciliacao"]
+        return {k: dados[k] for k in ("locais_na_base", "locais_com_voto", "total_votos")}
+
+    assert _csv_solto(cliente, _vereador()).status_code == 201  # escola só no Rio
+    planilha = "ano_eleicao;municipio;bairro;votos;candidato_nome;cargo\n2024;Niterói;;36;Planilha;vereador\n"
+    r = cliente.post(
+        f"{RAIZ}/importar-csv", content=planilha.encode(), headers={**_h(CHEFIA), "Content-Type": "text/csv"}
+    )
+    assert r.status_code == 201, r.text
+
+    nome = "GABRIEL COSTENARO DE SOUSA"
+    assert rec(nome, "3304557") == {"locais_na_base": 1, "locais_com_voto": 1, "total_votos": 57}
+    assert rec(nome, "3303302") == {"locais_na_base": 1, "locais_com_voto": 0, "total_votos": 0}
+    assert rec("Planilha", "3303302") == {"locais_na_base": 0, "locais_com_voto": 0, "total_votos": 36}
+
+
+def test_anos_sem_abertura_saem_de_uma_consulta_so(cliente: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Três eleições só no total do município: a reconciliação roda uma vez por requisição, não uma vez por ano."""
+    csv = "ano_eleicao;municipio;bairro;votos\n2018;Rio de Janeiro;;10\n2020;Rio de Janeiro;;0\n" + (
+        "2022;Rio de Janeiro;;30\n2026;Rio de Janeiro;;500\n2026;Rio de Janeiro;Tijuca;500\n"
+    )
+    r = cliente.post(f"{RAIZ}/importar-csv", content=csv.encode(), headers={**_h(CHEFIA), "Content-Type": "text/csv"})
+    assert r.status_code == 201, r.text
+    chamadas: list[int] = []
+    original = rotas._reconciliacao
+
+    def contando(*a: object) -> object:
+        chamadas.append(1)
+        return original(*a)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(rotas, "_reconciliacao", contando)
+    p = cliente.get(f"{RAIZ}/painel?nivel=bairro&municipio_ibge=3304557", headers=_h(CHEFIA)).json()
+    assert len(chamadas) == 1
+    assert p["comparacao_sem_abertura"] is True and p["trajetoria"]["anos"] == [2020, 2026]  # 2020 é zero de verdade

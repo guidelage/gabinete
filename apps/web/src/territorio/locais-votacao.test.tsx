@@ -4,10 +4,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ProvedorAvisos } from "../components/ui/toast";
-import { botao, clicar, digitar, esperar, montar, ok } from "../mesa/teste-apoio";
+import { botao, clicar, digitar, esperar, falha, montar, ok } from "../mesa/teste-apoio";
 import { AbaEleitoral } from "./AbaEleitoral";
 import { criarClienteEleitoral, type Base, type ClienteEleitoral, type LinhaPainel, type PainelEleitoral } from "./eleitoral-api";
-import { completudeDaBase, ehArquivoDeLocais, mensagemImportacao, mesmoArquivo, tipoDoArquivo } from "./importacao-regras";
+import { cabecalhoDoTse, completudeDaBase, detectarTipo, ehArquivoDeLocais, mensagemApagarBase, mensagemImportacao, mesmoArquivo, tipoDoArquivo } from "./importacao-regras";
 import { ordenarLocais } from "./LocaisVotacao";
 
 let tela: ReturnType<typeof montar> | undefined;
@@ -109,6 +109,50 @@ describe("Local sem escolas (base por município/bairro)", () => {
   });
 });
 
+describe("Local: a base tem escolas, o município não", () => {
+  it.each([
+    [0, "Sem votos em Rio de Janeiro nesta eleição"],
+    [36, "Nenhum local de votação carregado em Rio de Janeiro"],
+  ])("com %i votos no recorte não diz que a base veio de planilha", async (total_votos, titulo) => {
+    const c = api(LOCAL([], { locais_com_voto: 0, locais_na_base: 1411, total_votos }));
+    await abrirLocal(c);
+    const vazio = mapa().querySelector("[data-fora-do-recorte]") as HTMLElement;
+    expect(vazio.querySelector("h3")?.textContent).toBe(titulo);
+    expect(mapa().querySelector("[data-sem-locais]")).toBeNull();
+    expect(mapa().textContent).not.toContain("planilha");
+    expect(botao(vazio, "Importar do TSE")).toBeUndefined();
+    await clicar(botao(vazio, "Ver locais de todo o estado"));
+    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "local", municipio_ibge: null }), expect.any(AbortSignal));
+  });
+
+  it("base sem nenhuma escola continua dizendo que a base não tem locais", async () => {
+    await abrirLocal(api(LOCAL([], { locais_com_voto: 0, locais_na_base: 0 })));
+    expect(mapa().querySelector("[data-sem-locais]")).not.toBeNull();
+    expect(mapa().querySelector("[data-fora-do-recorte]")).toBeNull();
+  });
+});
+
+describe("Local: página seguinte que falha", () => {
+  it("mostra o erro com 'Tentar de novo' em vez de uma lista menor com cara de completa", async () => {
+    const linhas = [escola(1, 100), escola(2, 90)];
+    let falhar = true;
+    const c = api(LOCAL(linhas, {}, 900));
+    c.painel.mockImplementation(async (f: { nivel: string; pagina?: number }) => {
+      if (f.nivel !== "local") return ok(MUNICIPIO);
+      if (f.pagina === 2) return falhar ? falha(500, "http_500") : ok(LOCAL([escola(3, 80)], {}, 900));
+      return ok(LOCAL(linhas, {}, 900));
+    });
+    await abrirLocal(c);
+    expect(document.body.textContent).toContain("Não foi possível carregar todos os locais de votação.");
+    expect(document.querySelector("[data-tabela-locais]")).toBeNull();
+    expect(document.body.textContent).not.toContain("escolas carregadas");
+    falhar = false;
+    await clicar(botao(document.body, "Tentar de novo"));
+    expect(document.body.textContent).not.toContain("Não foi possível carregar todos os locais");
+    expect(document.querySelectorAll("[data-tabela-locais] tbody tr")).toHaveLength(3);
+  });
+});
+
 describe("Local com escolas sem coordenadas", () => {
   const linhas = [escola(1, 100), escola(2, 300), escola(3, 200), escola(4, 50)];
   const painel = () => LOCAL(linhas, { locais_com_coordenada: 0 });
@@ -199,6 +243,19 @@ describe("regras puras da importação", () => {
     expect(tipoDoArquivo("qualquer.zip")).toBe("tse");
     expect(ehArquivoDeLocais("eleitorado_local_votacao_2024.zip")).toBe(true);
   });
+  it("CSV renomeado: o cabeçalho diz se é o bruto do TSE (o de locais, só com NR_SECAO, não é)", async () => {
+    expect(cabecalhoDoTse('"ANO_ELEICAO";"NR_VOTAVEL";"QT_VOTOS"\r\n2024;30;1')).toBe(true);
+    expect(cabecalhoDoTse("nr_votavel,qt_votos")).toBe(true);
+    expect(cabecalhoDoTse("CD_MUNICIPIO;NR_ZONA;NR_SECAO;NR_LOCAL_VOTACAO")).toBe(false);
+    expect(cabecalhoDoTse("Bairro;Município;Fulano (2024)\nNR_VOTAVEL;QT_VOTOS")).toBe(false);
+    expect(await detectarTipo(new File(["NR_VOTAVEL;QT_VOTOS\n"], "costenaro_2024.csv"))).toBe("tse");
+    expect(await detectarTipo(new File(["NR_VOTAVEL;QT_VOTOS\n"], "costenaro.xlsx"))).toBe("planilha");
+  });
+  it("apagar tem mensagem própria: 403 não fala de Articulação nem de arquivo", () => {
+    expect(mensagemApagarBase("http_403", 403)).toBe("Só chefia e deputado apagam bases de votação.");
+    expect(mensagemApagarBase("base_nao_encontrada", 404)).toContain("não existe mais");
+    expect(mensagemApagarBase("estranho", 422)).toContain("Não foi possível apagar a base (estranho)");
+  });
   it("mesmo arquivo = mesmo nome e tamanho", () => {
     expect(mesmoArquivo(new File(["ab"], "a.zip"), new File(["cd"], "a.zip"))).toBe(true);
     expect(mesmoArquivo(new File(["ab"], "a.zip"), new File(["abc"], "a.zip"))).toBe(false);
@@ -227,8 +284,8 @@ describe("cliente de bases", () => {
     }) as unknown as typeof fetch;
     const c = criarClienteEleitoral(buscar);
     expect((await c.bases()).ok).toBe(true);
-    expect((await c.apagarBase(2024, "A & B")).ok).toBe(true);
+    expect((await c.apagarBase(2024, "A & B", "vereador")).ok).toBe(true);
     expect(pedidos[0]).toEqual({ url: "/territorio/eleitoral/bases", metodo: "GET" });
-    expect(pedidos[1]).toEqual({ url: "/territorio/eleitoral/bases?ano=2024&candidato=A+%26+B", metodo: "DELETE" });
+    expect(pedidos[1]).toEqual({ url: "/territorio/eleitoral/bases?ano=2024&candidato=A+%26+B&cargo=vereador", metodo: "DELETE" });
   });
 });

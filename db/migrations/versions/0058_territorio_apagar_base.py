@@ -1,4 +1,4 @@
-"""Território Eleitoral: apagar uma base (ano + candidato) sem derrubar o ano inteiro (expand-contract)
+"""Território Eleitoral: apagar uma base (ano + candidato + cargo) sem derrubar o ano e índice por candidato (expand)
 
 Revision ID: 0058
 Revises: 0057

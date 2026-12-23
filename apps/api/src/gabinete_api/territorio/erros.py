@@ -58,7 +58,7 @@ MENSAGENS: dict[str, str] = {
     "candidato_invalido": "O nome do candidato é longo demais.",
     # --- bases ---
     "base_nao_encontrada": "Essa base não existe mais. Atualize a lista.",
-    "base_invalida": "Informe o ano (4 dígitos) e o nome do candidato da base.",
+    "base_invalida": "Informe o ano (4 dígitos), o nome do candidato e o cargo da base.",
 }
 
 # Status HTTP quando o código nasce do arquivo/leitura e não da rota.

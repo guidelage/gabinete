@@ -68,6 +68,8 @@ export interface Reconciliacao {
   votos_sem_bairro: number;
   municipios_com_voto: number;
   locais_com_voto: number;
+  /** Locais da base inteira (ano e candidato), sem o filtro de município: 0 = a base não tem escolas. */
+  locais_na_base?: number;
   /** Locais do recorte com latitude e longitude (0 = carga `votacao_secao` sem `eleitorado_local_votacao`). Ausente na API antiga. */
   locais_com_coordenada?: number;
   municipios_divergentes: number;
@@ -158,6 +160,7 @@ export interface Base {
 export interface RemocaoBase {
   ano: number;
   candidato: string;
+  cargo: string;
   linhas_removidas: number;
 }
 export interface FiltrosPainel {
@@ -230,8 +233,8 @@ export function criarClienteEleitoral(buscar: Buscar = fetch) {
       return pedir(buscar, "/territorio/eleitoral/importar-arquivo", ehResumoArquivo, { metodo: "POST", formulario });
     },
     bases: () => pedir(buscar, "/territorio/eleitoral/bases", ehListaBases),
-    apagarBase: (ano: number, candidato: string) =>
-      pedir(buscar, `/territorio/eleitoral/bases?${new URLSearchParams({ ano: String(ano), candidato }).toString()}`, ehRemocaoBase, { metodo: "DELETE" }),
+    apagarBase: (ano: number, candidato: string, cargo: string) =>
+      pedir(buscar, `/territorio/eleitoral/bases?${new URLSearchParams({ ano: String(ano), candidato, cargo }).toString()}`, ehRemocaoBase, { metodo: "DELETE" }),
     apagarAno: (ano: number) => pedir(buscar, `/territorio/eleitoral/anos/${encodeURIComponent(String(ano))}`, ehRemocao, { metodo: "DELETE" }),
   };
 }

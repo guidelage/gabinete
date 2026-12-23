@@ -136,7 +136,7 @@ export function TabelaLocais({ linhas, totalNoServidor }: { linhas: readonly Lin
         <strong>{numero(totalNoServidor)} escolas carregadas sem coordenadas geográficas.</strong> Para projetar os pinos no mapa e agrupar por bairro, reimporte anexando também <code>eleitorado_local_votacao.zip</code> do TSE.
       </Alert>
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_11rem]">
-        <label className="relative block">
+        <label className="relative mb-4 block self-end">
           <span className="sr-only">Buscar escola, endereço ou bairro</span>
           <Search aria-hidden="true" focusable="false" size={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-texto-fraco" />
           <input
@@ -199,7 +199,9 @@ export function TabelaLocais({ linhas, totalNoServidor }: { linhas: readonly Lin
                   <td className="px-2 py-2 text-texto-fraco">{l.bairro || "—"}</td>
                   <td className="px-2 py-2 text-right font-semibold text-texto tabular-nums">{numero(l.votos)}</td>
                   <td className="px-2 py-2 text-right tabular-nums">{percentual(l.pct)}</td>
-                  <td className="px-2 py-2 text-right tabular-nums">{l.delta_votos == null ? "—" : comSinal(l.delta_votos)}</td>
+                  <td className="px-2 py-2 text-right tabular-nums">
+                    {l.sem_disputa_em ? <span className="text-xs whitespace-nowrap text-texto-fraco">Sem disputa em {l.sem_disputa_em}</span> : l.delta_votos == null ? "—" : comSinal(l.delta_votos)}
+                  </td>
                 </tr>
               ))}
             </tbody>

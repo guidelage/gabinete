@@ -47,7 +47,7 @@ export function MapaEstadoEleitoral({ linhas, cores, presenca, selecionadoId, ao
         const detalhe = [l?.percentual_local != null ? `${percentual(l.percentual_local)} local` : null, l?.colocacao_local != null ? `${l.colocacao_local}º lugar` : null]
           .filter(Boolean)
           .join(" · ");
-        const delta = l?.delta_votos != null ? `Δ ${l.delta_votos > 0 ? "+" : l.delta_votos < 0 ? "−" : ""}${numero(Math.abs(l.delta_votos))}${l.delta_percentual != null ? ` (${percentual(l.delta_percentual)})` : ""}` : null;
+        const delta = l?.sem_disputa_em ? `Sem disputa em ${l.sem_disputa_em}` : l?.delta_votos != null ? `Δ ${l.delta_votos > 0 ? "+" : l.delta_votos < 0 ? "−" : ""}${numero(Math.abs(l.delta_votos))}${l.delta_percentual != null ? ` (${percentual(l.delta_percentual)})` : ""}` : null;
         const presencaTxt = p ? `CRM30 ${numero(p.leads)} · Disk30 ${numero(p.demandas)}` : null;
         const linhasTip = [nome, [votos, detalhe].filter(Boolean).join(" · "), delta, presencaTxt].filter((x): x is string => Boolean(x));
         return {

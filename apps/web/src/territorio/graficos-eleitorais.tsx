@@ -88,7 +88,7 @@ export function Trajetoria({
   rotulo,
 }: {
   anos: readonly number[];
-  linhas: readonly { chave: string; nome: string; serie: readonly { ano: number; votos: number }[] }[];
+  linhas: readonly { chave: string; nome: string; serie: readonly { ano: number; votos: number | null }[] }[];
   rotulo: string;
 }) {
   const L = 56;
@@ -97,10 +97,15 @@ export function Trajetoria({
   const B = 28;
   const W = 640;
   const H = 240;
-  const maximo = Math.max(1, ...linhas.flatMap((l) => l.serie.map((p) => p.votos)));
+  const maximo = Math.max(1, ...linhas.flatMap((l) => l.serie.map((p) => p.votos ?? 0)));
   const x = (i: number): number => (anos.length <= 1 ? L + (W - L - R) / 2 : L + (i * (W - L - R)) / (anos.length - 1));
   const y = (v: number): number => T + (1 - v / maximo) * (H - T - B);
   const grade = [0, 0.5, 1];
+  // Ano sem disputa não tem ponto: a linha é interrompida ali, em vez de descer a zero.
+  const caminho = (serie: readonly { votos: number | null }[]): string =>
+    serie
+      .flatMap((p, i) => (p.votos === null ? [] : [`${i === 0 || serie[i - 1]?.votos === null ? "M" : "L"}${x(i).toFixed(1)} ${y(p.votos).toFixed(1)}`]))
+      .join(" ");
   return (
     <figure className="m-0">
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={rotulo} focusable="false" className="block h-auto w-full">
@@ -120,7 +125,7 @@ export function Trajetoria({
         {linhas.map((l, k) => (
           <g key={l.chave}>
             <path
-              d={l.serie.map((p, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)} ${y(p.votos).toFixed(1)}`).join(" ")}
+              d={caminho(l.serie)}
               fill="none"
               strokeWidth={2}
               strokeLinejoin="round"
@@ -128,9 +133,9 @@ export function Trajetoria({
               {...(TRACOS[k % TRACOS.length] ? { strokeDasharray: TRACOS[k % TRACOS.length] } : {})}
               className={LINHAS_STROKE[k % LINHAS_STROKE.length] ?? "stroke-texto"}
             />
-            {l.serie.map((p, i) => (
-              <circle key={p.ano} cx={x(i)} cy={y(p.votos)} r={3} className={PONTOS_FILL[k % PONTOS_FILL.length] ?? "fill-texto"} />
-            ))}
+            {l.serie.map((p, i) =>
+              p.votos === null ? null : <circle key={p.ano} cx={x(i)} cy={y(p.votos)} r={3} className={PONTOS_FILL[k % PONTOS_FILL.length] ?? "fill-texto"} />,
+            )}
           </g>
         ))}
       </svg>
@@ -150,7 +155,7 @@ export function Trajetoria({
                 />
               </svg>
               <span>{l.nome}</span>
-              <span className="tabular-nums text-texto-fraco">{numero(l.serie.at(-1)?.votos ?? 0)}</span>
+              <span className="tabular-nums text-texto-fraco">{l.serie.at(-1)?.votos === null ? "sem disputa" : numero(l.serie.at(-1)?.votos ?? 0)}</span>
             </li>
           ))}
         </ul>
@@ -191,12 +196,19 @@ export function MapaDeCalorEleitoral({
               </th>
               {l.celulas.map((c) => (
                 <td key={c.ano} data-nivel={c.nivel} className="p-0">
-                  <Tooltip content={`${l.nome}, ${c.ano}: ${numero(c.votos)} votos (faixa ${c.nivel} de 5)`} className="block w-full">
-                    <span tabIndex={0} className="flex min-w-14 flex-col items-stretch gap-0.5 rounded-campo p-0.5">
-                      <span className={cn("block h-4 rounded-campo", CLASSE_NIVEL[c.nivel] ?? "bg-trilho")} />
-                      <span className="text-center text-[11px] font-semibold tabular-nums text-texto">{numero(c.votos)}</span>
+                  {c.votos === null ? (
+                    <span className="flex min-w-14 justify-center p-0.5 text-[11px] text-texto-fraco">
+                      <span aria-hidden="true">—</span>
+                      <span className="sr-only">sem disputa</span>
                     </span>
-                  </Tooltip>
+                  ) : (
+                    <Tooltip content={`${l.nome}, ${c.ano}: ${numero(c.votos)} votos (faixa ${c.nivel} de 5)`} className="block w-full">
+                      <span tabIndex={0} className="flex min-w-14 flex-col items-stretch gap-0.5 rounded-campo p-0.5">
+                        <span className={cn("block h-4 rounded-campo", CLASSE_NIVEL[c.nivel] ?? "bg-trilho")} />
+                        <span className="text-center text-[11px] font-semibold tabular-nums text-texto">{numero(c.votos)}</span>
+                      </span>
+                    </Tooltip>
+                  )}
                 </td>
               ))}
             </tr>
@@ -204,6 +216,7 @@ export function MapaDeCalorEleitoral({
         </tbody>
       </table>
       <div aria-hidden="true" className="mt-2 flex items-center justify-end gap-1.5 text-xs text-texto-fraco">
+        {linhas.some((l) => l.celulas.some((c) => c.votos === null)) && <span className="mr-auto">— sem disputa</span>}
         menos
         {CLASSE_NIVEL.map((c, i) => (
           <span key={i} className={cn("inline-block size-3 rounded-campo", c)} />

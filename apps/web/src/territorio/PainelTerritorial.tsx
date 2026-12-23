@@ -5,7 +5,7 @@ import { MUNICIPIOS_RJ, nomeMunicipioRj } from "../atende/municipios-rj";
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Campo, Select } from "../components/ui/campos";
-import { Esqueleto } from "../components/ui/esqueleto";
+import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { SegmentedControl } from "../components/ui/segmented-control";
 import { cn } from "../lib/cn";
 import { casarBairro, normalizarBairro, particionarBairros } from "./bairros-rio";
@@ -23,8 +23,20 @@ const PAGINA_LOCAIS = 12;
 const MAX_MARCADORES = 60;
 const CARTAO = "rounded-painel border border-borda-cartao bg-cartao p-4 shadow-cartao";
 
+/** O que os seletores mostram: as opções da última resposta e o que a pessoa escolheu. */
+export interface Seletores {
+  anos_disponiveis: number[];
+  candidatos: string[];
+  ano?: number | undefined;
+  ano_comparacao?: number | null | undefined;
+  candidato?: string | undefined;
+}
+
 export interface PainelTerritorialProps {
+  /** Só o painel dos filtros atuais: `null` enquanto carrega, para nenhum número do filtro anterior ficar na tela. */
   painel: PainelEleitoral | null;
+  /** Opções e escolhas dos seletores, que continuam na tela enquanto o painel carrega. */
+  seletores: Seletores | null;
   carregando: boolean;
   nivel: NivelPainel;
   /** Código IBGE do município em foco; vazio = todo o estado (só no nível Local). */
@@ -54,7 +66,7 @@ function Resumo({ rotulo, valor, filete }: { rotulo: string; valor: string; file
  * Os dados vêm todos do `painel` (nada é calculado fora do que o servidor devolve); o que a malha não tem polígono para
  * mostrar fica no ranking e na conferência, para a soma bater com o total.
  */
-export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar, aoMudarAno, aoMudarComparacao, aoMudarCandidato, aoImportar }: PainelTerritorialProps) {
+export function PainelTerritorial({ painel, seletores, carregando, nivel, cidade, aoNavegar, aoMudarAno, aoMudarComparacao, aoMudarCandidato, aoImportar }: PainelTerritorialProps) {
   const [camada, setCamada] = useState<Camada>("votos");
   const [busca, setBusca] = useState("");
   const [selecionado, setSelecionado] = useState<string | null>(null);
@@ -73,7 +85,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
   const rec = painel?.reconciliacao;
   const nomeCidade = nomeMunicipioRj(cidade) ?? "";
   const capital = cidade === RIO;
-  const anos = painel?.anos_disponiveis ?? [];
+  const anos = seletores?.anos_disponiveis ?? [];
   const pronto = painel !== null && !painel.vazio;
 
   const presenca = useMemo(() => new Map((painel?.cruzamento?.linhas ?? []).map((l) => [l.chave, { leads: l.leads, demandas: l.demandas, classe: l.classe }])), [painel]);
@@ -192,7 +204,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
           {anos.length > 0 && (
             <>
               <Campo id="eleitoral-ano" rotulo="Eleição">
-                <Select id="eleitoral-ano" value={painel?.ano ?? ""} onChange={(e) => aoMudarAno(Number(e.target.value))}>
+                <Select id="eleitoral-ano" value={seletores?.ano ?? ""} onChange={(e) => aoMudarAno(Number(e.target.value))}>
                   {anos.map((a) => (
                     <option key={a} value={a}>
                       {a}
@@ -201,10 +213,10 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
                 </Select>
               </Campo>
               <Campo id="eleitoral-comparacao" rotulo="Comparar com">
-                <Select id="eleitoral-comparacao" value={painel?.ano_comparacao ?? ""} onChange={(e) => aoMudarComparacao(e.target.value === "" ? null : Number(e.target.value))}>
+                <Select id="eleitoral-comparacao" value={seletores?.ano_comparacao ?? ""} onChange={(e) => aoMudarComparacao(e.target.value === "" ? null : Number(e.target.value))}>
                   <option value="">Sem comparação</option>
                   {anos
-                    .filter((a) => a !== painel?.ano)
+                    .filter((a) => a !== seletores?.ano)
                     .map((a) => (
                       <option key={a} value={a}>
                         {a}
@@ -215,10 +227,10 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
             </>
           )}
         </div>
-        {(painel?.candidatos.length ?? 0) > 1 && (
+        {(seletores?.candidatos.length ?? 0) > 1 && (
           <Campo id="eleitoral-candidato" rotulo="Candidato">
-            <Select id="eleitoral-candidato" value={painel?.candidato ?? ""} onChange={(e) => aoMudarCandidato(e.target.value)}>
-              {painel?.candidatos.map((c) => (
+            <Select id="eleitoral-candidato" value={seletores?.candidato ?? ""} onChange={(e) => aoMudarCandidato(e.target.value)}>
+              {seletores?.candidatos.map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
@@ -227,6 +239,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
           </Campo>
         )}
 
+        {carregando && <Esqueleto className="h-14 w-full" />}
         {rec && (
           <div className="grid grid-cols-3 gap-2" aria-label="Resumo da votação">
             <Resumo rotulo="Votos" valor={numero(rec.total_votos)} filete="border-t-marca-azul" />
@@ -275,7 +288,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
           />
         </label>
 
-        {carregando && !pronto ? (
+        {carregando ? (
           <Esqueleto className="h-64 w-full" />
         ) : nivel === "local" ? (
           <ListaLocais
@@ -303,6 +316,12 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
       </div>
 
       <div className={cn(CARTAO, "min-w-0 lg:order-2")}>
+        {carregando ? (
+          <Carregando>
+            <Esqueleto className="h-96 w-full" />
+          </Carregando>
+        ) : (
+          <>
         {casoLocal === "sem_locais" && (
           <LocaisSemDetalhe aoVerBairro={() => aoNavegar("bairro", cidade || RIO)} aoVerMunicipio={() => aoNavegar("municipio", cidade)} aoImportar={aoImportar} />
         )}
@@ -402,6 +421,8 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
 
         {casoLocal === "mapa" && ativo && <DetalheLocal l={ativo} />}
         {pronto && casoLocal === "mapa" && <Conferencia nivel={nivel} painel={painel} linhas={linhas} particao={particao} nomeCidade={nomeCidade} />}
+          </>
+        )}
       </div>
     </section>
   );

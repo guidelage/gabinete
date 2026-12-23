@@ -162,20 +162,20 @@ describe("aba Eleitoral (TSE)", () => {
     expect(document.getElementById("eleitoral-cidade")).toBeNull();
     await clicar([...document.querySelectorAll("[role='tab']")].find((t) => t.textContent === "Bairro"));
     expect(document.getElementById("eleitoral-cidade")).not.toBeNull();
-    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "bairro", municipio_ibge: "3304557" }));
+    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "bairro", municipio_ibge: "3304557" }), expect.any(AbortSignal));
     await irPara("Voto × Presença");
     expect(document.querySelector("[aria-label='Voto × Presença do Gabinete'] table")).toBeNull();
     expect(botao(document.body, "Ver por município")).toBeDefined();
     await irPara("Mapa");
     await digitar(document.getElementById("eleitoral-cidade"), "3303302");
-    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ municipio_ibge: "3303302" }));
+    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ municipio_ibge: "3303302" }), expect.any(AbortSignal));
   });
 
   it("trocar a eleição refaz o painel com o ano escolhido", async () => {
     const c = api();
     await abrir(c);
     await digitar(document.getElementById("eleitoral-ano"), "2018");
-    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ ano: 2018 }));
+    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ ano: 2018 }), expect.any(AbortSignal));
   });
 
   it("sem votação importada: estado vazio honesto, sem número inventado", async () => {

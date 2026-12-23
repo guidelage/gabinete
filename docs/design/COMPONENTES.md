@@ -617,6 +617,13 @@ Aba Eleitoral (TSE) do Território: split analítico com ranking à esquerda e m
 - **Comparação por nível:** ano com votos no recorte mas sem a abertura do nível (só município, ou sem locais) não vale
   zero: a API devolve `comparacao_sem_abertura`, sem crescimento nem variação, e o KPI diz o motivo. A carga só municipal
   também não dispara o alerta de soma divergente.
+- **Eleição municipal comparada:** quando um dos anos é de vereador ou prefeito, município fora da disputa não é zero voto.
+  A API devolve `sem_disputa_em` (na linha e, se o recorte inteiro ficou fora, no painel) e `comparacao_so_em` (no recorte
+  estadual, os municípios que entram na conta). Ranking, dica do mapa e tabela de locais escrevem "Sem disputa em AAAA",
+  o KPI compara só onde houve disputa nos dois anos, e trajetória e mapa de calor mostram "sem disputa" em vez de 0.
+- **Sem comparação:** a opção manda `comparar=false`; sem isso o servidor compara com a eleição anterior.
+- **Carregamento:** a resposta só vale para os filtros que a pediram. Trocar nível, cidade, ano, comparação ou candidato
+  aborta o pedido em voo (`AbortController`) e deixa KPIs e conteúdo em esqueleto; os seletores continuam na tela.
 - **Reconciliação:** `bairros-rio.ts` normaliza (acento, caixa) e aplica aliases (`RECREIO`, `FREGUESIA JPA`, `FUNDÃO`…); o que
   não tem polígono (`RIO DAS PEDRAS`, `CATIRI`, `Sem bairro`…) fica no ranking e no chip "Votos em sub-bairros / sem polígono
   mapeado", e a conferência mostra mapa + sem polígono = total. `votos_sem_bairro` (linha "Sem bairro") e

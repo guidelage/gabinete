@@ -13,7 +13,7 @@ import io
 import math
 import re
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -328,19 +328,30 @@ def escolher_anos(anos: list[int], ano: int | None, ano_comparacao: int | None) 
     return escolhido, (max(anteriores) if anteriores else None)
 
 
-def montar_painel(totais: dict[int, dict[str, tuple[str, int]]], ano: int, comparacao: int | None) -> dict[str, Any]:
-    """`totais[ano][chave] = (rótulo, votos)`. Devolve KPIs, top 10, variações, trajetória e mapa de calor."""
+def montar_painel(
+    totais: dict[int, dict[str, tuple[str, int]]],
+    ano: int,
+    comparacao: int | None,
+    disputou: Callable[[int, str], bool] = lambda _ano, _chave: True,
+) -> dict[str, Any]:
+    """`totais[ano][chave] = (rótulo, votos)`. Devolve KPIs, top 10, variações, trajetória e mapa de calor.
+
+    `disputou(ano, chave)` diz se houve disputa naquela praça naquele ano (eleição municipal só acontece num município):
+    sem disputa não há variação, e nas séries o voto é `None`, não zero."""
     atual = totais.get(ano, {})
     base = totais.get(comparacao, {}) if comparacao is not None else {}
     ordenado = sorted(atual.items(), key=lambda kv: (-kv[1][1], kv[1][0]))
     total = sum(v for _, v in atual.values())
     com_voto = [(k, r, v) for k, (r, v) in ordenado if v > 0]
     top10 = [{"chave": k, "nome": r, "votos": v, "pct": pct(v, total)} for k, r, v in com_voto[:10]]
-    total_base = sum(v for _, v in base.values())
+    chaves = atual.keys() | base.keys()
+    comparaveis = {c for c in chaves if comparacao is not None and disputou(ano, c) and disputou(comparacao, c)}
+    total_comparavel = sum(atual.get(c, ("", 0))[1] for c in comparaveis)
+    total_base = sum(base.get(c, ("", 0))[1] for c in comparaveis)
 
     variacoes: list[dict[str, Any]] = []
     if comparacao is not None:
-        for chave in atual.keys() | base.keys():
+        for chave in comparaveis:
             rotulo = (atual.get(chave) or base[chave])[0]
             v_atual, v_base = atual.get(chave, ("", 0))[1], base.get(chave, ("", 0))[1]
             if v_atual != v_base:
@@ -358,8 +369,12 @@ def montar_painel(totais: dict[int, dict[str, tuple[str, int]]], ano: int, compa
     quedas = sorted((v for v in variacoes if v["delta"] < 0), key=lambda v: (v["delta"], v["nome"]))[:5]
 
     anos = sorted(totais)
+
+    def na_serie(a: int, chave: str) -> int | None:
+        return totais[a].get(chave, ("", 0))[1] if disputou(a, chave) else None
+
     trajetoria = [
-        {"chave": k, "nome": r, "serie": [{"ano": a, "votos": totais[a].get(k, ("", 0))[1]} for a in anos]}
+        {"chave": k, "nome": r, "serie": [{"ano": a, "votos": na_serie(a, k)} for a in anos]}
         for k, r, _ in com_voto[:6]
     ]
     maximos = {a: max((v for _, v in totais[a].values()), default=0) for a in anos}
@@ -368,13 +383,15 @@ def montar_painel(totais: dict[int, dict[str, tuple[str, int]]], ano: int, compa
             "chave": k,
             "nome": r,
             "celulas": [
-                {"ano": a, "votos": (v := totais[a].get(k, ("", 0))[1]), "nivel": nivel_de_intensidade(v, maximos[a])}
+                {"ano": a, "votos": (v := na_serie(a, k)), "nivel": nivel_de_intensidade(v or 0, maximos[a])}
                 for a in anos
             ],
         }
         for k, r, _ in com_voto[:25]
     ]
-    delta_total = total - total_base if comparacao is not None else None
+    # Recorte sem praça nenhuma continua "zero contra zero"; com praças, só entram as disputadas nos dois anos.
+    tem_o_que_comparar = comparacao is not None and (bool(comparaveis) or not chaves)
+    delta_total = total_comparavel - total_base if tem_o_que_comparar else None
     return {
         "kpis": {
             "total_votos": total,

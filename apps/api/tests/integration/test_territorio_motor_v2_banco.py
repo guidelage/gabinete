@@ -366,6 +366,76 @@ def test_ano_sem_locais_nao_vira_queda_no_nivel_local(cliente: TestClient) -> No
     assert local["comparacao_sem_abertura"] is True and local["kpis"]["crescimento"] is None
 
 
+def _importar_vereador_so_no_rio(c: TestClient, ano: int = 2020, votos: int = 40) -> None:
+    csv = "\n".join(
+        [CAB_VOTACAO, _v(60011, "RIO DE JANEIRO", 2, 1, A, "COSTENARO", votos, 2001, "ESCOLA MUNICIPAL", ano)]
+    ).replace("Deputado Estadual", "Vereador")
+    r = c.post(
+        f"{RAIZ}/importar-arquivo",
+        files={"arquivo": ("votacao_secao_RJ.zip", _zip("votacao_secao_RJ.csv", csv + "\n"), "application/zip")},
+        data={"candidato": "Costenaro", "numero": str(A)},
+        headers=_h(CHEFIA),
+    )
+    assert r.status_code == 201, r.text
+
+
+def test_municipio_sem_disputa_na_eleicao_municipal_nao_vira_crescimento(cliente: TestClient) -> None:
+    """Vereador em 2020 (só Rio) e deputado em 2022 (Rio e Niterói): em Niterói não houve disputa, o que não é zero voto."""
+    _importar_vereador_so_no_rio(cliente)
+    assert _enviar_tse(cliente).status_code == 201
+
+    def painel(filtros: str) -> Any:
+        return cliente.get(f"{RAIZ}/painel?{filtros}", headers=_h(CHEFIA)).json()
+
+    estado = painel("nivel=municipio")
+    linhas = {x["nome"]: x for x in estado["linhas"]}
+    rio, nit = linhas["Rio de Janeiro"], linhas["Niterói"]
+    assert (rio["votos_comparacao"], rio["delta_votos"], rio["sem_disputa_em"]) == (40, 60, None)
+    assert (nit["votos_comparacao"], nit["delta_votos"], nit["delta_percentual"], nit["sem_disputa_em"]) == (
+        None,
+        None,
+        None,
+        2020,
+    )
+    # O KPI compara só onde houve disputa nos dois anos: 100 contra 40, não 135 contra 40.
+    assert estado["kpis"]["total_votos"] == 135 and estado["kpis"]["crescimento"] == {"absoluto": 60, "pct": 150.0}
+    assert (estado["comparacao_so_em"], estado["sem_disputa_em"]) == (["Rio de Janeiro"], None)
+    assert [x["nome"] for x in estado["crescimento"]["altas"]] == ["Rio de Janeiro"]
+    serie = {t["nome"]: [p["votos"] for p in t["serie"]] for t in estado["trajetoria"]["linhas"]}
+    assert serie == {"Rio de Janeiro": [40, 100], "Niterói": [None, 35]}
+    calor = {t["nome"]: [p["votos"] for p in t["celulas"]] for t in estado["mapa_de_calor"]["linhas"]}
+    assert calor == serie
+
+    locais = painel("nivel=local")
+    assert locais["kpis"]["crescimento"]["absoluto"] == 60 and locais["comparacao_so_em"] == ["Rio de Janeiro"]
+    assert {(x["municipio"], x["delta_votos"], x["sem_disputa_em"]) for x in locais["linhas"]} == {
+        ("Rio de Janeiro", 60, None),
+        ("Niterói", None, 2020),
+    }
+
+    for filtros in ("nivel=bairro&municipio_ibge=3303302", "nivel=local&municipio_ibge=3303302"):
+        niteroi = painel(filtros)
+        assert niteroi["sem_disputa_em"] == 2020 and niteroi["kpis"]["crescimento"] is None
+        assert all(x["delta_votos"] is None and x["sem_disputa_em"] == 2020 for x in niteroi["linhas"])
+        assert niteroi["crescimento"] == {"altas": [], "quedas": []}
+
+    # Na ordem inversa também não há queda artificial.
+    inverso = painel("nivel=municipio&ano=2020&ano_comparacao=2022")
+    assert inverso["kpis"]["crescimento"]["absoluto"] == -60
+    assert [x["nome"] for x in inverso["crescimento"]["quedas"]] == ["Rio de Janeiro"]
+    vazio = painel("nivel=local&municipio_ibge=3303302&ano=2020&ano_comparacao=2022")
+    assert vazio["linhas"] == [] and vazio["sem_disputa_em"] == 2020 and vazio["kpis"]["crescimento"] is None
+
+
+def test_sem_comparacao_desliga_a_comparacao(cliente: TestClient) -> None:
+    assert _enviar_tse(cliente, ano=2018).status_code == 201
+    assert _enviar_tse(cliente).status_code == 201
+    p = cliente.get(f"{RAIZ}/painel?comparar=false", headers=_h(CHEFIA)).json()
+    assert (p["ano"], p["ano_comparacao"], p["kpis"]["crescimento"]) == (2022, None, None)
+    assert all(x["delta_votos"] is None and x["votos_comparacao"] is None for x in p["linhas"])
+    assert p["crescimento"] == {"altas": [], "quedas": []}
+
+
 def test_painel_nivel_bairro_e_local_com_filtros_paginacao_e_campos_do_local(cliente: TestClient) -> None:
     _enviar_tse(cliente)
     b = cliente.get(f"{RAIZ}/painel?nivel=bairro&municipio_ibge=3303302", headers=_h(CHEFIA)).json()

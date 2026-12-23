@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import re
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -342,6 +342,29 @@ SELECT municipio_ibge,
  GROUP BY municipio_ibge"""
 
 
+# Onde o candidato teve voto em cada ano e cargo. Só a eleição municipal limita o território: nela, município sem registro
+# não é zero voto, é município sem disputa.
+_DISPUTA = """
+SELECT ano_eleicao AS ano, cargo, municipio_ibge, municipio_nome FROM territorio.votacao_eleitoral
+ WHERE candidato_nome = %s AND votos > 0
+UNION
+SELECT ano_eleicao, cargo, municipio_ibge, municipio_nome FROM territorio.votacao_local
+ WHERE candidato_nome = %s AND votos > 0"""
+
+
+def _disputa_municipal(cur: psycopg.Cursor[Any], candidato: str) -> dict[int, dict[str, str]]:
+    """Ano em que o candidato só disputou cargo municipal -> {IBGE: nome} de onde concorreu. Os outros anos ficam de
+    fora: eleição geral é disputada no estado inteiro."""
+    municipais: dict[int, dict[str, str]] = {}
+    gerais: set[int] = set()
+    for r in cur.execute(_DISPUTA, (candidato, candidato)).fetchall():
+        if r["cargo"] in tse.CARGOS_MUNICIPAIS:
+            municipais.setdefault(int(r["ano"]), {})[str(r["municipio_ibge"])] = str(r["municipio_nome"])
+        else:
+            gerais.add(int(r["ano"]))
+    return {ano: onde for ano, onde in municipais.items() if ano not in gerais}
+
+
 def _unir_bairros(linhas: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Cargas antigas podem ter `TOMAS COELHO` e `TOMÁS COELHO` como bairros distintos: no painel viram um só."""
     pesos: dict[tuple[str, str], int] = {}
@@ -402,6 +425,7 @@ def _linhas_do_nivel(
     meta: dict[int, dict[str, dict[str, Any]]],
     ano: int,
     comparacao: int | None,
+    ano_sem_disputa: Callable[[str], int | None],
 ) -> list[dict[str, Any]]:
     """Todas as praças do ano (mais votadas primeiro) com % local, colocação e variação contra o ano de comparação."""
     atual = totais.get(ano, {})
@@ -412,7 +436,8 @@ def _linhas_do_nivel(
         if votos <= 0:
             continue
         extra = meta.get(ano, {}).get(chave, {})
-        votos_base = base.get(chave, ("", 0))[1] if comparacao is not None else None
+        sem_disputa = ano_sem_disputa(chave)
+        votos_base = base.get(chave, ("", 0))[1] if comparacao is not None and sem_disputa is None else None
         delta = votos - votos_base if votos_base is not None else None
         linhas.append(
             {
@@ -425,6 +450,7 @@ def _linhas_do_nivel(
                 "votos_comparacao": votos_base,
                 "delta_votos": delta,
                 "delta_percentual": eleitoral.pct(delta, votos_base) if delta is not None and votos_base else None,
+                "sem_disputa_em": sem_disputa,
                 **extra.get("local", {}),
             }
         )
@@ -443,6 +469,7 @@ def painel(
     bairro: Annotated[str | None, Query(min_length=1, max_length=120)] = None,
     limite: Annotated[int, Query(ge=1, le=500)] = 100,
     pagina: Annotated[int, Query(ge=1, le=10_000)] = 1,
+    comparar: bool = True,
 ) -> dict[str, Any]:
     response.headers.update(_SEM_CACHE)
     _exigir_leitura(ctx.conn)
@@ -496,6 +523,9 @@ def painel(
         escolhido_ano, comparacao = eleitoral.escolher_anos(anos_do_candidato, ano, ano_comparacao)
         if escolhido_ano is None:
             return {"vazio": True, "anos_disponiveis": [], "candidatos": candidatos, "nivel": nivel}
+        if not comparar:  # sem isto, "sem comparação" cairia de volta na eleição anterior
+            comparacao = None
+        disputa = _disputa_municipal(cur, str(escolhido))
         reconciliacao = _reconciliacao(cur, str(escolhido), escolhido_ano, municipio_ibge)
         # Ano com voto no recorte e sem abertura neste nível não é zero: fica fora da comparação e das séries.
         sem_abertura = {
@@ -509,6 +539,31 @@ def painel(
     base = None if comparacao_sem_abertura else comparacao
     for a in sem_abertura - {escolhido_ano}:
         del totais[a], meta[a]
+
+    def ibge_da_praca(chave: str) -> str:
+        if nivel == "municipio":
+            return chave
+        return chave.split("-", 1)[0] if nivel == "local" else str(municipio_ibge)
+
+    def disputou(a: int, chave: str) -> bool:
+        return a not in disputa or ibge_da_praca(chave) in disputa[a]
+
+    def ano_sem_disputa(ibge: str) -> int | None:
+        """O ano do par comparado em que não houve disputa no município (`None`: houve nos dois, ou não se compara)."""
+        if base is None:
+            return None
+        return next((a for a in (base, escolhido_ano) if a in disputa and ibge not in disputa[a]), None)
+
+    sem_disputa_em: int | None = None
+    so_em: list[str] = []
+    if nivel != "municipio" and municipio_ibge is not None:
+        sem_disputa_em = ano_sem_disputa(municipio_ibge)
+    elif base is not None:  # recorte estadual: a comparação vale só onde houve disputa nos dois anos
+        limites = [disputa[a] for a in (base, escolhido_ano) if a in disputa]
+        if limites:
+            comuns = set(limites[0]).intersection(*limites[1:])
+            so_em = sorted(limites[0][ibge] for ibge in comuns)
+            sem_disputa_em = None if comuns else base
     resposta: dict[str, Any] = {
         "vazio": False,
         "nivel": nivel,
@@ -519,10 +574,14 @@ def painel(
         "ano": escolhido_ano,
         "ano_comparacao": comparacao,
         "comparacao_sem_abertura": comparacao_sem_abertura,
+        "sem_disputa_em": sem_disputa_em,
+        "comparacao_so_em": so_em,
         "fonte": "TSE",
-        **eleitoral.montar_painel(totais, escolhido_ano, base),
+        **eleitoral.montar_painel(totais, escolhido_ano, base, disputou),
     }
-    todas = _linhas_do_nivel(totais, meta, escolhido_ano, base)
+    if sem_disputa_em is not None:
+        resposta["kpis"]["crescimento"] = None
+    todas = _linhas_do_nivel(totais, meta, escolhido_ano, base, lambda chave: ano_sem_disputa(ibge_da_praca(chave)))
     inicio = (pagina - 1) * limite
     resposta["linhas"] = todas[inicio : inicio + limite]
     resposta["paginacao"] = {"pagina": pagina, "limite": limite, "total": len(todas)}

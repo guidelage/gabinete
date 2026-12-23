@@ -1,5 +1,5 @@
 import { FileUp, LineChart, MapPinned, Search } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { nomeMunicipioRj } from "../atende/municipios-rj";
 import { Alert } from "../components/ui/alert";
@@ -15,6 +15,7 @@ import {
   criarClienteEleitoral,
   type Base,
   type ClienteEleitoral,
+  type FiltrosPainel,
   type NivelPainel,
   type PainelEleitoral,
 } from "./eleitoral-api";
@@ -51,7 +52,7 @@ function Kpi({ rotulo, valor, detalhe, carregando, filete }: { rotulo: string; v
       ) : (
         <span className="font-display text-3xl leading-none font-extrabold tabular-nums">{valor}</span>
       )}
-      <span className="text-xs text-texto-fraco tabular-nums">{detalhe}</span>
+      <span className="text-xs text-texto-fraco tabular-nums">{carregando ? "Carregando…" : detalhe}</span>
     </div>
   );
 }
@@ -59,6 +60,25 @@ function Kpi({ rotulo, valor, detalhe, carregando, filete }: { rotulo: string; v
 type SubAba = "mapa" | "presenca" | "evolucao" | "bases";
 const MAX_PAGINAS_LOCAIS = 10; // 5.000 locais: cobre qualquer estado; o servidor entrega 500 por página
 const LIMITE_PAGINA = 500;
+
+/**
+ * O painel dos filtros pedidos. No nível Local a API entrega 500 por página, e a tabela e a soma precisam de todos, não só
+ * dos 500 maiores. `sinal` abortado (os filtros mudaram) interrompe as páginas que faltam.
+ */
+async function buscarPainel(api: ClienteEleitoral, filtros: FiltrosPainel, sinal: AbortSignal): Promise<{ painel: PainelEleitoral | null; falha: string | null }> {
+  const r = await api.painel(filtros, sinal);
+  if (!r.ok) return { painel: null, falha: r.status === 403 ? "Só chefia, deputado, Mobilização e Articulação veem a votação." : mensagemDeErro(r) };
+  const dados = r.dados;
+  if (filtros.nivel !== "local" || !dados.linhas || !dados.paginacao || dados.paginacao.total <= dados.linhas.length) return { painel: dados, falha: null };
+  const todas = [...dados.linhas];
+  const paginas = Math.min(MAX_PAGINAS_LOCAIS, Math.ceil(dados.paginacao.total / LIMITE_PAGINA));
+  for (let p = 2; p <= paginas && !sinal.aborted; p += 1) {
+    const mais = await api.painel({ ...filtros, pagina: p }, sinal);
+    if (!mais.ok || !mais.dados.linhas) break;
+    todas.push(...mais.dados.linhas);
+  }
+  return { painel: { ...dados, linhas: todas }, falha: null };
+}
 
 function EstadoVazio({ titulo, children, acao }: { titulo: string; children: React.ReactNode; acao?: React.ReactNode }) {
   return (
@@ -81,48 +101,44 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
   const [nivel, setNivel] = useState<NivelPainel>("municipio");
   const [cidade, setCidade] = useState(RIO);
   const [ano, setAno] = useState<number | null>(null);
-  const [comparacao, setComparacao] = useState<number | null>(null);
+  // `null` = a eleição anterior (padrão do servidor); "nenhuma" = a pessoa desligou a comparação.
+  const [comparacao, setComparacao] = useState<number | "nenhuma" | null>(null);
   const [candidato, setCandidato] = useState<string | null>(null);
-  const [painel, setPainel] = useState<PainelEleitoral | null>(null);
-  const [falha, setFalha] = useState<string | null>(null);
-  const [carregando, setCarregando] = useState(true);
+  const [resposta, setResposta] = useState<{ chave: string; painel: PainelEleitoral | null; falha: string | null } | null>(null);
+  const [ultimo, setUltimo] = useState<PainelEleitoral | null>(null); // só para os seletores não sumirem enquanto carrega
   const [importando, setImportando] = useState(false);
   const [tentativa, setTentativa] = useState(0);
   const [bases, setBases] = useState<Base[] | null>(null);
   const [erroBases, setErroBases] = useState<string | null>(null);
-  const pedido = useRef(0);
 
-  const carregar = useCallback(async () => {
-    const meu = ++pedido.current;
-    setCarregando(true);
-    const filtros = { ano, ano_comparacao: comparacao, nivel, municipio_ibge: cidade || null, candidato, limite: LIMITE_PAGINA } as const;
-    const r = await api.painel(filtros);
-    if (meu !== pedido.current) return;
-    if (!r.ok) {
-      setCarregando(false);
-      setFalha(r.status === 403 ? "Só chefia, deputado, Mobilização e Articulação veem a votação." : mensagemDeErro(r));
-      return;
-    }
-    let dados = r.dados;
-    // Os locais vêm em páginas de 500: a tabela e a soma precisam de todos, não só dos 500 maiores.
-    if (nivel === "local" && dados.linhas && dados.paginacao && dados.paginacao.total > dados.linhas.length) {
-      const todas = [...dados.linhas];
-      const paginas = Math.min(MAX_PAGINAS_LOCAIS, Math.ceil(dados.paginacao.total / LIMITE_PAGINA));
-      for (let p = 2; p <= paginas; p += 1) {
-        const mais = await api.painel({ ...filtros, pagina: p });
-        if (meu !== pedido.current) return;
-        if (!mais.ok || !mais.dados.linhas) break;
-        todas.push(...mais.dados.linhas);
-      }
-      dados = { ...dados, linhas: todas };
-    }
-    setCarregando(false);
-    setFalha(null);
-    setPainel(dados);
-  }, [api, ano, comparacao, nivel, cidade, candidato]);
+  const filtros = useMemo<FiltrosPainel>(
+    () => ({
+      ano,
+      ano_comparacao: typeof comparacao === "number" ? comparacao : null,
+      comparar: comparacao !== "nenhuma",
+      nivel,
+      municipio_ibge: nivel === "municipio" ? null : cidade || null,
+      candidato,
+      limite: LIMITE_PAGINA,
+    }),
+    [ano, comparacao, nivel, cidade, candidato],
+  );
+  // A resposta só vale para os filtros que a pediram: trocou um filtro, a tela volta a "carregando" no mesmo instante.
+  const chave = `${tentativa}:${JSON.stringify(filtros)}`;
+  const atual = resposta?.chave === chave ? resposta : null;
+  const carregando = atual === null;
+  const painel = atual?.painel ?? null;
+  const falha = atual?.falha ?? null;
+
   useEffect(() => {
-    void carregar();
-  }, [carregar, tentativa]);
+    const controle = new AbortController();
+    void buscarPainel(api, filtros, controle.signal).then((r) => {
+      if (controle.signal.aborted) return;
+      setResposta({ chave, ...r });
+      if (r.painel) setUltimo(r.painel);
+    });
+    return () => controle.abort();
+  }, [api, filtros, chave]);
 
   const carregarBases = useCallback(async () => {
     const r = await api.bases();
@@ -146,12 +162,20 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
     return null;
   };
 
-  const primeira = painel === null && falha === null;
+  const comparacaoMostrada = comparacao === "nenhuma" ? null : (comparacao ?? ultimo?.ano_comparacao ?? null);
+  const seletores =
+    painel ??
+    (ultimo && {
+      ...ultimo,
+      ano: ano ?? ultimo.ano,
+      ano_comparacao: comparacaoMostrada,
+      candidato: candidato ?? ultimo.candidato,
+    });
   const k = painel?.kpis;
   const rec = painel?.reconciliacao;
   const nomeCidade = cidade ? (nomeMunicipioRj(cidade) ?? "") : "";
   const unidade = nivel === "bairro" ? "bairros" : nivel === "local" ? "locais" : "municípios";
-  const candidatosCadastrados = useMemo(() => [...new Set([...(bases ?? []).map((b) => b.candidato), ...(painel?.candidatos ?? [])])].sort((a, b) => a.localeCompare(b, "pt-BR")), [bases, painel]);
+  const candidatosCadastrados = useMemo(() => [...new Set([...(bases ?? []).map((b) => b.candidato), ...(ultimo?.candidatos ?? [])])].sort((a, b) => a.localeCompare(b, "pt-BR")), [bases, ultimo]);
 
   // O KPI principal é SEMPRE o total real do recorte; o nível Local só acrescenta quanto disso está em locais cadastrados.
   const totalVotos = rec?.total_votos ?? k?.total_votos;
@@ -164,6 +188,17 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
         ? `${numero(rec.total_votos)} ${onde} · 0 em locais cadastrados`
         : `${numero(k.total_votos)} em ${numero(rec.locais_com_voto)} locais`
       : `Eleição de ${painel.ano}${nivel !== "municipio" && nomeCidade ? ` · ${nomeCidade}` : ""}`;
+  const soEm = painel?.comparacao_so_em?.join(", ");
+  const detalheCrescimento = k?.crescimento
+    ? `${percentual(k.crescimento.pct)} sobre ${painel?.ano_comparacao}${soEm ? ` · comparando só ${soEm}` : ""}`
+    : comparacao === "nenhuma"
+      ? "Sem comparação"
+      : painel?.sem_disputa_em
+        ? `Sem disputa em ${painel.sem_disputa_em}`
+        : painel?.comparacao_sem_abertura
+          ? `Sem abertura por ${painel.nivel === "local" ? "local" : "bairro"} para comparar`
+          : "Sem eleição anterior";
+  const naoCarregou = falha !== null ? "Não carregou" : null;
 
   const importar = () => setImportando(true);
   const temVotacao = painel !== null && !painel.vazio;
@@ -218,28 +253,17 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
           )}
           <section aria-label="Indicadores eleitorais" aria-busy={carregando}>
             <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-4">
-              <Kpi filete="border-t-marca-azul" rotulo="Votos no ano" carregando={primeira} valor={totalVotos !== undefined ? numero(totalVotos) : "—"} detalhe={detalheVotos} />
-              <Kpi filete="border-t-marca-verde" rotulo="Maior praça" carregando={primeira} valor={k?.maior_praca?.nome ?? "—"} detalhe={k?.maior_praca ? `${numero(k.maior_praca.votos)} votos · ${percentual(k.maior_praca.pct)}` : "Sem votação"} />
-              <Kpi
-                filete="border-t-marca-ouro"
-                rotulo="Crescimento vs. anterior"
-                carregando={primeira}
-                valor={k?.crescimento ? comSinal(k.crescimento.absoluto) : "—"}
-                detalhe={
-                  k?.crescimento
-                    ? `${percentual(k.crescimento.pct)} sobre ${painel?.ano_comparacao}`
-                    : painel?.comparacao_sem_abertura
-                      ? `Sem abertura por ${painel.nivel === "local" ? "local" : "bairro"} para comparar`
-                      : "Sem eleição anterior"
-                }
-              />
-              <Kpi filete="border-t-marca-azul" rotulo="Concentração Top 10" carregando={primeira} valor={k ? percentual(k.concentracao_top10) : "—"} detalhe={k ? `${numero(k.total_pracas)} ${unidade} com voto` : "Sem votação"} />
+              <Kpi filete="border-t-marca-azul" rotulo="Votos no ano" carregando={carregando} valor={totalVotos !== undefined ? numero(totalVotos) : "—"} detalhe={naoCarregou ?? detalheVotos} />
+              <Kpi filete="border-t-marca-verde" rotulo="Maior praça" carregando={carregando} valor={k?.maior_praca?.nome ?? "—"} detalhe={naoCarregou ?? (k?.maior_praca ? `${numero(k.maior_praca.votos)} votos · ${percentual(k.maior_praca.pct)}` : "Sem votação")} />
+              <Kpi filete="border-t-marca-ouro" rotulo="Crescimento vs. anterior" carregando={carregando} valor={k?.crescimento ? comSinal(k.crescimento.absoluto) : "—"} detalhe={naoCarregou ?? detalheCrescimento} />
+              <Kpi filete="border-t-marca-azul" rotulo="Concentração Top 10" carregando={carregando} valor={k ? percentual(k.concentracao_top10) : "—"} detalhe={naoCarregou ?? (k ? `${numero(k.total_pracas)} ${unidade} com voto` : "Sem votação")} />
             </div>
           </section>
 
           {(painel?.vazio !== true || nivel !== "municipio") && falha === null && (
             <PainelTerritorial
-              painel={painel?.nivel === nivel ? painel : null}
+              painel={painel}
+              seletores={seletores}
               carregando={carregando}
               nivel={nivel}
               cidade={cidade}
@@ -248,25 +272,20 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
                 setCidade(n === "municipio" ? cidade : c);
               }}
               aoMudarAno={setAno}
-              aoMudarComparacao={setComparacao}
+              aoMudarComparacao={(a) => setComparacao(a ?? "nenhuma")}
               aoMudarCandidato={setCandidato}
               aoImportar={importar}
             />
-          )}
-          {primeira && (
-            <Carregando>
-              <Esqueleto className="h-64 w-full" />
-            </Carregando>
           )}
         </>
       )}
 
       {aba === "presenca" &&
-        (primeira ? (
+        (carregando ? (
           <Carregando>
             <Esqueleto className="h-48 w-full" />
           </Carregando>
-        ) : painel?.cruzamento ? (
+        ) : falha !== null ? null : painel?.cruzamento ? (
           <PresencaTabela linhas={painel.cruzamento.linhas} />
         ) : temVotacao ? (
           <EstadoVazio
@@ -293,16 +312,16 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
         ))}
 
       {aba === "evolucao" &&
-        (primeira ? (
+        (carregando ? (
           <Carregando>
             <Esqueleto className="h-48 w-full" />
           </Carregando>
-        ) : temVotacao && doisAnos && painel.trajetoria && painel.mapa_de_calor ? (
+        ) : falha !== null ? null : temVotacao && doisAnos && painel.trajetoria && painel.mapa_de_calor ? (
           <div className="space-y-4">
             {painel.ano_comparacao != null && painel.crescimento && painel.crescimento.altas.length + painel.crescimento.quedas.length > 0 && (
               <section aria-label="Crescimento absoluto" className={CARTAO}>
                 <h3 className="m-0 mb-1 font-display text-base font-extrabold text-texto">Crescimento absoluto</h3>
-                <p className="m-0 mb-3 text-xs text-texto-fraco">{painel.ano_comparacao} → {painel.ano}: maiores altas e quedas.</p>
+                <p className="m-0 mb-3 text-xs text-texto-fraco">{painel.ano_comparacao} → {painel.ano}: maiores altas e quedas{soEm ? `, comparando só ${soEm}` : ""}.</p>
                 <BarrasDivergentes altas={painel.crescimento.altas} quedas={painel.crescimento.quedas} rotulo="Variação de votos por praça" />
               </section>
             )}

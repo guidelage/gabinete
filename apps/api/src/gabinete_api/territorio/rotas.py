@@ -459,9 +459,11 @@ def painel(
             linhas = _unir_bairros(cur.execute(_TOTAIS_BAIRRO, (escolhido, municipio_ibge)).fetchall())
         else:
             linhas = cur.execute(_TOTAIS_LOCAL, (escolhido, municipio_ibge, municipio_ibge)).fetchall()
-            if bairro is not None:
-                alvo = eleitoral.chave_bairro(bairro)
-                linhas = [r for r in linhas if eleitoral.chave_bairro(str(r["bairro"])) == alvo]
+        # Antes do filtro de bairro: bairro sem voto num ano que TEM a abertura é zero de verdade.
+        anos_com_abertura = {int(r["ano"]) for r in linhas}
+        if nivel == "local" and bairro is not None:
+            alvo = eleitoral.chave_bairro(bairro)
+            linhas = [r for r in linhas if eleitoral.chave_bairro(str(r["bairro"])) == alvo]
         anos_do_candidato = sorted(r["ano"] for r in cur.execute(_ANOS, (escolhido, escolhido)).fetchall())
         totais: dict[int, dict[str, tuple[str, int]]] = {a: {} for a in anos_do_candidato}
         meta: dict[int, dict[str, dict[str, Any]]] = {a: {} for a in anos_do_candidato}
@@ -495,6 +497,18 @@ def painel(
         if escolhido_ano is None:
             return {"vazio": True, "anos_disponiveis": [], "candidatos": candidatos, "nivel": nivel}
         reconciliacao = _reconciliacao(cur, str(escolhido), escolhido_ano, municipio_ibge)
+        # Ano com voto no recorte e sem abertura neste nível não é zero: fica fora da comparação e das séries.
+        sem_abertura = {
+            a
+            for a in anos_do_candidato
+            if nivel != "municipio"
+            and a not in anos_com_abertura
+            and _reconciliacao(cur, str(escolhido), a, municipio_ibge)["total_votos"] > 0
+        }
+    comparacao_sem_abertura = comparacao is not None and bool(sem_abertura & {escolhido_ano, comparacao})
+    base = None if comparacao_sem_abertura else comparacao
+    for a in sem_abertura - {escolhido_ano}:
+        del totais[a], meta[a]
     resposta: dict[str, Any] = {
         "vazio": False,
         "nivel": nivel,
@@ -504,10 +518,11 @@ def painel(
         "anos_disponiveis": anos_do_candidato,
         "ano": escolhido_ano,
         "ano_comparacao": comparacao,
+        "comparacao_sem_abertura": comparacao_sem_abertura,
         "fonte": "TSE",
-        **eleitoral.montar_painel(totais, escolhido_ano, comparacao),
+        **eleitoral.montar_painel(totais, escolhido_ano, base),
     }
-    todas = _linhas_do_nivel(totais, meta, escolhido_ano, comparacao)
+    todas = _linhas_do_nivel(totais, meta, escolhido_ano, base)
     inicio = (pagina - 1) * limite
     resposta["linhas"] = todas[inicio : inicio + limite]
     resposta["paginacao"] = {"pagina": pagina, "limite": limite, "total": len(todas)}

@@ -85,6 +85,8 @@ export interface PainelEleitoral {
   municipio_ibge?: string | null;
   ano?: number;
   ano_comparacao?: number | null;
+  /** O ano escolhido ou o comparado tem votos, mas não a abertura deste nível: não há variação a mostrar. */
+  comparacao_sem_abertura?: boolean;
   fonte?: string;
   kpis?: {
     total_votos: number;

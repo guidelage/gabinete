@@ -328,6 +328,44 @@ def test_painel_compara_anos_com_delta_e_candidatos_nao_duplica(cliente: TestCli
     assert (nit["delta_votos"], nit["delta_percentual"]) == (0, 0.0)
 
 
+def test_ano_sem_abertura_no_nivel_nao_vira_zero_na_comparacao(cliente: TestClient) -> None:
+    """2024 veio só no total do município e 2026 tem bairros: no nível Bairro não há o que comparar, e zero não é resposta."""
+    csv = (
+        "ano_eleicao;municipio;bairro;votos\n2024;Rio de Janeiro;;120\n"
+        "2026;Rio de Janeiro;;500\n2026;Rio de Janeiro;Tijuca;300\n2026;Rio de Janeiro;Centro;200\n"
+        "2026;Niterói;;40\n2026;Niterói;Icaraí;40\n"
+    )
+    r = cliente.post(f"{RAIZ}/importar-csv", content=csv.encode(), headers={**_h(CHEFIA), "Content-Type": "text/csv"})
+    assert r.status_code == 201, r.text
+
+    def painel(filtros: str) -> Any:
+        return cliente.get(f"{RAIZ}/painel?{filtros}", headers=_h(CHEFIA)).json()
+
+    municipio = painel("nivel=municipio")
+    assert municipio["comparacao_sem_abertura"] is False and municipio["kpis"]["crescimento"]["absoluto"] == 420
+
+    for filtros in ("", "&ano=2024&ano_comparacao=2026"):
+        bairro = painel(f"nivel=bairro&municipio_ibge=3304557{filtros}")
+        assert bairro["comparacao_sem_abertura"] is True and bairro["kpis"]["crescimento"] is None
+        assert all(x["delta_votos"] is None and x["votos_comparacao"] is None for x in bairro["linhas"])
+        assert bairro["crescimento"] == {"altas": [], "quedas": []}
+    assert painel("nivel=bairro&municipio_ibge=3304557")["trajetoria"]["anos"] == [2026]
+
+    # Onde o ano anterior não teve voto nenhum, o zero é verdadeiro e a comparação continua.
+    niteroi = painel("nivel=bairro&municipio_ibge=3303302")
+    assert niteroi["comparacao_sem_abertura"] is False and niteroi["kpis"]["crescimento"]["absoluto"] == 40
+
+
+def test_ano_sem_locais_nao_vira_queda_no_nivel_local(cliente: TestClient) -> None:
+    assert _enviar_tse(cliente, ano=2018).status_code == 201
+    csv = "ano_eleicao;municipio;bairro;votos;candidato_nome;cargo\n2022;Niterói;;36;Costenaro;deputado_estadual\n"
+    r = cliente.post(f"{RAIZ}/importar-csv", content=csv.encode(), headers={**_h(CHEFIA), "Content-Type": "text/csv"})
+    assert r.status_code == 201, r.text
+    local = cliente.get(f"{RAIZ}/painel?nivel=local", headers=_h(CHEFIA)).json()
+    assert (local["ano"], local["ano_comparacao"]) == (2022, 2018)
+    assert local["comparacao_sem_abertura"] is True and local["kpis"]["crescimento"] is None
+
+
 def test_painel_nivel_bairro_e_local_com_filtros_paginacao_e_campos_do_local(cliente: TestClient) -> None:
     _enviar_tse(cliente)
     b = cliente.get(f"{RAIZ}/painel?nivel=bairro&municipio_ibge=3303302", headers=_h(CHEFIA)).json()

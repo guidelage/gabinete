@@ -228,6 +228,38 @@ describe("reconciliação dos bairros", () => {
     expect(mapa().querySelector("[data-soma-confere]")).toBeNull();
   });
 
+  it("município divergente sem diferença na soma não diz que o total difere dele mesmo", async () => {
+    await abrir(api({ municipio: { ...MUNICIPIO, reconciliacao: { ...REC, municipios_divergentes: 10 } } }));
+    const conferencia = mapa().querySelector("[data-conferencia]")?.textContent ?? "";
+    expect(conferencia).toContain("10 município(s) com soma dos bairros diferente da linha do município");
+    expect(conferencia).not.toContain("difere do total conferido");
+  });
+
+  it("carga só municipal no nível Bairro não manda revisar a carga", async () => {
+    await abrir(api({ bairro: { ...BAIRRO, linhas: [], reconciliacao: { ...REC, votos_sem_bairro: 0, tem_detalhe_bairro: false, municipios_sem_detalhe_bairro: 1 } } }));
+    await clicar(aba("Bairro"));
+    const conferencia = mapa().querySelector("[data-conferencia]")?.textContent ?? "";
+    expect(conferencia).toContain("Carga apenas municipal");
+    expect(conferencia).not.toContain("Revise a carga");
+    expect(mapa().querySelector("[data-soma-confere]")).toBeNull();
+  });
+
+  it("a lista rolável do ranking segura os textos de leitor de tela (senão esticam a página)", async () => {
+    await abrir(api());
+    const ranking = mapa().querySelector("ol[aria-label='Ranking de municípios']") as HTMLElement;
+    expect(ranking.querySelector(".sr-only")).not.toBeNull();
+    expect(ranking.classList.contains("relative")).toBe(true);
+  });
+
+  it("sem abertura no nível, o crescimento diz o porquê em vez de 'Sem eleição anterior'", async () => {
+    const kpis = { total_votos: 400, maior_praca: null, crescimento: null, concentracao_top10: null, total_pracas: 6 };
+    await abrir(api({ bairro: { ...BAIRRO, comparacao_sem_abertura: true, kpis } }));
+    await clicar(aba("Bairro"));
+    const texto = document.querySelector("[aria-label='Indicadores eleitorais']")?.textContent ?? "";
+    expect(texto).toContain("Sem abertura por bairro para comparar");
+    expect(texto).not.toContain("Sem eleição anterior");
+  });
+
   it("no Estado, municípios só com carga municipal são contados à parte", async () => {
     await abrir(api());
     expect(mapa().querySelector("[data-sem-detalhe]")?.textContent).toContain("2 municípios têm só carga municipal");

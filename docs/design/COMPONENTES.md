@@ -612,8 +612,11 @@ Aba Eleitoral (TSE) do Território: split analítico com ranking à esquerda e m
 | `PainelTerritorial` | `territorio/PainelTerritorial.tsx` | Alternador `Município \| Bairro \| Local` (`SegmentedControl`), eleição e comparação, busca (sem acento) e ranking completo; camadas `Votos TSE`, `Delta AAAA×AAAA` (desabilitada sem ano de comparação), `Demandas Disk30`, `Contatos CRM30` e `Votos × Presença` (só no nível Município). Drill-down: no Rio abre os bairros da Capital; nos outros 91, ranking de bairros sem malha e atalho para os locais. "Voltar para Estado do RJ" |
 | `MapaCoropletico` | `territorio/MapaCoropletico.tsx` | Núcleo SVG: pan e zoom pelo `viewBox` (`usePanZoom`, botões `+`, `−`, `Resetar`, roda, arrasto), uma área = um botão (roving `tabindex`, setas vão ao vizinho, Enter/Espaço seleciona, Esc limpa), legenda em botões `aria-pressed` que destacam a faixa, tooltip em SVG, marcadores clicáveis e rodapé com fonte e eleição. Seleção: filete da marca por baixo e Amarelo Ouro por cima |
 | `MapaEstadoEleitoral` e `MapaBairrosRio` | `territorio/Mapa*.tsx` | Os 92 municípios (`geometria-rj.ts`) e os bairros oficiais da Capital (`geometria-bairros-rio.ts`, gerado por `scripts/geometria_bairros_rio.py` a partir da malha do IPP/Data.Rio, Barra Olímpica incluída) |
-| `ListaRanking`, `BadgeVariacao`, `BarraProporcional` | `territorio/RankingTerritorial.tsx` | Barra em `<svg><rect>` (largura por atributo), votos em `tabular-nums`, `% local`, `Nº lugar` e variação com seta e sinal (verde alta, vermelho queda) |
+| `ListaRanking`, `BadgeVariacao`, `BarraProporcional` | `territorio/RankingTerritorial.tsx` | Barra em `<svg><rect>` (largura por atributo), votos em `tabular-nums`, `% local`, `Nº lugar` e variação com seta e sinal (verde alta, vermelho queda). A lista rolável é `relative` para os textos `sr-only` não esticarem a página |
 
+- **Comparação por nível:** ano com votos no recorte mas sem a abertura do nível (só município, ou sem locais) não vale
+  zero: a API devolve `comparacao_sem_abertura`, sem crescimento nem variação, e o KPI diz o motivo. A carga só municipal
+  também não dispara o alerta de soma divergente.
 - **Reconciliação:** `bairros-rio.ts` normaliza (acento, caixa) e aplica aliases (`RECREIO`, `FREGUESIA JPA`, `FUNDÃO`…); o que
   não tem polígono (`RIO DAS PEDRAS`, `CATIRI`, `Sem bairro`…) fica no ranking e no chip "Votos em sub-bairros / sem polígono
   mapeado", e a conferência mostra mapa + sem polígono = total. `votos_sem_bairro` (linha "Sem bairro") e

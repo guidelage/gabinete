@@ -57,7 +57,8 @@ export function ListaRanking({
 }) {
   if (itens.length === 0) return <p className="m-0 py-3 text-sm text-texto-fraco">Nada encontrado para essa busca.</p>;
   return (
-    <ol aria-label={rotulo} className="m-0 max-h-[34rem] list-none overflow-y-auto p-0">
+    // `relative`: os textos `sr-only` (absolutos) rolam dentro da lista em vez de esticar a página.
+    <ol aria-label={rotulo} className="relative m-0 max-h-[34rem] list-none overflow-y-auto p-0">
       {itens.map((i) => {
         const l = i.linha;
         const corpo = (

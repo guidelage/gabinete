@@ -225,7 +225,13 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
                 rotulo="Crescimento vs. anterior"
                 carregando={primeira}
                 valor={k?.crescimento ? comSinal(k.crescimento.absoluto) : "—"}
-                detalhe={k?.crescimento ? `${percentual(k.crescimento.pct)} sobre ${painel?.ano_comparacao}` : "Sem eleição anterior"}
+                detalhe={
+                  k?.crescimento
+                    ? `${percentual(k.crescimento.pct)} sobre ${painel?.ano_comparacao}`
+                    : painel?.comparacao_sem_abertura
+                      ? `Sem abertura por ${painel.nivel === "local" ? "local" : "bairro"} para comparar`
+                      : "Sem eleição anterior"
+                }
               />
               <Kpi filete="border-t-marca-azul" rotulo="Concentração Top 10" carregando={primeira} valor={k ? percentual(k.concentracao_top10) : "—"} detalhe={k ? `${numero(k.total_pracas)} ${unidade} com voto` : "Sem votação"} />
             </div>

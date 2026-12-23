@@ -22,7 +22,8 @@ export interface Variacao {
 }
 export interface CelulaCalor {
   ano: number;
-  votos: number;
+  /** `null` = não houve disputa ali naquele ano (eleição municipal em outro município). */
+  votos: number | null;
   /** 0 a 5, já calculado pelo servidor por coluna (ano). */
   nivel: number;
 }
@@ -46,6 +47,8 @@ export interface LinhaPainel {
   votos_comparacao: number | null;
   delta_votos: number | null;
   delta_percentual: number | null;
+  /** Ano do par comparado em que não houve disputa neste município: não há variação a mostrar. */
+  sem_disputa_em?: number | null;
   municipio_ibge?: string;
   municipio?: string;
   nr_zona?: number;
@@ -65,6 +68,10 @@ export interface Reconciliacao {
   votos_sem_bairro: number;
   municipios_com_voto: number;
   locais_com_voto: number;
+  /** Locais da base inteira (ano e candidato), sem o filtro de município: 0 = a base não tem escolas. */
+  locais_na_base?: number;
+  /** Locais do recorte com latitude e longitude (0 = carga `votacao_secao` sem `eleitorado_local_votacao`). Ausente na API antiga. */
+  locais_com_coordenada?: number;
   municipios_divergentes: number;
   /** Municípios carregados só no nível municipal (não é "Sem bairro": é carga sem abertura). */
   municipios_sem_detalhe_bairro: number;
@@ -83,6 +90,12 @@ export interface PainelEleitoral {
   municipio_ibge?: string | null;
   ano?: number;
   ano_comparacao?: number | null;
+  /** O ano escolhido ou o comparado tem votos, mas não a abertura deste nível: não há variação a mostrar. */
+  comparacao_sem_abertura?: boolean;
+  /** O recorte inteiro ficou sem disputa neste ano. */
+  sem_disputa_em?: number | null;
+  /** Recorte estadual comparado com eleição municipal: os municípios que entram na conta. */
+  comparacao_so_em?: string[];
   fonte?: string;
   kpis?: {
     total_votos: number;
@@ -93,7 +106,7 @@ export interface PainelEleitoral {
   };
   top10?: PracaVotos[];
   crescimento?: { altas: Variacao[]; quedas: Variacao[] };
-  trajetoria?: { anos: number[]; linhas: { chave: string; nome: string; serie: { ano: number; votos: number }[] }[] };
+  trajetoria?: { anos: number[]; linhas: { chave: string; nome: string; serie: { ano: number; votos: number | null }[] }[] };
   mapa_de_calor?: { anos: number[]; linhas: { chave: string; nome: string; celulas: CelulaCalor[] }[] };
   cruzamento?: { linhas: LinhaCruzamento[]; criterios: Record<string, number> };
 }
@@ -129,9 +142,32 @@ export interface EnvioArquivo {
   candidato?: string;
   numero?: string;
 }
+/** Uma base carregada: um candidato numa eleição e cargo (`GET /territorio/eleitoral/bases`). */
+export interface Base {
+  ano: number;
+  candidato: string;
+  cargo: string;
+  /** Deduplicado no servidor: nunca soma a linha do município com os bairros. */
+  total_votos: number;
+  municipios: number;
+  bairros: number;
+  locais: number;
+  locais_com_coordenada: number;
+  tem_colocacao: boolean;
+  fonte: string;
+  ultima_importacao_em: string | null;
+}
+export interface RemocaoBase {
+  ano: number;
+  candidato: string;
+  cargo: string;
+  linhas_removidas: number;
+}
 export interface FiltrosPainel {
   ano?: number | null;
   ano_comparacao?: number | null;
+  /** `false` desliga a comparação; sem isto o servidor compara com a eleição anterior. */
+  comparar?: boolean;
   nivel: NivelPainel;
   limite?: number;
   pagina?: number;
@@ -162,19 +198,28 @@ export const ehResumoArquivo = (v: unknown): v is ResumoArquivo =>
   v.anos.every(ehNumero) &&
   Array.isArray(v.candidatos) &&
   v.candidatos.every((c) => typeof c === "string");
+const ehBase = (v: unknown): v is Base =>
+  ehObj(v) &&
+  ["ano", "total_votos", "municipios", "bairros", "locais", "locais_com_coordenada"].every((c) => ehNumero(v[c])) &&
+  typeof v.candidato === "string" &&
+  typeof v.cargo === "string" &&
+  typeof v.tem_colocacao === "boolean";
+const ehListaBases = (v: unknown): v is { bases: Base[] } => ehObj(v) && Array.isArray(v.bases) && v.bases.every(ehBase);
+const ehRemocaoBase = (v: unknown): v is RemocaoBase => ehObj(v) && typeof v.candidato === "string" && ehNumero(v.linhas_removidas);
 const ehRemocao = (v: unknown): v is { ano: number; linhas_removidas: number } => ehObj(v) && typeof v.linhas_removidas === "number";
 
 export function criarClienteEleitoral(buscar: Buscar = fetch) {
   return {
-    painel: (f: FiltrosPainel) => {
+    painel: (f: FiltrosPainel, signal?: AbortSignal) => {
       const q = new URLSearchParams({ nivel: f.nivel });
       if (f.ano != null) q.set("ano", String(f.ano));
       if (f.ano_comparacao != null) q.set("ano_comparacao", String(f.ano_comparacao));
+      if (f.comparar === false) q.set("comparar", "false");
       if (f.nivel !== "municipio" && f.municipio_ibge) q.set("municipio_ibge", f.municipio_ibge);
       if (f.candidato) q.set("candidato", f.candidato);
       if (f.limite != null) q.set("limite", String(f.limite));
       if (f.pagina != null) q.set("pagina", String(f.pagina));
-      return pedir(buscar, `/territorio/eleitoral/painel?${q.toString()}`, ehPainel);
+      return pedir(buscar, `/territorio/eleitoral/painel?${q.toString()}`, ehPainel, signal ? { signal } : {});
     },
     importar: (arquivo: File) => pedir(buscar, "/territorio/eleitoral/importar-csv", ehResumo, { metodo: "POST", arquivo }),
     importarArquivo: (e: EnvioArquivo) => {
@@ -187,6 +232,9 @@ export function criarClienteEleitoral(buscar: Buscar = fetch) {
       }
       return pedir(buscar, "/territorio/eleitoral/importar-arquivo", ehResumoArquivo, { metodo: "POST", formulario });
     },
+    bases: () => pedir(buscar, "/territorio/eleitoral/bases", ehListaBases),
+    apagarBase: (ano: number, candidato: string, cargo: string) =>
+      pedir(buscar, `/territorio/eleitoral/bases?${new URLSearchParams({ ano: String(ano), candidato, cargo }).toString()}`, ehRemocaoBase, { metodo: "DELETE" }),
     apagarAno: (ano: number) => pedir(buscar, `/territorio/eleitoral/anos/${encodeURIComponent(String(ano))}`, ehRemocao, { metodo: "DELETE" }),
   };
 }

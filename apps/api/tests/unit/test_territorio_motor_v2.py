@@ -545,7 +545,7 @@ def test_tse_candidato_alvo_por_nome_numero_ou_ausente(tmp_path: Path) -> None:
     por_numero = tse.importar_arquivo(principal, None, MUNICIPIOS, numero=B)
     assert [i["votos"] for i in por_nome.itens] == [35, 100]
     assert por_numero.itens[0]["candidato_nome"] == "OUTRO CANDIDATO" and por_numero.itens[0]["colocacao_local"] == 1
-    with pytest.raises(ErroCsv, match="candidato_obrigatorio"):
+    with pytest.raises(ErroCsv, match="filtro_candidato_obrigatorio"):
         tse.importar_arquivo(principal, None, MUNICIPIOS)
     with pytest.raises(ErroCsv, match="candidato_nao_encontrado"):
         tse.importar_arquivo(principal, None, MUNICIPIOS, numero=99999)

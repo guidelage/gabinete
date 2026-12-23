@@ -233,7 +233,8 @@ def test_campos_da_query_e_corpo_bruto_tambem_servem(cliente: TestClient) -> Non
     sem_alvo = cliente.post(
         f"{RAIZ}/importar-arquivo", content=corpo, headers={**_h(CHEFIA), "Content-Type": "application/zip"}
     )
-    assert sem_alvo.status_code == 422 and sem_alvo.json()["detail"] == "candidato_obrigatorio"
+    assert sem_alvo.status_code == 422 and sem_alvo.json()["detail"] == "filtro_candidato_obrigatorio"
+    assert "Informe o número (ex.: 30333) ou nome do candidato" in sem_alvo.json()["mensagem"]
 
 
 def test_xlsx_consolidado_pelo_corpo_bruto_unifica_bairros_e_preserva_sem_bairro(cliente: TestClient) -> None:
@@ -268,7 +269,9 @@ def test_xlsx_consolidado_pelo_corpo_bruto_unifica_bairros_e_preserva_sem_bairro
         "total_votos": 257,
         "votos_sem_bairro": 7,
         "municipios_com_voto": 2,
+        "locais_na_base": 0,
         "locais_com_voto": 0,
+        "locais_com_coordenada": 0,
         "municipios_divergentes": 0,
         "municipios_sem_detalhe_bairro": 0,
         "tem_detalhe_bairro": True,
@@ -300,7 +303,9 @@ def test_painel_municipio_traz_campos_novos_sem_perder_os_antigos(cliente: TestC
         "total_votos": 135,
         "votos_sem_bairro": 100,
         "municipios_com_voto": 2,
+        "locais_na_base": 3,
         "locais_com_voto": 3,
+        "locais_com_coordenada": 2,
         "municipios_divergentes": 0,
         "municipios_sem_detalhe_bairro": 0,
         "tem_detalhe_bairro": True,
@@ -323,6 +328,114 @@ def test_painel_compara_anos_com_delta_e_candidatos_nao_duplica(cliente: TestCli
     assert (rio["votos"], rio["votos_comparacao"], rio["delta_votos"], rio["delta_percentual"]) == (150, 100, 50, 50.0)
     nit = next(x for x in p["linhas"] if x["nome"] == "Niterói")
     assert (nit["delta_votos"], nit["delta_percentual"]) == (0, 0.0)
+
+
+def test_ano_sem_abertura_no_nivel_nao_vira_zero_na_comparacao(cliente: TestClient) -> None:
+    """2024 veio só no total do município e 2026 tem bairros: no nível Bairro não há o que comparar, e zero não é resposta."""
+    csv = (
+        "ano_eleicao;municipio;bairro;votos\n2024;Rio de Janeiro;;120\n"
+        "2026;Rio de Janeiro;;500\n2026;Rio de Janeiro;Tijuca;300\n2026;Rio de Janeiro;Centro;200\n"
+        "2026;Niterói;;40\n2026;Niterói;Icaraí;40\n"
+    )
+    r = cliente.post(f"{RAIZ}/importar-csv", content=csv.encode(), headers={**_h(CHEFIA), "Content-Type": "text/csv"})
+    assert r.status_code == 201, r.text
+
+    def painel(filtros: str) -> Any:
+        return cliente.get(f"{RAIZ}/painel?{filtros}", headers=_h(CHEFIA)).json()
+
+    municipio = painel("nivel=municipio")
+    assert municipio["comparacao_sem_abertura"] is False and municipio["kpis"]["crescimento"]["absoluto"] == 420
+
+    for filtros in ("", "&ano=2024&ano_comparacao=2026"):
+        bairro = painel(f"nivel=bairro&municipio_ibge=3304557{filtros}")
+        assert bairro["comparacao_sem_abertura"] is True and bairro["kpis"]["crescimento"] is None
+        assert all(x["delta_votos"] is None and x["votos_comparacao"] is None for x in bairro["linhas"])
+        assert bairro["crescimento"] == {"altas": [], "quedas": []}
+    assert painel("nivel=bairro&municipio_ibge=3304557")["trajetoria"]["anos"] == [2026]
+
+    # Onde o ano anterior não teve voto nenhum, o zero é verdadeiro e a comparação continua.
+    niteroi = painel("nivel=bairro&municipio_ibge=3303302")
+    assert niteroi["comparacao_sem_abertura"] is False and niteroi["kpis"]["crescimento"]["absoluto"] == 40
+
+
+def test_ano_sem_locais_nao_vira_queda_no_nivel_local(cliente: TestClient) -> None:
+    assert _enviar_tse(cliente, ano=2018).status_code == 201
+    csv = "ano_eleicao;municipio;bairro;votos;candidato_nome;cargo\n2022;Niterói;;36;Costenaro;deputado_estadual\n"
+    r = cliente.post(f"{RAIZ}/importar-csv", content=csv.encode(), headers={**_h(CHEFIA), "Content-Type": "text/csv"})
+    assert r.status_code == 201, r.text
+    local = cliente.get(f"{RAIZ}/painel?nivel=local", headers=_h(CHEFIA)).json()
+    assert (local["ano"], local["ano_comparacao"]) == (2022, 2018)
+    assert local["comparacao_sem_abertura"] is True and local["kpis"]["crescimento"] is None
+
+
+def _importar_vereador_so_no_rio(c: TestClient, ano: int = 2020, votos: int = 40) -> None:
+    csv = "\n".join(
+        [CAB_VOTACAO, _v(60011, "RIO DE JANEIRO", 2, 1, A, "COSTENARO", votos, 2001, "ESCOLA MUNICIPAL", ano)]
+    ).replace("Deputado Estadual", "Vereador")
+    r = c.post(
+        f"{RAIZ}/importar-arquivo",
+        files={"arquivo": ("votacao_secao_RJ.zip", _zip("votacao_secao_RJ.csv", csv + "\n"), "application/zip")},
+        data={"candidato": "Costenaro", "numero": str(A)},
+        headers=_h(CHEFIA),
+    )
+    assert r.status_code == 201, r.text
+
+
+def test_municipio_sem_disputa_na_eleicao_municipal_nao_vira_crescimento(cliente: TestClient) -> None:
+    """Vereador em 2020 (só Rio) e deputado em 2022 (Rio e Niterói): em Niterói não houve disputa, o que não é zero voto."""
+    _importar_vereador_so_no_rio(cliente)
+    assert _enviar_tse(cliente).status_code == 201
+
+    def painel(filtros: str) -> Any:
+        return cliente.get(f"{RAIZ}/painel?{filtros}", headers=_h(CHEFIA)).json()
+
+    estado = painel("nivel=municipio")
+    linhas = {x["nome"]: x for x in estado["linhas"]}
+    rio, nit = linhas["Rio de Janeiro"], linhas["Niterói"]
+    assert (rio["votos_comparacao"], rio["delta_votos"], rio["sem_disputa_em"]) == (40, 60, None)
+    assert (nit["votos_comparacao"], nit["delta_votos"], nit["delta_percentual"], nit["sem_disputa_em"]) == (
+        None,
+        None,
+        None,
+        2020,
+    )
+    # O KPI compara só onde houve disputa nos dois anos: 100 contra 40, não 135 contra 40.
+    assert estado["kpis"]["total_votos"] == 135 and estado["kpis"]["crescimento"] == {"absoluto": 60, "pct": 150.0}
+    assert (estado["comparacao_so_em"], estado["sem_disputa_em"]) == (["Rio de Janeiro"], None)
+    assert [x["nome"] for x in estado["crescimento"]["altas"]] == ["Rio de Janeiro"]
+    serie = {t["nome"]: [p["votos"] for p in t["serie"]] for t in estado["trajetoria"]["linhas"]}
+    assert serie == {"Rio de Janeiro": [40, 100], "Niterói": [None, 35]}
+    calor = {t["nome"]: [p["votos"] for p in t["celulas"]] for t in estado["mapa_de_calor"]["linhas"]}
+    assert calor == serie
+
+    locais = painel("nivel=local")
+    assert locais["kpis"]["crescimento"]["absoluto"] == 60 and locais["comparacao_so_em"] == ["Rio de Janeiro"]
+    assert {(x["municipio"], x["delta_votos"], x["sem_disputa_em"]) for x in locais["linhas"]} == {
+        ("Rio de Janeiro", 60, None),
+        ("Niterói", None, 2020),
+    }
+
+    for filtros in ("nivel=bairro&municipio_ibge=3303302", "nivel=local&municipio_ibge=3303302"):
+        niteroi = painel(filtros)
+        assert niteroi["sem_disputa_em"] == 2020 and niteroi["kpis"]["crescimento"] is None
+        assert all(x["delta_votos"] is None and x["sem_disputa_em"] == 2020 for x in niteroi["linhas"])
+        assert niteroi["crescimento"] == {"altas": [], "quedas": []}
+
+    # Na ordem inversa também não há queda artificial.
+    inverso = painel("nivel=municipio&ano=2020&ano_comparacao=2022")
+    assert inverso["kpis"]["crescimento"]["absoluto"] == -60
+    assert [x["nome"] for x in inverso["crescimento"]["quedas"]] == ["Rio de Janeiro"]
+    vazio = painel("nivel=local&municipio_ibge=3303302&ano=2020&ano_comparacao=2022")
+    assert vazio["linhas"] == [] and vazio["sem_disputa_em"] == 2020 and vazio["kpis"]["crescimento"] is None
+
+
+def test_sem_comparacao_desliga_a_comparacao(cliente: TestClient) -> None:
+    assert _enviar_tse(cliente, ano=2018).status_code == 201
+    assert _enviar_tse(cliente).status_code == 201
+    p = cliente.get(f"{RAIZ}/painel?comparar=false", headers=_h(CHEFIA)).json()
+    assert (p["ano"], p["ano_comparacao"], p["kpis"]["crescimento"]) == (2022, None, None)
+    assert all(x["delta_votos"] is None and x["votos_comparacao"] is None for x in p["linhas"])
+    assert p["crescimento"] == {"altas": [], "quedas": []}
 
 
 def test_painel_nivel_bairro_e_local_com_filtros_paginacao_e_campos_do_local(cliente: TestClient) -> None:
@@ -574,7 +687,7 @@ def test_arquivo_malicioso_vira_422_com_codigo_fixo_e_sem_eco_do_conteudo(
     cliente: TestClient, corpo: bytes, codigo: str
 ) -> None:
     r = cliente.post(f"{RAIZ}/importar-arquivo", content=corpo, headers=_h(CHEFIA))
-    assert r.status_code == 422 and r.json() == {"detail": codigo}
+    assert r.status_code == 422 and r.json()["detail"] == codigo and r.json()["mensagem"]
     with _su() as su:
         assert su.execute("SELECT count(*) FROM territorio.votacao_eleitoral").fetchone() == (0,)
 

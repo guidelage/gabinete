@@ -486,7 +486,8 @@ def test_escala_ativa_vai_a_qualquer_colega_e_a_previa_nunca_leva_a_observacao(d
     ]
     disponivel, titulo, subtitulo, status = _previa(db, COORD_ATEND, regra["id"])
     assert disponivel is True and titulo == "Escala: Férias"
-    assert subtitulo.endswith("· 04/01 a 18/01") and status == "ativa"
+    periodo = f"{SEGUNDA + timedelta(days=14):%d/%m} a {SEGUNDA + timedelta(days=28):%d/%m}"
+    assert subtitulo.endswith(f"· {periodo}") and status == "ativa"
     assert SEGREDO not in json.dumps(_previa(db, COORD_ATEND, regra["id"]), default=str)
     como(db, "app_api", ESTAGIARIA_ATEND)
     destinatarios = consulta(db, "SELECT o_id FROM equipe.encaminhar_destinatarios('escala', %s)", (regra["id"],))

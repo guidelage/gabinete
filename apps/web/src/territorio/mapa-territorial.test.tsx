@@ -8,6 +8,7 @@ import { ProvedorAvisos } from "../components/ui/toast";
 import { botao, clicar, digitar, esperar, montar, ok } from "../mesa/teste-apoio";
 import { AbaEleitoral } from "./AbaEleitoral";
 import { criarClienteEleitoral, type ClienteEleitoral, type LinhaPainel, type PainelEleitoral, type Reconciliacao } from "./eleitoral-api";
+import { MapaDeCalorEleitoral, Trajetoria } from "./graficos-eleitorais";
 
 let tela: ReturnType<typeof montar> | undefined;
 afterEach(() => {
@@ -36,6 +37,7 @@ const REC: Reconciliacao = {
   municipios_divergentes: 0,
   municipios_sem_detalhe_bairro: 0,
   tem_detalhe_bairro: true,
+  locais_com_coordenada: 2,
 };
 const BASE: Pick<PainelEleitoral, "vazio" | "anos_disponiveis" | "candidatos" | "candidato" | "ano" | "ano_comparacao" | "fonte"> = { vazio: false, anos_disponiveis: [2024, 2026], candidatos: ["Mandato"], candidato: "Mandato", ano: 2026, ano_comparacao: 2024, fonte: "TSE" };
 
@@ -88,6 +90,8 @@ function api(por: Partial<Record<string, PainelEleitoral>> = {}) {
     painel: vi.fn(async (f: { nivel: string }) => ok(base[f.nivel])),
     importarArquivo: vi.fn(),
     apagarAno: vi.fn(),
+    bases: vi.fn(async () => ok({ bases: [] })),
+    apagarBase: vi.fn(),
   } as unknown as ClienteEleitoral & { painel: ReturnType<typeof vi.fn> };
 }
 async function abrir(c: ClienteEleitoral) {
@@ -141,7 +145,7 @@ describe("mapa territorial: níveis e drill-down", () => {
     await abrir(c);
     await clicarSvg(mapa().querySelector("path[data-area='3304557']"));
     await clicar(botao(mapa(), "Abrir bairros da Capital"));
-    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "bairro", municipio_ibge: "3304557" }));
+    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "bairro", municipio_ibge: "3304557" }), expect.any(AbortSignal));
     expect(areas().length).toBeGreaterThanOrEqual(160);
     expect(mapa().querySelector("path[data-area][aria-label^='Barra Olímpica']")).not.toBeNull();
     // Aliases casam com a malha: Recreio e Freguesia (Jacarepaguá) têm votos.
@@ -155,7 +159,7 @@ describe("mapa territorial: níveis e drill-down", () => {
     await abrir(c);
     await clicarSvg(mapa().querySelector("path[data-area='3303302']"));
     await clicar(botao(mapa(), "Ver bairros e locais"));
-    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "bairro", municipio_ibge: "3303302" }));
+    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "bairro", municipio_ibge: "3303302" }), expect.any(AbortSignal));
     expect(mapa().querySelector("[data-sem-malha]")).not.toBeNull();
     expect(areas()).toHaveLength(0);
     expect(botao(mapa(), "Locais de votação")).toBeDefined();
@@ -167,7 +171,7 @@ describe("mapa territorial: níveis e drill-down", () => {
     await clicar(aba("Bairro"));
     expect(areas().length).toBeGreaterThanOrEqual(160);
     await clicar(botao(mapa(), "Voltar para Estado do RJ"));
-    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "municipio" }));
+    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "municipio" }), expect.any(AbortSignal));
     expect(areas()).toHaveLength(92);
   });
 
@@ -225,6 +229,38 @@ describe("reconciliação dos bairros", () => {
     expect(mapa().querySelector("[data-soma-confere]")).toBeNull();
   });
 
+  it("município divergente sem diferença na soma não diz que o total difere dele mesmo", async () => {
+    await abrir(api({ municipio: { ...MUNICIPIO, reconciliacao: { ...REC, municipios_divergentes: 10 } } }));
+    const conferencia = mapa().querySelector("[data-conferencia]")?.textContent ?? "";
+    expect(conferencia).toContain("10 município(s) com soma dos bairros diferente da linha do município");
+    expect(conferencia).not.toContain("difere do total conferido");
+  });
+
+  it("carga só municipal no nível Bairro não manda revisar a carga", async () => {
+    await abrir(api({ bairro: { ...BAIRRO, linhas: [], reconciliacao: { ...REC, votos_sem_bairro: 0, tem_detalhe_bairro: false, municipios_sem_detalhe_bairro: 1 } } }));
+    await clicar(aba("Bairro"));
+    const conferencia = mapa().querySelector("[data-conferencia]")?.textContent ?? "";
+    expect(conferencia).toContain("Carga apenas municipal");
+    expect(conferencia).not.toContain("Revise a carga");
+    expect(mapa().querySelector("[data-soma-confere]")).toBeNull();
+  });
+
+  it("a lista rolável do ranking segura os textos de leitor de tela (senão esticam a página)", async () => {
+    await abrir(api());
+    const ranking = mapa().querySelector("ol[aria-label='Ranking de municípios']") as HTMLElement;
+    expect(ranking.querySelector(".sr-only")).not.toBeNull();
+    expect(ranking.classList.contains("relative")).toBe(true);
+  });
+
+  it("sem abertura no nível, o crescimento diz o porquê em vez de 'Sem eleição anterior'", async () => {
+    const kpis = { total_votos: 400, maior_praca: null, crescimento: null, concentracao_top10: null, total_pracas: 6 };
+    await abrir(api({ bairro: { ...BAIRRO, comparacao_sem_abertura: true, kpis } }));
+    await clicar(aba("Bairro"));
+    const texto = document.querySelector("[aria-label='Indicadores eleitorais']")?.textContent ?? "";
+    expect(texto).toContain("Sem abertura por bairro para comparar");
+    expect(texto).not.toContain("Sem eleição anterior");
+  });
+
   it("no Estado, municípios só com carga municipal são contados à parte", async () => {
     await abrir(api());
     expect(mapa().querySelector("[data-sem-detalhe]")?.textContent).toContain("2 municípios têm só carga municipal");
@@ -236,7 +272,7 @@ describe("locais de votação", () => {
     const c = api();
     await abrir(c);
     await clicar(aba("Local"));
-    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "local", municipio_ibge: "3304557" }));
+    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "local", municipio_ibge: "3304557" }), expect.any(AbortSignal));
     expect(mapa().querySelectorAll("ol[aria-label='Maiores locais de votação'] li")).toHaveLength(3);
     expect(mapa().textContent).toContain("10% do colégio");
     expect(mapa().querySelectorAll("circle[data-marcador]")).toHaveLength(2);
@@ -339,7 +375,7 @@ describe("recorte vazio e lista parcial", () => {
     expect(document.querySelector("#eleitoral-cidade")).not.toBeNull();
     expect(document.querySelector("#eleitoral-ano")).not.toBeNull();
     await clicar(aba("Município"));
-    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "municipio" }));
+    expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "municipio" }), expect.any(AbortSignal));
     expect(areas()).toHaveLength(92);
   });
 
@@ -390,5 +426,156 @@ describe("zoom do mapa pela roda", () => {
     const m = await roda({ metaKey: true, deltaY: 2000 });
     expect(m.defaultPrevented).toBe(true);
     expect(zoom()).toBe(1);
+  });
+});
+
+/** Cliente cujo painel só responde quando o teste manda: é assim que se vê a tela DURANTE o pedido. */
+function apiSegurada(por: Partial<Record<string, PainelEleitoral>> = {}) {
+  const base: Record<string, PainelEleitoral> = { municipio: MUNICIPIO, bairro: BAIRRO, local: LOCAL, ...por };
+  const pedidos: { nivel: string; sinal: AbortSignal | undefined; responder: () => Promise<void> }[] = [];
+  const painel = vi.fn(
+    (f: { nivel: string }, sinal?: AbortSignal) =>
+      new Promise((resolver) => {
+        pedidos.push({
+          nivel: f.nivel,
+          sinal,
+          responder: async () => {
+            await act(async () => resolver(ok(base[f.nivel])));
+            await esperar();
+          },
+        });
+      }),
+  );
+  const c = { ...api(), painel } as unknown as ClienteEleitoral;
+  return { c, pedidos, ultimo: () => pedidos.at(-1) as (typeof pedidos)[number] };
+}
+const indicadores = () => document.querySelector("[aria-label='Indicadores eleitorais']") as HTMLElement;
+const ranking = () => mapa().querySelector("ol[aria-label='Ranking de municípios']");
+
+describe("carregamento: nada de número do filtro anterior", () => {
+  it("ao trocar para Local, KPIs e conteúdo ficam carregando até a resposta chegar", async () => {
+    const { c, ultimo } = apiSegurada();
+    await abrir(c);
+    await ultimo().responder();
+    expect(indicadores().textContent).toContain("400");
+    expect(ranking()).not.toBeNull();
+
+    await clicar(aba("Local"));
+    expect(indicadores().getAttribute("aria-busy")).toBe("true");
+    expect(indicadores().textContent).not.toMatch(/400|Rio de Janeiro|Eleição de/);
+    expect(mapa().getAttribute("aria-busy")).toBe("true");
+    expect(mapa().querySelector("[role='status']")?.textContent).toContain("Carregando");
+    expect(ranking()).toBeNull();
+    expect(areas()).toHaveLength(0);
+    expect(mapa().querySelector("[aria-label='Resumo da votação']")).toBeNull();
+    // Os filtros continuam na tela: dá para corrigir a escolha sem esperar.
+    expect(document.getElementById("eleitoral-ano")).not.toBeNull();
+
+    await ultimo().responder();
+    expect(indicadores().getAttribute("aria-busy")).toBe("false");
+    expect(mapa().querySelectorAll("ol[aria-label='Maiores locais de votação'] li")).toHaveLength(3);
+  });
+
+  it("trocar de filtro aborta o pedido anterior, e a resposta atrasada não aparece", async () => {
+    const { c, pedidos, ultimo } = apiSegurada();
+    await abrir(c);
+    await ultimo().responder();
+    await clicar(aba("Bairro"));
+    const atrasado = ultimo();
+    await clicar(aba("Local"));
+    expect(atrasado.sinal?.aborted).toBe(true);
+    expect(ultimo().sinal?.aborted).toBe(false);
+    await atrasado.responder();
+    expect(mapa().textContent).not.toContain("RECREIO");
+    expect(indicadores().getAttribute("aria-busy")).toBe("true");
+    expect(pedidos.map((p) => p.nivel)).toEqual(["municipio", "bairro", "local"]);
+  });
+
+  it("trocar a eleição no mesmo nível também esconde os números do ano anterior", async () => {
+    const { c, ultimo } = apiSegurada();
+    await abrir(c);
+    await ultimo().responder();
+    await digitar(document.getElementById("eleitoral-ano"), "2024");
+    expect((document.getElementById("eleitoral-ano") as HTMLSelectElement).value).toBe("2024");
+    expect(indicadores().textContent).not.toContain("400");
+    expect(ranking()).toBeNull();
+  });
+});
+
+describe("eleição municipal comparada: onde não houve disputa não há crescimento", () => {
+  const KPIS = { total_votos: 400, maior_praca: null, concentracao_top10: null, total_pracas: 3 };
+  const ESTADO: PainelEleitoral = {
+    ...MUNICIPIO,
+    comparacao_so_em: ["Rio de Janeiro"],
+    sem_disputa_em: null,
+    kpis: { ...KPIS, crescimento: { absoluto: 200, pct: 200 } },
+    linhas: [
+      linha("Rio de Janeiro", 300, { chave: "3304557", delta_votos: 200, delta_percentual: 200, sem_disputa_em: null }),
+      linha("Niterói", 20, { chave: "3303302", sem_disputa_em: 2024 }),
+    ],
+  };
+  const item = (nome: string) => [...(ranking()?.querySelectorAll("li") ?? [])].find((li) => li.textContent?.includes(nome)) as HTMLElement;
+
+  it("ranking, KPI e dica do mapa dizem 'Sem disputa em 2024'; o Rio mantém o crescimento", async () => {
+    await abrir(api({ municipio: ESTADO }));
+    expect(item("Niterói").textContent).toContain("Sem disputa em 2024");
+    expect(item("Niterói").querySelector("[data-variacao]")).toBeNull();
+    expect(item("Rio de Janeiro").querySelector("[data-variacao='alta']")).not.toBeNull();
+    expect(indicadores().textContent).toContain("+200");
+    expect(indicadores().textContent).toContain("comparando só Rio de Janeiro");
+    const niteroi = mapa().querySelector("path[data-area='3303302']")?.getAttribute("aria-label") ?? "";
+    expect(niteroi).toContain("Sem disputa em 2024");
+    expect(niteroi).not.toContain("Δ");
+    expect(mapa().querySelector("path[data-area='3304557']")?.getAttribute("aria-label")).toContain("Δ +200");
+  });
+
+  it("recorte inteiro sem disputa: o KPI não vira crescimento nem 'Sem eleição anterior'", async () => {
+    await abrir(api({ bairro: { ...BAIRRO, sem_disputa_em: 2024, kpis: { ...KPIS, crescimento: null } } }));
+    await clicar(aba("Bairro"));
+    expect(indicadores().textContent).toContain("Sem disputa em 2024");
+    expect(indicadores().textContent).not.toContain("Sem eleição anterior");
+  });
+
+  it("'Sem comparação' pede a API sem comparação e o KPI diz isso", async () => {
+    const c = api({ municipio: { ...MUNICIPIO, kpis: { ...KPIS, crescimento: { absoluto: 200, pct: 200 } } } });
+    const semComparacao: PainelEleitoral = { ...MUNICIPIO, ano_comparacao: null, kpis: { ...KPIS, crescimento: null } };
+    await abrir(c);
+    c.painel.mockImplementation(async () => ok(semComparacao));
+    await digitar(document.getElementById("eleitoral-comparacao"), "");
+    expect(c.painel.mock.lastCall?.[0]).toMatchObject({ comparar: false, ano_comparacao: null });
+    expect(indicadores().textContent).toContain("Sem comparação");
+  });
+
+  it("na evolução, ano sem disputa aparece como 'sem disputa', não como zero", async () => {
+    tela = montar();
+    await tela.render(
+      <>
+        <MapaDeCalorEleitoral
+          anos={[2024, 2026]}
+          linhas={[{ chave: "n", nome: "Niterói", celulas: [{ ano: 2024, votos: null, nivel: 0 }, { ano: 2026, votos: 35, nivel: 5 }] }]}
+          rotulo="Calor"
+        />
+        <Trajetoria anos={[2024, 2026]} linhas={[{ chave: "n", nome: "Niterói", serie: [{ ano: 2024, votos: null }, { ano: 2026, votos: 35 }] }]} rotulo="Trajetória" />
+      </>,
+    );
+    const celula = document.querySelector("table[aria-label='Calor'] td");
+    expect(celula?.textContent).toContain("sem disputa");
+    expect(celula?.textContent).not.toContain("0");
+    const grafico = document.querySelector("svg[aria-label='Trajetória']");
+    expect(grafico?.querySelectorAll("circle")).toHaveLength(1);
+    expect(grafico?.querySelector("path")?.getAttribute("d")).toMatch(/^M[\d.]+ [\d.]+$/);
+  });
+
+  it("o cliente HTTP manda comparar=false só quando a comparação está desligada", async () => {
+    const urls: string[] = [];
+    const buscar = (async (url: string) => {
+      urls.push(url);
+      return { ok: true, status: 200, json: async () => MUNICIPIO };
+    }) as unknown as typeof fetch;
+    const cliente = criarClienteEleitoral(buscar);
+    await cliente.painel({ nivel: "municipio", comparar: false });
+    await cliente.painel({ nivel: "municipio", comparar: true });
+    expect(urls[0]).toContain("comparar=false");
+    expect(urls[1]).not.toContain("comparar");
   });
 });

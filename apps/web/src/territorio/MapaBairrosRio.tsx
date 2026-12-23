@@ -39,7 +39,8 @@ export function MapaBairrosRio({ bairros, cores, selecionadoId, aoSelecionar, ro
         const b = bairros.get(g.codigo);
         const l = b?.linha;
         const detalhe = [l?.percentual_local != null ? `${percentual(l.percentual_local)} local` : null, l?.colocacao_local != null ? `${l.colocacao_local}º lugar` : null].filter(Boolean).join(" · ");
-        const delta = b?.delta_votos != null ? `Δ ${b.delta_votos > 0 ? "+" : b.delta_votos < 0 ? "−" : ""}${numero(Math.abs(b.delta_votos))}` : null;
+        const semDisputa = b?.linhas[0]?.sem_disputa_em; // as linhas de um polígono são do mesmo município
+        const delta = semDisputa ? `Sem disputa em ${semDisputa}` : b?.delta_votos != null ? `Δ ${b.delta_votos > 0 ? "+" : b.delta_votos < 0 ? "−" : ""}${numero(Math.abs(b.delta_votos))}` : null;
         const linhasTip = [g.nome, [b ? `${numero(b.votos)} votos` : "sem votos", detalhe].filter(Boolean).join(" · "), delta].filter((x): x is string => Boolean(x));
         return {
           id: g.codigo,

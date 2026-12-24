@@ -112,7 +112,8 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
   const [candidato, setCandidato] = useState<string | null>(null);
   const [resposta, setResposta] = useState<{ chave: string; painel: PainelEleitoral | null; falha: string | null } | null>(null);
   const [ultimo, setUltimo] = useState<PainelEleitoral | null>(null); // só para os seletores não sumirem enquanto carrega
-  const [recorteExportacao, setRecorteExportacao] = useState<RecorteExportacao>({ busca: "" });
+  // `null` = a visão ativa não está montada (ou ainda não disse o que filtrou): não há o que exportar.
+  const [recorteExportacao, setRecorteExportacao] = useState<RecorteExportacao | null>(null);
   const [tentativa, setTentativa] = useState(0);
   const [bases, setBases] = useState<Base[] | null>(null);
   const [erroBases, setErroBases] = useState<string | null>(null);
@@ -205,7 +206,12 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
           : "Sem eleição anterior";
   const naoCarregou = falha !== null ? "Não carregou" : null;
 
-  const irParaBases = () => setAba("bases");
+  // O recorte é da visão que o informou: trocar de seção, nível ou cidade o descarta, e a nova visão informa o seu.
+  const mudarAba = (nova: SubAba) => {
+    if (nova !== aba) setRecorteExportacao(null);
+    setAba(nova);
+  };
+  const irParaBases = () => mudarAba("bases");
   const abrirBases = (
     <Button variante="secundaria" tamanho="compacto" onClick={irParaBases}>
       <Database aria-hidden="true" focusable="false" size={14} />
@@ -214,13 +220,15 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
   );
   const fonte = fonteEleitoral(painel);
   const navegar = (n: NivelPainel, c: string) => {
+    const novaCidade = n === "municipio" ? cidade : c;
+    if (n !== nivel || novaCidade !== cidade) setRecorteExportacao(null);
     setNivel(n);
-    setCidade(n === "municipio" ? cidade : c);
+    setCidade(novaCidade);
   };
   const temVotacao = painel !== null && !painel.vazio;
   const visaoExportada: VisaoExportacao | null = aba === "mapa" ? nivel : aba === "presenca" ? "voto_presenca" : null;
   const urlDeExportacao =
-    visaoExportada !== null && painel !== null && !painel.vazio
+    visaoExportada !== null && recorteExportacao !== null && painel !== null && !painel.vazio
       ? (formato: "xlsx" | "csv") => urlExportarEleitoral(formato, visaoExportada, painel, cidade, recorteExportacao)
       : null;
   const doisAnos = (painel?.anos_disponiveis.length ?? 0) >= 2;
@@ -238,7 +246,7 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
         <SegmentedControl<SubAba>
           rotulo="Seções do Eleitoral"
           valor={aba}
-          aoMudar={setAba}
+          aoMudar={mudarAba}
           opcoes={[
             { valor: "mapa", rotulo: "Mapa & Ranking" },
             { valor: "presenca", rotulo: "Voto × Presença" },
@@ -322,9 +330,7 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
               <Button
                 variante="primaria"
                 tamanho="compacto"
-                onClick={() => {
-                  setNivel("municipio");
-                }}
+                onClick={() => navegar("municipio", cidade)}
               >
                 <MapPinned aria-hidden="true" focusable="false" size={14} />
                 Ver por município

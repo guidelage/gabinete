@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
+import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
 import { normalizarBairro } from "./bairros-rio";
 import type { LinhaPainel } from "./eleitoral-api";
@@ -58,6 +59,19 @@ export function TabelaComparativa({ itens, unidade, ano, anoComparacao, aviso, t
   const antes = soma((l) => l.votos_comparacao);
   const delta = soma((l) => l.delta_votos);
   const agora = soma((l) => l.votos);
+  // Praça sem par (sem disputa) entra na soma do ano e não na do anterior: Δ e Δ % do total desmentiriam as duas colunas.
+  const comPar = visiveis.filter((i) => i.linha.votos_comparacao !== null);
+  const semPar = comPar.length < visiveis.length;
+  const agoraComPar = comPar.reduce((s, i) => s + i.linha.votos, 0);
+  const porQueSemDelta =
+    comPar.length === 0
+      ? "Nenhuma praça desta soma tem as duas eleições para comparar."
+      : `Há praças sem par na soma. Só entre as comparáveis: ${numero(antes)} → ${numero(agoraComPar)} (${comSinal(delta)}). Veja também o indicador Crescimento vs. anterior.`;
+  const semDelta = (
+    <Dica content={porQueSemDelta} focavel>
+      <span aria-label={`Sem total de diferença. ${porQueSemDelta}`}>—</span>
+    </Dica>
+  );
   const filtrado = visiveis.length !== itens.length;
 
   const ordenar = (coluna: Coluna, crescente: boolean) => setOrdem({ coluna, crescente });
@@ -173,10 +187,10 @@ export function TabelaComparativa({ itens, unidade, ano, anoComparacao, aviso, t
             <tfoot>
               <tr data-total className="border-t-2 border-borda font-semibold text-texto">
                 <th scope="row" className="px-2 py-2 text-left">{filtrado ? "Total filtrado" : "Total"}</th>
-                {comparando && <td className="px-2 py-2 text-right tabular-nums">{numero(antes)}</td>}
+                {comparando && <td className="px-2 py-2 text-right tabular-nums">{comPar.length === 0 ? "—" : numero(antes)}</td>}
                 <td className="px-2 py-2 text-right tabular-nums">{numero(agora)}</td>
-                {comparando && <td className={cn("px-2 py-2 text-right tabular-nums", tom(delta))}>{comSinal(delta)}</td>}
-                {comparando && <td className={cn("px-2 py-2 text-right tabular-nums", tom(delta))}>{comPct(antes > 0 ? (delta / antes) * 100 : null)}</td>}
+                {comparando && <td className={cn("px-2 py-2 text-right tabular-nums", !semPar && tom(delta))}>{semPar ? semDelta : comSinal(delta)}</td>}
+                {comparando && <td className={cn("px-2 py-2 text-right tabular-nums", !semPar && tom(delta))}>{semPar ? "—" : comPct(antes > 0 ? (delta / antes) * 100 : null)}</td>}
                 <td className="px-2 py-2 text-right tabular-nums">{total > 0 ? percentual((agora / total) * 100) : "—"}</td>
               </tr>
             </tfoot>

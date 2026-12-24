@@ -169,6 +169,27 @@ def test_local_filtra_por_zona_busca_e_bairro(cliente: TestClient) -> None:
     ] == ["ESCOLA NOVA"]
 
 
+@pytest.mark.parametrize("grafia_antiga", ["RECREIO", ""])
+def test_filtro_de_bairro_vale_depois_da_comparacao_entre_os_anos(cliente: TestClient, grafia_antiga: str) -> None:
+    """A mesma escola com outra grafia (ou sem bairro) em 2024 não pode virar "Novo em 2026" por causa do filtro."""
+    _semear("Fulano")
+    with _su() as su:
+        for ano, cargo, bairro, v in [
+            (2024, "vereador", grafia_antiga, 90),
+            (2026, "deputado_estadual", "RECREIO DOS BANDEIRANTES", 60),
+        ]:
+            su.execute(
+                "INSERT INTO territorio.votacao_local (ano_eleicao, cargo, candidato_nome, municipio_ibge, municipio_nome, nr_zona,"
+                " nr_local_votacao, nm_local_votacao, endereco, bairro, votos, criado_por)"
+                " VALUES (%s, %s, 'Fulano', %s, 'Rio de Janeiro', 9, 90, 'ESCOLA DO RECREIO', 'RUA 9', %s, %s, %s)",
+                (ano, cargo, RIO, bairro, v, CHEFIA),
+            )
+    linhas = _csv(_exportar(cliente, "local", "csv", municipio_ibge=RIO, bairro="RECREIO DOS BANDEIRANTES"))
+    assert [(x["Escola"], x["Votos 2024"], x["Votos 2026"], x["Diferença (Δ)"]) for x in linhas] == [
+        ("ESCOLA DO RECREIO", "90", "60", "-30")
+    ]
+
+
 def test_voto_presenca_tem_as_colunas_da_leitura(cliente: TestClient) -> None:
     _semear("Fulano")
     linhas = _csv(_exportar(cliente, "voto_presenca", "csv"))

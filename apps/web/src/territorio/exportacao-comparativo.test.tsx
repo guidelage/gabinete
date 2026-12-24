@@ -148,6 +148,34 @@ describe("tabela comparativa por bairro", () => {
   });
 });
 
+describe("linha de total com praça sem disputa", () => {
+  const niteroi: LinhaPainel = { ...linha("Niterói", 300, null), sem_disputa_em: 2024 };
+  const municipios = (linhas: LinhaPainel[]) =>
+    api(BAIRRO, { painel: vi.fn(async () => ok({ ...BAIRRO, nivel: "municipio", linhas, zeradas: [], cruzamento: { linhas: [], criterios: {} } })) });
+  const rodape = () => [...tabela().querySelectorAll("[data-total] td")].map((td) => td.textContent);
+  const abrirMunicipios = async (linhas: LinhaPainel[]) => {
+    await abrir(municipios(linhas));
+    await clicar(aba("Tabela comparativa"));
+  };
+
+  it("Rio 200 → 155 com Niterói sem disputa: nenhum Δ que a soma dos anos desminta", async () => {
+    await abrirMunicipios([linha("Rio de Janeiro", 155, 200), niteroi]);
+    expect(rodape().slice(0, 4)).toEqual(["200", "455", "—", "—"]);
+    expect(tabela().querySelector("[data-total] [aria-label]")?.getAttribute("aria-label")).toContain("200 → 155");
+  });
+
+  it("só praças sem disputa: não há ano anterior a somar", async () => {
+    await abrirMunicipios([niteroi]);
+    expect(rodape().slice(0, 4)).toEqual(["—", "300", "—", "—"]);
+  });
+
+  it("filtrando só as comparáveis, a conta volta a fechar", async () => {
+    await abrirMunicipios([linha("Rio de Janeiro", 155, 200), niteroi]);
+    await digitar(tabela().querySelector("input[type='search']") as HTMLInputElement, "rio");
+    expect(rodape().slice(0, 4)).toEqual(["200", "155", "−45", "-22,5%"]);
+  });
+});
+
 describe("Exportar", () => {
   const abrirMenu = async () => clicar(botao(document.body, "Exportar"));
 
@@ -185,5 +213,43 @@ describe("Exportar", () => {
     await esperar();
     expect(document.body.textContent).toContain("grande demais");
     expect(clique).not.toHaveBeenCalled();
+  });
+
+  const exportarDesligado = () => botao(document.body, "Exportar")?.hasAttribute("disabled");
+  const urlBaixada = async (c: ReturnType<typeof api>) => {
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    await abrirMenu();
+    await clicar(botao(document.body, "CSV (.csv)"));
+    await esperar();
+    return String(c.conferirExportacao.mock.calls.at(-1)?.[0]);
+  };
+
+  it("Voto × Presença fora do nível Município não exporta com a busca da outra visão", async () => {
+    const c = api();
+    await abrir(c);
+    await clicar(aba("Bairro"));
+    await digitar(document.querySelector("input[type='search']") as HTMLInputElement, "tijuca");
+    await clicar(aba("Voto × Presença"));
+    expect(exportarDesligado()).toBe(true);
+    await clicar(aba("Mapa & Ranking"));
+    await esperar();
+    expect(await urlBaixada(c)).not.toContain("busca");
+  });
+
+  it("trocar de nível zera a busca que iria no arquivo", async () => {
+    const c = api();
+    await abrir(c);
+    await clicar(aba("Bairro"));
+    await digitar(document.querySelector("input[type='search']") as HTMLInputElement, "tijuca");
+    await clicar(aba("Município"));
+    await esperar();
+    expect(await urlBaixada(c)).not.toContain("busca");
+  });
+
+  it("Local sem escola na tela não tem o que exportar", async () => {
+    await abrir(api(BAIRRO, { painel: vi.fn(async (f: { nivel: string }) => ok({ ...BAIRRO, nivel: f.nivel, linhas: [], zeradas: [], reconciliacao: { ...REC, locais_na_base: 0 } })) }));
+    await clicar(aba("Local"));
+    await esperar();
+    expect(exportarDesligado()).toBe(true);
   });
 });

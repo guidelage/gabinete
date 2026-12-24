@@ -35,8 +35,8 @@ export interface PainelTerritorialProps {
   aoNavegar: (nivel: NivelPainel, cidade: string) => void;
   /** Leva a Bases carregadas (estado vazio dos Locais). */
   aoVerBases: () => void;
-  /** O que está filtrado aqui, para a exportação sair com o mesmo recorte. */
-  aoMudarRecorte?: (recorte: RecorteExportacao) => void;
+  /** O que está filtrado aqui, para a exportação sair com o mesmo recorte; `null` = não há lista na tela. */
+  aoMudarRecorte?: (recorte: RecorteExportacao | null) => void;
 }
 
 /**
@@ -48,7 +48,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
   const [camada, setCamada] = useState<Camada>("votos");
   const [busca, setBusca] = useState("");
   const [forma, setForma] = useState<"mapa" | "tabela">("mapa");
-  const [recorteLocal, setRecorteLocal] = useState<RecorteExportacao>({ busca: "" });
+  const [recorteLocal, setRecorteLocal] = useState<RecorteExportacao | null>(null);
   const [selecionado, setSelecionado] = useState<string | null>(null);
   const [localAtivo, setLocalAtivo] = useState<string | null>(null);
   // O filtro de "Ver escolas" mora aqui: apagado, não volta quando a tabela é remontada por um novo carregamento.
@@ -65,12 +65,10 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
     setSelecionado(null);
     setLocalAtivo(null);
     setBusca("");
+    setRecorteLocal(null);
     setFiltroBairro(filtroPendente.current);
     filtroPendente.current = null;
   }, [nivel, cidade]);
-  useEffect(() => {
-    aoMudarRecorte?.(nivel === "local" ? recorteLocal : { busca });
-  }, [nivel, busca, recorteLocal, aoMudarRecorte]);
 
   const linhas: readonly LinhaPainel[] = useMemo(() => painel?.linhas ?? [], [painel]);
   const comparando = painel?.ano_comparacao != null;
@@ -180,6 +178,12 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
     const topo = comCoordenada.slice(0, MAX_MARCADORES);
     return capital ? marcadoresNaCapital(topo) : marcadoresNoEstado(topo);
   }, [nivel, linhas, capital]);
+
+  // Nos Locais só há o que exportar com a tabela de escolas na tela (sem carregar e sem os estados vazios).
+  const tabelaDeLocais = !carregando && pronto && (casoLocal === "mapa" || casoLocal === "sem_coordenadas");
+  useEffect(() => {
+    aoMudarRecorte?.(nivel !== "local" ? { busca } : tabelaDeLocais ? recorteLocal : null);
+  }, [nivel, cidade, busca, recorteLocal, tabelaDeLocais, aoMudarRecorte]);
 
   const fonte = fonteEleitoral(pronto ? painel : null);
   const rodape =

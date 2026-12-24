@@ -719,7 +719,7 @@ def exportar_eleitoral(
         nivel=nivel,
         municipio_ibge=None if nivel == "municipio" else municipio_ibge,
         candidato=candidato,
-        bairros=bairro if local else None,
+        bairros=None,  # filtrar antes da comparação apagaria o ano anterior gravado com outra grafia de bairro
         comparar=comparar,
     )
     painel_ = c.resposta
@@ -730,6 +730,9 @@ def exportar_eleitoral(
     linhas = [*c.todas, *c.zeradas]
     if local and zona is not None:
         linhas = [x for x in linhas if x.get("nr_zona") == zona]
+    if local and bairro:
+        alvos = {eleitoral.chave_bairro(b) for b in bairro}
+        linhas = [x for x in linhas if eleitoral.chave_bairro(str(x.get("bairro") or "")) in alvos]
     total_do_recorte = sum(x["votos"] for x in linhas)
     presenca: dict[str, dict[str, Any]] = {p["chave"]: p for p in painel_.get("cruzamento", {}).get("linhas", [])}
     if visao == "voto_presenca":

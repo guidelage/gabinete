@@ -109,6 +109,7 @@ export function card(parcial: Partial<Card> = {}): Card {
     links_total: 0,
     anexos_total: 0,
     situacao_prazo: null,
+    exige_revisao: false,
     etiquetas: [],
     ...parcial,
     checklists_total: parcial.checklists_total ?? parcial.checklists?.length ?? 0,

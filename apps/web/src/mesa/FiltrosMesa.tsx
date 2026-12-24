@@ -163,7 +163,7 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
         aria-controls={`${id}-painel`}
         onClick={() => setAberto((v) => !v)}
         className={cn(
-          "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-campo border bg-superficie px-2.5 text-xs font-semibold transicao active:scale-[0.97] motion-reduce:active:scale-100 max-lg:h-9",
+          "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-campo border bg-superficie px-2.5 text-xs font-semibold transicao active:scale-[0.97] motion-reduce:active:scale-100",
           total > 0
             ? "border-primaria bg-selecao/40 text-texto"
             : "border-borda-campo/80 text-texto [@media(any-hover:hover)]:hover:border-texto-fraco [@media(any-hover:hover)]:hover:bg-trilho/60",
@@ -189,7 +189,7 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
         aria-pressed={comigoAtivo}
         onClick={() => aoMudar({ ...filtros, responsavel: comigoAtivo ? null : "meus" })}
         className={cn(
-          "inline-flex h-8 cursor-pointer items-center gap-1 rounded-campo border px-2 text-xs font-medium transicao active:scale-[0.97] max-lg:h-9",
+          "inline-flex h-9 cursor-pointer items-center gap-1 rounded-campo border px-2 text-xs font-medium transicao active:scale-[0.97]",
           comigoAtivo
             ? "border-primaria bg-selecao text-texto"
             : "border-borda bg-superficie text-texto-fraco [@media(any-hover:hover)]:hover:border-borda-campo [@media(any-hover:hover)]:hover:text-texto",
@@ -204,7 +204,7 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
         aria-pressed={atrasadasAtivo}
         onClick={() => aoMudar({ ...filtros, prazos: alternar(filtros.prazos, "atrasado") })}
         className={cn(
-          "inline-flex h-8 cursor-pointer items-center gap-1 rounded-campo border px-2 text-xs font-medium transicao active:scale-[0.97] max-lg:h-9",
+          "inline-flex h-9 cursor-pointer items-center gap-1 rounded-campo border px-2 text-xs font-medium transicao active:scale-[0.97]",
           atrasadasAtivo
             ? "border-perigo bg-perigo-suave text-perigo"
             : "border-borda bg-superficie text-texto-fraco [@media(any-hover:hover)]:hover:border-borda-campo [@media(any-hover:hover)]:hover:text-texto",
@@ -223,7 +223,7 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
             animate={{ opacity: 1, scale: 1 }}
             exit={reduzido ? { opacity: 0 } : { opacity: 0, scale: 0.92 }}
             transition={reduzido ? { duration: 0.01 } : MOLA_CHIP}
-            className="inline-flex h-7 max-w-[11rem] items-center gap-1 rounded-campo border border-borda-cartao bg-trilho px-2 text-xs font-medium text-texto"
+            className="inline-flex h-9 max-w-[11rem] items-center gap-1 rounded-campo border border-borda-cartao bg-trilho px-2 text-xs font-medium text-texto"
           >
             <span className="truncate">{chip.rotulo}</span>
             <button

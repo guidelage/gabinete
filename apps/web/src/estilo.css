@@ -93,6 +93,7 @@
   --marca-azul: #133a68;
   --marca-ouro: #ffd000;
   --marca-verde: #0a6230;
+  --sobre-marca-verde: #ffffff;
   /* Acento da paleta (filete do menu, destaque do botão no escuro) e avatar: mudam com a paleta. O amarelo de atenção (--destaque) é outro token. */
   --acento: #ffd000;
   --sobre-acento: #133a68;
@@ -255,6 +256,7 @@
   --marca-azul: #133a68;
   --marca-ouro: #ffd000;
   --marca-verde: #0a6230;
+  --sobre-marca-verde: #ffffff;
   /* Acento da paleta (filete do menu, destaque do botão no escuro) e avatar: mudam com a paleta. O amarelo de atenção (--destaque) é outro token. */
   --acento: #ffd000;
   --sobre-acento: #133a68;
@@ -415,6 +417,7 @@
     --marca-azul: #133a68;
     --marca-ouro: #ffd000;
     --marca-verde: #0a6230;
+    --sobre-marca-verde: #ffffff;
     /* Acento da paleta (filete do menu, destaque do botão no escuro) e avatar: mudam com a paleta. O amarelo de atenção (--destaque) é outro token. */
     --acento: #ffd000;
     --sobre-acento: #133a68;
@@ -740,6 +743,7 @@
   --color-marca-azul: var(--marca-azul);
   --color-marca-ouro: var(--marca-ouro);
   --color-marca-verde: var(--marca-verde);
+  --color-sobre-marca-verde: var(--sobre-marca-verde);
   --color-marca-grafite: var(--marca-grafite);
   --color-marca-indigo: var(--marca-indigo);
   --color-marca-novo-azul: var(--marca-novo-azul);

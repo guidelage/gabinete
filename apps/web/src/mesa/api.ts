@@ -181,6 +181,8 @@ export interface CardLista {
   etiquetas: EtiquetaCard[];
   /** Card de outra área em que esta pessoa entrou por convite explícito (migration 0025; só leitura e comentário). */
   convidado?: boolean | undefined;
+  /** O tipo do card pede revisão antes de concluir (vem do catálogo, no banco). */
+  exige_revisao: boolean;
 }
 
 /** Comentário do card (mesa.comentario): imutável; comenta quem vê o card, também encerrado. */
@@ -564,7 +566,8 @@ export function ehCardLista(v: unknown): v is CardLista {
     ehSituacaoPrazoOuNula(v.situacao_prazo) &&
     Array.isArray(v.etiquetas) &&
     v.etiquetas.every(ehEtiquetaCard) &&
-    (v.convidado === undefined || typeof v.convidado === "boolean")
+    (v.convidado === undefined || typeof v.convidado === "boolean") &&
+    typeof v.exige_revisao === "boolean"
   );
 }
 

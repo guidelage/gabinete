@@ -43,7 +43,7 @@ import { Cronograma } from "./Cronograma";
 import { KpisArea, type KpiId } from "./KpisArea";
 import { MenuMover } from "./MenuMover";
 import { Tabela } from "./Tabela";
-import { COLUNAS, ROTULO_STATUS, TRANSICOES, mensagemDeErro, type Coluna } from "./regras";
+import { COLUNAS, ROTULO_STATUS, TRANSICOES, concluivel, ehDevolucao, mensagemDeErro, type Coluna } from "./regras";
 import { RotulosDeArea } from "./rotulo-area";
 
 const POR_PAGINA = 20;
@@ -60,6 +60,10 @@ const ANIMACAO_POUSO_OVERLAY: DropAnimation = {
 };
 
 const IDS_COLUNAS = new Set<string>(COLUNAS.map((c) => c.id));
+
+/** Onde uma tecla solta é texto ou escolha numa lista: ali os atalhos de uma tecla não valem. */
+const ONDE_SE_DIGITA =
+  "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='combobox'], [role='listbox'], [role='menu']";
 
 /**
  * Detecção de colisão precisa para Kanban com colunas vazias e preenchidas:
@@ -508,7 +512,7 @@ export function Quadro({
   /** Para onde o card pode ir, nesta coluna (a mesma regra dos botões do detalhe; o banco confere de novo). */
   const destinos = (card: CardLista, col: Coluna): Status[] =>
     col.status.filter(
-      (s) => TRANSICOES[card.status].includes(s) && (s !== "concluido" || Boolean(areaDoCard(card)?.pode_concluir)),
+      (s) => TRANSICOES[card.status].includes(s) && (s !== "concluido" || (Boolean(areaDoCard(card)?.pode_concluir) && concluivel(card))),
     );
 
   /** As colunas para onde o card pode ir: as opções do arrastar e do menu "Mover para…" (a mesma lista). */
@@ -669,6 +673,14 @@ export function Quadro({
     // Mesma coluna e mesma posição: nada mudou.
     if (ehMesmaColuna && posicaoFinal === snap.indiceOriginal) {
       setPorStatus(snap.porStatus);
+      return;
+    }
+
+    // Devolver da revisão pede o motivo: o card fica onde estava e o detalhe abre já no campo.
+    if (ehDevolucao(snap.card.status, statusDestino)) {
+      setPorStatus(snap.porStatus);
+      setResumo(snap.resumo);
+      setAberto({ id: snap.card.id, intencao: statusDestino });
       return;
     }
 
@@ -865,6 +877,10 @@ export function Quadro({
       setEncerrar(card);
       return;
     }
+    if (ehDevolucao(card.status, para)) {
+      setAberto({ id: card.id, intencao: para });
+      return;
+    }
     await executarMovimento(card, para);
   }
 
@@ -943,6 +959,27 @@ export function Quadro({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modo, podeCriar, podeVerTodas, visiveis.map((a) => a.id).join(","), cardsCarregados]);
   useRegistrarComandos("quadro", comandos);
+
+  // N abre o card novo e / foca a busca. Nunca enquanto a pessoa digita, com um diálogo aberto ou numa lista.
+  useEffect(() => {
+    function aoTeclar(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+      const alvo = e.target;
+      if (alvo instanceof Element && alvo.closest(ONDE_SE_DIGITA)) return;
+      if (document.querySelector("dialog[open]")) return;
+      if (e.key.toLowerCase() === "n" && podeCriar) {
+        e.preventDefault();
+        setCriando("backlog");
+      } else if (e.key === "/") {
+        const campo = document.getElementById("busca");
+        if (!campo) return;
+        e.preventDefault();
+        campo.focus();
+      }
+    }
+    document.addEventListener("keydown", aoTeclar);
+    return () => document.removeEventListener("keydown", aoTeclar);
+  }, [podeCriar]);
 
   if (falhaAreas) return <Alert variante="perigo">{mensagemDeErro(falhaAreas)}</Alert>;
   if (areas === null) {
@@ -1027,7 +1064,7 @@ export function Quadro({
         ]}
         aoMudar={trocarArea}
         buscaPlaceholder="Buscar área…"
-        className="min-w-48 font-semibold max-lg:h-10"
+        className="h-9 min-w-48 font-semibold"
       />
     </div>
   ) : null;
@@ -1047,10 +1084,11 @@ export function Quadro({
         <Input
           id="busca"
           type="search"
+          aria-keyshortcuts="/"
           value={busca}
           maxLength={80}
           placeholder="Buscar no título"
-          className="h-8 pl-8 text-xs max-lg:h-9 max-lg:text-sm"
+          className="h-9 pl-8 text-xs max-lg:text-sm"
           onChange={(e) => setBusca(e.target.value)}
         />
       </div>
@@ -1068,12 +1106,12 @@ export function Quadro({
     />
   );
   const botaoLimpar = filtrando ? (
-    <Button variante="fantasma" tamanho="compacto" className="h-9 max-lg:h-10" onClick={limparTudo}>
+    <Button variante="fantasma" tamanho="compacto" className="h-9" onClick={limparTudo}>
       Limpar
     </Button>
   ) : null;
   const botaoNovoCard = podeCriar ? (
-    <Button variante="primaria" tamanho="compacto" className="h-9 max-lg:h-10" onClick={() => setCriando("backlog")}>
+    <Button variante="primaria" tamanho="compacto" className="h-9" aria-keyshortcuts="N" onClick={() => setCriando("backlog")}>
       <Plus aria-hidden="true" focusable="false" size={16} />
       Novo card
     </Button>
@@ -1116,7 +1154,7 @@ export function Quadro({
               {botaoFiltrar}
               {botaoLimpar}
               {!comAbas && (
-                <div role="group" aria-label="Visão" className="inline-flex h-9 items-center rounded-campo border border-borda-campo bg-superficie p-0.5">
+                <div role="group" aria-label="Visão" className="inline-flex h-9 items-center rounded-campo border border-borda-campo bg-superficie p-px">
                   {MODOS.map(({ valor, rotulo, Icone }) => (
                     <button
                       key={valor}
@@ -1124,7 +1162,7 @@ export function Quadro({
                       aria-pressed={modo === valor}
                       onClick={() => mudarModo(valor)}
                       className={cn(
-                        "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-campo border px-2.5 text-sm font-medium transicao",
+                        "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-campo border px-2.5 text-sm font-medium transicao",
                         modo === valor
                           ? "border-primaria bg-primaria text-sobre-primaria"
                           : "border-transparent bg-transparent text-texto-fraco hover:text-texto",
@@ -1172,7 +1210,7 @@ export function Quadro({
               {botaoFiltrar}
               {botaoLimpar}
               {!comAbas && (
-                <div role="group" aria-label="Visão" className="inline-flex h-9 items-center rounded-campo border border-borda-campo bg-superficie p-0.5">
+                <div role="group" aria-label="Visão" className="inline-flex h-9 items-center rounded-campo border border-borda-campo bg-superficie p-px">
                   {MODOS.map(({ valor, rotulo, Icone }) => (
                     <button
                       key={valor}
@@ -1180,7 +1218,7 @@ export function Quadro({
                       aria-pressed={modo === valor}
                       onClick={() => mudarModo(valor)}
                       className={cn(
-                        "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-campo border px-2.5 text-sm font-medium transicao",
+                        "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-campo border px-2.5 text-sm font-medium transicao",
                         modo === valor
                           ? "border-primaria bg-primaria text-sobre-primaria"
                           : "border-transparent bg-transparent text-texto-fraco hover:text-texto",
@@ -1460,6 +1498,9 @@ export function Quadro({
       {encerrar && (
         <Dialog aberto aoFechar={() => setEncerrar(null)} sobretitulo="Encerrar card" titulo={encerrar.titulo}>
           <p className="mt-0">Como encerrar este card?</p>
+          {!concluivel(encerrar) && encerrar.status === "em_andamento" && (
+            <p className="mt-0 text-sm text-texto-fraco">Este tipo passa por revisão antes de concluir.</p>
+          )}
           <div className="flex flex-wrap gap-2">
             {destinos(encerrar, COLUNAS[COLUNAS.length - 1] as Coluna).includes("concluido") && (
               <Button variante="primaria" onClick={() => void concluirDireto(encerrar)}>

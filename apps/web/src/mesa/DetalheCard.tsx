@@ -37,6 +37,8 @@ import {
   ROTULO_PRIORIDADE,
   ROTULO_STATUS,
   TRANSICOES,
+  concluivel,
+  ehDevolucao,
   dataCurta,
   dataHora,
   mensagemDeErro,
@@ -131,6 +133,9 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
   const [cancelando, setCancelando] = useState(false);
   const [motivoCancelamento, setMotivoCancelamento] = useState("");
   const [motivoExcecao, setMotivoExcecao] = useState("");
+  /** Destino da devolução em preenchimento (card em revisão voltando): nulo com o bloco fechado. */
+  const [devolverPara, setDevolverPara] = useState<Status | null>(null);
+  const [motivoDevolucao, setMotivoDevolucao] = useState("");
   const [erroTitulo, setErroTitulo] = useState<string | undefined>(undefined);
   const cardAtual = useRef<Card | null>(null);
   const intencaoFeita = useRef(false);
@@ -209,6 +214,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
     if (!card || !intencao || intencaoFeita.current) return;
     intencaoFeita.current = true;
     if (intencao === "cancelado") setCancelando(true);
+    else if (ehDevolucao(card.status, intencao)) setDevolverPara(intencao);
     else if (intencao !== card.status) void mover(intencao);
     // `mover` muda a cada render e fica de fora das dependências de propósito: o ref garante uma execução só.
   }, [card, intencao]);
@@ -237,7 +243,11 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
     setOcupado(true);
     setErro(null);
     setAviso(null);
-    const motivoFinal = (excecaoWip ? motivoExcecao : motivo).trim();
+    // Na devolução o motivo é o dela; se ainda vier a exceção ao limite, os dois vão juntos para o histórico.
+    const motivos = ehDevolucao(card.status, para)
+      ? [motivoDevolucao, excecaoWip ? motivoExcecao : ""]
+      : [excecaoWip ? motivoExcecao : motivo];
+    const motivoFinal = motivos.map((m) => m.trim()).filter(Boolean).join(" | ").slice(0, 500);
     const r = await cliente.mover(card.id, {
       para,
       versao: card.versao,
@@ -256,6 +266,8 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
     setCancelando(false);
     setMotivoCancelamento("");
     setMotivoExcecao("");
+    setDevolverPara(null);
+    setMotivoDevolucao("");
     setAviso(`Status: ${ROTULO_STATUS[r.dados.status]}.`);
     avisar(`Card movido para ${ROTULO_STATUS[r.dados.status]}`);
     aoMudar();
@@ -569,10 +581,15 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                 {editavel && (
                   <>
                     {(() => {
-                      const permitidas = TRANSICOES[card.status].filter((s) => s !== "concluido" || area?.pode_concluir);
-                      const proximo = proximoPasso(card.status, Boolean(area?.pode_concluir));
-                      const principal = proximo !== null && permitidas.includes(proximo) ? proximo : null;
-                      const outras = permitidas.filter((s) => s !== principal);
+                      const podeConcluir = Boolean(area?.pode_concluir) && concluivel(card);
+                      const emRevisao = card.status === "em_revisao";
+                      const permitidas = TRANSICOES[card.status].filter((s) => s !== "concluido" || podeConcluir);
+                      const proximo = proximoPasso(card.status, podeConcluir);
+                      // Em revisão há dois botões próprios (aprovar e devolver), e não um "próximo passo" genérico.
+                      const principal = !emRevisao && proximo !== null && permitidas.includes(proximo) ? proximo : null;
+                      const outras = permitidas.filter(
+                        (s) => s !== principal && !(emRevisao && (s === "concluido" || s === "em_andamento")),
+                      );
                       return (
                         <>
                           {principal !== null && (
@@ -585,6 +602,55 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                             >
                               {ROTULO_ACAO[principal]}
                             </Button>
+                          )}
+                          {emRevisao && (
+                            <div className="flex flex-col gap-2">
+                              {podeConcluir && (
+                                <Button
+                                  variante="aprovar"
+                                  tamanho="compacto"
+                                  className="w-full justify-center"
+                                  onClick={() => void mover("concluido")}
+                                  disabled={ocupado}
+                                >
+                                  Aprovar e concluir
+                                </Button>
+                              )}
+                              <Button
+                                variante="secundaria"
+                                tamanho="compacto"
+                                className="w-full justify-center"
+                                aria-expanded={devolverPara !== null}
+                                onClick={() => setDevolverPara((v) => (v === null ? "em_andamento" : null))}
+                                disabled={ocupado}
+                              >
+                                Devolver para ajustes
+                              </Button>
+                              {devolverPara !== null && (
+                                <div className="rounded-campo border border-borda p-3">
+                                  <Campo id="motivo-devolucao" rotulo="Motivo da devolução (obrigatório)">
+                                    <Textarea
+                                      id="motivo-devolucao"
+                                      value={motivoDevolucao}
+                                      maxLength={500}
+                                      required
+                                      autoFocus
+                                      onChange={(e) => setMotivoDevolucao(e.target.value)}
+                                    />
+                                  </Campo>
+                                  <p className="m-0 mb-2 text-xs text-texto-fraco">
+                                    Volta para {ROTULO_STATUS[devolverPara]}. O motivo fica no histórico do card.
+                                  </p>
+                                  <Button
+                                    tamanho="compacto"
+                                    disabled={ocupado || motivoDevolucao.trim().length === 0}
+                                    onClick={() => void mover(devolverPara)}
+                                  >
+                                    Confirmar devolução
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
                           )}
                           {outras.length > 0 && (
                             // Os mesmos botões de sempre, só recolhidos: teclado e leitor de tela chegam a todos.
@@ -616,7 +682,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                                       variante="secundaria"
                                       tamanho="compacto"
                                       className="justify-start"
-                                      onClick={() => void mover(s)}
+                                      onClick={() => (ehDevolucao(card.status, s) ? setDevolverPara(s) : void mover(s))}
                                       disabled={ocupado}
                                     >
                                       {ROTULO_ACAO[s]}
@@ -649,7 +715,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                           Confirmar cancelamento
                         </Button>
                       </div>
-                    ) : comMotivo ? (
+                    ) : card.status === "em_revisao" ? null : comMotivo ? (
                       <div className="mt-3">
                         <Campo id="motivo" rotulo="Motivo da próxima mudança (opcional)">
                           <Input id="motivo" value={motivo} maxLength={500} onChange={(e) => setMotivo(e.target.value)} />

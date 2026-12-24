@@ -40,6 +40,7 @@ const CARD = {
   links_total: 0,
   anexos_total: 0,
   situacao_prazo: null,
+  exige_revisao: false,
   etiquetas: [],
 };
 

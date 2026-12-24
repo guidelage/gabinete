@@ -11,6 +11,7 @@ import type {
   Status,
 } from "./api";
 import { STATUS } from "./api";
+import { hojeBrasilia } from "../agenda/regras";
 
 export const ROTULO_STATUS: Record<Status, string> = {
   backlog: "Backlog",
@@ -114,6 +115,17 @@ export function proximoPasso(status: Status, podeConcluir: boolean): Status | nu
   }
 }
 
+/** Um tipo com revisão obrigatória só conclui a partir de "Em revisão" (o banco confere; aqui só não se oferece o beco). */
+export function concluivel({ status, exige_revisao }: Pick<CardLista, "status" | "exige_revisao">): boolean {
+  return !exige_revisao || status === "em_revisao";
+}
+
+/** Para onde um card em revisão volta quando é devolvido para ajustes: a API exige o motivo (422 sem ele). */
+const DEVOLUCOES: readonly Status[] = ["backlog", "a_fazer", "em_andamento"];
+export function ehDevolucao(de: Status, para: Status): boolean {
+  return de === "em_revisao" && DEVOLUCOES.includes(para);
+}
+
 export const ROTULO_ACAO: Record<Status, string> = {
   backlog: "Voltar ao backlog",
   a_fazer: "Mover para A fazer",
@@ -148,11 +160,12 @@ export const PONTO_PRIORIDADE: Record<Prioridade, string> = {
 
 export type EstadoPrazo = "vencido" | "proximo" | "concluido" | "normal";
 
-/** "2027-03-01" -> dias desde hoje (local), negativo se já passou. */
+/** "2027-03-01" -> dias desde o hoje de São Paulo (o do servidor), negativo se já passou. */
 function diasAte(iso: string, hoje: Date): number {
   const [a, m, d] = iso.slice(0, 10).split("-").map(Number);
   const alvo = Date.UTC(a ?? 0, (m ?? 1) - 1, d ?? 1);
-  const base = Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  const [ha, hm, hd] = hojeBrasilia(hoje).split("-").map(Number);
+  const base = Date.UTC(ha ?? 0, (hm ?? 1) - 1, hd ?? 1);
   return Math.round((alvo - base) / 86_400_000);
 }
 
@@ -315,6 +328,7 @@ const MENSAGEM: Record<string, string> = {
   versao_desatualizada: "Este card mudou desde que você o abriu. Recarregue para ver a versão atual.",
   limite_wip: "A pessoa responsável já tem 3 cards em andamento, o limite da Mesa.",
   transicao_invalida: "Essa mudança de status não é permitida a partir do status atual.",
+  devolver_exige_motivo: "Para devolver um card em revisão, informe o motivo.",
   exige_revisao: "Este tipo de card só pode ser concluído depois de passar por Em revisão.",
   checklist_incompleto: "O checklist de pronto deste tipo de card ainda não está completo.",
   cancelar_exige_motivo: "Para cancelar, informe o motivo.",

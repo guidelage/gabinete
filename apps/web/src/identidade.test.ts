@@ -63,6 +63,7 @@ const PARES: [string, string, number][] = [
   ["--texto-fraco", "--fundo", 4.5],
   ["--sobre-primaria", "--primaria", 4.5],
   ["--sobre-destaque", "--destaque", 4.5],
+  ["--sobre-marca-verde", "--marca-verde", 4.5],
   ["--sucesso", "--superficie", 4.5],
   ["--perigo", "--superficie", 4.5],
   ["--link", "--superficie", 4.5],

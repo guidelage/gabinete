@@ -14,7 +14,7 @@ Regras para todos:
 
 | Componente | Arquivo | Variantes | Contrato de teclado e leitor de tela |
 | --- | --- | --- | --- |
-| `Button` | `button.tsx` | `primaria`, `secundaria`, `fantasma`, `perigo`; `normal`, `compacto` | `<button type="button">` por padrão. Enter e Espaço acionam. `disabled` usa o atributo nativo (sai do Tab). Com só ícone, `aria-label` é obrigatório |
+| `Button` | `button.tsx` | `primaria`, `secundaria`, `fantasma`, `perigo`, `aprovar` (verde da marca com `--sobre-marca-verde`; só na aprovação); `normal`, `compacto` | `<button type="button">` por padrão. Enter e Espaço acionam. `disabled` usa o atributo nativo (sai do Tab). Com só ícone, `aria-label` é obrigatório |
 | `ButtonLink` | `button.tsx` | as mesmas | `<a href>` com cara de botão, para navegação (ex.: "Entrar"). Enter navega; não responde a Espaço, como todo link |
 | `Dica` | `Dica.tsx` | `content`, `side` (`top`, `bottom`, `left`, `right`), `delay` (200ms), `shortcut?`, `focavel?` | A única dica do sistema (antes `Tooltip`). Ver *Tooltips (`Dica`)* abaixo |
 | `Badge` | `badge.tsx` | `neutro`, `destaque`, `sucesso`, `perigo` | `<span>` estático, sem foco. O texto é o sinal; a cor só reforça |
@@ -152,6 +152,15 @@ Nunca `title=` nativo.
   nada. Rótulo curto ("1ª ação · Estourado", "SLA · Atenção") e a frase completa no `title` e em `sr-only`. O bloco
   "Prazos" do detalhe mostra os dois relógios, os dias de pausa, o resultado e o prazo externo; o link da base legal
   passa por `urlSegura()` (só `https`) e abre com `target="_blank" rel="noopener noreferrer"`.
+- **Revisão e devolução (#109):** quando o tipo do card exige revisão (`exige_revisao`, vindo da API), "Concluir" não
+  aparece antes de "Em revisão" (detalhe, menu "Mover para…", arraste e diálogo de Encerrados) e o passo principal é
+  "Enviar para revisão". Em "Em revisão" o detalhe mostra "Aprovar e concluir" (`Button` `aprovar`, só com
+  `pode_concluir`) e "Devolver para ajustes". Devolver (para Em andamento, A fazer ou Backlog, inclusive por arraste) abre
+  o campo "Motivo da devolução (obrigatório)"; a API recusa sem ele (422 `devolver_exige_motivo`).
+- **Criação rápida e atalhos (#109):** o Novo card mostra Área (quando é preciso escolher), Título, Tipo, Responsável e
+  Prazo interno; o resto fica no `<details>` "Mais opções". Rotina é opcional: em branco vai o nome do tipo ou "Demanda
+  avulsa". No Quadro, `N` abre o Novo card e `/` foca a busca; os dois ficam inertes em campos de texto, listas e menus e
+  com um diálogo aberto. Os controles das barras do Quadro, do Cronograma e da Minha fila têm 36px (`h-9`).
 - **Novo card:** campo "Tipo" (`<select>` nativo, "Sem tipo (sem SLA)" por padrão) com a dica do SLA do tipo. O "Esforço"
   (`P · Rápido`, `M · Moderado`, `G · Complexo`) **saiu da interface e da API no #42**: a coluna `tamanho` fica no banco,
   deprecada, só para as views do GIP. Em **"Todas as áreas"** o diálogo abre com o campo obrigatório "Área" (`<select>`

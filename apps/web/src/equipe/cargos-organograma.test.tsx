@@ -2,7 +2,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ProvedorAvisos } from "../components/ui/toast";
-import { botao, clicar, digitar, falha, montar, ok } from "../mesa/teste-apoio";
+import {
+  botao,
+  clicar,
+  digitar,
+  falha,
+  montar,
+  ok,
+  opcoesDe,
+} from "../mesa/teste-apoio";
 import { equipeDoHash, rotaDoHash } from "../rota";
 import type { CatalogoDeCargos, ClienteEquipe, MembroGestao, NoOrganograma, PerfilEquipe } from "./api";
 import { ehCatalogoDeCargos } from "./api";
@@ -403,8 +411,8 @@ describe("Gestão: cargo funcional e gestor", () => {
     await render(c);
     await clicar(document.querySelector("button[aria-label='Editar Ana Assessora']"));
     const modal = document.querySelector("dialog")!;
-    const gestor = modal.querySelector("select[id$='-gestor']") as HTMLSelectElement;
-    expect([...gestor.options].map((o) => o.textContent)).toEqual(["Sem gestor", "Chefe de Gabinete · Chefe de Gabinete"]);
+    const gestor = modal.querySelector("[data-seletor][id$='-gestor']");
+    expect((await opcoesDe(gestor)).map((o) => o.texto)).toEqual(["Sem gestor", "Chefe de Gabinete · Chefe de Gabinete"]);
     await digitar(modal.querySelector("input[id$='-cargo']"), "Assessora Parlamentar");
     await digitar(gestor, "");
     await clicar(botao(modal, "Salvar alterações"));

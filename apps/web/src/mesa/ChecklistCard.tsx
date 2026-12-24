@@ -7,6 +7,7 @@ import { Input } from "../components/ui/input";
 import { cn } from "../lib/cn";
 import type { Checklist, ClienteMesa, ItemChecklist } from "./api";
 import { mensagemDeErro } from "./regras";
+import { Dica } from "../components/ui/Dica";
 
 export const MAX_CHECKLISTS = 10;
 export const MAX_ITENS = 50;
@@ -271,53 +272,57 @@ export function ChecklistCard({ cliente, cardId, iniciais, podeEditar, aoMudar }
                   </h4>
                   {podeEditar && (
                     <>
-                      <button
-                        type="button"
-                        aria-label={`Subir checklist: ${c.titulo}`}
-                        title="Subir"
-                        disabled={ocupado || indice === 0}
-                        onClick={() => void mover(indice, -1)}
-                        className={BOTAO_ICONE}
-                      >
-                        <ChevronUp aria-hidden="true" focusable="false" size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Descer checklist: ${c.titulo}`}
-                        title="Descer"
-                        disabled={ocupado || indice === lista.length - 1}
-                        onClick={() => void mover(indice, 1)}
-                        className={BOTAO_ICONE}
-                      >
-                        <ChevronDown aria-hidden="true" focusable="false" size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Renomear checklist: ${c.titulo}`}
-                        title="Renomear"
-                        disabled={ocupado}
-                        onClick={() => {
-                          setRemovendo(null);
-                          setRenomeando({ id: c.id, titulo: c.titulo });
-                        }}
-                        className={BOTAO_ICONE}
-                      >
-                        <Pencil aria-hidden="true" focusable="false" size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Remover checklist: ${c.titulo}`}
-                        title="Remover checklist"
-                        aria-expanded={removendo === c.id}
-                        disabled={ocupado}
-                        onClick={() => {
-                          setRenomeando(null);
-                          setRemovendo((atual) => (atual === c.id ? null : c.id));
-                        }}
-                        className={cn(BOTAO_ICONE, "hover:text-perigo")}
-                      >
-                        <Trash2 aria-hidden="true" focusable="false" size={14} />
-                      </button>
+                      <Dica content="Subir">
+                        <button
+                          type="button"
+                          aria-label={`Subir checklist: ${c.titulo}`}
+                          disabled={ocupado || indice === 0}
+                          onClick={() => void mover(indice, -1)}
+                          className={BOTAO_ICONE}
+                        >
+                          <ChevronUp aria-hidden="true" focusable="false" size={14} />
+                        </button>
+                      </Dica>
+                      <Dica content="Descer">
+                        <button
+                          type="button"
+                          aria-label={`Descer checklist: ${c.titulo}`}
+                          disabled={ocupado || indice === lista.length - 1}
+                          onClick={() => void mover(indice, 1)}
+                          className={BOTAO_ICONE}
+                        >
+                          <ChevronDown aria-hidden="true" focusable="false" size={14} />
+                        </button>
+                      </Dica>
+                      <Dica content="Renomear">
+                        <button
+                          type="button"
+                          aria-label={`Renomear checklist: ${c.titulo}`}
+                          disabled={ocupado}
+                          onClick={() => {
+                            setRemovendo(null);
+                            setRenomeando({ id: c.id, titulo: c.titulo });
+                          }}
+                          className={BOTAO_ICONE}
+                        >
+                          <Pencil aria-hidden="true" focusable="false" size={14} />
+                        </button>
+                      </Dica>
+                      <Dica content="Remover checklist">
+                        <button
+                          type="button"
+                          aria-label={`Remover checklist: ${c.titulo}`}
+                          aria-expanded={removendo === c.id}
+                          disabled={ocupado}
+                          onClick={() => {
+                            setRenomeando(null);
+                            setRemovendo((atual) => (atual === c.id ? null : c.id));
+                          }}
+                          className={cn(BOTAO_ICONE, "hover:text-perigo")}
+                        >
+                          <Trash2 aria-hidden="true" focusable="false" size={14} />
+                        </button>
+                      </Dica>
                     </>
                   )}
                 </>
@@ -439,28 +444,30 @@ export function ChecklistCard({ cliente, cardId, iniciais, podeEditar, aoMudar }
                         {podeEditar && (
                           // No mouse as ações aparecem no hover e no foco; no toque ficam sempre visíveis.
                           <span className="flex shrink-0 items-center gap-0.5 transicao [@media(hover:hover)]:opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-                            <button
-                              type="button"
-                              data-editar-item={item.id}
-                              aria-label={`Editar item: ${item.texto}`}
-                              title="Editar item (F2)"
-                              aria-keyshortcuts="F2"
-                              disabled={ocupado}
-                              onClick={() => editarItem(item)}
-                              className={BOTAO_ICONE}
-                            >
-                              <Pencil aria-hidden="true" focusable="false" size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Remover item: ${item.texto}`}
-                              title="Remover item"
-                              disabled={ocupado}
-                              onClick={() => void removerItem(c, item)}
-                              className={cn(BOTAO_ICONE, "hover:text-perigo")}
-                            >
-                              <X aria-hidden="true" focusable="false" size={14} />
-                            </button>
+                            <Dica content="Editar item (F2)" className="min-w-0 flex-1">
+                              <button
+                                type="button"
+                                data-editar-item={item.id}
+                                aria-label={`Editar item: ${item.texto}`}
+                                aria-keyshortcuts="F2"
+                                disabled={ocupado}
+                                onClick={() => editarItem(item)}
+                                className={BOTAO_ICONE}
+                              >
+                                <Pencil aria-hidden="true" focusable="false" size={14} />
+                              </button>
+                            </Dica>
+                            <Dica content="Remover item">
+                              <button
+                                type="button"
+                                aria-label={`Remover item: ${item.texto}`}
+                                disabled={ocupado}
+                                onClick={() => void removerItem(c, item)}
+                                className={cn(BOTAO_ICONE, "hover:text-perigo")}
+                              >
+                                <X aria-hidden="true" focusable="false" size={14} />
+                              </button>
+                            </Dica>
                           </span>
                         )}
                       </>
@@ -485,16 +492,17 @@ export function ChecklistCard({ cliente, cardId, iniciais, podeEditar, aoMudar }
                     onKeyDown={aoTeclar(() => void incluirItem(c))}
                   />
                 </div>
-                <Button
-                  tamanho="normal"
-                  variante="fantasma"
-                  aria-label="Adicionar item"
-                  title="Adicionar item (Enter)"
-                  onClick={() => void incluirItem(c)}
-                  disabled={ocupado}
-                >
-                  <Plus aria-hidden="true" focusable="false" size={16} />
-                </Button>
+                <Dica content="Adicionar item (Enter)">
+                  <Button
+                    tamanho="normal"
+                    variante="fantasma"
+                    aria-label="Adicionar item"
+                    onClick={() => void incluirItem(c)}
+                    disabled={ocupado}
+                  >
+                    <Plus aria-hidden="true" focusable="false" size={16} />
+                  </Button>
+                </Dica>
               </div>
             )}
           </section>

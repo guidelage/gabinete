@@ -196,7 +196,7 @@ describe("AgendaTela", () => {
     await abrir(cliente);
     await clicar(botao(document.body, "Nova reunião"));
     await digitar(document.querySelector("dialog[open] input[type='text']"), "Alinhamento");
-    await clicar(document.querySelector("dialog[open] button[role='combobox']"));
+    await clicar([...document.querySelectorAll("dialog[open] button[role='combobox']")].find((b) => b.textContent?.includes("Marcar pessoa")));
     const busca = document.querySelector<HTMLInputElement>("input[role='searchbox']") as HTMLInputElement;
     await digitar(busca, "@ana");
     const achadas = [...document.querySelectorAll("[role='option']")].map((o) => o.textContent);
@@ -257,7 +257,7 @@ describe("categoria de atividade institucional (Cockpit)", () => {
     await abrir(cliente);
     await clicar(botao(document.body, "Nova reunião"));
     const d = document.querySelector("dialog[open]") as HTMLElement;
-    const selAtividade = d.querySelector<HTMLSelectElement>("select[id$='-atividade']");
+    const selAtividade = d.querySelector<HTMLButtonElement>("[data-seletor][id$='-atividade']");
     expect(selAtividade?.value).toBe("agenda_politica");
     expect(d.querySelector("label[for$='-atividade']")?.textContent).toBe("Categoria");
     expect(d.querySelector("label[for$='-cat']")?.textContent).toBe("Tipo");

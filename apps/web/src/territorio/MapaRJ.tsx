@@ -306,7 +306,7 @@ export function MapaRJ({ porMunicipio, porRegiao, selecao, aoSelecionar, classNa
     }
   }
 
-  // Tooltip (nome + contagem), desenhado em SVG: sem HTML posicionado por style=.
+  // Dica (nome + contagem), desenhado em SVG: sem HTML posicionado por style=.
   const alvo = useMemo(() => {
     if (ativo?.tipo === "municipio") {
       const g = porCodigo.get(ativo.codigo);
@@ -551,14 +551,14 @@ export function MapaRJ({ porMunicipio, porRegiao, selecao, aoSelecionar, classNa
               y={tooltipY}
               width={larguraTooltip}
               height={alturaTooltip}
-              rx={10 * k}
+              rx={6 * k}
               strokeWidth={1.5 * k}
               className="fill-palco-fundo-alto stroke-palco-contorno"
             />
-            <text x={tooltipX + 14 * k} y={tooltipY + 24 * k} fontSize={19 * k} fontWeight="700" className="fill-palco-texto">
+            <text x={tooltipX + 14 * k} y={tooltipY + 24 * k} fontSize={19 * k} fontWeight="700" className="fill-palco-texto tabular-nums">
               {alvo.linha1}
             </text>
-            <text x={tooltipX + 14 * k} y={tooltipY + 46 * k} fontSize={17 * k} fontWeight="600" className="fill-palco-n4">
+            <text x={tooltipX + 14 * k} y={tooltipY + 46 * k} fontSize={17 * k} fontWeight="600" className="fill-palco-n4 tabular-nums">
               {alvo.linha2}
             </text>
             <text x={tooltipX + 14 * k} y={tooltipY + 67 * k} fontSize={14 * k} className="fill-palco-texto-fraco">

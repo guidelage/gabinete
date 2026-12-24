@@ -2,13 +2,13 @@ import { motion, useReducedMotion } from "motion/react";
 import { useId } from "react";
 
 import { cn } from "../../lib/cn";
-import { Tooltip } from "./Tooltip";
+import { Dica } from "./Dica";
 
 export interface OpcaoSegmento<T extends string> {
   valor: T;
   rotulo: string;
   contador?: number;
-  /** Dica curta (Tooltip) que explica a opção. Sem ela, o segmento não leva dica. */
+  /** Dica curta (Dica) que explica a opção. Sem ela, o segmento não leva dica. */
   dica?: string;
 }
 
@@ -98,9 +98,9 @@ export function SegmentedControl<T extends string>({
           </button>
         );
         return o.dica !== undefined ? (
-          <Tooltip key={o.valor} content={o.dica}>
+          <Dica key={o.valor} content={o.dica}>
             {botao}
-          </Tooltip>
+          </Dica>
         ) : (
           botao
         );

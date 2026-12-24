@@ -4,6 +4,7 @@ import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, u
 import { Alert } from "../components/ui/alert";
 import { Avatar } from "../components/ui/avatar";
 import { Button } from "../components/ui/button";
+import { Seletor } from "../components/ui/seletor";
 import { useRegistrarComandos, type Comando } from "../components/ui/comandos";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { Interruptor } from "../components/ui/interruptor";
@@ -51,6 +52,7 @@ import {
   mensagemDeErro,
 } from "./regras";
 import { RotulosDeArea, useRotuloDeArea } from "./rotulo-area";
+import { Dica } from "../components/ui/Dica";
 
 const POR_PAGINA_SEM_PRAZO = 50;
 const LARGURA_DA_GRADE = "(min-width: 48rem)";
@@ -140,41 +142,42 @@ function ChipDePrazo({
   const { card } = chip;
   const areaDoCard = useRotuloDeArea(card.area_id); // só no modo "Todas as áreas"
   return (
-    <button
-      type="button"
-      tabIndex={semFoco ? -1 : undefined}
-      aria-label={descricaoDoChip(chip, areaDoCard)}
-      title={`${DESCRICAO_TIPO_PRAZO[chip.tipo]}: ${card.titulo}${areaDoCard !== null ? ` (${areaDoCard})` : ""}`}
-      onClick={() => aoAbrir(card.id)}
-      className={cn(
-        "flex min-h-6 w-full min-w-0 cursor-pointer items-start gap-1 rounded-campo border px-1.5 py-0.5 text-left text-xs transicao hover:border-texto-fraco hover:shadow-cartao active:scale-[0.985] max-md:min-h-10 max-md:items-center",
-        classeDoChip(chip),
-      )}
-    >
-      {/* O tipo é o ícone e o filete (externo grosso, interno plano, SLA tracejado); o rótulo escrito é para o leitor de tela. */}
-      <Icone aria-hidden="true" focusable="false" size={12} className="mt-0.5 shrink-0" />
-      <span className="sr-only">{ROTULO_TIPO_PRAZO[chip.tipo]}: </span>
-      <span aria-hidden="true" className={cn("min-w-0 flex-1 leading-snug", completo ? "break-words" : "line-clamp-2 break-words")}>
-        {card.titulo}
-      </span>
-      {completo && areaDoCard !== null && (
-        <span aria-hidden="true" data-area-do-card="" className="etiqueta shrink-0 text-texto-fraco">
-          {areaDoCard}
+    <Dica content={`${DESCRICAO_TIPO_PRAZO[chip.tipo]}: ${card.titulo}${areaDoCard !== null ? ` (${areaDoCard})` : ""}`} className="flex w-full min-w-0">
+      <button
+        type="button"
+        tabIndex={semFoco ? -1 : undefined}
+        aria-label={descricaoDoChip(chip, areaDoCard)}
+        onClick={() => aoAbrir(card.id)}
+        className={cn(
+          "flex min-h-6 w-full min-w-0 cursor-pointer items-start gap-1 rounded-campo border px-1.5 py-0.5 text-left text-xs transicao hover:border-texto-fraco hover:shadow-cartao active:scale-[0.985] max-md:min-h-10 max-md:items-center",
+          classeDoChip(chip),
+        )}
+      >
+        {/* O tipo é o ícone e o filete (externo grosso, interno plano, SLA tracejado); o rótulo escrito é para o leitor de tela. */}
+        <Icone aria-hidden="true" focusable="false" size={12} className="mt-0.5 shrink-0" />
+        <span className="sr-only">{ROTULO_TIPO_PRAZO[chip.tipo]}: </span>
+        <span aria-hidden="true" className={cn("min-w-0 flex-1 leading-snug", completo ? "break-words" : "line-clamp-2 break-words")}>
+          {card.titulo}
         </span>
-      )}
-      {card.confidencialidade === "restrito" && (
-        <Lock aria-hidden="true" focusable="false" size={11} className="shrink-0 text-texto-fraco" />
-      )}
-      {completo && card.responsavel_nome && (
-        <Avatar
-          nome={card.responsavel_nome}
-          tamanho="pequeno"
-          decorativo
-          usuarioId={card.responsavel_id ?? undefined}
-          versao={card.responsavel_avatar_versao}
-        />
-      )}
-    </button>
+        {completo && areaDoCard !== null && (
+          <span aria-hidden="true" data-area-do-card="" className="etiqueta shrink-0 text-texto-fraco">
+            {areaDoCard}
+          </span>
+        )}
+        {card.confidencialidade === "restrito" && (
+          <Lock aria-hidden="true" focusable="false" size={11} className="shrink-0 text-texto-fraco" />
+        )}
+        {completo && card.responsavel_nome && (
+          <Avatar
+            nome={card.responsavel_nome}
+            tamanho="pequeno"
+            decorativo
+            usuarioId={card.responsavel_id ?? undefined}
+            versao={card.responsavel_avatar_versao}
+          />
+        )}
+      </button>
+    </Dica>
   );
 }
 
@@ -477,19 +480,19 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, 
                 <label htmlFor={`${base}-ano`} className="sr-only">
                   Ano
                 </label>
-                <select
+                <Seletor
                   id={`${base}-ano`}
                   aria-label="Ano"
                   value={anoSeletor}
-                  onChange={(e) => setAnoSeletor(Number(e.target.value))}
-                  className="h-8 cursor-pointer rounded-input border border-borda-campo bg-superficie px-2 font-display text-sm font-bold text-texto tabular-nums transicao hover:border-texto"
+                  aoMudar={(escolha) => setAnoSeletor(Number(escolha))}
+                  className="h-8 w-auto px-2 font-display text-sm font-bold"
                 >
                   {anosDisponiveis.map((a) => (
                     <option key={a} value={a}>
                       {a}
                     </option>
                   ))}
-                </select>
+                </Seletor>
                 <Button
                   variante="secundaria"
                   tamanho="compacto"
@@ -742,9 +745,11 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, 
                       )}
                     </button>
                     {doDia.map((f) => (
-                      <p key={f.data + f.descricao} title={rotuloDoFeriado(f)} className="etiqueta m-0 truncate text-texto-fraco">
-                        {rotuloDoFeriado(f)}
-                      </p>
+                      <Dica key={f.data + f.descricao} content={rotuloDoFeriado(f)} className="flex w-full min-w-0">
+                        <p className="etiqueta m-0 truncate text-texto-fraco">
+                          {rotuloDoFeriado(f)}
+                        </p>
+                      </Dica>
                     ))}
                     {visiveis.length > 0 && (
                       <ul className="m-0 flex list-none flex-col gap-1 p-0">

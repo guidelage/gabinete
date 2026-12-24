@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { Button, ButtonLink } from "../components/ui/button";
 import { Dialog } from "../components/ui/dialog";
 import { Textarea } from "../components/ui/campos";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { useAvisos } from "../components/ui/toast";
 import {
   mensagemErroConversa,
@@ -52,7 +52,7 @@ function AnexoImagem({ anexo }: { anexo: AnexoConversa }) {
   const [aberta, setAberta] = useState(false);
   return (
     <>
-      <Tooltip content="Ver imagem em tamanho maior">
+      <Dica content="Ver imagem em tamanho maior">
         <button
           type="button"
           onClick={() => setAberta(true)}
@@ -61,7 +61,7 @@ function AnexoImagem({ anexo }: { anexo: AnexoConversa }) {
         >
           <img src={urlDoAnexoConversa(anexo.id)} alt={anexo.nome} loading="lazy" className="block max-h-56 max-w-full object-contain" />
         </button>
-      </Tooltip>
+      </Dica>
       {aberta && (
         <Dialog aberto aoFechar={() => setAberta(false)} titulo={anexo.nome} sobretitulo="Imagem da conversa" tamanho="largo">
           <div className="flex flex-col items-center gap-3">
@@ -87,11 +87,11 @@ function AnexoDocumento({ anexo }: { anexo: AnexoConversa }) {
         <span className="block truncate text-sm font-semibold text-texto">{anexo.nome}</span>
         <span className="block text-xs tabular-nums text-texto-fraco">PDF · {tamanhoLegivel(anexo.tamanho_bytes)}</span>
       </span>
-      <Tooltip content="Baixar o arquivo">
+      <Dica content="Baixar o arquivo">
         <ButtonLink href={urlDoAnexoConversa(anexo.id, true)} variante="secundaria" tamanho="compacto" download aria-label={`Baixar ${anexo.nome}`}>
           <Download aria-hidden="true" focusable="false" size={14} />
         </ButtonLink>
-      </Tooltip>
+      </Dica>
     </div>
   );
 }
@@ -185,19 +185,19 @@ function AnexoAudio({ anexo, cliente, podeEscrever, aoMudar }: Props) {
             {podeEscrever && !editando && (
               <div className="flex flex-wrap gap-2">
                 {!pronta && (
-                  <Tooltip content="Transcrever com o provedor configurado">
+                  <Dica content="Transcrever com o provedor configurado">
                     <Button variante="secundaria" tamanho="compacto" disabled={ocupado} onClick={() => void transcrever()}>
                       {ocupado ? <Loader2 aria-hidden="true" focusable="false" size={14} className="animate-spin" /> : <Sparkles aria-hidden="true" focusable="false" size={14} />}
                       Transcrever
                     </Button>
-                  </Tooltip>
+                  </Dica>
                 )}
-                <Tooltip content={pronta ? "Corrigir a transcrição" : "Digitar a transcrição"}>
+                <Dica content={pronta ? "Corrigir a transcrição" : "Digitar a transcrição"}>
                   <Button variante="fantasma" tamanho="compacto" onClick={() => { setTexto(anexo.transcricao ?? ""); setEditando(true); }}>
                     <Pencil aria-hidden="true" focusable="false" size={14} />
                     {pronta ? "Editar" : "Digitar"}
                   </Button>
-                </Tooltip>
+                </Dica>
               </div>
             )}
           </div>

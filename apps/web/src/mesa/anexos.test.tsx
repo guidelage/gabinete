@@ -34,6 +34,7 @@ import {
   montar,
   ok,
   type ClienteFalso,
+  dicaDe,
 } from "./teste-apoio";
 
 let tela: ReturnType<typeof montar>;
@@ -713,20 +714,23 @@ describe("AnexosCard no detalhe e no cartão do quadro", () => {
     expect(document.body.textContent).toContain("cada abertura do original fica registrada");
   });
 
+  const clipe = () => document.querySelector("svg.lucide-paperclip")?.parentElement ?? null;
+
   it("o cartão mostra o clipe com a contagem (e o leitor de tela ouve 'anexos')", async () => {
     tela = montar();
     await tela.render(<ItemCard card={card({ anexos_total: 3 })} aoAbrir={() => undefined} />);
-    const alvo = document.querySelector("[title='Anexos']");
+    const alvo = clipe();
     expect(alvo?.textContent).toContain("3");
     expect(alvo?.textContent).toContain("anexos");
+    expect(await dicaDe(alvo)).toBe("Anexos");
     tela.desmontar();
     tela = montar();
     await tela.render(<ItemCard card={card({ anexos_total: 1 })} aoAbrir={() => undefined} />);
-    expect(document.querySelector("[title='Anexos']")?.textContent).toContain("anexo");
-    expect(document.querySelector("[title='Anexos']")?.textContent).not.toContain("anexos");
+    expect(clipe()?.textContent).toContain("anexo");
+    expect(clipe()?.textContent).not.toContain("anexos");
     tela.desmontar();
     tela = montar();
     await tela.render(<ItemCard card={card({ anexos_total: 0 })} aoAbrir={() => undefined} />);
-    expect(document.querySelector("[title='Anexos']")).toBeNull();
+    expect(clipe()).toBeNull();
   });
 });

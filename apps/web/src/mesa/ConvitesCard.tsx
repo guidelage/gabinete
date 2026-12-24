@@ -10,6 +10,7 @@ import { useAvisos } from "../components/ui/toast";
 import { cn } from "../lib/cn";
 import type { ClienteMesa, Confidencialidade, ConviteCard, ElegivelConvite } from "./api";
 import { mensagemDeErro } from "./regras";
+import { Dica } from "../components/ui/Dica";
 
 export const MAX_CONVITES = 20;
 const MAX_SUGESTOES_CONVITE = 8;
@@ -239,16 +240,17 @@ export function ConvitesCard({ cliente, cardId, confidencialidade }: ConvitesCar
                   {c.areas.length > 0 && <span>{c.areas.join(", ")}</span>}
                 </p>
               </div>
-              <button
-                type="button"
-                aria-label={`Revogar acesso de ${c.nome}`}
-                title="Revogar acesso"
-                disabled={ocupado}
-                onClick={() => void revogar(c)}
-                className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-campo border border-transparent text-texto-fraco transicao hover:border-borda-campo hover:text-perigo disabled:opacity-60 max-lg:size-10"
-              >
-                <X aria-hidden="true" focusable="false" size={14} />
-              </button>
+              <Dica content="Revogar acesso">
+                <button
+                  type="button"
+                  aria-label={`Revogar acesso de ${c.nome}`}
+                  disabled={ocupado}
+                  onClick={() => void revogar(c)}
+                  className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-campo border border-transparent text-texto-fraco transicao hover:border-borda-campo hover:text-perigo disabled:opacity-60 max-lg:size-10"
+                >
+                  <X aria-hidden="true" focusable="false" size={14} />
+                </button>
+              </Dica>
             </li>
           ))}
         </ul>

@@ -6,9 +6,9 @@ import { Badge } from "../components/ui/badge";
 import { Button, ButtonLink } from "../components/ui/button";
 import { Dialog } from "../components/ui/dialog";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
-import { Select } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Separator } from "../components/ui/separator";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { useAvisos } from "../components/ui/toast";
 import { criarClienteDrive, type ItemDrive } from "../drive/api-drive";
 import { SeletorDrive } from "../drive/SeletorDrive";
@@ -122,13 +122,13 @@ export function DetalheDossie({
                 <label htmlFor="fiscal-status" className="etiqueta text-texto-fraco">
                   Situação
                 </label>
-                <Select id="fiscal-status" className="h-8 w-auto text-sm" value={dossie.status} onChange={(e) => void mudarStatus(e.target.value as StatusDossie)}>
+                <Seletor id="fiscal-status" className="h-8 w-auto text-sm" value={dossie.status} aoMudar={(escolha) => void mudarStatus(escolha as StatusDossie)}>
                   {STATUS_DOSSIE.map((s) => (
                     <option key={s} value={s}>
                       {ROTULO_STATUS[s]}
                     </option>
                   ))}
-                </Select>
+                </Seletor>
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button variante="primaria" tamanho="compacto" onClick={() => setMinuta(true)}>
@@ -169,7 +169,7 @@ export function DetalheDossie({
                         item={{ fonte: e.fonte, titulo: e.titulo, subtitulo: e.subtitulo, url_externa: e.url_externa, valor_centavos: e.valor_centavos, data_fato: e.data_fato, alertas: e.alertas_json }}
                         rodape={<p className="m-0 mt-1 text-[0.6875rem] text-texto-fraco">Coletada em <span className="tabular-nums">{dataCurta(e.coletado_em)}</span></p>}
                       />
-                      <Tooltip content="Remover evidência do dossiê">
+                      <Dica content="Remover evidência do dossiê">
                         <button
                           type="button"
                           aria-label={`Remover a evidência ${e.titulo}`}
@@ -178,7 +178,7 @@ export function DetalheDossie({
                         >
                           <Trash2 aria-hidden="true" focusable="false" size={15} />
                         </button>
-                      </Tooltip>
+                      </Dica>
                     </li>
                   ))}
                 </ul>
@@ -208,7 +208,7 @@ export function DetalheDossie({
                         <ExternalLink aria-hidden="true" focusable="false" size={13} className="shrink-0 text-texto-fraco" />
                       </a>
                       <span className="shrink-0 text-xs tabular-nums text-texto-fraco">{dataCurta(d.vinculado_em)}</span>
-                      <Tooltip content="Desvincular (o arquivo continua no Drive)">
+                      <Dica content="Desvincular (o arquivo continua no Drive)">
                         <button
                           type="button"
                           aria-label={`Desvincular ${d.nome}`}
@@ -217,7 +217,7 @@ export function DetalheDossie({
                         >
                           <Trash2 aria-hidden="true" focusable="false" size={15} />
                         </button>
-                      </Tooltip>
+                      </Dica>
                     </li>
                   ))}
                 </ul>
@@ -254,7 +254,7 @@ export function DetalheDossie({
                         </p>
                         {n.observacao !== null && <p className="m-0 mt-1 text-xs text-texto">{n.observacao}</p>}
                       </div>
-                      <Tooltip content="Remover encaminhamento">
+                      <Dica content="Remover encaminhamento">
                         <button
                           type="button"
                           aria-label={`Remover o encaminhamento ${ROTULO_TIPO_ENC[n.tipo]} para ${ROTULO_DESTINO[n.destino]}`}
@@ -263,7 +263,7 @@ export function DetalheDossie({
                         >
                           <Trash2 aria-hidden="true" focusable="false" size={15} />
                         </button>
-                      </Tooltip>
+                      </Dica>
                     </li>
                   ))}
                 </ul>

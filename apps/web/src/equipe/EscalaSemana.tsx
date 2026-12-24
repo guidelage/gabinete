@@ -7,7 +7,7 @@ import { Alert } from "../components/ui/alert";
 import { Avatar } from "../components/ui/avatar";
 import { Button } from "../components/ui/button";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
 import type { Falha } from "../mesa/api";
 import { mensagemDeErro } from "../mesa/regras";
@@ -169,7 +169,7 @@ function LinhaDaPessoa({
           <span className="min-w-0 truncate">{pessoa.nome}</span>
           {v !== null &&
             (pessoa.pode_gerir ? (
-              <Tooltip content={v.vence_em_breve ? "Vence em breve: clique para renovar" : "Clique para editar ou renovar"}>
+              <Dica content={v.vence_em_breve ? "Vence em breve: clique para renovar" : "Clique para editar ou renovar"}>
                 <button
                   type="button"
                   onClick={aoConfigurar}
@@ -182,7 +182,7 @@ function LinhaDaPessoa({
                   {textoDaVigencia(v.data_fim, v.dias_restantes)}
                   {v.vence_em_breve && " · Renovar"}
                 </button>
-              </Tooltip>
+              </Dica>
             ) : (
               <span className="rounded-pilula bg-trilho px-2 py-0.5 text-[0.6875rem] font-semibold tabular-nums text-texto-fraco">
                 {textoDaVigencia(v.data_fim, v.dias_restantes)}
@@ -225,7 +225,7 @@ function LinhaDaPessoa({
                 )
               )}
               {meus.map((c) => (
-                <Tooltip key={c.id} content={frase(c)} className="w-full min-w-0">
+                <Dica key={c.id} content={frase(c)} className="w-full min-w-0">
                   <button
                     type="button"
                     aria-label={`${pessoa.nome}: ${frase(c)}`}
@@ -235,7 +235,7 @@ function LinhaDaPessoa({
                     <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", PONTO_CATEGORIA[c.categoria])} />
                     <span className="truncate">{c.titulo}</span>
                   </button>
-                </Tooltip>
+                </Dica>
               ))}
             </div>
           </td>

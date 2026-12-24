@@ -57,7 +57,7 @@ const EIXOS_DO_COCKPIT = ["social", "crm", "disk", "flow", "fiscal", "imprensa",
 const PARES: [string, string, number][] = [
   ["--texto", "--superficie", 4.5],
   ["--texto", "--fundo", 4.5],
-  // Tooltip: o par invertido fica explícito para o contraste ser validado nas 4 paletas × 2 modos.
+  // Dica: o par invertido fica explícito para o contraste ser validado nas 4 paletas × 2 modos.
   ["--fundo", "--texto", 4.5],
   ["--texto-fraco", "--superficie", 4.5],
   ["--texto-fraco", "--fundo", 4.5],
@@ -302,7 +302,7 @@ describe("código do apps/web", () => {
 
   it("geometria Fintech: usa tokens --radius-campo (12px), --radius-painel (20px) e --radius-pilula (9999px), sem cantos arbitrários > 24px", () => {
     expect(css).toMatch(/--radius-campo:\s*12px/);
-    expect(css).toMatch(/--radius-input:\s*12px/);
+    expect(css).toMatch(/--radius-input:\s*8px/);
     expect(css).toMatch(/--radius-painel:\s*20px/);
     expect(css).toMatch(/--radius-pilula:\s*9999px/);
     for (const { nome, texto } of fontes) {

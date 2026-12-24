@@ -1,7 +1,7 @@
 import { Building2, Globe, Layers, Sparkles, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { useFecharFora } from "../hooks/use-fechar-fora";
 import { cn } from "../lib/cn";
 import { alternarEscopo, ESCOPOS, ROTULO_ESCOPO, totalDeFontes, type FontesDaPesquisa } from "./api";
@@ -76,7 +76,7 @@ export function PopoverFontes({ fontes, aoMudar, semIa }: Props) {
 
   return (
     <div className="relative">
-      <Tooltip content={`Onde a Consulta30 procura: ${resumoDasFontes(fontes)}`}>
+      <Dica content={`Onde a Consulta30 procura: ${resumoDasFontes(fontes)}`}>
         <button
           ref={botao}
           type="button"
@@ -98,7 +98,7 @@ export function PopoverFontes({ fontes, aoMudar, semIa }: Props) {
             {total}
           </span>
         </button>
-      </Tooltip>
+      </Dica>
       {aberto && (
         <>
           <div ref={fundo} aria-hidden="true" data-fundo-fontes className="fixed inset-0 z-30" {...fora} />

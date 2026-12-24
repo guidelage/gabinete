@@ -10,7 +10,19 @@ import { NovoCard } from "./NovoCard";
 import { PrazosCard } from "./PrazosCard";
 import { urlSegura } from "./regras";
 import { SeloSla } from "./SeloSla";
-import { AREA_ATEND, EU, area, botao, card, clicar, clienteFalso, digitar, montar, ok } from "./teste-apoio";
+import {
+  AREA_ATEND,
+  EU,
+  area,
+  botao,
+  card,
+  clicar,
+  clienteFalso,
+  digitar,
+  montar,
+  ok,
+  opcoesDe,
+} from "./teste-apoio";
 
 let tela: ReturnType<typeof montar>;
 afterEach(() => tela?.desmontar());
@@ -172,8 +184,8 @@ describe("Novo card com tipo", () => {
     const cliente = clienteFalso({ tipos: async () => ok(TIPOS) });
     tela = montar();
     await tela.render(<NovoCard cliente={cliente} area={ATEND} membros={[]} aoFechar={() => undefined} aoCriar={() => undefined} />);
-    const select = document.querySelector<HTMLSelectElement>("#nc-tipo");
-    expect([...(select?.options ?? [])].map((o) => o.text)).toEqual(["Sem tipo (sem prazo automático)", "Demanda de cidadão", "Evento"]);
+    const select = document.querySelector("#nc-tipo");
+    expect((await opcoesDe(select)).map((o) => o.texto)).toEqual(["Sem tipo (sem prazo automático)", "Demanda de cidadão", "Evento"]);
     expect(document.getElementById("nc-tipo-dica")?.textContent).toBe("Sem tipo, o card não tem prazo automático.");
     await digitar(select, TIPOS[0]?.id ?? "");
     expect(document.getElementById("nc-tipo-dica")?.textContent).toContain("1ª ação em 2, conclusão em 10");

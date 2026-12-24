@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "../components/ui/alert";
 import { Avatar } from "../components/ui/avatar";
 import { Button } from "../components/ui/button";
-import { Select } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { SegmentedControl, type OpcaoSegmento } from "../components/ui/segmented-control";
 import { useAvisos } from "../components/ui/toast";
@@ -500,14 +500,14 @@ export function Organograma({ cliente, aoAbrirPessoa, somAtivo = false }: Organo
           <label className="sr-only" htmlFor="organograma-area">
             Filtrar por área
           </label>
-          <Select id="organograma-area" value={area} onChange={(e) => setArea(e.target.value)} className="h-9 w-auto rounded-pilula text-sm">
+          <Seletor id="organograma-area" value={area} aoMudar={(escolha) => setArea(escolha)} className="h-9 w-auto text-sm">
             <option value="">Todas as áreas</option>
             {areas.map(([codigo, nome]) => (
               <option key={codigo} value={codigo}>
                 {nome}
               </option>
             ))}
-          </Select>
+          </Seletor>
           <SegmentedControl rotulo="Densidade do organograma" opcoes={DENSIDADES} valor={densidade} aoMudar={setDensidade} />
           <AjudaDoOrganograma podeEditar={podeEditar} />
         </div>

@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, Minus } from "lucide-react";
 
 import { Sparkline } from "../components/ui/sparkline";
 import { cn } from "../lib/cn";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import type { BlocoDeMetricas, FonteMetricas, PontoDaSerie, PontoPublico, Seguidores } from "./api";
 import { compacto, exato, inteiroComSinal, pct, pctComSinal, pontos } from "./formato";
 
@@ -58,14 +58,14 @@ export function Variacao({ valor, texto, invertido = false }: VariacaoProps) {
 
 const SEM_NUMERO = "—";
 
-/** Valor grande com o número exato no Tooltip e no nome acessível. */
+/** Valor grande com o número exato no Dica e no nome acessível. */
 function Valor({ n, rotulo }: { n: number; rotulo: string }) {
   return (
-    <Tooltip content={exato(n)}>
+    <Dica content={exato(n)}>
       <span aria-label={`${exato(n)} ${rotulo}`} className="font-display text-4xl leading-none font-extrabold tabular-nums">
         {compacto(n)}
       </span>
-    </Tooltip>
+    </Dica>
   );
 }
 

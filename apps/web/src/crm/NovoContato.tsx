@@ -4,7 +4,8 @@ import { ROTULO_CANAL, type CanalTodos } from "../atende/api";
 import { MUNICIPIOS_RJ } from "../atende/municipios-rj";
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { Campo, Select, Textarea } from "../components/ui/campos";
+import { Campo, Textarea } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import {
@@ -139,32 +140,32 @@ export function NovoContato({ cliente, aoFechar, aoCriar, aoAbrirExistente }: No
             <Input id={`${id}-email`} type="email" maxLength={254} value={email} autoComplete="off" onChange={(e) => setEmail(e.target.value)} />
           </Campo>
           <Campo id={`${id}-categoria`} rotulo="Categoria">
-            <Select id={`${id}-categoria`} value={categoria} onChange={(e) => setCategoria(e.target.value as Categoria)}>
+            <Seletor id={`${id}-categoria`} value={categoria} aoMudar={(escolha) => setCategoria(escolha as Categoria)}>
               {CATEGORIAS.map((c) => (
                 <option key={c} value={c}>
                   {ROTULO_CATEGORIA[c]}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
           <Campo id={`${id}-origem`} rotulo="Origem do primeiro contato">
-            <Select id={`${id}-origem`} value={origem} onChange={(e) => setOrigem(e.target.value as CanalTodos)}>
+            <Seletor id={`${id}-origem`} value={origem} aoMudar={(escolha) => setOrigem(escolha as CanalTodos)}>
               {ORIGENS.map((o) => (
                 <option key={o} value={o}>
                   {ROTULO_CANAL[o]}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
           <Campo id={`${id}-municipio`} rotulo="Município (RJ)">
-            <Select id={`${id}-municipio`} value={municipio} onChange={(e) => setMunicipio(e.target.value)}>
+            <Seletor id={`${id}-municipio`} buscavel buscaPlaceholder="Buscar município…" value={municipio} aoMudar={(escolha) => setMunicipio(escolha)}>
               <option value="">Não informado</option>
               {MUNICIPIOS_RJ.map((m) => (
                 <option key={m.codigo} value={m.codigo}>
                   {m.nome}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
           <Campo id={`${id}-bairro`} rotulo="Bairro">
             <Input id={`${id}-bairro`} maxLength={120} value={bairro} onChange={(e) => setBairro(e.target.value)} />

@@ -7,8 +7,9 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Combobox, type OpcaoCombobox } from "../components/ui/combobox";
 import { Dialog } from "../components/ui/dialog";
-import { Select, Textarea } from "../components/ui/campos";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Textarea } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
+import { Dica } from "../components/ui/Dica";
 import { useAvisos } from "../components/ui/toast";
 import { cn } from "../lib/cn";
 import { ModalEncaminhar } from "../equipe/ModalEncaminhar";
@@ -257,11 +258,11 @@ export function ConversaChat({ detalhe, cliente, pessoas, usuarioId, assinatura,
     <section aria-label="Conversa" className="flex min-h-0 min-w-0 flex-1 flex-col rounded-painel border border-borda-cartao bg-superficie">
       <header className="flex flex-col gap-2 border-b border-borda px-4 py-3">
         <div className="flex items-center gap-3">
-          <Tooltip content="Voltar à lista">
+          <Dica content="Voltar à lista">
             <Button variante="fantasma" tamanho="compacto" onClick={aoVoltar} aria-label="Voltar à lista" className="lg:hidden">
               <ArrowLeft aria-hidden="true" focusable="false" size={16} />
             </Button>
-          </Tooltip>
+          </Dica>
           <Avatar nome={rotuloDaConversa(conversa)} tamanho="medio" decorativo />
           <div className="min-w-0 flex-1">
             <h2 className="m-0 truncate text-base font-bold">{rotuloDaConversa(conversa)}</h2>
@@ -272,21 +273,21 @@ export function ConversaChat({ detalhe, cliente, pessoas, usuarioId, assinatura,
             </p>
           </div>
           {detalhe.protocolo !== null && conversa.demanda_id !== null && (
-            <Tooltip content="Abrir o protocolo vinculado">
+            <Dica content="Abrir o protocolo vinculado">
               <a
                 href={hashDoProtocolo(conversa.demanda_id)}
                 className="inline-flex items-center rounded-pilula border border-borda-campo bg-superficie px-2.5 py-1 text-xs font-semibold tabular-nums text-texto no-underline hover:bg-selecao"
               >
                 Protocolo {detalhe.protocolo}
               </a>
-            </Tooltip>
+            </Dica>
           )}
-          <Tooltip content="Encaminhar esta conversa a um colega pelo chat">
+          <Dica content="Encaminhar esta conversa a um colega pelo chat">
             <Button variante="secundaria" tamanho="compacto" onClick={() => setEncaminhando(true)} data-encaminhar="conversa">
               <Send aria-hidden="true" focusable="false" size={14} />
               Encaminhar
             </Button>
-          </Tooltip>
+          </Dica>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <div className="flex min-w-[14rem] flex-1 flex-col gap-1">
@@ -305,24 +306,24 @@ export function ConversaChat({ detalhe, cliente, pessoas, usuarioId, assinatura,
             />
           </div>
           {podeEscrever && conversa.responsavel_id !== usuarioId && (
-            <Tooltip content="Ficar com esta conversa">
+            <Dica content="Ficar com esta conversa">
               <Button variante="secundaria" onClick={() => void atribuir(usuarioId)}>
                 <UserCheck aria-hidden="true" focusable="false" size={16} />
                 Assumir
               </Button>
-            </Tooltip>
+            </Dica>
           )}
           <div className="flex flex-col gap-1">
             <label htmlFor={`${base}-status`} className="text-xs font-semibold text-texto-fraco">
               Situação
             </label>
-            <Select id={`${base}-status`} value={conversa.status} disabled={!podeEscrever} onChange={(e) => void mudarStatus(e.target.value as StatusConversa)}>
+            <Seletor id={`${base}-status`} value={conversa.status} disabled={!podeEscrever} aoMudar={(escolha) => void mudarStatus(escolha as StatusConversa)}>
               {STATUS_CONVERSA.map((s) => (
                 <option key={s} value={s}>
                   {ROTULO_STATUS_CONVERSA[s]}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </div>
         </div>
       </header>
@@ -442,11 +443,11 @@ export function ConversaChat({ detalhe, cliente, pessoas, usuarioId, assinatura,
               <p className="m-0 flex items-center gap-2 text-sm">
                 <Paperclip aria-hidden="true" focusable="false" size={14} />
                 <span className="min-w-0 truncate">{arquivo.name}</span>
-                <Tooltip content="Remover o arquivo">
+                <Dica content="Remover o arquivo">
                   <button type="button" aria-label="Remover o arquivo" onClick={() => setArquivo(null)} className="inline-flex size-5 cursor-pointer items-center justify-center rounded-pilula border border-borda-campo bg-superficie text-texto-fraco">
                     <X aria-hidden="true" focusable="false" size={12} />
                   </button>
-                </Tooltip>
+                </Dica>
               </p>
             )}
             {modo === "responder" && assinar && assinatura !== null && arquivo === null && (
@@ -456,14 +457,14 @@ export function ConversaChat({ detalhe, cliente, pessoas, usuarioId, assinatura,
             )}
             <div className="flex flex-wrap items-center gap-2">
               <input ref={entrada} type="file" accept={TIPOS_ACEITOS} onChange={escolherArquivo} className="sr-only" tabIndex={-1} aria-label="Escolher arquivo para anexar" />
-              <Tooltip content="Anexar imagem, PDF ou áudio">
+              <Dica content="Anexar imagem, PDF ou áudio">
                 <Button variante="secundaria" tamanho="compacto" onClick={() => entrada.current?.click()} aria-label="Anexar arquivo">
                   <Paperclip aria-hidden="true" focusable="false" size={14} />
                   Anexo
                 </Button>
-              </Tooltip>
+              </Dica>
               {modo === "responder" && (
-                <Tooltip content={assinatura === null ? "Cadastre sua assinatura em Meu Perfil" : arquivo !== null ? "A assinatura vale só para mensagens de texto" : "Assina a resposta com o texto do seu perfil"}>
+                <Dica content={assinatura === null ? "Cadastre sua assinatura em Meu Perfil" : arquivo !== null ? "A assinatura vale só para mensagens de texto" : "Assina a resposta com o texto do seu perfil"}>
                   <label className={cn("inline-flex cursor-pointer items-center gap-1.5 text-sm", (assinatura === null || arquivo !== null) && "cursor-not-allowed opacity-60")}>
                     <input
                       type="checkbox"
@@ -473,20 +474,20 @@ export function ConversaChat({ detalhe, cliente, pessoas, usuarioId, assinatura,
                     />
                     Assinar
                   </label>
-                </Tooltip>
+                </Dica>
               )}
-              <Tooltip content="Preenche o campo com um rascunho, sem enviar">
+              <Dica content="Preenche o campo com um rascunho, sem enviar">
                 <Button variante="secundaria" tamanho="compacto" onClick={() => void rascunho()}>
                   <Sparkles aria-hidden="true" focusable="false" size={14} />
                   Rascunho IA
                 </Button>
-              </Tooltip>
-              <Tooltip content={audioIaConectado === false ? "Provedor de voz não configurado" : "Transforma o texto em mensagem de voz"}>
+              </Dica>
+              <Dica content={audioIaConectado === false ? "Provedor de voz não configurado" : "Transforma o texto em mensagem de voz"}>
                 <Button variante="secundaria" tamanho="compacto" onClick={() => setAudioAberto(true)}>
                   <Volume2 aria-hidden="true" focusable="false" size={14} />
                   Áudio IA
                 </Button>
-              </Tooltip>
+              </Dica>
               <Button variante="primaria" className="ml-auto" disabled={!podeEnviar} onClick={() => void enviar()}>
                 <Send aria-hidden="true" focusable="false" size={16} />
                 {modo === "responder" ? "Enviar" : "Guardar nota"}
@@ -573,18 +574,18 @@ function AudioIaDialog({
           <Button variante="fantasma" onClick={aoFechar}>
             Cancelar
           </Button>
-          <Tooltip content="Guarda o áudio na conversa só para a equipe ouvir antes">
+          <Dica content="Guarda o áudio na conversa só para a equipe ouvir antes">
             <Button variante="secundaria" disabled={ocupado || conectado === false || texto.trim() === ""} onClick={() => void gerar("nota_interna")}>
               <Mic aria-hidden="true" focusable="false" size={16} />
               Guardar como nota interna
             </Button>
-          </Tooltip>
-          <Tooltip content="Gera a voz e envia ao cidadão">
+          </Dica>
+          <Dica content="Gera a voz e envia ao cidadão">
             <Button variante="primaria" disabled={ocupado || conectado === false || texto.trim() === ""} onClick={() => void gerar("saida")}>
               <Send aria-hidden="true" focusable="false" size={16} />
               Enviar ao cidadão
             </Button>
-          </Tooltip>
+          </Dica>
         </>
       }
     >

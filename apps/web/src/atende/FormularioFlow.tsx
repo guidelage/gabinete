@@ -1,7 +1,8 @@
 import { X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
-import { Campo, Select } from "../components/ui/campos";
+import { Campo } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Combobox } from "../components/ui/combobox";
 import { Input } from "../components/ui/input";
 import { cn } from "../lib/cn";
@@ -189,14 +190,14 @@ export function FormularioFlow({ cliente, areas, valor, aoMudar, idBase }: Formu
     <div className="space-y-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Campo id={`${idBase}-area`} rotulo="Área principal">
-          <Select
+          <Seletor
             id={`${idBase}-area`}
             value={valor.areaId}
-            onChange={(e) =>
+            aoMudar={(escolha) =>
               set({
-                areaId: e.target.value,
+                areaId: escolha,
                 responsavelId: "",
-                areasApoio: valor.areasApoio.filter((a) => a !== e.target.value),
+                areasApoio: valor.areasApoio.filter((a) => a !== escolha),
               })
             }
           >
@@ -205,13 +206,13 @@ export function FormularioFlow({ cliente, areas, valor, aoMudar, idBase }: Formu
                 {a.nome}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </Campo>
         <Campo id={`${idBase}-resp`} rotulo="Pessoa responsável (opcional)">
-          <Select
+          <Seletor
             id={`${idBase}-resp`}
             value={valor.responsavelId}
-            onChange={(e) => set({ responsavelId: e.target.value })}
+            aoMudar={(escolha) => set({ responsavelId: escolha })}
           >
             <option value="">Ainda sem responsável</option>
             {responsaveis.map((p) => (
@@ -219,7 +220,7 @@ export function FormularioFlow({ cliente, areas, valor, aoMudar, idBase }: Formu
                 {p.nome}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </Campo>
       </div>
       <div className="space-y-1.5">

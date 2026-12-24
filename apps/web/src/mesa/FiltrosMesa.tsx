@@ -252,7 +252,6 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
             <Combobox
               id={`${id}-resp`}
               valor={filtros.responsavel ?? ""}
-              emLinha
               buscaPlaceholder="Buscar pessoa…"
               opcoes={[
                 { valor: "", rotulo: "Todos" },

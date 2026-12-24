@@ -2,7 +2,8 @@ import { useId, useState, type FormEvent } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { Campo, Select, descritoPor } from "../components/ui/campos";
+import { Campo, descritoPor } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { SegmentedControl } from "../components/ui/segmented-control";
@@ -173,11 +174,11 @@ export function RegistrarDialogo({ aberto, aoFechar, cliente, aoRegistrar, agora
       {falha !== null && <Alert variante="perigo">{falha}</Alert>}
       <form id={id("form")} onSubmit={(e) => void enviar(e)} noValidate>
         <Campo id={id("rede")} rotulo="Rede">
-          <Select id={id("rede")} value={rede} onChange={(e) => setRede(e.target.value as Rede)}>
+          <Seletor id={id("rede")} value={rede} aoMudar={(escolha) => setRede(escolha as Rede)}>
             {REDES.map((r) => (
               <option key={r} value={r}>{NOME_REDE[r]}</option>
             ))}
-          </Select>
+          </Seletor>
         </Campo>
         {aba === "metrica" ? (
           <>
@@ -193,11 +194,11 @@ export function RegistrarDialogo({ aberto, aoFechar, cliente, aoRegistrar, agora
             </Campo>
             <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
               <Campo id={id("formato")} rotulo="Formato">
-                <Select id={id("formato")} value={formato} onChange={(e) => setFormato(e.target.value as Formato)}>
+                <Seletor id={id("formato")} value={formato} aoMudar={(escolha) => setFormato(escolha as Formato)}>
                   {FORMATOS.map((f) => (
                     <option key={f} value={f}>{NOME_FORMATO[f]}</option>
                   ))}
-                </Select>
+                </Seletor>
               </Campo>
               <Campo id={id("quando")} rotulo="Data e hora" erro={erros.quando}>
                 <Input id={id("quando")} type="datetime-local" value={quando} onChange={(e) => setQuando(e.target.value)} aria-invalid={erros.quando !== undefined} aria-describedby={descritoPor(id("quando"), erros.quando)} />

@@ -29,6 +29,7 @@ import {
   ok,
   pagina,
   card as cardCompleto,
+  dicaDe,
 } from "./teste-apoio";
 
 let tela: ReturnType<typeof montar>;
@@ -572,7 +573,7 @@ describe("Cronograma (#40): barra única, chips, calendário e painel lateral", 
     expect(chip.querySelector(".sr-only")?.textContent).toContain("Externo");
     expect(chip.className).toContain("border-l-marca-azul");
     expect(chip.querySelector(".line-clamp-2")).not.toBeNull();
-    expect(chip.getAttribute("title")).toContain("Um título bem comprido");
+    expect(await dicaDe(chip)).toContain("Um título bem comprido");
   });
 
   it("CR-03: sábado e domingo no trilho, o número de hoje em quadrado de acento e sem o selo 'Hoje'", async () => {

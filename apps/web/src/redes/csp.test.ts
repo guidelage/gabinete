@@ -48,7 +48,7 @@ describe("cockpit de redes e CSP (ADR 0014)", () => {
     }
   });
 
-  it("PR #69: sem title= nativo (Tooltip no lugar), sem <img> e sem mode=popLayout nas telas novas ou refeitas", () => {
+  it("PR #69: sem title= nativo (Dica no lugar), sem <img> e sem mode=popLayout nas telas novas ou refeitas", () => {
     for (const a of ["Numero.tsx", "ResumoPerfis.tsx", "DetalhePublicacaoDialogo.tsx", "KpisRedes.tsx", "TabelaRedes.tsx", "RankingPublicacoes.tsx"]) {
       const t = semComentarios(ler(a));
       expect(t, a).not.toMatch(/\stitle=/);

@@ -240,6 +240,15 @@ describe("aba Vídeos & Roteiros", () => {
     expect(videos).toHaveBeenLastCalledWith(expect.objectContaining({ origem: "concorrentes" }), expect.anything());
   });
 
+  it("o <dl> de cada vídeo tem dt e dd como filhos diretos do grupo; a dica fica dentro do dd", async () => {
+    tela = montar();
+    await renderizar(<AbaVideos cliente={clienteInteligenciaFalso({ videos: lista([video()]) })} />);
+    const grupos = [...document.querySelectorAll("[data-video='v1'] dl > div")];
+    expect(grupos).toHaveLength(3);
+    for (const g of grupos) expect([...g.children].map((f) => f.tagName)).toEqual(["DT", "DD"]);
+    expect(grupos[0]?.querySelector("dd [tabindex='0'] span")?.textContent).not.toBe("");
+  });
+
   it("mostra '—' no que a fonte não trouxe e os padrões só com cobertura real", async () => {
     const padroes = vi.fn(async () =>
       ok({

@@ -2,7 +2,7 @@ import { animate, motion, useMotionValue, useReducedMotion, useTransform } from 
 import { GitBranch, LocateFixed, Maximize2, Minus, Plus, Play, Undo2, X, Zap } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as TeclaReact, type PointerEvent as PointerReact, type ReactNode } from "react";
 
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
 import { ROTULO_ACAO, type Catalogo, type Gatilho, type Grafo, type No, type TipoDeAcao, type TipoDeNo } from "./api";
 import {
@@ -505,7 +505,7 @@ export function PalcoDoFluxo({
                       />
                     )}
                     {podeEditar && (
-                      <Tooltip content="Arraste até outro bloco para ligar">
+                      <Dica content="Arraste até outro bloco para ligar">
                         <button
                           type="button"
                           data-porta="saida"
@@ -514,7 +514,7 @@ export function PalcoDoFluxo({
                           onPointerDown={(e) => iniciarLigacao(e, no.id)}
                           className="absolute top-1/2 -right-2.5 size-5 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-texto-fraco bg-superficie transicao active:scale-90 [@media(any-hover:hover)]:hover:border-primaria [@media(any-hover:hover)]:hover:bg-primaria [@media(any-pointer:coarse)]:size-8 focus-visible:outline-2 focus-visible:outline-foco"
                         />
-                      </Tooltip>
+                      </Dica>
                     )}
                   </div>
                 </motion.div>
@@ -523,7 +523,7 @@ export function PalcoDoFluxo({
           })}
         </ul>
         {podeEditar && ativa && meioDaAtiva && (
-          <Tooltip content="Remover esta ligação">
+          <Dica content="Remover esta ligação">
             <motion.button
               type="button"
               data-nopan=""
@@ -540,7 +540,7 @@ export function PalcoDoFluxo({
             >
               <X aria-hidden="true" focusable="false" size={14} />
             </motion.button>
-          </Tooltip>
+          </Dica>
         )}
       </motion.div>
 
@@ -585,7 +585,7 @@ export function PalcoDoFluxo({
 
 function BotaoDoPalco({ rotulo, aoClicar, children, desabilitado = false }: { rotulo: string; aoClicar: () => void; children: ReactNode; desabilitado?: boolean }) {
   return (
-    <Tooltip content={rotulo}>
+    <Dica content={rotulo}>
       <button
         type="button"
         aria-label={rotulo}
@@ -595,7 +595,7 @@ function BotaoDoPalco({ rotulo, aoClicar, children, desabilitado = false }: { ro
       >
         {children}
       </button>
-    </Tooltip>
+    </Dica>
   );
 }
 

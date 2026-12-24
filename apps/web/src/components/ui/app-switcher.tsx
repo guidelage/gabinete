@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { cn } from "../../lib/cn";
 import { ICONE_DO_MODULO, type IconeDeModulo } from "./icones-modulo";
-import { Tooltip } from "./Tooltip";
+import { Dica } from "./Dica";
 
 interface ModuloBase30 {
   base: string;
@@ -72,7 +72,7 @@ export function AppSwitcher({ className, painelClassName = "left-0 w-64", aoEsco
         }
       }}
     >
-      <Tooltip content="Módulos do Base30" side="bottom">
+      <Dica content="Módulos do Base30" side="bottom">
         <button
           ref={botao}
           type="button"
@@ -84,7 +84,7 @@ export function AppSwitcher({ className, painelClassName = "left-0 w-64", aoEsco
         >
           <Grip aria-hidden="true" focusable="false" size={18} />
         </button>
-      </Tooltip>
+      </Dica>
       {aberto && (
         <div
           id={id}

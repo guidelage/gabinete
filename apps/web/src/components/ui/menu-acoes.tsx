@@ -2,7 +2,7 @@ import { Ellipsis, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { cn } from "../../lib/cn";
-import { Tooltip } from "./Tooltip";
+import { Dica } from "./Dica";
 
 export interface AcaoDoMenu {
   rotulo: string;
@@ -52,7 +52,7 @@ export function MenuAcoes({ rotulo, acoes, className }: MenuAcoesProps) {
 
   return (
     <div ref={caixa} className={cn("relative", className)}>
-      <Tooltip content={rotulo}>
+      <Dica content={rotulo}>
         <button
           ref={botao}
           type="button"
@@ -64,7 +64,7 @@ export function MenuAcoes({ rotulo, acoes, className }: MenuAcoesProps) {
         >
           <Ellipsis aria-hidden="true" focusable="false" size={16} />
         </button>
-      </Tooltip>
+      </Dica>
       {aberto && (
         <ul
           id={id}

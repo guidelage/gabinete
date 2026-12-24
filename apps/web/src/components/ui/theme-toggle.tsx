@@ -2,7 +2,7 @@ import { Moon, Sun } from "lucide-react";
 
 import { cn } from "../../lib/cn";
 import type { TemaEfetivo } from "../../tema";
-import { Tooltip } from "./Tooltip";
+import { Dica } from "./Dica";
 
 interface ThemeToggleProps {
   /** O tema que está na tela agora (já resolvido: "sistema" vira claro ou escuro). */
@@ -13,14 +13,14 @@ interface ThemeToggleProps {
 
 /**
  * Um botão só, com ícone: Sol no escuro (vai para o claro), Lua no claro (vai para o escuro). Discreto, para não
- * competir com a ação primária. O nome acessível e o Tooltip dizem a AÇÃO, não o estado.
+ * competir com a ação primária. O nome acessível e o Dica dizem a AÇÃO, não o estado.
  */
 export function ThemeToggle({ efetivo, aoAlternar, className }: ThemeToggleProps) {
   const destino = efetivo === "escuro" ? "claro" : "escuro";
   const acao = `Alternar para tema ${destino}`;
   const Icone = efetivo === "escuro" ? Sun : Moon;
   return (
-    <Tooltip content={acao}>
+    <Dica content={acao}>
       <button
         type="button"
         aria-label={acao}
@@ -33,7 +33,7 @@ export function ThemeToggle({ efetivo, aoAlternar, className }: ThemeToggleProps
       >
         <Icone aria-hidden="true" focusable="false" size={18} strokeWidth={2} />
       </button>
-    </Tooltip>
+    </Dica>
   );
 }
 
@@ -63,7 +63,7 @@ export function SeletorTema({ efetivo, aoAlternar, className }: ThemeToggleProps
       {itens.map(({ valor, rotulo, Icone }) => {
         const marcado = efetivo === valor;
         return (
-          <Tooltip key={valor} content={rotulo} side="bottom">
+          <Dica key={valor} content={rotulo} side="bottom">
             <button
               type="button"
               role="radio"
@@ -79,7 +79,7 @@ export function SeletorTema({ efetivo, aoAlternar, className }: ThemeToggleProps
             >
               <Icone aria-hidden="true" focusable="false" size={16} />
             </button>
-          </Tooltip>
+          </Dica>
         );
       })}
     </div>

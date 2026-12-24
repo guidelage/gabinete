@@ -7,7 +7,7 @@ import { Alert } from "../components/ui/alert";
 import { AvisoCifra } from "../components/ui/aviso-cifra";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Select } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { Input } from "../components/ui/input";
@@ -273,10 +273,10 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block text-sm text-texto">
                 <span className="mb-1 block text-xs text-texto-fraco">Categoria</span>
-                <Select
+                <Seletor
                   value={pessoa.categoria}
                   disabled={bloqueado}
-                  onChange={(e) => void mudar({ categoria: e.target.value as Categoria }, "Categoria atualizada")}
+                  aoMudar={(escolha) => void mudar({ categoria: escolha as Categoria }, "Categoria atualizada")}
                   className="h-9 text-sm"
                 >
                   {CATEGORIAS.map((c) => (
@@ -284,14 +284,14 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
                       {ROTULO_CATEGORIA[c]}
                     </option>
                   ))}
-                </Select>
+                </Seletor>
               </label>
               <label className="block text-sm text-texto">
                 <span className="mb-1 block text-xs text-texto-fraco">Situação</span>
-                <Select
+                <Seletor
                   value={pessoa.situacao}
                   disabled={bloqueado}
-                  onChange={(e) => void mudar({ situacao: e.target.value as Situacao }, "Situação atualizada")}
+                  aoMudar={(escolha) => void mudar({ situacao: escolha as Situacao }, "Situação atualizada")}
                   className="h-9 text-sm"
                 >
                   {SITUACOES.map((s) => (
@@ -299,7 +299,7 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
                       {ROTULO_SITUACAO[s]}
                     </option>
                   ))}
-                </Select>
+                </Seletor>
               </label>
             </div>
           </Secao>
@@ -433,14 +433,14 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
               <label htmlFor={`${idBase}-grupo`} className="mb-1 block text-sm font-semibold">
                 Grupo
               </label>
-              <Select id={`${idBase}-grupo`} value={grupoEscolhido} onChange={(e) => setGrupoEscolhido(e.target.value)}>
+              <Seletor id={`${idBase}-grupo`} buscavel buscaPlaceholder="Buscar grupo…" value={grupoEscolhido} aoMudar={(escolha) => setGrupoEscolhido(escolha)}>
                 <option value="">Escolha um grupo</option>
                 {gruposDaBase.map((g) => (
                   <option key={g.id} value={g.id}>
                     {g.nome}
                   </option>
                 ))}
-              </Select>
+              </Seletor>
             </>
           )}
           <div className="mt-4 flex justify-end gap-2">

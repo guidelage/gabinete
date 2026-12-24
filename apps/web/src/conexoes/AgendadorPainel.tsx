@@ -6,7 +6,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { Interruptor } from "../components/ui/interruptor";
-import { Select } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { useAvisos } from "../components/ui/toast";
 import type { Falha } from "../mesa/api";
 import { dataHora, mensagemDeErro } from "../mesa/regras";
@@ -112,14 +112,14 @@ export function AgendadorPainel({ cliente }: { cliente: ClienteCofre }) {
                 <label htmlFor={campo} className="sr-only">
                   Frequência de {info.nome}
                 </label>
-                <Select id={campo} value={r.intervalo_minutos} disabled={ocupada !== null} onChange={(e) => void alterar(r, { intervalo_minutos: Number(e.target.value) })}>
+                <Seletor id={campo} value={r.intervalo_minutos} disabled={ocupada !== null} aoMudar={(escolha) => void alterar(r, { intervalo_minutos: Number(escolha) })}>
                   {INTERVALOS.some((i) => i.minutos === r.intervalo_minutos) ? null : <option value={r.intervalo_minutos}>{`A cada ${r.intervalo_minutos} minutos`}</option>}
                   {INTERVALOS.map((i) => (
                     <option key={i.minutos} value={i.minutos}>
                       {i.rotulo}
                     </option>
                   ))}
-                </Select>
+                </Seletor>
                 <dl className="m-0 grid gap-0.5 text-xs text-texto-fraco">
                   <div>
                     <dt className="inline">Última: </dt>

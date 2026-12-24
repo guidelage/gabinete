@@ -5,7 +5,7 @@ import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { mensagemDeErro } from "../mesa/regras";
 import type { ClienteCockpit, LeituraEstrategica, Recorte } from "./api";
 import { useCarga } from "./carga";
@@ -50,12 +50,12 @@ function CartaoLeitura({ cliente, ano, recorte }: { cliente: ClienteCockpit; ano
               {minimizada ? "Expandir" : "Minimizar"}
             </Button>
           )}
-          <Tooltip content={DICA_LEITURA} side="left">
+          <Dica content={DICA_LEITURA} side="left">
             <Button variante="destaque" tamanho="compacto" onClick={gerar} disabled={gerando}>
               <Sparkles aria-hidden="true" focusable="false" size={14} />
               {gerando ? "Gerando…" : "Gerar leitura estratégica"}
             </Button>
-          </Tooltip>
+          </Dica>
         </div>
       }
       data-leitura=""

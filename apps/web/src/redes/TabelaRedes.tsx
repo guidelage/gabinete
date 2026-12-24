@@ -1,7 +1,7 @@
 import { ExternalLink } from "lucide-react";
 
 import { Sparkline } from "../components/ui/sparkline";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import type { CanalDoCockpit, Cockpit } from "./api";
 import { NOME_REDE } from "./api";
 import { ROTULO_FONTE_PUBLICA } from "./KpisRedes";
@@ -46,17 +46,17 @@ export function BarraDeParticipacao({ canal, parte, base = "impressões" }: { ca
 const TH = "px-3 py-2 text-left text-xs font-semibold text-texto-fraco";
 const NUM = "px-3 py-2.5 text-right tabular-nums";
 
-/** Número da rede no período; vindo das publicações coletadas, leva o rótulo "métricas públicas" no Tooltip. */
+/** Número da rede no período; vindo das publicações coletadas, leva o rótulo "métricas públicas" no Dica. */
 function Celula({ valor, publica }: { valor: number | null; publica: boolean }) {
   if (valor === null) return <span className="tabular-nums">—</span>;
   return publica ? (
-    <Tooltip content={ROTULO_FONTE_PUBLICA}>
+    <Dica content={ROTULO_FONTE_PUBLICA}>
       <span data-fonte="publica" className="inline-flex items-baseline gap-1 tabular-nums">
         <Numero valor={valor} />
         <span aria-hidden="true" className="text-[0.65rem] text-texto-fraco">públ.</span>
         <span className="sr-only"> ({ROTULO_FONTE_PUBLICA.toLowerCase()})</span>
       </span>
-    </Tooltip>
+    </Dica>
   ) : (
     <Numero valor={valor} />
   );

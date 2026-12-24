@@ -4,12 +4,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Select } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { Input } from "../components/ui/input";
 import { Interruptor } from "../components/ui/interruptor";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { useAvisos } from "../components/ui/toast";
 import type { ClienteEquipe } from "../equipe/api";
 import { cn } from "../lib/cn";
@@ -358,21 +358,21 @@ export function AutomacoesTela({
                     </div>
                     {podeGerir && (
                       <div className="mt-1.5 flex gap-1">
-                        <Tooltip content="Renomear">
+                        <Dica content="Renomear">
                           <Button variante="fantasma" tamanho="compacto" aria-label={`Renomear ${f.nome}`} onClick={() => setAcaoDoFluxo({ tipo: "renomear", fluxo: f })}>
                             <Pencil aria-hidden="true" focusable="false" size={14} />
                           </Button>
-                        </Tooltip>
-                        <Tooltip content="Duplicar (a cópia nasce pausada)">
+                        </Dica>
+                        <Dica content="Duplicar (a cópia nasce pausada)">
                           <Button variante="fantasma" tamanho="compacto" aria-label={`Duplicar ${f.nome}`} disabled={ocupado} onClick={() => void duplicar(f)}>
                             <Copy aria-hidden="true" focusable="false" size={14} />
                           </Button>
-                        </Tooltip>
-                        <Tooltip content="Apagar">
+                        </Dica>
+                        <Dica content="Apagar">
                           <Button variante="fantasma" tamanho="compacto" aria-label={`Apagar ${f.nome}`} onClick={() => setAcaoDoFluxo({ tipo: "apagar", fluxo: f })}>
                             <Trash2 aria-hidden="true" focusable="false" size={14} />
                           </Button>
-                        </Tooltip>
+                        </Dica>
                       </div>
                     )}
                   </li>
@@ -424,14 +424,14 @@ export function AutomacoesTela({
                         <Save aria-hidden="true" focusable="false" size={16} />
                         Salvar
                       </Button>
-                      <Tooltip content={rascunho.id === null || rascunho.sujo ? "Salve o fluxo para testar" : "Simula o caminho sem avisar nem criar nada"}>
+                      <Dica content={rascunho.id === null || rascunho.sujo ? "Salve o fluxo para testar" : "Simula o caminho sem avisar nem criar nada"}>
                         <span>
                           <Button variante="secundaria" disabled={ocupado || rascunho.id === null || rascunho.sujo} onClick={() => void testar()}>
                             <FlaskConical aria-hidden="true" focusable="false" size={16} />
                             Testar fluxo
                           </Button>
                         </span>
-                      </Tooltip>
+                      </Dica>
                       <Button
                         variante="secundaria"
                         disabled={rascunho.grafo.nos.length <= 1}
@@ -465,17 +465,17 @@ export function AutomacoesTela({
                     <label htmlFor="automacao-gatilho" className="text-sm font-semibold">
                       Gatilho
                     </label>
-                    <Select
+                    <Seletor
                       id="automacao-gatilho"
                       value={rascunho.gatilho}
-                      onChange={(e) => setRascunho({ ...rascunho, gatilho: e.target.value as Gatilho, sujo: true })}
+                      aoMudar={(escolha) => setRascunho({ ...rascunho, gatilho: escolha as Gatilho, sujo: true })}
                     >
                       {catalogo.gatilhos.map((g) => (
                         <option key={g.tipo} value={g.tipo}>
                           {g.rotulo}
                         </option>
                       ))}
-                    </Select>
+                    </Seletor>
                   </div>
                 )}
                 <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_20rem]">
@@ -705,13 +705,13 @@ function DialogoNovoFluxo({ catalogo, aoFechar, aoEscolher }: { catalogo: Catalo
           <label htmlFor="novo-gatilho" className="text-sm font-semibold">
             Quando acontecer
           </label>
-          <Select id="novo-gatilho" value={gatilho} onChange={(e) => setGatilho(e.target.value as Gatilho)}>
+          <Seletor id="novo-gatilho" value={gatilho} aoMudar={(escolha) => setGatilho(escolha as Gatilho)}>
             {catalogo.gatilhos.map((g) => (
               <option key={g.tipo} value={g.tipo}>
                 {g.rotulo}
               </option>
             ))}
-          </Select>
+          </Seletor>
           <Button variante="secundaria" className="w-fit" onClick={() => aoEscolher(null, gatilho)}>
             Criar fluxo em branco
           </Button>

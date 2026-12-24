@@ -8,7 +8,7 @@ import { Campo, descritoPor } from "../components/ui/campos";
 import { Dialog } from "../components/ui/dialog";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { Input } from "../components/ui/input";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { useAvisos } from "../components/ui/toast";
 import type { Falha } from "../mesa/api";
 import { dataHora, mensagemDeErro } from "../mesa/regras";
@@ -177,7 +177,7 @@ export function CofreDialogo({ conector, aoFechar, aoMudar, cliente, clienteSaud
                         </Button>
                       </span>
                     ) : (
-                      <Tooltip content="Remover do Cofre (volta o valor do .env, se houver)">
+                      <Dica content="Remover do Cofre (volta o valor do .env, se houver)">
                         <button
                           type="button"
                           aria-label={`Remover ${c.rotulo} do Cofre`}
@@ -186,7 +186,7 @@ export function CofreDialogo({ conector, aoFechar, aoMudar, cliente, clienteSaud
                         >
                           <Trash2 aria-hidden="true" focusable="false" size={15} />
                         </button>
-                      </Tooltip>
+                      </Dica>
                     ))}
                 </div>
                 <div className="relative">

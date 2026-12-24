@@ -6,7 +6,8 @@ import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { BotaoEncaminhar } from "./ModalEncaminhar";
-import { Campo, Select, Textarea } from "../components/ui/campos";
+import { Campo, Textarea } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { Input } from "../components/ui/input";
@@ -103,24 +104,24 @@ function Compositor({
         </Campo>
         <div className="grid gap-x-3 sm:grid-cols-2">
           <Campo id={`${base}-cat`} rotulo="Categoria">
-            <Select id={`${base}-cat`} value={categoria} onChange={(e) => setCategoria(e.target.value as CategoriaMural)}>
+            <Seletor id={`${base}-cat`} value={categoria} aoMudar={(escolha) => setCategoria(escolha as CategoriaMural)}>
               {CATEGORIAS_MURAL.map((c) => (
                 <option key={c} value={c}>
                   {ROTULO_MURAL[c]}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
           {!aviso && (
             <Campo id={`${base}-d`} rotulo="Para quem">
-              <Select id={`${base}-d`} value={destino} onChange={(e) => setDestino(e.target.value)}>
+              <Seletor id={`${base}-d`} value={destino} aoMudar={(escolha) => setDestino(escolha)}>
                 {mural.pode_publicar_geral && <option value="">Todo o gabinete</option>}
                 {mural.areas_publicaveis.map((a) => (
                   <option key={a.id} value={a.id}>
                     Só a área {a.nome}
                   </option>
                 ))}
-              </Select>
+              </Seletor>
             </Campo>
           )}
         </div>

@@ -3,7 +3,8 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Button, ButtonLink } from "../components/ui/button";
-import { Campo, Select, Textarea } from "../components/ui/campos";
+import { Campo, Textarea } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { useAvisos } from "../components/ui/toast";
@@ -136,34 +137,34 @@ export function NovoDossieDialogo({
         </Campo>
         <div className="grid gap-x-4 sm:grid-cols-2">
           <Campo id={`${id}-eixo`} rotulo="Eixo">
-            <Select id={`${id}-eixo`} value={eixo} onChange={(e) => setEixo(e.target.value as Eixo)}>
+            <Seletor id={`${id}-eixo`} value={eixo} aoMudar={(escolha) => setEixo(escolha as Eixo)}>
               {EIXOS.map((x) => (
                 <option key={x} value={x}>
                   {ROTULO_EIXO[x]}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
           <Campo id={`${id}-esfera`} rotulo="Esfera">
-            <Select id={`${id}-esfera`} value={esfera} onChange={(e) => setEsfera(e.target.value as Esfera)}>
+            <Seletor id={`${id}-esfera`} value={esfera} aoMudar={(escolha) => setEsfera(escolha as Esfera)}>
               {ESFERAS.map((x) => (
                 <option key={x} value={x}>
                   {ROTULO_ESFERA[x]}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
           <Campo id={`${id}-orgao`} rotulo="Órgão-alvo (opcional)">
             <Input id={`${id}-orgao`} value={orgao} maxLength={200} onChange={(e) => setOrgao(e.target.value)} />
           </Campo>
           <Campo id={`${id}-prio`} rotulo="Prioridade">
-            <Select id={`${id}-prio`} value={prioridade} onChange={(e) => setPrioridade(e.target.value as PrioridadeDossie)}>
+            <Seletor id={`${id}-prio`} value={prioridade} aoMudar={(escolha) => setPrioridade(escolha as PrioridadeDossie)}>
               {PRIORIDADES.map((x) => (
                 <option key={x} value={x}>
                   {ROTULO_PRIORIDADE[x]}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
         </div>
         {podeReservar && (
@@ -271,13 +272,13 @@ export function SalvarEmDossieDialogo({
           <p className="m-0 text-sm text-texto-fraco">Ainda não há dossiê aberto. Crie um novo com esta evidência.</p>
         ) : (
           <Campo id={`${id}-dossie`} rotulo="Dossiê">
-            <Select id={`${id}-dossie`} value={destino} onChange={(e) => setDestino(e.target.value)}>
+            <Seletor id={`${id}-dossie`} buscavel buscaPlaceholder="Buscar dossiê…" value={destino} aoMudar={(escolha) => setDestino(escolha)}>
               {abertos.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.codigo} · {d.titulo}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
         )}
       </form>
@@ -359,31 +360,31 @@ export function EncaminhamentoDialogo({
         {falha !== null && <Alert variante="perigo">{mensagemDeErro(falha)}</Alert>}
         <div className="grid gap-x-4 sm:grid-cols-2">
           <Campo id={`${id}-tipo`} rotulo="Tipo">
-            <Select id={`${id}-tipo`} value={tipo} onChange={(e) => setTipo(e.target.value as TipoEnc)}>
+            <Seletor id={`${id}-tipo`} value={tipo} aoMudar={(escolha) => setTipo(escolha as TipoEnc)}>
               {TIPOS_ENC.map((x) => (
                 <option key={x} value={x}>
                   {ROTULO_TIPO_ENC[x]}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
           <Campo id={`${id}-destino`} rotulo="Destino">
-            <Select id={`${id}-destino`} value={destino} onChange={(e) => setDestino(e.target.value as DestinoEnc)}>
+            <Seletor id={`${id}-destino`} value={destino} aoMudar={(escolha) => setDestino(escolha as DestinoEnc)}>
               {DESTINOS_ENC.map((x) => (
                 <option key={x} value={x}>
                   {ROTULO_DESTINO[x]}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
           <Campo id={`${id}-status`} rotulo="Situação">
-            <Select id={`${id}-status`} value={status} onChange={(e) => setStatus(e.target.value as StatusEnc)}>
+            <Seletor id={`${id}-status`} value={status} aoMudar={(escolha) => setStatus(escolha as StatusEnc)}>
               {STATUS_ENC.map((x) => (
                 <option key={x} value={x}>
                   {ROTULO_STATUS_ENC[x]}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
           <Campo id={`${id}-data`} rotulo="Data de envio (opcional)">
             <Input id={`${id}-data`} type="date" value={data} onChange={(e) => setData(e.target.value)} />
@@ -459,13 +460,13 @@ export function MinutaDialogo({
             <label htmlFor={`${id}-modelo`} className="etiqueta mb-1 block text-texto-fraco">
               Modelo
             </label>
-            <Select id={`${id}-modelo`} value={modelo} onChange={(e) => setModelo(e.target.value as ModeloMinuta)}>
+            <Seletor id={`${id}-modelo`} value={modelo} aoMudar={(escolha) => setModelo(escolha as ModeloMinuta)}>
               {MODELOS_MINUTA.map((m) => (
                 <option key={m} value={m}>
                   {ROTULO_MODELO[m]}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </div>
           <Button variante="primaria" onClick={() => void gerar()} disabled={gerando}>
             {gerando ? "Gerando…" : "Gerar minuta"}

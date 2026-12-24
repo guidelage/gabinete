@@ -4,7 +4,7 @@ import { useId, useState, type FormEvent } from "react";
 import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Select } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { Input } from "../components/ui/input";
 import type { Falha, Resultado } from "../mesa/api";
@@ -97,13 +97,13 @@ export function CartaoApiPublica({ fonte, titulo, campo, dica, consultar, comTri
               onChange={(e) => setValor(e.target.value)}
             />
             {comTribunal && (
-              <Select aria-label="Tribunal" value={tribunal} onChange={(e) => setTribunal(e.target.value)} className="w-28">
+              <Seletor aria-label="Tribunal" value={tribunal} aoMudar={(escolha) => setTribunal(escolha)} className="w-28">
                 {TRIBUNAIS.map((t) => (
                   <option key={t} value={t}>
                     {t}
                   </option>
                 ))}
-              </Select>
+              </Seletor>
             )}
             <Button type="submit" variante="primaria" disabled={consultando || valor.trim().length < 2}>
               <Search aria-hidden="true" focusable="false" size={15} />

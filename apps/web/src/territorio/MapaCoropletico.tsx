@@ -132,7 +132,7 @@ export function MapaCoropletico({
     }
   }
 
-  // Tooltip em SVG (sem HTML posicionado por style=), de tamanho constante na tela e preso às bordas da vista.
+  // Dica em SVG (sem HTML posicionado por style=), de tamanho constante na tela e preso às bordas da vista.
   const alvo = useMemo(() => {
     if (ativo?.tipo === "area") {
       const a = porId.get(ativo.id);
@@ -275,7 +275,7 @@ export function MapaCoropletico({
                   y={tipY + (24 + i * 21) * k}
                   fontSize={(i === 0 ? 17 : 14) * k}
                   fontWeight={i === 0 ? "700" : "500"}
-                  className={i === 0 ? "fill-texto" : "fill-texto-fraco"}
+                  className={i === 0 ? "fill-texto tabular-nums" : "fill-texto-fraco tabular-nums"}
                 >
                   {l}
                 </text>

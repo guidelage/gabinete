@@ -3,6 +3,7 @@ import { AlarmClock, Pause } from "lucide-react";
 import { cn } from "../lib/cn";
 import type { CardLista } from "./api";
 import { CLASSE_SITUACAO_SLA, ROTULO_RELOGIO_SLA, ROTULO_SITUACAO_SLA, SITUACOES_COM_SELO, fraseDoSla } from "./regras";
+import { Dica } from "../components/ui/Dica";
 
 const PILULA = "inline-flex items-center gap-1 rounded-pilula border px-2 py-0.5 text-xs font-medium tabular-nums";
 
@@ -19,13 +20,15 @@ export function SeloSla(props: SeloSlaProps) {
   const frase = fraseDoSla(props) ?? "";
   const Icone = sla_situacao === "pausado" ? Pause : AlarmClock;
   return (
-    <span className={cn(PILULA, CLASSE_SITUACAO_SLA[sla_situacao])} title={frase}>
-      <Icone aria-hidden="true" focusable="false" size={12} />
-      <span aria-hidden="true">
-        {sla_relogio === "primeira_acao" ? ROTULO_RELOGIO_SLA.primeira_acao : "Prazo"} ·{" "}
-        {ROTULO_SITUACAO_SLA[sla_situacao]}
+    <Dica content={frase}>
+      <span className={cn(PILULA, CLASSE_SITUACAO_SLA[sla_situacao])}>
+        <Icone aria-hidden="true" focusable="false" size={12} />
+        <span aria-hidden="true">
+          {sla_relogio === "primeira_acao" ? ROTULO_RELOGIO_SLA.primeira_acao : "Prazo"} ·{" "}
+          {ROTULO_SITUACAO_SLA[sla_situacao]}
+        </span>
+        <span className="sr-only">{frase}</span>
       </span>
-      <span className="sr-only">{frase}</span>
-    </span>
+    </Dica>
   );
 }

@@ -7,7 +7,7 @@ import { Avatar } from "../components/ui/avatar";
 import { Button } from "../components/ui/button";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { useAvisos } from "../components/ui/toast";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
 import type { Falha } from "../mesa/api";
 import { CLASSE_SITUACAO_SLA, dataHora, mensagemDeErro } from "../mesa/regras";
@@ -239,7 +239,7 @@ export function Sininho({ cliente, aleatorio, sinalAbrir = 0 }: SininhoProps) {
 
   return (
     <div ref={caixa} className="relative">
-      <Tooltip content="Notificações" side="bottom">
+      <Dica content="Notificações" side="bottom">
         <button
           ref={botao}
           type="button"
@@ -260,7 +260,7 @@ export function Sininho({ cliente, aleatorio, sinalAbrir = 0 }: SininhoProps) {
             </span>
           )}
         </button>
-      </Tooltip>
+      </Dica>
       {/* O leitor de tela ouve a mudança da contagem sem tirar o foco de onde a pessoa está. */}
       <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {naoLidas === null ? "" : naoLidas === 0 ? "Nenhuma notificação não lida" : rotuloDoSininho(naoLidas)}
@@ -275,7 +275,7 @@ export function Sininho({ cliente, aleatorio, sinalAbrir = 0 }: SininhoProps) {
           <div className="flex items-center justify-between gap-2 border-b border-borda px-3 py-2">
             <h2 className="etiqueta m-0 text-texto-fraco">Notificações</h2>
             {som !== null && (
-              <Tooltip content={som ? "Som ligado: clique para silenciar" : "Som desligado: clique para ligar"} className="ml-auto">
+              <Dica content={som ? "Som ligado: clique para silenciar" : "Som desligado: clique para ligar"} className="ml-auto">
                 <button
                   type="button"
                   aria-pressed={som}
@@ -289,7 +289,7 @@ export function Sininho({ cliente, aleatorio, sinalAbrir = 0 }: SininhoProps) {
                     <VolumeX aria-hidden="true" focusable="false" size={16} />
                   )}
                 </button>
-              </Tooltip>
+              </Dica>
             )}
             <Button
               variante="fantasma"

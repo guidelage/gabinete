@@ -3,7 +3,7 @@ import { useCallback, useId, useState } from "react";
 import { Alert } from "../components/ui/alert";
 import { Card } from "../components/ui/card";
 import { Label } from "../components/ui/label";
-import { Select } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { RECORTES, ROTULO_RECORTE, type ClienteCockpit, type ItemComparativo, type Recorte, type Tendencia } from "./api";
 import { useCarga } from "./carga";
 import { Esperar, Nota, numero, SeloOrigem, SeloTendencia, SeloTipo, Variacao } from "./pecas";
@@ -25,33 +25,33 @@ export function AbaComparativo({ cliente, anos, anoInicial, recorteInicial }: { 
       <div className="flex flex-wrap items-end gap-3">
         <div>
           <Label htmlFor={idA}>Ano A (base)</Label>
-          <Select id={idA} value={anoA} onChange={(e) => setAnoA(Number(e.target.value))} className="w-32">
+          <Seletor id={idA} value={anoA} aoMudar={(escolha) => setAnoA(Number(escolha))} className="w-32">
             {anos.map((a) => (
               <option key={a} value={a}>
                 {a}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </div>
         <div>
           <Label htmlFor={idB}>Ano B (comparado)</Label>
-          <Select id={idB} value={anoB} onChange={(e) => setAnoB(Number(e.target.value))} className="w-32">
+          <Seletor id={idB} value={anoB} aoMudar={(escolha) => setAnoB(Number(escolha))} className="w-32">
             {anos.map((a) => (
               <option key={a} value={a}>
                 {a}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </div>
         <div>
           <Label htmlFor={idR}>Recorte</Label>
-          <Select id={idR} value={recorte} onChange={(e) => setRecorte(e.target.value as Recorte)} className="w-40">
+          <Seletor id={idR} value={recorte} aoMudar={(escolha) => setRecorte(escolha as Recorte)} className="w-40">
             {RECORTES.map((r) => (
               <option key={r} value={r}>
                 {ROTULO_RECORTE[r]}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </div>
       </div>
       {igual ? (

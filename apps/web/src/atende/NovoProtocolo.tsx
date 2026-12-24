@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert } from "../components/ui/alert";
 import { AvisoCifra } from "../components/ui/aviso-cifra";
 import { Button } from "../components/ui/button";
-import { Campo, Select } from "../components/ui/campos";
+import { Campo } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Combobox } from "../components/ui/combobox";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
@@ -389,14 +390,14 @@ export function NovoProtocolo({ cliente, areasDestino, aoFechar, aoCriar, client
           <Bloco titulo="Local e órgão">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Campo id="disk-municipio" rotulo="Município (RJ)">
-                <Select id="disk-municipio" value={municipio} onChange={(e) => setMunicipio(e.target.value)}>
+                <Seletor id="disk-municipio" buscavel buscaPlaceholder="Buscar município…" value={municipio} aoMudar={(escolha) => setMunicipio(escolha)}>
                   <option value="">Não informado</option>
                   {MUNICIPIOS_RJ.map((m) => (
                     <option key={m.codigo} value={m.codigo}>
                       {m.nome}
                     </option>
                   ))}
-                </Select>
+                </Seletor>
               </Campo>
               <Campo id="disk-bairro" rotulo="Bairro">
                 <Input id="disk-bairro" maxLength={120} value={bairro} onChange={(e) => setBairro(e.target.value)} />
@@ -449,13 +450,13 @@ export function NovoProtocolo({ cliente, areasDestino, aoFechar, aoCriar, client
           <Bloco titulo="Demanda">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Campo id="disk-canal" rotulo="Canal">
-                <Select id="disk-canal" value={canal} onChange={(e) => setCanal(e.target.value as CanalAbertura)}>
+                <Seletor id="disk-canal" value={canal} aoMudar={(escolha) => setCanal(escolha as CanalAbertura)}>
                   {CANAIS_ABERTURA.map((c) => (
                     <option key={c} value={c}>
                       {ROTULO_CANAL[c]}
                     </option>
                   ))}
-                </Select>
+                </Seletor>
               </Campo>
               <Campo id="disk-tema" rotulo="Tema">
                 <Input

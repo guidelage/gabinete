@@ -18,6 +18,7 @@ import {
   tamanhoLegivel,
 } from "./arquivos";
 import { dataCurta, mensagemDeErro } from "./regras";
+import { Dica } from "../components/ui/Dica";
 
 interface AnexosCardProps {
   cliente: ClienteMesa;
@@ -232,41 +233,43 @@ export function AnexosCard({ cliente, cardId, podeEditar, restrito, aoMudar }: A
                 className="group relative flex flex-col overflow-hidden rounded-painel border border-borda-cartao bg-superficie p-2 shadow-cartao transicao [@media(any-hover:hover)]:hover:border-texto-fraco [@media(any-hover:hover)]:hover:shadow-cartao-alta"
               >
                 {podeEditar && confirmando !== a.id && (
-                  <button
-                    type="button"
-                    aria-label={`Remover anexo: ${a.nome}`}
-                    title="Remover anexo"
-                    onClick={() => setConfirmando(a.id)}
-                    className="absolute top-1.5 right-1.5 z-10 inline-flex size-6 cursor-pointer items-center justify-center rounded-full border border-borda-cartao bg-superficie/90 text-texto-fraco shadow-cartao transicao active:scale-[0.95] [@media(any-hover:hover)]:hover:border-perigo [@media(any-hover:hover)]:hover:text-perigo"
-                  >
-                    <X aria-hidden="true" focusable="false" size={13} />
-                  </button>
+                  <Dica content="Remover anexo">
+                    <button
+                      type="button"
+                      aria-label={`Remover anexo: ${a.nome}`}
+                      onClick={() => setConfirmando(a.id)}
+                      className="absolute top-1.5 right-1.5 z-10 inline-flex size-6 cursor-pointer items-center justify-center rounded-full border border-borda-cartao bg-superficie/90 text-texto-fraco shadow-cartao transicao active:scale-[0.95] [@media(any-hover:hover)]:hover:border-perigo [@media(any-hover:hover)]:hover:text-perigo"
+                    >
+                      <X aria-hidden="true" focusable="false" size={13} />
+                    </button>
+                  </Dica>
                 )}
 
                 {imagem ? (
-                  <button
-                    type="button"
-                    aria-label={`Abrir imagem: ${a.nome}`}
-                    title="Abrir imagem"
-                    onClick={() => setAberto(indice)}
-                    className="mb-2 block h-20 w-full shrink-0 cursor-pointer overflow-hidden rounded-campo border border-borda bg-trilho p-0 transicao [@media(any-hover:hover)]:hover:border-texto-fraco"
-                  >
-                    {a.tem_miniatura ? (
-                      <img
-                        src={urlDoAnexo(cardId, a.id, "miniatura")}
-                        alt=""
-                        width={96}
-                        height={80}
-                        loading="lazy"
-                        decoding="async"
-                        className="block h-full w-full object-cover"
-                      />
-                    ) : (
-                      <span className="flex h-full w-full items-center justify-center text-texto-fraco">
-                        <Paperclip aria-hidden="true" focusable="false" size={18} />
-                      </span>
-                    )}
-                  </button>
+                  <Dica content="Abrir imagem">
+                    <button
+                      type="button"
+                      aria-label={`Abrir imagem: ${a.nome}`}
+                      onClick={() => setAberto(indice)}
+                      className="mb-2 block h-20 w-full shrink-0 cursor-pointer overflow-hidden rounded-campo border border-borda bg-trilho p-0 transicao [@media(any-hover:hover)]:hover:border-texto-fraco"
+                    >
+                      {a.tem_miniatura ? (
+                        <img
+                          src={urlDoAnexo(cardId, a.id, "miniatura")}
+                          alt=""
+                          width={96}
+                          height={80}
+                          loading="lazy"
+                          decoding="async"
+                          className="block h-full w-full object-cover"
+                        />
+                      ) : (
+                        <span className="flex h-full w-full items-center justify-center text-texto-fraco">
+                          <Paperclip aria-hidden="true" focusable="false" size={18} />
+                        </span>
+                      )}
+                    </button>
+                  </Dica>
                 ) : (
                   <span
                     aria-hidden="true"
@@ -279,24 +282,27 @@ export function AnexosCard({ cliente, cardId, podeEditar, restrito, aoMudar }: A
 
                 <div className="flex min-w-0 items-start justify-between gap-1">
                   <div className="min-w-0 flex-1">
-                    <p className="m-0 truncate text-xs font-semibold text-texto" title={a.nome}>
-                      {a.nome}
-                    </p>
+                    <Dica content={a.nome} className="flex w-full min-w-0">
+                      <p className="m-0 truncate text-xs font-semibold text-texto">
+                        {a.nome}
+                      </p>
+                    </Dica>
                     <p className="m-0 mt-0.5 truncate text-[0.6875rem] text-texto-fraco tabular-nums">
                       {ROTULO_TIPO[a.tipo_mime]} · {tamanhoLegivel(a.tamanho_bytes)}
                       {imagem && a.largura !== null && a.altura !== null && ` · ${a.largura}×${a.altura}`} ·{" "}
                       {dataCurta(a.criado_em)}
                     </p>
                   </div>
-                  <a
-                    href={urlDoAnexo(cardId, a.id, "arquivo", true)}
-                    download
-                    aria-label={`Baixar: ${a.nome}`}
-                    title="Baixar"
-                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-campo border border-transparent text-texto-fraco transicao [@media(any-hover:hover)]:hover:border-borda-campo [@media(any-hover:hover)]:hover:text-texto"
-                  >
-                    <Download aria-hidden="true" focusable="false" size={14} />
-                  </a>
+                  <Dica content="Baixar">
+                    <a
+                      href={urlDoAnexo(cardId, a.id, "arquivo", true)}
+                      download
+                      aria-label={`Baixar: ${a.nome}`}
+                      className="inline-flex size-6 shrink-0 items-center justify-center rounded-campo border border-transparent text-texto-fraco transicao [@media(any-hover:hover)]:hover:border-borda-campo [@media(any-hover:hover)]:hover:text-texto"
+                    >
+                      <Download aria-hidden="true" focusable="false" size={14} />
+                    </a>
+                  </Dica>
                 </div>
 
                 {confirmando === a.id && (

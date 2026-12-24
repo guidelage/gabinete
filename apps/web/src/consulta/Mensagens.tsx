@@ -2,7 +2,7 @@ import { ChevronDown, Copy, ExternalLink, FileText, Info, Pencil, Send, Sparkles
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
 import { blocosDaResposta } from "./conversas-util";
 import { ROTULO_ESCOPO, type AnexoDaMensagem, type Escopo, type FonteConsulta, type FonteWeb, type FontesDaPesquisa, type MensagemConsulta } from "./api";
@@ -124,7 +124,7 @@ function BolhaDoUsuario({ m, bloqueada, aoEditar }: { m: MensagemConsulta; bloqu
   return (
     <li className="group flex items-start justify-end gap-1.5" data-mensagem-usuario={m.id}>
       {persistida && !editando && (
-        <Tooltip content="Editar e reenviar esta mensagem">
+        <Dica content="Editar e reenviar esta mensagem">
           <button
             type="button"
             aria-label="Editar mensagem"
@@ -134,7 +134,7 @@ function BolhaDoUsuario({ m, bloqueada, aoEditar }: { m: MensagemConsulta; bloqu
           >
             <Pencil aria-hidden="true" focusable="false" size={14} />
           </button>
-        </Tooltip>
+        </Dica>
       )}
       <div className={`grid gap-2 rounded-painel border border-borda-cartao bg-selecao px-4 py-2.5 ${editando ? "w-full max-w-[85%]" : "max-w-[85%]"}`}>
         {editando ? (
@@ -274,7 +274,7 @@ function FontesDaResposta({ fontes, web }: { fontes: FonteConsulta[]; web: Fonte
 /** Botão fantasma só de ícone (Copiar, Virar demanda, Encaminhar), com dica e nome acessível. */
 function AcaoFantasma({ rotulo, Icone, aoClicar }: { rotulo: string; Icone: LucideIcon; aoClicar: () => void }) {
   return (
-    <Tooltip content={rotulo}>
+    <Dica content={rotulo}>
       <button
         type="button"
         aria-label={rotulo}
@@ -283,7 +283,7 @@ function AcaoFantasma({ rotulo, Icone, aoClicar }: { rotulo: string; Icone: Luci
       >
         <Icone aria-hidden="true" focusable="false" size={15} />
       </button>
-    </Tooltip>
+    </Dica>
   );
 }
 
@@ -307,7 +307,7 @@ export function Mensagens({ mensagens, enviando, aviso, fontes, aoCopiar, aoVira
         const origem = (m.modo === "byok" ? "IA conectada" : "Modo local (sem IA externa)") + (semAcesso.length > 0 ? ` · sem acesso a ${semAcesso.join(", ")}` : "");
         return (
           <li key={m.id} className="flex gap-3">
-            <Tooltip content={origem}>
+            <Dica content={origem}>
               <span
                 role="img"
                 tabIndex={0}
@@ -317,7 +317,7 @@ export function Mensagens({ mensagens, enviando, aviso, fontes, aoCopiar, aoVira
               >
                 <Sparkles aria-hidden="true" focusable="false" size={14} />
               </span>
-            </Tooltip>
+            </Dica>
             <article aria-label="Resposta do Base30" className="grid min-w-0 flex-1 gap-3">
               {caiu && (
                 <span data-caiu-modo-local className="w-fit rounded-full bg-trilho px-2 py-0.5 text-[11px] font-medium text-texto-fraco">

@@ -2,7 +2,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ClienteEquipe, ResumoEquipe } from "../equipe/api";
-import { falha, montar, ok } from "../mesa/teste-apoio";
+import {
+  falha,
+  montar,
+  ok,
+  dicaDe,
+} from "../mesa/teste-apoio";
 import type { ClienteRedes, Cockpit, Somas } from "../redes/api";
 import { CartaoRedes, compacto } from "./CartaoRedes";
 import { FaixaDeRotina } from "./FaixaDeRotina";
@@ -164,8 +169,8 @@ describe("Redes do mandato (Central)", () => {
     const c = vi.fn(async () => ok(cockpit()));
     await tela.render(<CartaoRedes cliente={{ cockpit: c } as unknown as ClienteRedes} />);
     expect(c).toHaveBeenCalledWith(30);
-    expect(tela.caixa.querySelector("p[title]")?.textContent).toBe("1,6 mi");
-    expect(tela.caixa.querySelector("p[title]")?.getAttribute("title")).toBe("1.593.100");
+    const total = [...tela.caixa.querySelectorAll("p")].find((p) => p.textContent === "1,6 mi");
+    expect(await dicaDe(total)).toBe("1.593.100");
     expect(tela.caixa.textContent).toContain("+100%");
     const redes = [...tela.caixa.querySelectorAll("ul li")].map((li) => li.textContent);
     expect(redes).toEqual(["Instagram1,2 mi", "TikTok340 mil", "YouTube52 mil", "X800"]);

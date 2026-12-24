@@ -5,7 +5,7 @@ import { Alert } from "../components/ui/alert";
 import { AvisoCifra } from "../components/ui/aviso-cifra";
 import { Badge } from "../components/ui/badge";
 import { Button, ButtonLink } from "../components/ui/button";
-import { Select } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { SegmentedControl, type OpcaoSegmento } from "../components/ui/segmented-control";
 import { NomeModulo } from "../components/ui/shell";
@@ -401,11 +401,11 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
                     Importar CSV
                   </Button>
                   {gruposDaBase.length > 0 && (
-                    <Select
-                      aria-label="Filtrar por grupo"
+                    <Seletor
+                      aria-label="Filtrar por grupo" buscavel buscaPlaceholder="Buscar grupo…"
                       value={grupoId}
-                      onChange={(e) => {
-                        setGrupoId(e.target.value);
+                      aoMudar={(escolha) => {
+                        setGrupoId(escolha);
                         setNumeroDaPagina(1);
                       }}
                       className="h-9 w-56 rounded-pilula text-sm"
@@ -416,13 +416,13 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
                           {g.nome}
                         </option>
                       ))}
-                    </Select>
+                    </Seletor>
                   )}
-                  <Select
+                  <Seletor
                     aria-label="Ordenar a lista"
                     value={ordem}
-                    onChange={(e) => {
-                      setOrdem(e.target.value as Ordem);
+                    aoMudar={(escolha) => {
+                      setOrdem(escolha as Ordem);
                       setNumeroDaPagina(1);
                     }}
                     className="h-9 w-56 rounded-pilula text-sm"
@@ -432,7 +432,7 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
                         {ROTULO_ORDEM[o]}
                       </option>
                     ))}
-                  </Select>
+                  </Seletor>
                 </div>
                 {segmentoSemPilula && (
                   <p className="m-0 flex items-center gap-2 text-sm text-texto-fraco">

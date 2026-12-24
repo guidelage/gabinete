@@ -5,7 +5,8 @@ import { Alert } from "../components/ui/alert";
 import { Avatar } from "../components/ui/avatar";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Campo, Select, Textarea, descritoPor } from "../components/ui/campos";
+import { Campo, Textarea, descritoPor } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Combobox } from "../components/ui/combobox";
 import { DatePicker } from "../components/ui/date-picker";
 import { Carregando, Esqueleto, EsqueletoTexto } from "../components/ui/esqueleto";
@@ -703,16 +704,16 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                       />
                     </Campo>
                     <Campo id="ed-prioridade" rotulo="Prioridade">
-                      <Select
+                      <Seletor
                         id="ed-prioridade"
                         value={rascunho.prioridade}
-                        onChange={(e) => setRascunho({ ...rascunho, prioridade: e.target.value as Prioridade })}
+                        aoMudar={(escolha) => setRascunho({ ...rascunho, prioridade: escolha as Prioridade })}
                       >
                         <option value="baixa">Baixa</option>
                         <option value="media">Média</option>
                         <option value="alta">Alta</option>
                         <option value="urgente">Urgente</option>
-                      </Select>
+                      </Seletor>
                     </Campo>
                     <Campo id="ed-prazo" rotulo="Prazo interno">
                       <DatePicker
@@ -728,17 +729,17 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                         rotulo="Confidencialidade"
                         dica="Só a coordenação da área muda. Restrito sai das áreas com quem o card foi compartilhado e dos estagiários."
                       >
-                        <Select
+                        <Seletor
                           id="ed-confidencialidade"
                           value={rascunho.confidencialidade}
                           aria-describedby="ed-confidencialidade-dica"
-                          onChange={(e) =>
-                            setRascunho({ ...rascunho, confidencialidade: e.target.value as Card["confidencialidade"] })
+                          aoMudar={(escolha) =>
+                            setRascunho({ ...rascunho, confidencialidade: escolha as Card["confidencialidade"] })
                           }
                         >
                           <option value="interno">Interno</option>
                           <option value="restrito">Restrito</option>
-                        </Select>
+                        </Seletor>
                       </Campo>
                     )}
                   </>

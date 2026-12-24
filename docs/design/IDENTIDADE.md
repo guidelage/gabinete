@@ -382,7 +382,7 @@ da Onda 0 e só entra depois de a regra ser revisada por decisão explícita (AD
 
 ## 10. Visual Fintech (PR #50)
 
-- **Raios:** campo e input 12 px (`--radius-campo`, `--radius-input`), painel e cartão Bento 20 px (`--radius-painel`), pílula 9999 px (`--radius-pilula`: botão primário, navbar, segmented control, pílula de prioridade).
+- **Raios:** botão secundário e item de menu 12 px (`--radius-campo`), campo de texto e `Seletor` 8 px (`--radius-input`), `Dica` 6 px (`--radius-seletor`), painel e cartão Bento 20 px (`--radius-painel`), pílula 9999 px (`--radius-pilula`: botão primário, navbar, segmented control, pílula de prioridade).
 - **Card Escuro Invertido:** o KPI de atenção imediata usa `--cartao-invertido` com `--sobre-cartao-invertido` (texto), `--sobre-cartao-invertido-fraco` (secundário) e `--acento` (3:1). Os pares são travados em `apps/web/src/identidade.test.ts` nas 4 paletas × 2 modos.
 - **Prioridades coloridas:** Urgente, Alta, Média e Baixa em pílula com fundo, texto AA (4,5:1) e ponto indicador (3:1); a cor nunca é a única pista (o rótulo vai escrito).
 - **Linguagem:** a interface não mostra a sigla SLA nem WIP; usa "prazo" e "em andamento".

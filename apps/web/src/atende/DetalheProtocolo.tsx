@@ -5,7 +5,8 @@ import { Alert } from "../components/ui/alert";
 import { AvisoCifra } from "../components/ui/aviso-cifra";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Campo, Select, Textarea } from "../components/ui/campos";
+import { Campo, Textarea } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { TextoComMencoes } from "../components/ui/mencao";
 import type { Mencionavel } from "../mesa/api";
 import { BotaoEncaminhar } from "../equipe/ModalEncaminhar";
@@ -644,23 +645,23 @@ export function DetalheProtocolo({
                       rotulo="Status de triagem"
                       dica="Marcar como Respondida exige aprovação na aba Resposta."
                     >
-                      <Select
+                      <Seletor
                         id="atende-triagem-status"
                         value={statusTriagem}
-                        onChange={(e) => setStatusTriagem(e.target.value as StatusTriagem)}
+                        aoMudar={(escolha) => setStatusTriagem(escolha as StatusTriagem)}
                       >
                         {STATUS_TRIAGEM.map((st) => (
                           <option key={st} value={st}>
                             {ROTULO_STATUS_ATENDE[st]}
                           </option>
                         ))}
-                      </Select>
+                      </Seletor>
                     </Campo>
                     <Campo id="atende-triagem-mun" rotulo="Município (RJ)">
-                      <Select
+                      <Seletor
                         id="atende-triagem-mun"
                         value={municipio}
-                        onChange={(e) => setMunicipio(e.target.value)}
+                        aoMudar={(escolha) => setMunicipio(escolha)}
                       >
                         <option value="">Não informado</option>
                         {MUNICIPIOS_RJ.map((m) => (
@@ -668,7 +669,7 @@ export function DetalheProtocolo({
                             {m.nome}
                           </option>
                         ))}
-                      </Select>
+                      </Seletor>
                     </Campo>
                     <Campo id="atende-triagem-bairro" rotulo="Bairro">
                       <Input

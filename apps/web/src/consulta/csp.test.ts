@@ -42,7 +42,7 @@ describe("PR #65 (ADR 0014)", () => {
       expect(t, a).not.toMatch(/<style[\s>]|<script[\s>]|dangerouslySetInnerHTML|\.innerHTML\s*=|\beval\(|new Function\(|popLayout/);
       expect(t, a).not.toMatch(/\sstyle=\{/);
       expect(t, a).not.toMatch(/blob:|createObjectURL|URL\.createObjectURL/);
-      expect(t, a).not.toMatch(/\stitle=["{]/); // a dica é o Tooltip, nunca o title nativo
+      expect(t, a).not.toMatch(/\stitle=["{]/); // a dica é o Dica, nunca o title nativo
     }
   });
 

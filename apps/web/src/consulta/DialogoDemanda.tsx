@@ -1,7 +1,8 @@
 import { useId, useState, type FormEvent } from "react";
 
 import { Button } from "../components/ui/button";
-import { Campo, descritoPor, Select } from "../components/ui/campos";
+import { Campo, descritoPor } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 
@@ -76,20 +77,20 @@ export function DialogoDemanda({ aberto, aoFechar, titulo, areas, areaInicial, t
           />
         </Campo>
         <Campo id={`${id}-area`} rotulo="Área responsável">
-          <Select id={`${id}-area`} value={area} onChange={(e) => setArea(e.target.value)}>
+          <Seletor id={`${id}-area`} value={area} aoMudar={(escolha) => setArea(escolha)}>
             {areas.map((a) => (
               <option key={a.codigo} value={a.codigo}>
                 {a.nome}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </Campo>
         <Campo id={`${id}-prioridade`} rotulo="Prioridade" dica="O card nasce interno, no backlog da área.">
-          <Select id={`${id}-prioridade`} value={prioridade} onChange={(e) => setPrioridade(e.target.value as DadosDaDemanda["prioridade"])}>
+          <Seletor id={`${id}-prioridade`} value={prioridade} aoMudar={(escolha) => setPrioridade(escolha as DadosDaDemanda["prioridade"])}>
             <option value="baixa">Baixa</option>
             <option value="media">Média</option>
             <option value="alta">Alta</option>
-          </Select>
+          </Seletor>
         </Campo>
       </form>
     </Dialog>

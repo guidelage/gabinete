@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
 import type { Carga } from "./carga";
 import type { Indicador, Origem, Parte, Serie, Tendencia } from "./api";
@@ -110,12 +110,12 @@ const DICA_ORIGEM: Record<Origem, string> = {
   CALC: "Cálculo do Cockpit a partir de outras fontes.",
 };
 
-/** Selo discreto da fonte do número (SOCIAL, CRM30, DISK30...). Dica por Tooltip, nunca `title=`. */
+/** Selo discreto da fonte do número (SOCIAL, CRM30, DISK30...). Dica por Dica, nunca `title=`. */
 export function SeloOrigem({ origem, className, vivo = false, chave, semPonto = false }: { origem: Origem; className?: string | undefined; vivo?: boolean; chave?: string | undefined; semPonto?: boolean }) {
   // CALC é o tom neutro (não é um eixo de dados): sem ponto. `semPonto` é para a linha que já traz o ponto da rede ao lado do nome.
   const comPonto = !semPonto && origem !== "CALC";
   return (
-    <Tooltip content={DICA_ORIGEM[origem]}>
+    <Dica content={DICA_ORIGEM[origem]}>
       <span
         data-origem={origem}
         className={cn(
@@ -126,7 +126,7 @@ export function SeloOrigem({ origem, className, vivo = false, chave, semPonto = 
         {comPonto && <span aria-hidden="true" data-ponto-eixo="" className={cn("size-1.5 shrink-0 rounded-full", corDoIndicador(chave, origem, vivo)?.ponto)} />}
         {origem}
       </span>
-    </Tooltip>
+    </Dica>
   );
 }
 

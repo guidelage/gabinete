@@ -34,7 +34,7 @@ export function marcadoresNoEstado(locais: readonly { id: string; lat: number; l
   });
 }
 
-/** Os 92 municípios do RJ coloridos pela camada escolhida. Tooltip: votos, % local, colocação, delta, CRM30 e Disk30. */
+/** Os 92 municípios do RJ coloridos pela camada escolhida. Dica: votos, % local, colocação, delta, CRM30 e Disk30. */
 export function MapaEstadoEleitoral({ linhas, cores, presenca, selecionadoId, aoSelecionar, rodape, marcadores, marcadorAtivoId, aoAbrirMarcador, acoes, className }: MapaEstadoEleitoralProps) {
   const porIbge = useMemo(() => new Map(linhas.map((l) => [l.chave, l])), [linhas]);
   const areas = useMemo<AreaMapa[]>(

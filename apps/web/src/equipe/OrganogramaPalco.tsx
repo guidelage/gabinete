@@ -14,7 +14,7 @@ import {
 } from "react";
 
 import { cn } from "../lib/cn";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import type { NoOrganograma } from "./api";
 import { MOLA_ELASTICA } from "./OrganogramaArraste";
 import { CartaoDoNo, type CartaoProps, type Densidade } from "./OrganogramaCartao";
@@ -581,7 +581,7 @@ export function PalcoDoOrganograma({
           })}
         </ul>
         {ativa && meioDaAtiva && (
-          <Tooltip content={`Desconectar ${nomePara} de ${nomeDe}`}>
+          <Dica content={`Desconectar ${nomePara} de ${nomeDe}`}>
             <motion.button
               type="button"
               data-nopan=""
@@ -603,7 +603,7 @@ export function PalcoDoOrganograma({
             >
               <X aria-hidden="true" focusable="false" size={14} />
             </motion.button>
-          </Tooltip>
+          </Dica>
         )}
       </motion.div>
 
@@ -627,7 +627,7 @@ export function PalcoDoOrganograma({
       </div>
       {cartao.podeEditar && (
         <div data-nopan="" role="toolbar" aria-label="Edição do quadro" className="absolute top-3 left-3 z-10 flex items-center gap-1 rounded-pilula border border-borda-cartao bg-superficie p-1 shadow-cartao">
-          <Tooltip content="Encaixar na malha ao soltar um cartão">
+          <Dica content="Encaixar na malha ao soltar um cartão">
             <button
               type="button"
               data-acao-palco="encaixar"
@@ -642,7 +642,7 @@ export function PalcoDoOrganograma({
               <Magnet aria-hidden="true" focusable="false" size={15} />
               <span className="max-sm:sr-only">Encaixar</span>
             </button>
-          </Tooltip>
+          </Dica>
           <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-borda" />
           <button
             type="button"
@@ -664,7 +664,7 @@ export function PalcoDoOrganograma({
 
 function BotaoDoPalco({ rotulo, aoClicar, children }: { rotulo: string; aoClicar: () => void; children: ReactNode }) {
   return (
-    <Tooltip content={rotulo}>
+    <Dica content={rotulo}>
       <button
         type="button"
         aria-label={rotulo}
@@ -676,6 +676,6 @@ function BotaoDoPalco({ rotulo, aoClicar, children }: { rotulo: string; aoClicar
       >
         {children}
       </button>
-    </Tooltip>
+    </Dica>
   );
 }

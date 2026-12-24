@@ -1,7 +1,7 @@
 import { ArrowUp, FolderOpen, Paperclip } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
 import type { AnexoDaMensagem, FontesDaPesquisa } from "./api";
 import { ChipDeAnexo } from "./Mensagens";
@@ -90,7 +90,7 @@ export function Compositor({ enviando, anexos, aoAnexar, aoRemoverAnexo, aoAnexa
               void aoAnexar(arquivo).finally(() => setAnexando(false));
             }}
           />
-          <Tooltip content="Anexar arquivo (PDF, imagem, TXT, CSV ou DOCX)">
+          <Dica content="Anexar arquivo (PDF, imagem, TXT, CSV ou DOCX)">
             <button
               type="button"
               aria-label="Anexar arquivo"
@@ -100,9 +100,9 @@ export function Compositor({ enviando, anexos, aoAnexar, aoRemoverAnexo, aoAnexa
             >
               <Paperclip aria-hidden="true" focusable="false" size={16} />
             </button>
-          </Tooltip>
+          </Dica>
           {aoAnexarDoDrive !== undefined && (
-            <Tooltip content="Anexar documento da Pasta Raiz do Drive">
+            <Dica content="Anexar documento da Pasta Raiz do Drive">
               <button
                 type="button"
                 aria-label="Anexar do Drive"
@@ -113,11 +113,11 @@ export function Compositor({ enviando, anexos, aoAnexar, aoRemoverAnexo, aoAnexa
                 <FolderOpen aria-hidden="true" focusable="false" size={15} />
                 Do Drive
               </button>
-            </Tooltip>
+            </Dica>
           )}
           <PopoverFontes fontes={fontes} aoMudar={aoMudarFontes} semIa={semIa} />
         </div>
-        <Tooltip content="Enviar (Enter)">
+        <Dica content="Enviar (Enter)">
           <button
             type="submit"
             aria-label="Enviar"
@@ -129,7 +129,7 @@ export function Compositor({ enviando, anexos, aoAnexar, aoRemoverAnexo, aoAnexa
           >
             <ArrowUp aria-hidden="true" focusable="false" size={17} />
           </button>
-        </Tooltip>
+        </Dica>
       </div>
     </form>
   );

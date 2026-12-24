@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Esqueleto } from "../components/ui/esqueleto";
 import { cn } from "../lib/cn";
 import type { ClienteMesa, FiltrosQuadro } from "./api";
+import { Dica } from "../components/ui/Dica";
 
 export type KpiId = "aberto" | "atrasados" | "atencao" | "sem_responsavel";
 
@@ -38,6 +39,8 @@ interface KpisAreaProps {
   ligados: ReadonlySet<KpiId>;
   aoAlternar: (id: KpiId) => void;
 }
+
+const FALHA = "Não foi possível carregar este número";
 
 /**
  * Faixa de 4 KPIs da área (S2 do #40): botões `aria-pressed` que ligam e desligam o filtro correspondente do painel. Os
@@ -77,32 +80,35 @@ export function KpisArea({ cliente, areaId, recarga, liberado, ligados, aoAltern
       {KPIS.map((k) => {
         const v = valores[k.id];
         const ligado = ligados.has(k.id);
+        const falhou = v !== undefined && !v.ok;
         return (
-          <button
-            key={k.id}
-            type="button"
-            aria-pressed={ligado}
-            onClick={() => aoAlternar(k.id)}
-            className={cn(
-              "flex min-h-12 cursor-pointer flex-col items-start justify-center gap-0.5 rounded-painel border border-t-[3px] border-borda-cartao bg-cartao px-3 py-1.5 text-left text-texto transicao hover:border-texto-fraco hover:shadow-cartao active:scale-[0.985] motion-reduce:active:scale-100 max-lg:min-h-14",
-              k.filete,
-              ligado && "border-texto-fraco bg-selecao",
-            )}
-          >
-            <span className="font-display text-2xl leading-none font-bold tracking-[-0.02em] tabular-nums">
-              {v === undefined ? (
-                <Esqueleto className="h-6 w-8" />
-              ) : v.ok ? (
-                v.n
-              ) : (
-                <span title="Não foi possível carregar este número">—</span>
+          <Dica key={k.id} content={falhou ? FALHA : undefined} className="flex">
+            <button
+              type="button"
+              aria-pressed={ligado}
+              onClick={() => aoAlternar(k.id)}
+              className={cn(
+                "flex w-full min-h-12 cursor-pointer flex-col items-start justify-center gap-0.5 rounded-painel border border-t-[3px] border-borda-cartao bg-cartao px-3 py-1.5 text-left text-texto transicao hover:border-texto-fraco hover:shadow-cartao active:scale-[0.985] motion-reduce:active:scale-100 max-lg:min-h-14",
+                k.filete,
+                ligado && "border-texto-fraco bg-selecao",
               )}
-            </span>
-            <span className="etiqueta text-texto-fraco">
-              {k.rotulo}
-              <span className="sr-only"> ({k.dica})</span>
-            </span>
-          </button>
+            >
+              <span className="font-display text-2xl leading-none font-bold tracking-[-0.02em] tabular-nums">
+                {v === undefined ? (
+                  <Esqueleto className="h-6 w-8" />
+                ) : v.ok ? (
+                  v.n
+                ) : (
+                  "—"
+                )}
+              </span>
+              <span className="etiqueta text-texto-fraco">
+                {k.rotulo}
+                <span className="sr-only"> ({k.dica})</span>
+                {falhou && <span className="sr-only">. {FALHA}</span>}
+              </span>
+            </button>
+          </Dica>
         );
       })}
     </div>

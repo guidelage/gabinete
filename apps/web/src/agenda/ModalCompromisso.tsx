@@ -5,7 +5,8 @@ import { CampoMencoes } from "../atende/CampoMencoes";
 import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Campo, Select, descritoPor } from "../components/ui/campos";
+import { Campo, descritoPor } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Interruptor } from "../components/ui/interruptor";
@@ -322,28 +323,28 @@ export function ModalCompromisso({ pedido, cliente, usuarioId, google, aoFechar,
         </Campo>
         <div className="grid gap-x-3 sm:grid-cols-2">
           <Campo id={`${base}-atividade`} rotulo="Categoria">
-            <Select id={`${base}-atividade`} value={atividade} onChange={(e) => setAtividade(e.target.value as CategoriaAtividade)}>
+            <Seletor id={`${base}-atividade`} value={atividade} aoMudar={(escolha) => setAtividade(escolha as CategoriaAtividade)}>
               {CATEGORIAS_ATIVIDADE.map((c) => (
                 <option key={c} value={c}>
                   {ROTULO_ATIVIDADE[c]}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
           <Campo id={`${base}-cat`} rotulo="Tipo">
-            <Select id={`${base}-cat`} value={categoria} onChange={(e) => setCategoria(e.target.value as Categoria)}>
+            <Seletor id={`${base}-cat`} value={categoria} aoMudar={(escolha) => setCategoria(escolha as Categoria)}>
               {CATEGORIAS.map((c) => (
                 <option key={c} value={c}>
                   {ROTULO_CATEGORIA[c]}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
           <Campo id={`${base}-escopo`} rotulo="Escopo" dica={escopo === "pessoal" ? "Só você e quem for convidado veem." : "Toda a equipe vê."}>
-            <Select id={`${base}-escopo`} value={escopo} onChange={(e) => setEscopo(e.target.value as Escopo)}>
+            <Seletor id={`${base}-escopo`} value={escopo} aoMudar={(escolha) => setEscopo(escolha as Escopo)}>
               <option value="equipe">{ROTULO_ESCOPO.equipe}</option>
               <option value="pessoal">{ROTULO_ESCOPO.pessoal}</option>
-            </Select>
+            </Seletor>
           </Campo>
         </div>
         <div className="grid gap-x-3 sm:grid-cols-3">

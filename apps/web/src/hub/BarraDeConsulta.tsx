@@ -1,7 +1,7 @@
 import { ArrowUp, Sparkles } from "lucide-react";
 import { useId, useState } from "react";
 
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { guardarPerguntaDaCentral } from "../consulta/conversas-util";
 
 export const CHIPS_DA_CENTRAL = [
@@ -48,7 +48,7 @@ export function BarraDeConsulta() {
           onChange={(e) => setTexto(e.target.value)}
           className="h-10 min-w-0 flex-1 border-0 bg-transparent text-base text-texto placeholder:text-texto-fraco focus-visible:outline-none"
         />
-        <Tooltip content="Perguntar na Consulta30">
+        <Dica content="Perguntar na Consulta30">
           <button
             type="submit"
             aria-label="Perguntar"
@@ -57,7 +57,7 @@ export function BarraDeConsulta() {
           >
             <ArrowUp aria-hidden="true" focusable="false" size={17} />
           </button>
-        </Tooltip>
+        </Dica>
       </form>
       <ul aria-label="Perguntas sugeridas" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
         {CHIPS_DA_CENTRAL.map((c) => (

@@ -87,15 +87,9 @@ describe("PR #45: Seletor rápido de Mês/Ano no Cronograma", () => {
     await clicar(gatilho);
     expect(gatilho?.getAttribute("aria-expanded")).toBe("true");
 
-    const selectAno = tela.caixa.querySelector<HTMLSelectElement>("select[aria-label='Ano']");
+    const selectAno = tela.caixa.querySelector("[data-seletor][aria-label='Ano']");
     expect(selectAno).not.toBeNull();
-    await act(async () => {
-      if (selectAno) {
-        selectAno.value = "2028";
-        selectAno.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-    });
-    await esperar();
+    await digitar(selectAno, "2028");
 
     await clicar(botao(tela.caixa, "março de 2028"));
     expect(gatilho?.getAttribute("aria-expanded")).toBe("false");

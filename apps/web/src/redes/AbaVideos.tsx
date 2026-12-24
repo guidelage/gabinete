@@ -4,7 +4,8 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Campo, Select, Textarea } from "../components/ui/campos";
+import { Campo, Textarea } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { Esqueleto } from "../components/ui/esqueleto";
 import { Input } from "../components/ui/input";
@@ -23,6 +24,7 @@ import {
   type Video,
   type VideoDetalhe,
 } from "./inteligencia";
+import { Dica } from "../components/ui/Dica";
 
 export const TEXTO_SEM_VIDEOS = "Nenhum vídeo no acervo ainda. Eles entram pela coleta automática ou pelo cadastro manual.";
 const NOME_TRANSCRICAO = { pendente: "Transcrição pendente", pronta: "Transcrição pronta", indisponivel: "Sem legenda" } as const;
@@ -134,7 +136,11 @@ function CartaoDeVideo({ v, marcas, aoAbrir }: { v: Video; marcas: [string, stri
         ].map(([rotulo, valor, titulo]) => (
           <div key={rotulo} className="flex gap-1.5">
             <dt className="text-texto-fraco">{rotulo}</dt>
-            <dd className="m-0 tabular-nums text-texto" title={titulo}>{valor}</dd>
+            <dd className="m-0 tabular-nums text-texto">
+              <Dica content={titulo} focavel>
+                <span>{valor}</span>
+              </Dica>
+            </dd>
           </div>
         ))}
       </dl>
@@ -267,12 +273,12 @@ function GavetaDoVideo({ id, cliente, aoFechar, aoSalvar }: { id: string; client
                   <Input id={idc("tema")} maxLength={120} value={tema} onChange={(e) => setTema(e.target.value)} />
                 </Campo>
                 <Campo id={idc("formato")} rotulo="Formato do roteiro">
-                  <Select id={idc("formato")} value={formato} onChange={(e) => setFormato(e.target.value as FormatoRoteiro | "")}>
+                  <Seletor id={idc("formato")} value={formato} aoMudar={(escolha) => setFormato(escolha as FormatoRoteiro | "")}>
                     <option value="">Sem classificação</option>
                     {FORMATOS_ROTEIRO.map((f) => (
                       <option key={f} value={f}>{NOME_FORMATO_ROTEIRO[f]}</option>
                     ))}
-                  </Select>
+                  </Seletor>
                 </Campo>
               </div>
               <Campo id={idc("notas")} rotulo="Notas do roteiro">
@@ -342,29 +348,29 @@ export function AbaVideos({ cliente }: { cliente: ClienteInteligencia }) {
         </Button>
         <div>
           <label htmlFor={`${base}-rede`} className="etiqueta mb-1 block text-texto-fraco">Rede</label>
-          <Select id={`${base}-rede`} value={rede} onChange={(e) => setRede(e.target.value as Rede | "todas")}>
+          <Seletor id={`${base}-rede`} value={rede} aoMudar={(escolha) => setRede(escolha as Rede | "todas")}>
             <option value="todas">Todas</option>
             {REDES.map((r) => (
               <option key={r} value={r}>{NOME_REDE[r]}</option>
             ))}
-          </Select>
+          </Seletor>
         </div>
         <div>
           <label htmlFor={`${base}-formato`} className="etiqueta mb-1 block text-texto-fraco">Formato</label>
-          <Select id={`${base}-formato`} value={formato} onChange={(e) => setFormato(e.target.value as FormatoRoteiro | "todos")}>
+          <Seletor id={`${base}-formato`} value={formato} aoMudar={(escolha) => setFormato(escolha as FormatoRoteiro | "todos")}>
             <option value="todos">Todos</option>
             {FORMATOS_ROTEIRO.map((f) => (
               <option key={f} value={f}>{NOME_FORMATO_ROTEIRO[f]}</option>
             ))}
-          </Select>
+          </Seletor>
         </div>
         <div>
           <label htmlFor={`${base}-ordem`} className="etiqueta mb-1 block text-texto-fraco">Ordenar por</label>
-          <Select id={`${base}-ordem`} value={ordem} onChange={(e) => setOrdem(e.target.value as typeof ordem)}>
+          <Seletor id={`${base}-ordem`} value={ordem} aoMudar={(escolha) => setOrdem(escolha as typeof ordem)}>
             <option value="recentes">Mais recentes</option>
             <option value="views">Mais vistos</option>
             <option value="engajamento">Maior engajamento</option>
-          </Select>
+          </Seletor>
         </div>
       </form>
       <SegmentedControl<NonNullable<FiltrosVideos["origem"]>>

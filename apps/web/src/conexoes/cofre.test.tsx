@@ -123,11 +123,11 @@ describe("AgendadorPainel", () => {
     const apify = document.querySelector("li[data-rotina='coleta_redes_apify']") as HTMLElement;
     expect(youtube.textContent).toContain("Coleta YouTube");
     expect(youtube.textContent).toContain("diário");
-    expect((youtube.querySelector("select") as HTMLSelectElement).value).toBe("1440");
+    expect((youtube.querySelector("[data-seletor]") as HTMLButtonElement).value).toBe("1440");
     expect(apify.textContent).toContain("Coleta Redes Sociais (Apify)");
     expect(apify.textContent).toContain("Instagram, TikTok e X");
-    expect((apify.querySelector("select") as HTMLSelectElement).value).toBe("10080");
-    expect([...apify.querySelectorAll("option")].find((o) => (o as HTMLOptionElement).selected)?.textContent).toBe("Uma vez por semana");
+    expect((apify.querySelector("[data-seletor]") as HTMLButtonElement).value).toBe("10080");
+    expect(apify.querySelector("[data-seletor]")?.textContent).toBe("Uma vez por semana");
     expect(botao(apify, "Executar agora")).toBeTruthy();
     expect(botao(youtube, "Executar agora")).toBeTruthy();
     expect(document.body.textContent).toContain("O relógio do agendador não está ativado");

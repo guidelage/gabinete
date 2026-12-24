@@ -5,7 +5,8 @@ import { Alert } from "../components/ui/alert";
 import { Avatar } from "../components/ui/avatar";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Campo, Select, descritoPor } from "../components/ui/campos";
+import { Campo, descritoPor } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { Input } from "../components/ui/input";
@@ -23,6 +24,7 @@ import {
   type PapelGlobalGestao,
   type PapelNaArea,
 } from "./api";
+import { Dica } from "../components/ui/Dica";
 
 export interface GestaoEquipeProps {
   cliente: ClienteEquipe;
@@ -123,11 +125,11 @@ export function GestaoEquipe({ cliente, usuarioId, ehDeputado }: GestaoEquipePro
           <label className="sr-only" htmlFor="gestao-filtro">
             Mostrar
           </label>
-          <Select id="gestao-filtro" value={mostrar} onChange={(e) => setMostrar(e.target.value as typeof mostrar)} className="h-8 w-auto text-sm">
+          <Seletor id="gestao-filtro" value={mostrar} aoMudar={(escolha) => setMostrar(escolha as typeof mostrar)} className="h-8 w-auto text-sm">
             <option value="todos">Todas as pessoas</option>
             <option value="ativos">Só ativas</option>
             <option value="inativos">Só inativas</option>
-          </Select>
+          </Seletor>
           <Button variante="primaria" tamanho="compacto" onClick={() => setEdicao({ tipo: "novo" })}>
             <UserPlus aria-hidden="true" focusable="false" size={15} />
             Adicionar membro
@@ -203,17 +205,18 @@ export function GestaoEquipe({ cliente, usuarioId, ehDeputado }: GestaoEquipePro
                     <Pencil aria-hidden="true" focusable="false" size={13} />
                     Editar
                   </Button>
-                  <Button
-                    variante={m.ativo ? "perigo" : "secundaria"}
-                    tamanho="compacto"
-                    disabled={eu && m.ativo}
-                    title={eu && m.ativo ? "Você não pode desativar o próprio acesso" : undefined}
-                    onClick={() => (m.ativo ? setEdicao({ tipo: "desativar", id: m.id }) : void reativar(m))}
-                    aria-label={`${m.ativo ? "Desativar" : "Ativar"} ${m.nome}`}
-                  >
-                    <Power aria-hidden="true" focusable="false" size={13} />
-                    {m.ativo ? "Desativar" : "Ativar"}
-                  </Button>
+                  <Dica content={eu && m.ativo ? "Você não pode desativar o próprio acesso" : undefined} focavel>
+                    <Button
+                      variante={m.ativo ? "perigo" : "secundaria"}
+                      tamanho="compacto"
+                      disabled={eu && m.ativo}
+                      onClick={() => (m.ativo ? setEdicao({ tipo: "desativar", id: m.id }) : void reativar(m))}
+                      aria-label={`${m.ativo ? "Desativar" : "Ativar"} ${m.nome}`}
+                    >
+                      <Power aria-hidden="true" focusable="false" size={13} />
+                      {m.ativo ? "Desativar" : "Ativar"}
+                    </Button>
+                  </Dica>
                 </div>
               </li>
             );
@@ -399,7 +402,7 @@ function FormularioDeMembro({ cliente, ehDeputado, membro, ehEu = false, todos, 
             <Input id={`${id}-cargo`} value={cargo} maxLength={80} autoComplete="off" aria-describedby={`${id}-cargo-dica`} onChange={(e) => setCargo(e.target.value)} />
           </Campo>
           <Campo id={`${id}-gestor`} rotulo="Reporta a (gestor)" dica="Quem fica acima desta pessoa no organograma.">
-            <Select id={`${id}-gestor`} value={gestor} aria-describedby={`${id}-gestor-dica`} onChange={(e) => setGestor(e.target.value)}>
+            <Seletor id={`${id}-gestor`} buscavel buscaPlaceholder="Buscar pessoa…" value={gestor} aria-describedby={`${id}-gestor-dica`} aoMudar={(escolha) => setGestor(escolha)}>
               <option value="">Sem gestor</option>
               {possiveisGestores.map((g) => (
                 <option key={g.id} value={g.id}>
@@ -407,7 +410,7 @@ function FormularioDeMembro({ cliente, ehDeputado, membro, ehEu = false, todos, 
                   {g.titulo_cargo ? ` · ${g.titulo_cargo}` : ""}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
         </div>
 
@@ -422,17 +425,17 @@ function FormularioDeMembro({ cliente, ehDeputado, membro, ehEu = false, todos, 
                 : "Só o deputado concede ou retira os papéis de Chefia e Deputado."
           }
         >
-          <Select
+          <Seletor
             id={`${id}-papel`}
             value={papel}
             disabled={!podeMudarPapel}
             aria-describedby={`${id}-papel-dica`}
-            onChange={(e) => setPapel(e.target.value as typeof papel)}
+            aoMudar={(escolha) => setPapel(escolha as typeof papel)}
           >
             <option value="nenhum">Equipe das áreas (sem papel global)</option>
             <option value="chefia">{NOME_PAPEL["chefia"] ?? "Chefia"}</option>
             <option value="deputado">{NOME_PAPEL["deputado"] ?? "Deputado"}</option>
-          </Select>
+          </Seletor>
         </Campo>
 
         <fieldset className="m-0 mb-2 min-w-0 border-0 p-0">
@@ -443,21 +446,22 @@ function FormularioDeMembro({ cliente, ehDeputado, membro, ehEu = false, todos, 
                 <label htmlFor={`${id}-a-${c}`} className="min-w-0 truncate text-sm text-texto">
                   {nomeDaArea(c)}
                 </label>
-                <Select
-                  id={`${id}-a-${c}`}
-                  value={areas[c] ?? ""}
-                  onChange={(e) => setAreas((atual) => ({ ...atual, [c]: e.target.value as PapelNaArea | "" }))}
-                  disabled={c === "chefia" && !ehDeputado}
-                  title={c === "chefia" && !ehDeputado ? "Só o deputado concede a área Chefia" : undefined}
-                  className="h-8 w-32 shrink-0 text-sm"
-                >
-                  <option value="">Fora</option>
-                  {PAPEIS_NA_AREA.map((p) => (
-                    <option key={p} value={p}>
-                      {ROTULO_PAPEL_NA_AREA[p]}
-                    </option>
-                  ))}
-                </Select>
+                <Dica content={c === "chefia" && !ehDeputado ? "Só o deputado concede a área Chefia" : undefined} focavel className="shrink-0">
+                  <Seletor
+                    id={`${id}-a-${c}`}
+                    value={areas[c] ?? ""}
+                    aoMudar={(escolha) => setAreas((atual) => ({ ...atual, [c]: escolha as PapelNaArea | "" }))}
+                    disabled={c === "chefia" && !ehDeputado}
+                    className="h-8 w-32 shrink-0 text-sm"
+                  >
+                    <option value="">Fora</option>
+                    {PAPEIS_NA_AREA.map((p) => (
+                      <option key={p} value={p}>
+                        {ROTULO_PAPEL_NA_AREA[p]}
+                      </option>
+                    ))}
+                  </Seletor>
+                </Dica>
               </li>
             ))}
           </ul>

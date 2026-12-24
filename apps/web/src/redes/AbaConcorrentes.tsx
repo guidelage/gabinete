@@ -4,7 +4,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Campo, Select, Textarea, descritoPor } from "../components/ui/campos";
+import { Campo, Textarea, descritoPor } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { Esqueleto } from "../components/ui/esqueleto";
 import { Input } from "../components/ui/input";
@@ -13,6 +14,7 @@ import { useAvisos } from "../components/ui/toast";
 import { NOME_REDE, REDES, type Rede } from "./api";
 import { BG_REDE, FILL_REDE, compacto, dataBr, dataHoraBr, exato, mensagemInteligencia, pctComSinal } from "./formato";
 import { PERIODOS_COMPARATIVO, type ClienteInteligencia, type Comparativo, type ItemComparativo, type PeriodoComparativo } from "./inteligencia";
+import { Dica } from "../components/ui/Dica";
 
 export const TEXTO_SEM_CONCORRENTES = "Nenhum concorrente cadastrado ainda. Os números só aparecem depois da primeira coleta real.";
 const ROTULO_PERIODO = (p: PeriodoComparativo): string => (p === "todos" ? "Todo o histórico" : `${p} dias`);
@@ -39,9 +41,11 @@ export function BarrasDeSeguidores({ itens }: { itens: ItemComparativo[] }) {
               <svg role="img" aria-label={`${i.nome} no ${NOME_REDE[i.rede]}: ${exato(valor)} seguidores`} viewBox="0 0 100 8" preserveAspectRatio="none" className="h-2 w-full overflow-hidden rounded-pilula bg-trilho">
                 <rect x="0" y="0" height="8" width={(valor / maior) * 100} className={i.origem === "mandato" ? "fill-primaria" : FILL_REDE[i.rede]} />
               </svg>
-              <span className="tabular-nums text-texto" title={exato(valor)}>
-                {compacto(valor)}
-              </span>
+              <Dica content={exato(valor)} focavel>
+                <span className="tabular-nums text-texto">
+                  {compacto(valor)}
+                </span>
+              </Dica>
             </li>
           );
         })}
@@ -54,9 +58,11 @@ function Variacao({ item }: { item: ItemComparativo }) {
   const v = item.seguidores.variacao_pct;
   if (v === null) return <span className="text-texto-fraco">{SEM_DADO}</span>;
   return (
-    <span className="tabular-nums" title={item.seguidores.variacao === null ? undefined : `${item.seguidores.variacao > 0 ? "+" : ""}${exato(item.seguidores.variacao)} seguidores`}>
-      {pctComSinal(v)}
-    </span>
+    <Dica content={item.seguidores.variacao === null ? undefined : `${item.seguidores.variacao > 0 ? "+" : ""}${exato(item.seguidores.variacao)} seguidores`} focavel>
+      <span className="tabular-nums">
+        {pctComSinal(v)}
+      </span>
+    </Dica>
   );
 }
 
@@ -93,17 +99,23 @@ export function TabelaComparativa({ itens }: { itens: ItemComparativo[] }) {
                   {NOME_REDE[i.rede]}
                 </span>
               </td>
-              <td className="px-3 py-2 tabular-nums" title={i.seguidores.atual === null ? "Sem coleta" : exato(i.seguidores.atual)}>
-                {numero(i.seguidores.atual)}
+              <td className="px-3 py-2 tabular-nums">
+                <Dica content={i.seguidores.atual === null ? "Sem coleta" : exato(i.seguidores.atual)} focavel>
+                <span>{numero(i.seguidores.atual)}</span>
+                </Dica>
               </td>
               <td className="px-3 py-2">
                 <Variacao item={i} />
               </td>
-              <td className="px-3 py-2 tabular-nums" title={i.visualizacoes === null ? "Sem coleta" : exato(i.visualizacoes)}>
-                {numero(i.visualizacoes)}
+              <td className="px-3 py-2 tabular-nums">
+                <Dica content={i.visualizacoes === null ? "Sem coleta" : exato(i.visualizacoes)} focavel>
+                <span>{numero(i.visualizacoes)}</span>
+                </Dica>
               </td>
-              <td className="px-3 py-2 tabular-nums" title={i.interacoes === null ? "Sem coleta" : exato(i.interacoes)}>
-                {numero(i.interacoes)}
+              <td className="px-3 py-2 tabular-nums">
+                <Dica content={i.interacoes === null ? "Sem coleta" : exato(i.interacoes)} focavel>
+                <span>{numero(i.interacoes)}</span>
+                </Dica>
               </td>
               <td className="px-3 py-2 tabular-nums">{i.publicacoes === null ? SEM_DADO : exato(i.publicacoes)}</td>
               <td className="px-3 py-2 tabular-nums text-texto-fraco">{i.ultimo_dia === null ? "sem coleta" : dataBr(`${i.ultimo_dia}T12:00:00Z`)}</td>
@@ -188,11 +200,11 @@ function NovoConcorrente({ aberto, aoFechar, cliente, aoCriar }: { aberto: boole
         </Campo>
         <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
           <Campo id={id("rede")} rotulo="Rede">
-            <Select id={id("rede")} value={rede} onChange={(e) => setRede(e.target.value as Rede)}>
+            <Seletor id={id("rede")} value={rede} aoMudar={(escolha) => setRede(escolha as Rede)}>
               {REDES.map((r) => (
                 <option key={r} value={r}>{NOME_REDE[r]}</option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
           <Campo id={id("handle")} rotulo="@ do perfil" erro={erros.handle}>
             <Input id={id("handle")} autoComplete="off" value={handle} onChange={(e) => setHandle(e.target.value)} aria-invalid={erros.handle !== undefined} aria-describedby={descritoPor(id("handle"), erros.handle)} />

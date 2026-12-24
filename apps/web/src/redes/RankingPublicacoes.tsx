@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { SegmentedControl } from "../components/ui/segmented-control";
 import { Button } from "../components/ui/button";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { NOME_FORMATO, NOME_REDE, type Formato, type PublicacaoDoRanking, type Rede } from "./api";
 import { DetalhePublicacaoDialogo } from "./DetalhePublicacaoDialogo";
 import { BG_REDE, FILL_REDE, FORMATOS_DO_FILTRO, dataBr, duracao, ehLinkSeguro, exato, pct, rotuloFormato } from "./formato";
@@ -45,7 +45,7 @@ export function RankingPublicacoes({ itens, rede }: { itens: readonly Publicacao
                   <span className="flex min-w-0 items-center gap-2">
                     <span className="w-5 shrink-0 text-xs tabular-nums text-texto-fraco">{i + 1}</span>
                     <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${BG_REDE[p.rede]}`} />
-                    <Tooltip content={p.titulo} className="min-w-0">
+                    <Dica content={p.titulo} className="min-w-0">
                       <button
                         type="button"
                         onClick={() => setAberta(p)}
@@ -55,7 +55,7 @@ export function RankingPublicacoes({ itens, rede }: { itens: readonly Publicacao
                       >
                         {p.titulo}
                       </button>
-                    </Tooltip>
+                    </Dica>
                     {ehLinkSeguro(p.url_externa) && (
                       <a href={p.url_externa} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center text-link" aria-label={`Abrir "${p.titulo}" (abre em nova aba)`}>
                         <ExternalLink aria-hidden="true" focusable="false" size={13} />

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { Campo, Select, Textarea, descritoPor } from "../components/ui/campos";
+import { Campo, Textarea, descritoPor } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Combobox } from "../components/ui/combobox";
 import { DatePicker } from "../components/ui/date-picker";
 import { Dialog } from "../components/ui/dialog";
@@ -172,13 +173,13 @@ export function NovoCard({
       <form onSubmit={(e) => void aoEnviar(e)} noValidate aria-label="Novo card">
         {escolhendo && (
           <Campo id="nc-area" rotulo="Área" erro={erros.area} dica="Em qual área o card nasce.">
-            <Select
+            <Seletor
               id="nc-area"
               value={areaEscolhida}
               required
               aria-invalid={erros.area !== undefined}
               aria-describedby={descritoPor("nc-area", erros.area, "dica")}
-              onChange={(e) => escolherArea(e.target.value)}
+              aoMudar={(escolha) => escolherArea(escolha)}
             >
               <option value="">Escolha a área…</option>
               {areasDestino.map((a) => (
@@ -186,7 +187,7 @@ export function NovoCard({
                   {a.nome}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
         )}
         <Campo id="nc-titulo" rotulo="Título" erro={erros.titulo}>
@@ -215,21 +216,21 @@ export function NovoCard({
         <div className="grid gap-x-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <Campo id="nc-tipo" rotulo="Tipo" dica={dicaTipo}>
-              <Select id="nc-tipo" value={tipo} aria-describedby="nc-tipo-dica" onChange={(e) => setTipo(e.target.value)}>
+              <Seletor id="nc-tipo" value={tipo} aria-describedby="nc-tipo-dica" aoMudar={(escolha) => setTipo(escolha)}>
                 <option value="">Sem tipo (sem prazo automático)</option>
                 {tipos.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.nome}
                   </option>
                 ))}
-              </Select>
+              </Seletor>
             </Campo>
           </div>
           <Campo id="nc-origem" rotulo="Origem">
-            <Select id="nc-origem" value={origem} onChange={(e) => setOrigem(e.target.value as "rotina" | "iniciativa")}>
+            <Seletor id="nc-origem" value={origem} aoMudar={(escolha) => setOrigem(escolha as "rotina" | "iniciativa")}>
               <option value="rotina">Rotina</option>
               <option value="iniciativa">Iniciativa (GIP)</option>
-            </Select>
+            </Seletor>
           </Campo>
           {origem === "rotina" ? (
             <Campo id="nc-rotina" rotulo="Rotina" erro={erros.rotina}>
@@ -292,33 +293,33 @@ export function NovoCard({
             <DatePicker id="nc-prazo" valor={prazo} aoMudar={setPrazo} placeholder="Sem prazo" />
           </Campo>
           <Campo id="nc-prioridade" rotulo="Prioridade">
-            <Select id="nc-prioridade" value={prioridade} onChange={(e) => setPrioridade(e.target.value)}>
+            <Seletor id="nc-prioridade" value={prioridade} aoMudar={(escolha) => setPrioridade(escolha)}>
               <option value="baixa">Baixa</option>
               <option value="media">Média</option>
               <option value="alta">Alta</option>
               <option value="urgente">Urgente</option>
-            </Select>
+            </Seletor>
           </Campo>
           <Campo id="nc-status" rotulo="Começa em">
-            <Select id="nc-status" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <Seletor id="nc-status" value={status} aoMudar={(escolha) => setStatus(escolha)}>
               <option value="backlog">Backlog</option>
               <option value="a_fazer">A fazer</option>
-            </Select>
+            </Seletor>
           </Campo>
           <Campo
             id="nc-confidencialidade"
             rotulo="Confidencialidade"
             dica="Restrito: só coordenação e assessoria da área, quem criou, o responsável, chefia e deputado."
           >
-            <Select
+            <Seletor
               id="nc-confidencialidade"
               value={confidencialidade}
               aria-describedby="nc-confidencialidade-dica"
-              onChange={(e) => setConfidencialidade(e.target.value)}
+              aoMudar={(escolha) => setConfidencialidade(escolha)}
             >
               <option value="interno">Interno</option>
               <option value="restrito">Restrito</option>
-            </Select>
+            </Seletor>
           </Campo>
         </div>
         <div className="flex flex-wrap gap-2">

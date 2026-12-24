@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "../components/ui/badge";
 import { Dialog } from "../components/ui/dialog";
 import { MenuAcoes } from "../components/ui/menu-acoes";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
 import { useAvisos } from "../components/ui/toast";
 import { criarClienteDrive, type ClienteDrive, type ItemDrive } from "../drive/api-drive";
@@ -347,7 +347,7 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
 
       <section aria-label="Conversa" className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-borda px-4">
-          <Tooltip content={recolhida ? "Mostrar conversas" : "Recolher conversas"}>
+          <Dica content={recolhida ? "Mostrar conversas" : "Recolher conversas"}>
             <button
               type="button"
               aria-label={recolhida ? "Mostrar conversas" : "Recolher conversas"}
@@ -357,8 +357,8 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
             >
               {recolhida ? <PanelLeftOpen aria-hidden="true" focusable="false" size={16} /> : <PanelLeftClose aria-hidden="true" focusable="false" size={16} />}
             </button>
-          </Tooltip>
-          <Tooltip content="Conversas e projetos">
+          </Dica>
+          <Dica content="Conversas e projetos">
             <button
               type="button"
               aria-label="Abrir a lista de conversas"
@@ -367,7 +367,7 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
             >
               <PanelLeftOpen aria-hidden="true" focusable="false" size={16} />
             </button>
-          </Tooltip>
+          </Dica>
           <Sparkles aria-hidden="true" focusable="false" size={17} className="shrink-0 text-texto-fraco" />
           {atual !== null ? (
             <TituloEditavel titulo={atual.titulo} aoSalvar={(t) => renomear(atual.id, t)} />
@@ -495,7 +495,7 @@ function TituloEditavel({ titulo, aoSalvar }: { titulo: string; aoSalvar: (t: st
     );
   }
   return (
-    <Tooltip content="Clique para renomear" className="min-w-0">
+    <Dica content="Clique para renomear" className="min-w-0">
       <button
         type="button"
         aria-label={`Renomear a conversa: ${titulo}`}
@@ -507,6 +507,6 @@ function TituloEditavel({ titulo, aoSalvar }: { titulo: string; aoSalvar: (t: st
       >
         {titulo}
       </button>
-    </Tooltip>
+    </Dica>
   );
 }

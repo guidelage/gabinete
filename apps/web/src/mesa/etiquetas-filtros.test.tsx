@@ -24,6 +24,8 @@ import {
   noCard,
   ok,
   pagina,
+  dicaDe,
+  opcoesDe,
 } from "./teste-apoio";
 
 let tela: ReturnType<typeof montar>;
@@ -244,7 +246,7 @@ describe("Quadro | Tabela", () => {
     expect(comTudo?.querySelector("td:nth-child(5) .text-perigo")).not.toBeNull();
     const tempo = comTudo?.querySelector("td:nth-child(7) time");
     expect(tempo?.getAttribute("datetime")).toBeTruthy();
-    expect(tempo?.getAttribute("title")).toMatch(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
+    expect(await dicaDe(tempo)).toMatch(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
     // Checklist completo em verde.
     expect(comTudo?.querySelector("td:nth-child(6) span")?.className).toContain("text-sucesso");
   });
@@ -314,9 +316,9 @@ describe("etiquetas no cartão e no detalhe", () => {
       aplicarEtiqueta: async () => ok([noCard(OFICIO), noCard(VELHA), noCard(IMPRENSA)]),
     });
     await digitar(document.getElementById("ed-titulo"), "Rascunho não salvo");
-    const select = [...document.querySelectorAll("select")].find((s) => s.textContent?.includes("Adicionar etiqueta"));
+    const select = [...document.querySelectorAll("[data-seletor]")].find((s) => s.textContent?.includes("Adicionar etiqueta"));
     // Só as ativas que o card ainda não tem: Imprensa (Ofício já está; Antiga está desativada).
-    expect([...(select?.options ?? [])].map((o) => o.text)).toEqual(["Adicionar etiqueta…", "Imprensa (gabinete)"]);
+    expect((await opcoesDe(select)).map((o) => o.texto)).toEqual(["Adicionar etiqueta…", "Imprensa (gabinete)"]);
     await digitar(select, IMPRENSA.id);
     expect(cliente.aplicarEtiqueta).toHaveBeenCalledWith(c.id, IMPRENSA.id);
     await clicar(botao(document.body, "Remover etiqueta: Antiga"));
@@ -330,7 +332,7 @@ describe("etiquetas no cartão e no detalhe", () => {
     await abrirDetalhe({}, false);
     expect(document.body.textContent).toContain("Ofício");
     expect(botao(document.body, "Remover etiqueta: Ofício")).toBeUndefined();
-    expect([...document.querySelectorAll("select")].some((s) => s.textContent?.includes("Adicionar etiqueta"))).toBe(false);
+    expect([...document.querySelectorAll("[data-seletor]")].some((s) => s.textContent?.includes("Adicionar etiqueta"))).toBe(false);
   });
 });
 

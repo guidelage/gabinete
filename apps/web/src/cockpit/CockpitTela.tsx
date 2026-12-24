@@ -5,7 +5,8 @@ import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Dialog } from "../components/ui/dialog";
-import { Campo, Select } from "../components/ui/campos";
+import { Campo } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Input } from "../components/ui/input";
 import { Interruptor } from "../components/ui/interruptor";
 import { Label } from "../components/ui/label";
@@ -78,23 +79,23 @@ function CongelarSnapshot({ cliente, anos, anoInicial, recorteInicial, aoFechar,
         <div className="mb-4 flex flex-wrap items-end gap-3">
           <div>
             <Label htmlFor={`${id}-ano`}>Ano</Label>
-            <Select id={`${id}-ano`} value={ano} onChange={(e) => trocarPeriodo(Number(e.target.value), recorte)} className="w-28">
+            <Seletor id={`${id}-ano`} value={ano} aoMudar={(escolha) => trocarPeriodo(Number(escolha), recorte)} className="w-28">
               {anos.map((a) => (
                 <option key={a} value={a}>
                   {a}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </div>
           <div>
             <Label htmlFor={`${id}-recorte`}>Recorte</Label>
-            <Select id={`${id}-recorte`} value={recorte} onChange={(e) => trocarPeriodo(ano, e.target.value as Recorte)} className="w-36">
+            <Seletor id={`${id}-recorte`} value={recorte} aoMudar={(escolha) => trocarPeriodo(ano, escolha as Recorte)} className="w-36">
               {RECORTES.map((r) => (
                 <option key={r} value={r}>
                   {ROTULO_RECORTE[r]}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </div>
         </div>
         <Campo id={`${id}-titulo`} rotulo="Título" dica="De 3 a 120 caracteres.">
@@ -197,25 +198,25 @@ export function CockpitTela({ cliente, anoAtual }: { cliente?: ClienteCockpit; a
             {filtros.ano && (
               <div>
                 <Label htmlFor={idAno}>Ano</Label>
-                <Select id={idAno} value={ano} onChange={(e) => setAno(Number(e.target.value))} className="w-28">
+                <Seletor id={idAno} value={ano} aoMudar={(escolha) => setAno(Number(escolha))} className="w-28">
                   {anos.map((a) => (
                     <option key={a} value={a}>
                       {a}
                     </option>
                   ))}
-                </Select>
+                </Seletor>
               </div>
             )}
             {filtros.recorte && (
               <div>
                 <Label htmlFor={idRecorte}>Recorte</Label>
-                <Select id={idRecorte} value={recorte} onChange={(e) => setRecorte(e.target.value as Recorte)} className="w-36">
+                <Seletor id={idRecorte} value={recorte} aoMudar={(escolha) => setRecorte(escolha as Recorte)} className="w-36">
                   {RECORTES.map((r) => (
                     <option key={r} value={r}>
                       {ROTULO_RECORTE[r]}
                     </option>
                   ))}
-                </Select>
+                </Seletor>
               </div>
             )}
             <Button variante="secundaria" onClick={() => setMetodologia(true)}>

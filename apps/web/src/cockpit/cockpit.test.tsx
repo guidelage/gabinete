@@ -438,7 +438,7 @@ describe("Visão Geral", () => {
     const faixa = document.querySelector("section[aria-label='Faixa executiva']")!;
     const link = faixa.querySelector("[data-indicador='eleitoral'] a[data-acao='importar-tse']") as HTMLAnchorElement;
     expect(link.getAttribute("href")).toBe("#/territorio?aba=eleitoral");
-    expect(link.textContent).toContain("Importar CSV em Território");
+    expect(link.textContent).toContain("Abrir Eleitoral no Território");
     expect(faixa.querySelector("[data-indicador='eleitoral'] [data-eixo-barra]")?.className).toContain("bg-eixo-tse-vivo");
     // com a votação importada não há atalho
     tela?.desmontar();

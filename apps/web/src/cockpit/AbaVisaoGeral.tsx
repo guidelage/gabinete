@@ -84,11 +84,11 @@ function CartaoLeitura({ cliente, ano, recorte }: { cliente: ClienteCockpit; ano
  */
 const REPETIDOS_DA_FAIXA: ReadonlySet<string> = new Set(["instagram", "leads_crm30", "dossies_fiscal30"]);
 
-/** Sem votação do TSE importada o cartão não é um beco sem saída: o aviso vira o atalho para a importação, na aba Eleitoral do Território. */
+/** Sem votação do TSE importada o cartão não é um beco sem saída: o aviso vira o atalho para as bases, na aba Eleitoral do Território. */
 function AcaoImportarTse() {
   return (
     <a data-acao="importar-tse" href="#/territorio?aba=eleitoral" className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-sobre-cartao-invertido underline underline-offset-2">
-      Importar CSV em Território
+      Abrir Eleitoral no Território
       <ArrowRight aria-hidden="true" focusable="false" size={14} />
     </a>
   );
@@ -106,7 +106,7 @@ export function AbaVisaoGeral({ cliente, ano, recorte }: { cliente: ClienteCockp
           <section aria-label="Faixa executiva" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
             {d.faixa.map((i) =>
               i.chave === "eleitoral" && i.valor === null ? (
-                // O texto do servidor ("Sem votação importada. Importe o CSV do TSE em Território.") vira a ação clicável abaixo.
+                // O texto do servidor ("Sem votação importada. A carga do TSE é feita pela equipe técnica.") vira a ação clicável abaixo.
                 <CartaoIndicador key={i.chave} i={{ ...i, detalhe: "Sem votação importada." }} destaque extra={<AcaoImportarTse />} />
               ) : (
                 <CartaoIndicador key={i.chave} i={i} destaque />

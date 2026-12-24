@@ -1,41 +1,35 @@
+// A exportação é um link da própria API: a URL leva o recorte da tela e a conferência antes do download não baixa nada.
 import { describe, expect, it } from "vitest";
 
-import { criarClienteEleitoral, ehResumoArquivo } from "./eleitoral-api";
+import { criarClienteEleitoral, urlExportarEleitoral, type PainelEleitoral } from "./eleitoral-api";
 
-const COMPLETO = {
-  formato: "csv",
-  linhas_lidas: 10,
-  inseridos: 8,
-  atualizados: 1,
-  locais_inseridos: 0,
-  locais_atualizados: 0,
-  rejeitadas_total: 1,
-  rejeitadas: [{ linha: 3, motivo: "linha_invalida" }],
-  anos: [2026],
-  candidatos: ["Mandato"],
-  municipios: 2,
-  bairros: 5,
-  locais: 7,
-};
+const PAINEL: PainelEleitoral = { vazio: false, nivel: "municipio", anos_disponiveis: [2024, 2026], candidatos: ["Ana & Bia"], candidato: "Ana & Bia", ano: 2026, ano_comparacao: 2024 };
 
-describe("ehResumoArquivo", () => {
-  it("aceita o resumo completo", () => {
-    expect(ehResumoArquivo(COMPLETO)).toBe(true);
+describe("urlExportarEleitoral", () => {
+  it("município: sem município, zona nem bairro", () => {
+    expect(urlExportarEleitoral("csv", "municipio", PAINEL, "3304557", { busca: "  ", zona: "1", bairros: ["Tijuca"] })).toBe(
+      "/territorio/eleitoral/exportar?visao=municipio&formato=csv&ano=2026&ano_comparacao=2024&candidato=Ana+%26+Bia",
+    );
   });
-
-  it("rejeita, sem lançar, payload sem candidatos ou sem os campos numéricos", () => {
-    const { candidatos: _c, ...semCandidatos } = COMPLETO;
-    const { municipios: _m, ...semMunicipios } = COMPLETO;
-    for (const ruim of [semCandidatos, semMunicipios, { ...COMPLETO, bairros: "5" }, { ...COMPLETO, locais: Number.NaN }, { ...COMPLETO, rejeitadas_total: undefined }, { ...COMPLETO, candidatos: [1] }, { ...COMPLETO, anos: ["2026"] }, null, [], "x"]) {
-      expect(() => ehResumoArquivo(ruim)).not.toThrow();
-      expect(ehResumoArquivo(ruim)).toBe(false);
-    }
+  it("local: município, zona, busca e as grafias do bairro", () => {
+    expect(urlExportarEleitoral("xlsx", "local", PAINEL, "3304557", { busca: "escola", zona: "219", bairros: ["Tijuca", "TIJUCA"] })).toBe(
+      "/territorio/eleitoral/exportar?visao=local&formato=xlsx&ano=2026&ano_comparacao=2024&candidato=Ana+%26+Bia&municipio_ibge=3304557&zona=219&busca=escola&bairro=Tijuca&bairro=TIJUCA",
+    );
   });
+  it("sem comparação manda comparar=false", () => {
+    expect(urlExportarEleitoral("csv", "voto_presenca", { ...PAINEL, ano_comparacao: null }, "", { busca: "" })).toContain("comparar=false");
+  });
+});
 
-  it("o cliente devolve falha (não dados) quando o resumo vem incompleto", async () => {
-    const { candidatos: _c, ...legado } = COMPLETO;
-    const buscar = (async () => new Response(JSON.stringify(legado), { status: 200 })) as unknown as typeof fetch;
-    const r = await criarClienteEleitoral(buscar).importarArquivo({ arquivo: new File(["x"], "a.csv") });
-    expect(r.ok).toBe(false);
+describe("conferirExportacao", () => {
+  it("pergunta com conferir=true e devolve o código do servidor quando recusa", async () => {
+    const pedidos: string[] = [];
+    const buscar = (async (url: string) => {
+      pedidos.push(url);
+      return new Response(JSON.stringify({ detail: "sem_dados_para_exportar" }), { status: 404 });
+    }) as unknown as typeof fetch;
+    const r = await criarClienteEleitoral(buscar).conferirExportacao("/territorio/eleitoral/exportar?visao=municipio&formato=csv");
+    expect(pedidos).toEqual(["/territorio/eleitoral/exportar?visao=municipio&formato=csv&conferir=true"]);
+    expect(r).toMatchObject({ ok: false, status: 404, codigo: "sem_dados_para_exportar" });
   });
 });

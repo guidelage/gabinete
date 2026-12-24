@@ -6,10 +6,11 @@ import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Dica } from "../components/ui/Dica";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
+import { SegmentedControl } from "../components/ui/segmented-control";
 import { cn } from "../lib/cn";
 import { casarBairro, normalizarBairro, particionarBairros } from "./bairros-rio";
 import { CAMADAS, colorir, NEUTRO, type Camada, type EntradaCamada } from "./camadas-mapa";
-import { fonteEleitoral, type LinhaPainel, type NivelPainel, type PainelEleitoral } from "./eleitoral-api";
+import { fonteEleitoral, type LinhaPainel, type NivelPainel, type PainelEleitoral, type RecorteExportacao } from "./eleitoral-api";
 import { numero, percentual } from "./graficos-eleitorais";
 import { GEOMETRIA_BAIRROS_RIO } from "./geometria-bairros-rio";
 import { coordenadaDoRj } from "./projecao";
@@ -18,6 +19,7 @@ import { LocaisForaDoRecorte, LocaisSemDetalhe, TabelaLocais, type FiltroBairro 
 import { MapaEstadoEleitoral, marcadoresNoEstado } from "./MapaEstadoEleitoral";
 import { InspecaoPraca, type Praca } from "./InspecaoPraca";
 import { ListaRanking, type ItemRanking } from "./RankingTerritorial";
+import { TabelaComparativa, type LinhaComparativa } from "./TabelaComparativa";
 
 export const RIO = "3304557";
 const MAX_MARCADORES = 60;
@@ -31,8 +33,10 @@ export interface PainelTerritorialProps {
   /** Código IBGE do município em foco; vazio = todo o estado (só no nível Local). */
   cidade: string;
   aoNavegar: (nivel: NivelPainel, cidade: string) => void;
-  /** Leva a Bases carregadas, único lugar de onde se importa (estado vazio dos Locais). */
-  aoImportar: () => void;
+  /** Leva a Bases carregadas (estado vazio dos Locais). */
+  aoVerBases: () => void;
+  /** O que está filtrado aqui, para a exportação sair com o mesmo recorte. */
+  aoMudarRecorte?: (recorte: RecorteExportacao) => void;
 }
 
 /**
@@ -40,9 +44,11 @@ export interface PainelTerritorialProps {
  * mapa (quando há coordenada) sobre a tabela de escolas. A praça escolhida num deles é a escolhida em todos e abre o resumo.
  * Os dados vêm todos do `painel`; o que a malha não tem polígono para mostrar fica no ranking e na conferência.
  */
-export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar, aoImportar }: PainelTerritorialProps) {
+export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar, aoVerBases, aoMudarRecorte }: PainelTerritorialProps) {
   const [camada, setCamada] = useState<Camada>("votos");
   const [busca, setBusca] = useState("");
+  const [forma, setForma] = useState<"mapa" | "tabela">("mapa");
+  const [recorteLocal, setRecorteLocal] = useState<RecorteExportacao>({ busca: "" });
   const [selecionado, setSelecionado] = useState<string | null>(null);
   const [localAtivo, setLocalAtivo] = useState<string | null>(null);
   // O filtro de "Ver escolas" mora aqui: apagado, não volta quando a tabela é remontada por um novo carregamento.
@@ -56,6 +62,9 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
     setFiltroBairro(filtroPendente.current);
     filtroPendente.current = null;
   }, [nivel, cidade]);
+  useEffect(() => {
+    aoMudarRecorte?.(nivel === "local" ? recorteLocal : { busca });
+  }, [nivel, busca, recorteLocal, aoMudarRecorte]);
 
   const linhas: readonly LinhaPainel[] = useMemo(() => painel?.linhas ?? [], [painel]);
   const comparando = painel?.ano_comparacao != null;
@@ -74,7 +83,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
   if (semAbertura) {
     const arquivos = anosQueFaltam.map((a) => `eleitorado_local_votacao_${a}.zip`).join(" e ");
     const semVoto = rec?.total_votos === 0 && painel?.ano !== undefined && !anosQueFaltam.includes(painel.ano);
-    motivoSemDelta = `${faltaAbertura}${arquivos ? ` — anexe ${arquivos}` : ""} para comparar${semVoto ? ` (nenhum voto em ${nomeCidade} em ${painel.ano})` : ""}`;
+    motivoSemDelta = `${faltaAbertura}${arquivos ? ` — falta carregar ${arquivos}` : ""} para comparar${semVoto ? ` (nenhum voto em ${nomeCidade} em ${painel.ano})` : ""}`;
   }
   const disponivel = (c: Camada) => (c === "votos" ? true : c === "delta" ? comparando && !semAbertura && nivel !== "local" : temPresenca);
   const camadaEfetiva: Camada = disponivel(camada) ? camada : "votos";
@@ -82,6 +91,23 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
   // A malha de bairros é só da Capital: fora dela o bairro é a própria linha, sem homônimo renomeado.
   const zeradas = useMemo(() => painel?.zeradas ?? [], [painel]);
   const particao = useMemo(() => (nivel === "bairro" && capital ? particionarBairros(linhas, zeradas) : null), [nivel, capital, linhas, zeradas]);
+
+  // Para a tabela: as praças que zeraram entram como linha, senão a coluna do ano anterior não fecha.
+  const todas = useMemo<LinhaPainel[]>(
+    () => [
+      ...linhas,
+      ...zeradas.map((z) => ({ ...z, votos: 0, pct: null, percentual_local: null, colocacao_local: null, delta_votos: -z.votos_comparacao, delta_percentual: -100 })),
+    ],
+    [linhas, zeradas],
+  );
+  const comparativas = useMemo<LinhaComparativa[]>(
+    () =>
+      todas.map((l) => {
+        const geo = nivel === "bairro" && capital ? casarBairro(l.nome) : null;
+        return { id: nivel === "bairro" ? (geo?.codigo ?? `sem:${l.chave}`) : l.chave, linha: l, foraDaMalha: nivel === "bairro" && capital && geo === null };
+      }),
+    [todas, nivel, capital],
+  );
 
   // Entradas de cor por área (município ou bairro).
   const entradas = useMemo<EntradaCamada[]>(() => {
@@ -113,8 +139,8 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
   );
   // Trocou eleição, comparação ou candidato e o bairro sem polígono sumiu: a seleção vai junto.
   useEffect(() => {
-    if (painel && selecionado?.startsWith("sem:") && !linhas.some((l) => `sem:${l.chave}` === selecionado)) setSelecionado(null);
-  }, [painel, linhas, selecionado]);
+    if (painel && selecionado?.startsWith("sem:") && !todas.some((l) => `sem:${l.chave}` === selecionado)) setSelecionado(null);
+  }, [painel, todas, selecionado]);
   const consulta = normalizarBairro(busca);
   const filtrados = useMemo(
     () => (consulta === "" ? itensRanking : itensRanking.filter((i) => normalizarBairro(`${i.linha.nome} ${i.linha.bairro ?? ""} ${i.linha.endereco ?? ""}`).includes(consulta))),
@@ -246,7 +272,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
     );
   } else if (selecionado !== null && nivel === "bairro") {
     const poligono = particao?.noMapa.get(selecionado);
-    const l = selecionado.startsWith("sem:") ? linhas.find((x) => `sem:${x.chave}` === selecionado) : (poligono?.linha ?? undefined);
+    const l = selecionado.startsWith("sem:") ? todas.find((x) => `sem:${x.chave}` === selecionado) : (poligono?.linha ?? undefined);
     const nome = poligono?.geo.nome ?? l?.nome ?? GEOMETRIA_BAIRROS_RIO.find((g) => g.codigo === selecionado)?.nome;
     // Id de bairro sem polígono que já não existe nas linhas: sem cartão, e nunca o id interno como título.
     if (nome !== undefined) {
@@ -296,7 +322,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
             <Esqueleto className="h-96 w-full" />
           </Carregando>
         ) : casoLocal === "sem_locais" ? (
-          <LocaisSemDetalhe aoVerBairro={() => aoNavegar("bairro", cidade || RIO)} aoVerMunicipio={() => aoNavegar("municipio", cidade)} aoImportar={aoImportar} />
+          <LocaisSemDetalhe aoVerBairro={() => aoNavegar("bairro", cidade || RIO)} aoVerMunicipio={() => aoNavegar("municipio", cidade)} aoVerBases={aoVerBases} />
         ) : casoLocal === "fora_do_recorte" ? (
           <LocaisForaDoRecorte cidade={nomeCidade} votos={rec?.total_votos ?? 0} aoVerEstado={() => aoNavegar("local", "")} aoVerMunicipio={() => aoNavegar("municipio", cidade)} />
         ) : (
@@ -342,6 +368,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
               aoAbrir={(id) => setLocalAtivo((atualId) => (atualId === id ? null : id))}
               filtroBairro={filtroBairro}
               aoRemoverBairro={() => setFiltroBairro(null)}
+              aoMudarRecorte={setRecorteLocal}
             />
             {!comMapa && <p data-fonte className="m-0 mt-3 text-xs text-texto-fraco tabular-nums">{fonte}</p>}
             {pronto && <Conferencia nivel={nivel} painel={painel} linhas={linhas} particao={particao} nomeCidade={nomeCidade} />}
@@ -351,7 +378,71 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
     );
   }
 
+  const alternador = (
+    <SegmentedControl<"mapa" | "tabela">
+      rotulo="Forma de ver"
+      valor={forma}
+      aoMudar={setForma}
+      className="justify-self-start"
+      opcoes={[
+        { valor: "mapa", rotulo: "Mapa" },
+        { valor: "tabela", rotulo: "Tabela comparativa" },
+      ]}
+    />
+  );
+  const anoComparado = semAbertura ? null : (painel?.ano_comparacao ?? null);
+
+  if (forma === "tabela") {
+    return (
+      <div className="grid min-w-0 gap-3">
+        {alternador}
+        <section aria-label="Tabela comparativa" aria-busy={carregando} className={cn(CARTAO, "min-w-0")}>
+          {carregando ? (
+            <Carregando>
+              <Esqueleto className="h-96 w-full" />
+            </Carregando>
+          ) : (
+            <>
+              {inspecao(nivel === "bairro" ? "Clique num bairro da tabela para ver o resumo dele." : "Clique num município da tabela para ver o resumo dele.")}
+              {nivel === "bairro" && (
+                <div className="mb-3 flex flex-wrap gap-1.5">
+                  {voltarEstado}
+                  <Button variante="secundaria" tamanho="compacto" onClick={() => verEscolas(cidade)}>
+                    <Building2 aria-hidden="true" focusable="false" size={14} />
+                    Locais de votação
+                  </Button>
+                </div>
+              )}
+              <TabelaComparativa
+                itens={comparativas}
+                unidade={nivel === "bairro" ? "Bairro" : "Município"}
+                ano={painel?.ano}
+                anoComparacao={anoComparado}
+                aviso={
+                  semAbertura && painel?.ano_comparacao
+                    ? `${faltaAbertura}. As colunas ${painel.ano_comparacao}, Δ e Δ % acendem sozinhas quando a equipe técnica carregar a base de locais dessa eleição.`
+                    : null
+                }
+                total={rec?.total_votos ?? linhas.reduce((s, l) => s + l.votos, 0)}
+                busca={busca}
+                aoBuscar={setBusca}
+                selecionadoId={selecionado}
+                aoSelecionar={selecionarNoRanking}
+              />
+              <p data-fonte className="m-0 mt-3 text-xs text-texto-fraco tabular-nums">
+                {fonteEleitoral(pronto ? painel : null)}
+              </p>
+              {pronto && <Conferencia nivel={nivel} painel={painel} linhas={linhas} particao={particao} nomeCidade={nomeCidade} />}
+            </>
+          )}
+        </section>
+      </div>
+    );
+  }
+
   return (
+    <div className="grid min-w-0 gap-3">
+    {alternador}
     <section aria-label="Mapa territorial" aria-busy={carregando} className="grid gap-4 lg:grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)]">
       <div className={cn(CARTAO, "flex min-w-0 flex-col gap-3")}>
         <label className="relative block">
@@ -365,10 +456,16 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
             className="h-9 w-full rounded-campo border border-borda-campo bg-superficie pr-2 pl-8 text-sm text-texto placeholder:text-texto-fraco focus-visible:outline-2 focus-visible:outline-foco"
           />
         </label>
+        {nivel === "bairro" && semAbertura && painel?.ano_comparacao && (
+          <p data-sem-comparado className="m-0 text-xs text-texto-fraco tabular-nums">
+            Sem dados de bairro em {anosQueFaltam.join(" e ")}
+          </p>
+        )}
         {carregando ? (
           <Esqueleto className="h-64 w-full" />
         ) : (
           <ListaRanking
+            comAbsoluto={nivel === "bairro"}
             itens={filtrados}
             maximo={maximo}
             selecionadoId={selecionado}
@@ -458,6 +555,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
         )}
       </div>
     </section>
+    </div>
   );
 }
 

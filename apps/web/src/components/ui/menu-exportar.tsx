@@ -11,9 +11,20 @@ const ITENS: readonly { formato: FormatoExportacao; rotulo: string; Icone: typeo
   { formato: "pptx", rotulo: "Apresentação PPTX", Icone: Presentation },
 ];
 
-interface MenuExportarProps {
+interface OpcaoDeExportacao<F extends string> {
+  formato: F;
+  rotulo: string;
+}
+
+interface MenuExportarProps<F extends string> {
   /** O endereço de cada formato (na mesma origem). Formato ausente não aparece. */
-  urls: Partial<Record<FormatoExportacao, string>>;
+  urls?: Partial<Record<FormatoExportacao, string>>;
+  /** No lugar de `urls`: a escolha vira ação (quem chama confere antes de baixar). */
+  opcoes?: readonly OpcaoDeExportacao<F>[];
+  aoEscolher?: (formato: F) => void;
+  /** Preparando o arquivo: o botão avisa e não abre. */
+  ocupado?: boolean;
+  desabilitado?: boolean;
   className?: string;
 }
 
@@ -21,7 +32,7 @@ interface MenuExportarProps {
  * Menu "Exportar" (disclosure: botão com aria-expanded e aria-controls). Cada item é um link `download` do BFF
  * (`Content-Disposition: attachment`). Esc e clique fora fecham e devolvem o foco ao botão.
  */
-export function MenuExportar({ urls, className }: MenuExportarProps) {
+export function MenuExportar<F extends string = never>({ urls, opcoes, aoEscolher, ocupado = false, desabilitado = false, className }: MenuExportarProps<F>) {
   const [aberto, setAberto] = useState(false);
   const id = useId();
   const caixa = useRef<HTMLDivElement>(null);
@@ -54,10 +65,12 @@ export function MenuExportar({ urls, className }: MenuExportarProps) {
         aria-expanded={aberto}
         aria-controls={id}
         onClick={() => setAberto((v) => !v)}
+        disabled={ocupado || desabilitado}
+        aria-busy={ocupado}
         className={variantesBotao({ variante: "secundaria" })}
       >
         <Download aria-hidden="true" focusable="false" size={16} />
-        Exportar
+        {ocupado ? "Preparando…" : "Exportar"}
         <ChevronDown aria-hidden="true" focusable="false" size={14} />
       </button>
       {aberto && (
@@ -66,10 +79,26 @@ export function MenuExportar({ urls, className }: MenuExportarProps) {
           aria-label="Formatos de exportação"
           className="absolute right-0 z-30 m-0 mt-1.5 min-w-52 list-none space-y-0.5 rounded-campo border border-borda-cartao bg-superficie p-1 shadow-cartao"
         >
-          {ITENS.filter((i) => urls[i.formato] !== undefined).map(({ formato, rotulo, Icone }) => (
+          {(opcoes ?? []).map((o) => (
+            <li key={o.formato}>
+              <button
+                type="button"
+                onClick={() => {
+                  setAberto(false);
+                  botao.current?.focus();
+                  aoEscolher?.(o.formato);
+                }}
+                className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-campo px-2.5 text-left text-sm font-medium text-texto transicao [@media(any-hover:hover)]:hover:bg-trilho/70"
+              >
+                <FileSpreadsheet aria-hidden="true" focusable="false" size={15} className="text-texto-fraco" />
+                {o.rotulo}
+              </button>
+            </li>
+          ))}
+          {ITENS.filter((i) => urls?.[i.formato] !== undefined).map(({ formato, rotulo, Icone }) => (
             <li key={formato}>
               <a
-                href={urls[formato]}
+                href={urls?.[formato]}
                 download
                 onClick={() => setAberto(false)}
                 className="flex h-9 items-center gap-2 rounded-campo px-2.5 text-sm font-medium text-texto no-underline transicao [@media(any-hover:hover)]:hover:bg-trilho/70"

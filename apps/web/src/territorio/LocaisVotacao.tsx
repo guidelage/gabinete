@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Building2, FileUp, MapPinOff, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Building2, Database, MapPinOff, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -6,7 +6,7 @@ import { Button } from "../components/ui/button";
 import { Seletor } from "../components/ui/seletor";
 import { cn } from "../lib/cn";
 import { casarBairro, normalizarBairro } from "./bairros-rio";
-import type { LinhaPainel } from "./eleitoral-api";
+import type { LinhaPainel, RecorteExportacao } from "./eleitoral-api";
 import { comSinal, numero, percentual } from "./graficos-eleitorais";
 
 const POR_PAGINA = 25;
@@ -15,11 +15,11 @@ const POR_PAGINA = 25;
 export function LocaisSemDetalhe({
   aoVerBairro,
   aoVerMunicipio,
-  aoImportar,
+  aoVerBases,
 }: {
   aoVerBairro: () => void;
   aoVerMunicipio: () => void;
-  aoImportar: () => void;
+  aoVerBases: () => void;
 }) {
   return (
     <section aria-label="Base sem locais de votação" data-sem-locais className="grid gap-3 rounded-campo border border-borda-cartao bg-superficie p-5">
@@ -29,7 +29,7 @@ export function LocaisSemDetalhe({
       </span>
       <h3 className="m-0 font-display text-lg font-extrabold text-texto">Esta base não tem locais de votação</h3>
       <p className="m-0 max-w-prose text-sm text-texto">
-        Esta base foi importada por município/bairro (planilha consolidada) e não possui detalhamento por escola. Para ver locais de votação, importe o arquivo <code>votacao_secao</code> do TSE.
+        Esta base foi carregada por município/bairro (planilha consolidada) e não possui detalhamento por escola. Os locais de votação aparecem quando a equipe técnica carregar o arquivo <code>votacao_secao</code> do TSE.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button variante="secundaria" tamanho="compacto" onClick={aoVerBairro}>
@@ -38,8 +38,8 @@ export function LocaisSemDetalhe({
         <Button variante="secundaria" tamanho="compacto" onClick={aoVerMunicipio}>
           Ver por Município
         </Button>
-        <Button variante="fantasma" tamanho="compacto" onClick={aoImportar}>
-          <FileUp aria-hidden="true" focusable="false" size={14} />
+        <Button variante="fantasma" tamanho="compacto" onClick={aoVerBases}>
+          <Database aria-hidden="true" focusable="false" size={14} />
           Abrir Bases carregadas
         </Button>
       </div>
@@ -90,9 +90,9 @@ export function LocaisForaDoRecorte({
   );
 }
 
-type Coluna = "nome" | "endereco" | "zona" | "bairro" | "comparacao" | "votos" | "delta" | "pct";
+export type Coluna = "nome" | "endereco" | "zona" | "bairro" | "comparacao" | "votos" | "delta" | "pct";
 const TEXTO: ReadonlySet<Coluna> = new Set(["nome", "endereco", "bairro"]);
-type Recorte = "todas" | "alta" | "queda" | "novas";
+export type Recorte = "todas" | "alta" | "queda" | "novas";
 
 function valorDe(l: LinhaPainel, c: Coluna): string | number | null {
   switch (c) {
@@ -130,11 +130,11 @@ export function ordenarLocais(linhas: readonly LinhaPainel[], coluna: Coluna, cr
 }
 
 /** Sem registro de voto no ano comparado, com disputa no município: a escola é nova para o candidato. */
-const ehNova = (l: LinhaPainel): boolean => !l.sem_disputa_em && l.votos_comparacao === 0;
-const passa = (l: LinhaPainel, r: Recorte): boolean =>
+export const ehNova = (l: LinhaPainel): boolean => !l.sem_disputa_em && l.votos_comparacao === 0;
+export const passa = (l: LinhaPainel, r: Recorte): boolean =>
   r === "todas" || (r === "novas" ? ehNova(l) : r === "alta" ? (l.delta_votos ?? 0) > 0 : (l.delta_votos ?? 0) < 0);
 
-function Chips<T extends string>({ rotulo, opcoes, valor, aoMudar }: { rotulo: string; opcoes: readonly (readonly [T, string])[]; valor: T | null; aoMudar: (v: T) => void }) {
+export function Chips<T extends string>({ rotulo, opcoes, valor, aoMudar }: { rotulo: string; opcoes: readonly (readonly [T, string])[]; valor: T | null; aoMudar: (v: T) => void }) {
   return (
     <div role="group" aria-label={rotulo} className="flex flex-wrap items-center gap-1.5">
       <span aria-hidden="true" className="text-xs text-texto-fraco">
@@ -180,13 +180,15 @@ export interface TabelaLocaisProps {
   aoAbrir: (id: string) => void;
   filtroBairro?: FiltroBairro | null;
   aoRemoverBairro?: () => void;
+  /** Busca, zona e bairro em uso, para a exportação sair com o mesmo recorte. */
+  aoMudarRecorte?: (recorte: RecorteExportacao) => void;
 }
 
 /**
  * As escolas do recorte lado a lado (ano comparado, ano, variação), pesquisáveis, filtráveis e ordenáveis. É a lista do nível
  * Local com ou sem mapa: a linha escolhida e o pino do mapa são a mesma seleção.
  */
-export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semCoordenadas, mostrarMunicipio, ativoId, aoAbrir, filtroBairro = null, aoRemoverBairro }: TabelaLocaisProps) {
+export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semCoordenadas, mostrarMunicipio, ativoId, aoAbrir, filtroBairro = null, aoRemoverBairro, aoMudarRecorte }: TabelaLocaisProps) {
   const [busca, setBusca] = useState("");
   const [zona, setZona] = useState("");
   const [recorte, setRecorte] = useState<Recorte>("todas");
@@ -205,6 +207,10 @@ export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semC
       (l) => Boolean(l.bairro) && (grafias.has(normalizarBairro(l.bairro ?? "")) || (filtroBairro.codigo !== null && casarBairro(l.bairro ?? "")?.codigo === filtroBairro.codigo)),
     );
   }, [linhas, filtroBairro]);
+  useEffect(() => {
+    const grafias = filtroBairro ? [...new Set(doBairro.map((l) => l.bairro ?? ""))].filter(Boolean) : [];
+    aoMudarRecorte?.({ busca, zona, bairros: filtroBairro && grafias.length === 0 ? filtroBairro.grafias : grafias });
+  }, [busca, zona, filtroBairro, doBairro, aoMudarRecorte]);
   const filtradas = useMemo(() => {
     const q = normalizarBairro(busca);
     return doBairro.filter(
@@ -265,7 +271,7 @@ export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semC
     <section aria-label="Locais de votação" data-tabela-locais className="grid min-w-0 gap-3">
       {semCoordenadas && (
         <Alert variante="neutro">
-          <strong>{numero(totalNoServidor)} escolas carregadas sem coordenadas geográficas.</strong> Para projetar os pinos no mapa e agrupar por bairro, reimporte anexando também <code>eleitorado_local_votacao.zip</code> do TSE.
+          <strong>{numero(totalNoServidor)} escolas carregadas sem coordenadas geográficas.</strong> Os pinos no mapa e o agrupamento por bairro aparecem quando a equipe técnica carregar o <code>eleitorado_local_votacao.zip</code> do TSE.
         </Alert>
       )}
       {totalNoServidor > linhas.length && (

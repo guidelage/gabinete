@@ -317,7 +317,7 @@ def visao_geral(
             None,
             "estoque",
             ["TSE"],
-            detalhe="Sem votação importada. Importe o CSV do TSE em Território.",
+            detalhe="Sem votação importada. A carga do TSE é feita pela equipe técnica.",
         )
     else:
         c_el = _indicador(

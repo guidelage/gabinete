@@ -1,10 +1,9 @@
 // Cliente do Território Eleitoral (`/territorio/eleitoral/*`, migration 0052): votação agregada pública do TSE.
-// O arquivo do modelo vem da própria API (link direto, sem URL temporária de arquivo). A importação v2 envia multipart
-// (`importar-arquivo`: planilha consolidada ou arquivo bruto do TSE + locais de votação); `importar` (CSV legado) segue.
+// A carga das bases é da equipe técnica (API/CLI): a tela só lê, apaga e exporta. A exportação é um link da própria API
+// (anexo), sem arquivo temporário no navegador.
 
+import { urlComQuery } from "../lib/exportar";
 import { pedir, type Buscar } from "../mesa/api";
-
-export const URL_MODELO_CSV = "/territorio/eleitoral/modelo.csv";
 
 export interface PracaVotos {
   chave: string;
@@ -133,38 +132,6 @@ export function fonteEleitoral(painel: PainelEleitoral | null): string {
   return `Fonte: TSE · eleição ${painel.ano}${comparou ? ` (comparada com ${painel.ano_comparacao})` : ""} · ${painel.candidato ?? ""}`;
 }
 
-export interface ResumoImportacao {
-  linhas_lidas: number;
-  inseridos: number;
-  atualizados: number;
-  rejeitadas_total: number;
-  rejeitadas: { linha: number; motivo: string }[];
-  anos: number[];
-}
-export interface ResumoArquivo {
-  formato: string;
-  linhas_lidas: number;
-  inseridos: number;
-  atualizados: number;
-  locais_inseridos: number;
-  locais_atualizados: number;
-  rejeitadas_total: number;
-  rejeitadas: { linha: number; motivo: string }[];
-  anos: number[];
-  candidatos: string[];
-  municipios: number;
-  bairros: number;
-  locais: number;
-}
-/** O que vai no multipart: o arquivo principal, os locais (opcional) e os filtros de texto (opcionais). */
-export interface EnvioArquivo {
-  arquivo: File;
-  locais_votacao?: File | null;
-  cargo?: string;
-  ano?: string;
-  candidato?: string;
-  numero?: string;
-}
 /** Uma base carregada: um candidato numa eleição e cargo (`GET /territorio/eleitoral/bases`). */
 export interface Base {
   ano: number;
@@ -198,29 +165,34 @@ export interface FiltrosPainel {
   candidato?: string | null;
 }
 
-export const MOTIVO_REJEICAO: Record<string, string> = {
-  ano_invalido: "ano inválido",
-  votos_invalidos: "votos inválidos (use inteiro, sem sinal)",
-  municipio_fora_do_rj: "município fora do RJ",
-  linha_invalida: "linha inválida",
-  municipio_ausente: "município ausente",
-  cargo_invalido: "cargo inválido",
-};
+export type VisaoExportacao = NivelPainel | "voto_presenca";
+export type FormatoEleitoral = "xlsx" | "csv";
+/** O que a tela filtrou por cima do painel: busca e, nos Locais, zona e bairro do "Ver escolas". */
+export interface RecorteExportacao {
+  busca: string;
+  zona?: string;
+  bairros?: readonly string[];
+}
+
+export function urlExportarEleitoral(formato: FormatoEleitoral, visao: VisaoExportacao, painel: PainelEleitoral, cidade: string, recorte: RecorteExportacao): string {
+  const porMunicipio = visao === "bairro" || visao === "local";
+  return urlComQuery("/territorio/eleitoral/exportar", {
+    visao,
+    formato,
+    ano: painel.ano,
+    ano_comparacao: painel.ano_comparacao,
+    comparar: painel.ano_comparacao == null ? "false" : null,
+    candidato: painel.candidato,
+    municipio_ibge: porMunicipio ? cidade : null,
+    zona: visao === "local" ? recorte.zona : null,
+    busca: recorte.busca.trim(),
+    bairro: visao === "local" ? (recorte.bairros ?? []) : [],
+  });
+}
 
 const ehObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const ehPainel = (v: unknown): v is PainelEleitoral => ehObj(v) && typeof v.vazio === "boolean" && Array.isArray(v.anos_disponiveis);
-const ehResumo = (v: unknown): v is ResumoImportacao =>
-  ehObj(v) && typeof v.inseridos === "number" && typeof v.atualizados === "number" && Array.isArray(v.rejeitadas);
 const ehNumero = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-export const ehResumoArquivo = (v: unknown): v is ResumoArquivo =>
-  ehObj(v) &&
-  typeof v.formato === "string" &&
-  ["linhas_lidas", "inseridos", "atualizados", "rejeitadas_total", "municipios", "bairros", "locais"].every((c) => ehNumero(v[c])) &&
-  Array.isArray(v.rejeitadas) &&
-  Array.isArray(v.anos) &&
-  v.anos.every(ehNumero) &&
-  Array.isArray(v.candidatos) &&
-  v.candidatos.every((c) => typeof c === "string");
 const ehBase = (v: unknown): v is Base =>
   ehObj(v) &&
   ["ano", "total_votos", "municipios", "bairros", "locais", "locais_com_coordenada"].every((c) => ehNumero(v[c])) &&
@@ -230,6 +202,7 @@ const ehBase = (v: unknown): v is Base =>
 const ehListaBases = (v: unknown): v is { bases: Base[] } => ehObj(v) && Array.isArray(v.bases) && v.bases.every(ehBase);
 const ehRemocaoBase = (v: unknown): v is RemocaoBase => ehObj(v) && typeof v.candidato === "string" && ehNumero(v.linhas_removidas);
 const ehRemocao = (v: unknown): v is { ano: number; linhas_removidas: number } => ehObj(v) && typeof v.linhas_removidas === "number";
+const ehConferencia = (v: unknown): v is { linhas: number } => ehObj(v) && ehNumero(v.linhas);
 
 export function criarClienteEleitoral(buscar: Buscar = fetch) {
   return {
@@ -244,17 +217,8 @@ export function criarClienteEleitoral(buscar: Buscar = fetch) {
       if (f.pagina != null) q.set("pagina", String(f.pagina));
       return pedir(buscar, `/territorio/eleitoral/painel?${q.toString()}`, ehPainel, signal ? { signal } : {});
     },
-    importar: (arquivo: File) => pedir(buscar, "/territorio/eleitoral/importar-csv", ehResumo, { metodo: "POST", arquivo }),
-    importarArquivo: (e: EnvioArquivo) => {
-      const formulario = new FormData();
-      formulario.append("arquivo", e.arquivo);
-      if (e.locais_votacao) formulario.append("locais_votacao", e.locais_votacao);
-      for (const campo of ["cargo", "ano", "candidato", "numero"] as const) {
-        const valor = e[campo]?.trim();
-        if (valor) formulario.append(campo, valor);
-      }
-      return pedir(buscar, "/territorio/eleitoral/importar-arquivo", ehResumoArquivo, { metodo: "POST", formulario });
-    },
+    /** Pergunta se o arquivo sai (403, sem dados, grande demais) antes de o navegador baixar pelo link. */
+    conferirExportacao: (url: string) => pedir(buscar, `${url}&conferir=true`, ehConferencia),
     bases: () => pedir(buscar, "/territorio/eleitoral/bases", ehListaBases),
     apagarBase: (ano: number, candidato: string, cargo: string) =>
       pedir(buscar, `/territorio/eleitoral/bases?${new URLSearchParams({ ano: String(ano), candidato, cargo }).toString()}`, ehRemocaoBase, { metodo: "DELETE" }),

@@ -12,12 +12,16 @@ import asyncio
 import re
 import tempfile
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from zoneinfo import ZoneInfo
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 from psycopg.errors import InsufficientPrivilege
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -25,7 +29,9 @@ from psycopg.types.json import Jsonb
 from gabinete_api.arquivos.corpo import ler_corpo
 from gabinete_api.auth.contexto import Contexto, SessaoDeTrabalho, contexto_do_usuario, sessao_do_usuario
 from gabinete_api.equipe.erros import erros_do_banco
-from gabinete_api.territorio import arquivos, eleitoral, tse
+from gabinete_api.exportacao.csv_seguro import LIMITE_LINHAS, cabecalhos_de_download, responder_csv
+from gabinete_api.exportacao.xlsx_seguro import TIPO_XLSX, gerar_xlsx
+from gabinete_api.territorio import arquivos, eleitoral, exportar, tse
 from gabinete_api.territorio.eleitoral import ErroCsv, Municipio
 from gabinete_api.territorio.erros import ErroImportacao
 
@@ -38,6 +44,7 @@ _SEM_CACHE = {"Cache-Control": "no-store"}
 # tem 296 MB e o `.csv` solto de 2024 tem 987 MB; o teto antigo de 200 MiB barrava os dois (413).
 LIMITE_UPLOAD = 1024 * 1024 * 1024
 TEMPO_UPLOAD_S = 600
+FUSO = ZoneInfo("America/Sao_Paulo")
 LOTE_ITENS = 20_000  # teto de `territorio.importar_votacao` e `importar_votacao_local` por chamada
 Nivel = Literal["municipio", "bairro", "local"]
 
@@ -491,28 +498,33 @@ def _zeradas(
     ]
 
 
-@router.get("/painel")
-def painel(
-    ctx: Ctx,
-    response: Response,
-    ano: Annotated[int | None, Query(ge=1994, le=2100)] = None,
-    ano_comparacao: Annotated[int | None, Query(ge=1994, le=2100)] = None,
-    nivel: Nivel = "municipio",
-    municipio_ibge: Annotated[str | None, Query(pattern=r"^33\d{5}$")] = None,
-    candidato: Annotated[str | None, Query(min_length=1, max_length=120)] = None,
-    bairro: Annotated[str | None, Query(min_length=1, max_length=120)] = None,
-    limite: Annotated[int, Query(ge=1, le=500)] = 100,
-    pagina: Annotated[int, Query(ge=1, le=10_000)] = 1,
-    comparar: bool = True,
-) -> dict[str, Any]:
-    response.headers.update(_SEM_CACHE)
-    _exigir_leitura(ctx.conn)
+@dataclass
+class Calculo:
+    """O painel sem paginação: `resposta` (a da API), todas as praças do ano e as que zeraram contra o ano comparado."""
+
+    resposta: dict[str, Any]
+    todas: list[dict[str, Any]] = field(default_factory=list)
+    zeradas: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _calcular(
+    ctx: Contexto,
+    *,
+    ano: int | None,
+    ano_comparacao: int | None,
+    nivel: Nivel,
+    municipio_ibge: str | None,
+    candidato: str | None,
+    bairros: list[str] | None,
+    comparar: bool,
+) -> Calculo:
+    """O cálculo único do painel e da exportação (quem chama já conferiu `pode_ler`)."""
     if nivel == "bairro" and municipio_ibge is None:
         raise HTTPException(status_code=422, detail="municipio_obrigatorio")
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         candidatos = cur.execute(_CANDIDATOS).fetchall()
         if not candidatos:
-            return {"vazio": True, "anos_disponiveis": [], "candidatos": [], "nivel": nivel}
+            return Calculo({"vazio": True, "anos_disponiveis": [], "candidatos": [], "nivel": nivel})
         escolhido = candidato if candidato in {c["nome"] for c in candidatos} else candidatos[0]["nome"]
         if nivel == "municipio":
             linhas = cur.execute(_TOTAIS_MUNICIPIO, (escolhido,)).fetchall()
@@ -522,9 +534,9 @@ def painel(
             linhas = cur.execute(_TOTAIS_LOCAL, (escolhido, municipio_ibge, municipio_ibge)).fetchall()
         # Antes do filtro de bairro: bairro sem voto num ano que TEM a abertura é zero de verdade.
         anos_com_abertura = {int(r["ano"]) for r in linhas}
-        if nivel == "local" and bairro is not None:
-            alvo = eleitoral.chave_bairro(bairro)
-            linhas = [r for r in linhas if eleitoral.chave_bairro(str(r["bairro"])) == alvo]
+        if nivel == "local" and bairros:
+            alvos = {eleitoral.chave_bairro(b) for b in bairros}
+            linhas = [r for r in linhas if eleitoral.chave_bairro(str(r["bairro"])) in alvos]
         anos_do_candidato = sorted(r["ano"] for r in cur.execute(_ANOS, (escolhido, escolhido)).fetchall())
         totais: dict[int, dict[str, tuple[str, int]]] = {a: {} for a in anos_do_candidato}
         meta: dict[int, dict[str, dict[str, Any]]] = {a: {} for a in anos_do_candidato}
@@ -556,7 +568,7 @@ def painel(
             }
         escolhido_ano, comparacao = eleitoral.escolher_anos(anos_do_candidato, ano, ano_comparacao)
         if escolhido_ano is None:
-            return {"vazio": True, "anos_disponiveis": [], "candidatos": candidatos, "nivel": nivel}
+            return Calculo({"vazio": True, "anos_disponiveis": [], "candidatos": candidatos, "nivel": nivel})
         if not comparar:  # sem isto, "sem comparação" cairia de volta na eleição anterior
             comparacao = None
         disputa = _disputa_municipal(cur, str(escolhido))
@@ -619,9 +631,6 @@ def painel(
     if sem_disputa_em is not None:
         resposta["kpis"]["crescimento"] = None
     todas = _linhas_do_nivel(totais, meta, escolhido_ano, base, lambda chave: ano_sem_disputa(ibge_da_praca(chave)))
-    inicio = (pagina - 1) * limite
-    resposta["linhas"] = todas[inicio : inicio + limite]
-    resposta["paginacao"] = {"pagina": pagina, "limite": limite, "total": len(todas)}
     resposta["reconciliacao"] = reconciliacao
     if nivel == "municipio":
         votos_do_ano = {m.ibge: (m.nome, totais[escolhido_ano].get(m.ibge, ("", 0))[1]) for m in _municipios(ctx.conn)}
@@ -630,4 +639,158 @@ def painel(
             for i, leads, dem in ctx.conn.execute("SELECT * FROM territorio.presenca_por_municipio()").fetchall()
         }
         resposta["cruzamento"] = eleitoral.cruzar_presenca(votos_do_ano, presenca)
+    locais_da_base = meta.get(base, {}) if base is not None else {}
+    zeradas = [
+        {
+            **z,
+            "votos": 0,
+            "delta_votos": -z["votos_comparacao"],
+            "delta_percentual": -100.0,
+            **locais_da_base.get(z["chave"], {}).get("local", {}),
+        }
+        for z in resposta["zeradas"]
+    ]
+    return Calculo(resposta, todas, zeradas)
+
+
+@router.get("/painel")
+def painel(
+    ctx: Ctx,
+    response: Response,
+    ano: Annotated[int | None, Query(ge=1994, le=2100)] = None,
+    ano_comparacao: Annotated[int | None, Query(ge=1994, le=2100)] = None,
+    nivel: Nivel = "municipio",
+    municipio_ibge: Annotated[str | None, Query(pattern=r"^33\d{5}$")] = None,
+    candidato: Annotated[str | None, Query(min_length=1, max_length=120)] = None,
+    bairro: Annotated[str | None, Query(min_length=1, max_length=120)] = None,
+    limite: Annotated[int, Query(ge=1, le=500)] = 100,
+    pagina: Annotated[int, Query(ge=1, le=10_000)] = 1,
+    comparar: bool = True,
+) -> dict[str, Any]:
+    response.headers.update(_SEM_CACHE)
+    _exigir_leitura(ctx.conn)
+    c = _calcular(
+        ctx,
+        ano=ano,
+        ano_comparacao=ano_comparacao,
+        nivel=nivel,
+        municipio_ibge=municipio_ibge,
+        candidato=candidato,
+        bairros=[bairro] if bairro is not None else None,
+        comparar=comparar,
+    )
+    if not c.resposta["vazio"]:
+        inicio = (pagina - 1) * limite
+        c.resposta["linhas"] = c.todas[inicio : inicio + limite]
+        c.resposta["paginacao"] = {"pagina": pagina, "limite": limite, "total": len(c.todas)}
+    return c.resposta
+
+
+_CARGOS = """
+SELECT ano_eleicao AS ano, cargo FROM territorio.votacao_eleitoral WHERE candidato_nome = %s
+UNION SELECT ano_eleicao, cargo FROM territorio.votacao_local WHERE candidato_nome = %s"""
+
+
+@router.get("/exportar")
+def exportar_eleitoral(
+    ctx: Ctx,
+    visao: exportar.Visao,
+    formato: Literal["xlsx", "csv"],
+    ano: Annotated[int | None, Query(ge=1994, le=2100)] = None,
+    ano_comparacao: Annotated[int | None, Query(ge=1994, le=2100)] = None,
+    candidato: Annotated[str | None, Query(min_length=1, max_length=120)] = None,
+    municipio_ibge: Annotated[str | None, Query(pattern=r"^33\d{5}$")] = None,
+    zona: Annotated[int | None, Query(ge=1, le=99_999)] = None,
+    busca: Annotated[str | None, Query(max_length=120)] = None,
+    bairro: Annotated[list[str] | None, Query(max_length=50)] = None,
+    comparar: bool = True,
+    conferir: bool = False,
+) -> Response:
+    """O recorte da tela em `.xlsx` ou `.csv`, com os mesmos números do painel (praças que zeraram entram, para as somas
+    fecharem). `conferir=true` só diz se o arquivo sai (`{"linhas": n}`), sem gerar nem auditar: a tela usa para mostrar o
+    carregamento e o erro antes de baixar por um link comum."""
+    _exigir_leitura(ctx.conn)
+    nivel: Nivel = "municipio" if visao == "voto_presenca" else visao
+    local = nivel == "local"
+    c = _calcular(
+        ctx,
+        ano=ano,
+        ano_comparacao=ano_comparacao,
+        nivel=nivel,
+        municipio_ibge=None if nivel == "municipio" else municipio_ibge,
+        candidato=candidato,
+        bairros=None,  # filtrar antes da comparação apagaria o ano anterior gravado com outra grafia de bairro
+        comparar=comparar,
+    )
+    painel_ = c.resposta
+    # O painel cai no candidato ou no ano padrão quando o pedido não existe; um arquivo não pode trocar de dono calado.
+    if painel_["vazio"] or candidato not in (None, painel_["candidato"]) or ano not in (None, painel_["ano"]):
+        raise HTTPException(status_code=404, detail="sem_dados_para_exportar")
+
+    linhas = [*c.todas, *c.zeradas]
+    if local and zona is not None:
+        linhas = [x for x in linhas if x.get("nr_zona") == zona]
+    if local and bairro:
+        alvos = {eleitoral.chave_bairro(b) for b in bairro}
+        linhas = [x for x in linhas if eleitoral.chave_bairro(str(x.get("bairro") or "")) in alvos]
+    total_do_recorte = sum(x["votos"] for x in linhas)
+    presenca: dict[str, dict[str, Any]] = {p["chave"]: p for p in painel_.get("cruzamento", {}).get("linhas", [])}
+    if visao == "voto_presenca":
+        linhas = list(presenca.values())
+    linhas = [x for x in linhas if exportar.casa_busca(x, busca or "")]
+
+    nome_municipio = ""
+    if municipio_ibge is not None and nivel != "municipio":
+        nome_municipio = next((m.nome for m in _municipios(ctx.conn) if m.ibge == municipio_ibge), municipio_ibge)
+    escolhido, ano_, comparacao = str(painel_["candidato"]), int(painel_["ano"]), painel_["ano_comparacao"]
+    cargos = ctx.conn.execute(_CARGOS, (escolhido, escolhido)).fetchall()
+    recorte = exportar.Recorte(
+        candidato=escolhido,
+        cargo=exportar.texto_dos_cargos(((int(a), str(g)) for a, g in cargos), (ano_, comparacao)),
+        ano=ano_,
+        comparacao=comparacao,
+        sem_abertura=bool(painel_["comparacao_sem_abertura"]),
+        municipio=nome_municipio,
+    )
+    cabecalho, corpo = exportar.montar(visao, recorte, linhas, presenca, total_do_recorte)
+    if len(corpo) > LIMITE_LINHAS:
+        raise HTTPException(status_code=422, detail="exportacao_grande_demais")
+    if conferir:
+        return JSONResponse({"linhas": len(corpo)}, headers=_SEM_CACHE)
+
+    agora = datetime.now(FUSO)
+    nome = f"territorio-eleitoral-{visao.replace('_', '-')}-{ano_}-{agora:%Y%m%d}.{formato}"
+    if formato == "csv":
+        resposta = responder_csv(nome, cabecalho, corpo)
+    else:
+        periodo = f"{comparacao} e {ano_}" if comparacao is not None else str(ano_)
+        metadados = [
+            ("Fonte", "TSE (totais públicos); CRM30 e Disk30/Flow30 só em contagens"),
+            ("Gerado em", f"{agora:%d/%m/%Y %H:%M} (America/Sao_Paulo)"),
+            ("Candidato", escolhido),
+            ("Cargo", recorte.cargo),
+            ("Período", periodo),
+            ("Visão", exportar.TITULOS[visao]),
+            ("Município", nome_municipio or "Todo o estado"),
+            ("Zona", str(zona) if local and zona is not None else "Todas"),
+            ("Bairro", ", ".join(bairro) if local and bairro else "Todos"),
+            ("Busca", busca or ""),
+            ("Linhas", str(len(corpo))),
+        ]
+        resposta = Response(
+            content=gerar_xlsx(exportar.TITULOS[visao], cabecalho, corpo, metadados),
+            headers=cabecalhos_de_download(nome, TIPO_XLSX),
+        )
+    detalhe = {
+        "visao": visao,
+        "formato": formato,
+        "ano": ano_,
+        "ano_comparacao": comparacao,
+        "municipio_ibge": municipio_ibge,
+        "candidato": escolhido,
+        "linhas": len(corpo),
+    }
+    ctx.conn.execute(
+        "SELECT auditoria.registrar('territorio.exportar', 'territorio.votacao_eleitoral', NULL, %s)", (Jsonb(detalhe),)
+    )
     return resposta

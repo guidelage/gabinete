@@ -1,4 +1,4 @@
-import { FileUp, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -7,7 +7,7 @@ import { Button } from "../components/ui/button";
 import { Esqueleto } from "../components/ui/esqueleto";
 import type { Base } from "./eleitoral-api";
 import { numero } from "./graficos-eleitorais";
-import { completudeDaBase } from "./importacao-regras";
+import { completudeDaBase } from "./bases-regras";
 
 const chaveDe = (b: Pick<Base, "ano" | "candidato" | "cargo">) => `${b.ano}|${b.candidato}|${b.cargo}`;
 const rotuloCargo = (c: string) => c.replace(/_/g, " ");
@@ -19,7 +19,6 @@ export interface BasesCarregadasProps {
   erro: string | null;
   /** Devolve a mensagem de falha (ou null se apagou). */
   aoApagar: (base: Base) => Promise<string | null>;
-  aoImportar: () => void;
   aoTentarDeNovo: () => void;
 }
 
@@ -28,7 +27,7 @@ export interface BasesCarregadasProps {
  * bairros, escolas sem coordenadas, completa) e a remoção de UMA base por vez (com confirmação). Apagar uma linha nunca
  * leva o outro candidato do mesmo ano nem o outro cargo do mesmo nome.
  */
-export function BasesCarregadas({ bases, carregando, erro, aoApagar, aoImportar, aoTentarDeNovo }: BasesCarregadasProps) {
+export function BasesCarregadas({ bases, carregando, erro, aoApagar, aoTentarDeNovo }: BasesCarregadasProps) {
   const [armada, setArmada] = useState<string | null>(null);
   const [apagando, setApagando] = useState<string | null>(null);
   const [falha, setFalha] = useState<string | null>(null);
@@ -44,15 +43,12 @@ export function BasesCarregadas({ bases, carregando, erro, aoApagar, aoImportar,
 
   return (
     <section aria-label="Bases carregadas" aria-busy={carregando} className="grid gap-3 rounded-painel border border-borda-cartao bg-cartao p-4 shadow-cartao">
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <header>
         <div>
           <h3 className="m-0 font-display text-base font-extrabold text-texto">Bases carregadas</h3>
           <p className="m-0 mt-1 text-sm text-texto-fraco">Cada linha é uma eleição de um candidato. Apagar uma base não mexe nas outras (só chefia e deputado).</p>
+          <p className="m-0 mt-1 text-xs text-texto-fraco">Novas cargas oficiais do TSE são feitas pela equipe técnica.</p>
         </div>
-        <Button variante="secundaria" tamanho="compacto" onClick={aoImportar}>
-          <FileUp aria-hidden="true" focusable="false" size={15} />
-          Importar nova base
-        </Button>
       </header>
 
       {erro !== null && (
@@ -72,7 +68,7 @@ export function BasesCarregadas({ bases, carregando, erro, aoApagar, aoImportar,
       {bases === null && erro === null ? (
         <Esqueleto className="h-32 w-full" />
       ) : bases !== null && bases.length === 0 ? (
-        <p className="m-0 py-3 text-sm text-texto-fraco">Nenhuma base carregada ainda. Use <strong>Importar nova base</strong> para começar.</p>
+        <p className="m-0 py-3 text-sm text-texto-fraco">Nenhuma base carregada ainda. A equipe técnica faz a carga dos arquivos do TSE.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[52rem] border-collapse text-sm">

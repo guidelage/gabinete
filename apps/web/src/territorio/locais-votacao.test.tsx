@@ -7,7 +7,7 @@ import { ProvedorAvisos } from "../components/ui/toast";
 import { botao, clicar, digitar, esperar, falha, montar, ok } from "../mesa/teste-apoio";
 import { AbaEleitoral } from "./AbaEleitoral";
 import { criarClienteEleitoral, type Base, type ClienteEleitoral, type LinhaPainel, type PainelEleitoral } from "./eleitoral-api";
-import { cabecalhoDoTse, completudeDaBase, detectarTipo, ehArquivoDeLocais, mensagemApagarBase, mensagemImportacao, mesmoArquivo, tipoDoArquivo } from "./importacao-regras";
+import { completudeDaBase, mensagemApagarBase } from "./bases-regras";
 import { ordenarLocais } from "./LocaisVotacao";
 
 let tela: ReturnType<typeof montar> | undefined;
@@ -70,7 +70,6 @@ function api(local: PainelEleitoral | ((pagina: number) => PainelEleitoral)) {
   return {
     painel: vi.fn(async (f: { nivel: string; pagina?: number }) => ok(f.nivel === "local" ? (typeof local === "function" ? local(f.pagina ?? 1) : local) : f.nivel === "bairro" ? { ...MUNICIPIO, nivel: "bairro" } : MUNICIPIO)),
     bases: vi.fn(async () => ok({ bases: [] })),
-    importarArquivo: vi.fn(),
   } as unknown as ClienteEleitoral & { painel: ReturnType<typeof vi.fn> };
 }
 async function abrirLocal(c: ClienteEleitoral): Promise<void> {
@@ -90,8 +89,8 @@ describe("Local sem escolas (base por município/bairro)", () => {
     const c = api(LOCAL([], { locais_com_voto: 0 }));
     await abrirLocal(c);
     const vazio = mapa().querySelector("[data-sem-locais]") as HTMLElement;
-    expect(vazio.textContent).toContain("importada por município/bairro (planilha consolidada) e não possui detalhamento por escola");
-    expect(vazio.textContent).toContain("importe o arquivo votacao_secao do TSE");
+    expect(vazio.textContent).toContain("carregada por município/bairro (planilha consolidada) e não possui detalhamento por escola");
+    expect(vazio.textContent).toContain("quando a equipe técnica carregar o arquivo votacao_secao do TSE");
     expect(mapa().querySelector("svg[role='group'][data-esc]")).toBeNull();
     expect(mapa().textContent).not.toContain("Malha de referência");
     expect(mapa().textContent).not.toContain("0 de 0 locais");
@@ -102,11 +101,11 @@ describe("Local sem escolas (base por município/bairro)", () => {
     expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "bairro" }), expect.any(AbortSignal));
   });
 
-  it("manda para Bases carregadas, o único lugar de onde se importa", async () => {
+  it("manda para Bases carregadas, sem oferecer importação", async () => {
     await abrirLocal(api(LOCAL([], { locais_com_voto: 0 })));
     await clicar(botao(mapa(), "Abrir Bases carregadas"));
-    expect(botao(document.body, "Importar nova base")).toBeDefined();
-    expect(document.querySelector("dialog[open]")).toBeNull();
+    expect(document.querySelector("[aria-label='Bases carregadas']")).not.toBeNull();
+    expect(botao(document.body, "Importar nova base")).toBeUndefined();
   });
 });
 
@@ -164,7 +163,7 @@ describe("Local com escolas sem coordenadas", () => {
     expect(t).not.toBeNull();
     expect(mapa().querySelector("svg[role='group'][data-esc]")).toBeNull();
     expect(t.textContent).toContain("4 escolas carregadas sem coordenadas geográficas");
-    expect(t.textContent).toContain("reimporte anexando também eleitorado_local_votacao.zip");
+    expect(t.textContent).toContain("carregar o eleitorado_local_votacao.zip");
     const cab = [...t.querySelectorAll("thead th")].map((h) => h.textContent?.trim());
     expect(cab).toEqual(["Escola", "Endereço", "Zona", "Bairro", "2024"]); // sem comparação: só o ano
     const nomes = () => [...t.querySelectorAll("tbody th")].map((h) => h.textContent?.trim());
@@ -293,44 +292,17 @@ describe("Local com coordenadas", () => {
   });
 });
 
-describe("regras puras da importação", () => {
-  it("tipo do arquivo pelo nome", () => {
-    expect(tipoDoArquivo("votos-costenaro-2026.xlsx")).toBe("planilha");
-    expect(tipoDoArquivo("votacao_secao_2024_RJ.zip")).toBe("tse");
-    expect(tipoDoArquivo("VOTACAO_SECAO_2024_RJ.CSV")).toBe("tse");
-    expect(tipoDoArquivo("votos.csv")).toBe("planilha");
-    expect(tipoDoArquivo("qualquer.zip")).toBe("tse");
-    expect(ehArquivoDeLocais("eleitorado_local_votacao_2024.zip")).toBe(true);
-  });
-  it("CSV renomeado: o cabeçalho diz se é o bruto do TSE (o de locais, só com NR_SECAO, não é)", async () => {
-    expect(cabecalhoDoTse('"ANO_ELEICAO";"NR_VOTAVEL";"QT_VOTOS"\r\n2024;30;1')).toBe(true);
-    expect(cabecalhoDoTse("nr_votavel,qt_votos")).toBe(true);
-    expect(cabecalhoDoTse("CD_MUNICIPIO;NR_ZONA;NR_SECAO;NR_LOCAL_VOTACAO")).toBe(false);
-    expect(cabecalhoDoTse("Bairro;Município;Fulano (2024)\nNR_VOTAVEL;QT_VOTOS")).toBe(false);
-    expect(await detectarTipo(new File(["NR_VOTAVEL;QT_VOTOS\n"], "costenaro_2024.csv"))).toBe("tse");
-    expect(await detectarTipo(new File(["NR_VOTAVEL;QT_VOTOS\n"], "costenaro.xlsx"))).toBe("planilha");
-  });
+describe("regras puras das bases", () => {
   it("apagar tem mensagem própria: 403 não fala de Articulação nem de arquivo", () => {
     expect(mensagemApagarBase("http_403", 403)).toBe("Só chefia e deputado apagam bases de votação.");
     expect(mensagemApagarBase("base_nao_encontrada", 404)).toContain("não existe mais");
     expect(mensagemApagarBase("estranho", 422)).toContain("Não foi possível apagar a base (estranho)");
-  });
-  it("mesmo arquivo = mesmo nome e tamanho", () => {
-    expect(mesmoArquivo(new File(["ab"], "a.zip"), new File(["cd"], "a.zip"))).toBe(true);
-    expect(mesmoArquivo(new File(["ab"], "a.zip"), new File(["abc"], "a.zip"))).toBe(false);
-    expect(mesmoArquivo(null, new File(["a"], "a"))).toBe(false);
   });
   it("completude das bases", () => {
     const b = (o: Partial<Base>) => ({ locais: 0, locais_com_coordenada: 0, bairros: 0, tem_colocacao: false, ...o });
     expect(completudeDaBase(b({ bairros: 5 })).rotulo).toBe("Só bairros (sem escolas)");
     expect(completudeDaBase(b({ locais: 10 })).rotulo).toBe("Escolas sem coordenadas");
     expect(completudeDaBase(b({ locais: 10, locais_com_coordenada: 9, tem_colocacao: true })).rotulo).toBe("Completa com escolas e colocação");
-  });
-  it("mensagens: 403 e códigos desconhecidos nunca viram o texto genérico", () => {
-    expect(mensagemImportacao("qualquer", 403)).toContain("Só chefia");
-    expect(mensagemImportacao("zip_invalido", 422)).toContain("corrompido");
-    expect(mensagemImportacao("http_413", 413)).toContain("1 GiB");
-    expect(mensagemImportacao("estranho", 500)).toContain("estranho");
   });
 });
 

@@ -88,7 +88,6 @@ function api(por: Partial<Record<string, PainelEleitoral>> = {}) {
   const base: Record<string, PainelEleitoral> = { municipio: MUNICIPIO, bairro: BAIRRO, local: LOCAL, ...por };
   return {
     painel: vi.fn(async (f: { nivel: string }) => ok(base[f.nivel])),
-    importarArquivo: vi.fn(),
     apagarAno: vi.fn(),
     bases: vi.fn(async () => ok({ bases: [] })),
     apagarBase: vi.fn(),
@@ -302,7 +301,7 @@ describe("praça selecionada e camada Delta sem abertura", () => {
       involucro.focus();
       await new Promise((r) => setTimeout(r, 260));
     });
-    expect(document.querySelector("[role='tooltip']")?.textContent).toBe("2024 sem dados por bairro — anexe eleitorado_local_votacao_2024.zip para comparar");
+    expect(document.querySelector("[role='tooltip']")?.textContent).toBe("2024 sem dados por bairro — falta carregar eleitorado_local_votacao_2024.zip para comparar");
   });
 });
 
@@ -346,53 +345,7 @@ describe("CSP e marca nos mapas", () => {
   });
 });
 
-describe("upload multipart (importar-arquivo)", () => {
-  function clienteComFalso(resposta: Response) {
-    const pedidos: { url: string; init: RequestInit }[] = [];
-    const buscar = (async (url: string, init: RequestInit) => {
-      pedidos.push({ url, init });
-      return resposta.clone();
-    }) as unknown as typeof fetch;
-    return { cliente: criarClienteEleitoral(buscar), pedidos };
-  }
-  const RESUMO = { formato: "tse", linhas_lidas: 10, inseridos: 4, atualizados: 1, locais_inseridos: 3, locais_atualizados: 0, rejeitadas_total: 0, rejeitadas: [], anos: [2026], candidatos: ["Mandato"], municipios: 2, bairros: 5, locais: 3 };
-
-  it("envia FormData com o arquivo e os locais de votação, sem Content-Type escrito à mão, e entende o 201", async () => {
-    const { cliente, pedidos } = clienteComFalso(new Response(JSON.stringify(RESUMO), { status: 201 }));
-    const zip = new File(["x"], "votacao_secao_2026_RJ.zip", { type: "application/zip" });
-    const locais = new File(["y"], "eleitorado_local_votacao_2026.zip", { type: "application/zip" });
-    const r = await cliente.importarArquivo({ arquivo: zip, locais_votacao: locais, cargo: "Deputado Estadual", ano: "2026", candidato: "", numero: " 12345 " });
-    expect(r.ok).toBe(true);
-    const corpo = pedidos[0]?.init.body as FormData;
-    expect(pedidos[0]?.url).toBe("/territorio/eleitoral/importar-arquivo");
-    expect(pedidos[0]?.init.method).toBe("POST");
-    expect(corpo).toBeInstanceOf(FormData);
-    expect(corpo.get("arquivo")).toBe(zip);
-    expect(corpo.get("locais_votacao")).toBe(locais);
-    expect(corpo.get("cargo")).toBe("Deputado Estadual");
-    expect(corpo.get("numero")).toBe("12345");
-    expect(corpo.has("candidato")).toBe(false);
-    expect(JSON.stringify(pedidos[0]?.init.headers)).not.toContain("Content-Type");
-  });
-
-  it("sem locais_votacao o campo nem vai no formulário", async () => {
-    const { cliente, pedidos } = clienteComFalso(new Response(JSON.stringify({ ...RESUMO, formato: "planilha", locais_inseridos: 0, locais: 0 }), { status: 201 }));
-    const xlsx = new File(["x"], "votos-costenaro-2026.xlsx");
-    const r = await cliente.importarArquivo({ arquivo: xlsx, locais_votacao: null });
-    expect(r.ok).toBe(true);
-    const corpo = pedidos[0]?.init.body as FormData;
-    expect([...corpo.keys()]).toEqual(["arquivo"]);
-  });
-
-  it("422 vira falha com o código do servidor (e 422 sem código vira dados_invalidos)", async () => {
-    const um = clienteComFalso(new Response(JSON.stringify({ detail: "cargo_invalido" }), { status: 422 }));
-    const r1 = await um.cliente.importarArquivo({ arquivo: new File(["x"], "a.csv"), cargo: "xx" });
-    expect(r1).toMatchObject({ ok: false, status: 422, codigo: "cargo_invalido" });
-    const dois = clienteComFalso(new Response(JSON.stringify({ detail: [{ loc: ["body"] }] }), { status: 422 }));
-    const r2 = await dois.cliente.importarArquivo({ arquivo: new File(["x"], "a.csv") });
-    expect(r2).toMatchObject({ ok: false, status: 422, codigo: "dados_invalidos" });
-  });
-
+describe("cliente do painel", () => {
   it("o painel pede locais com município e limite", async () => {
     const pedidos: string[] = [];
     const buscar = (async (url: string) => {
@@ -409,7 +362,7 @@ describe("recorte vazio e lista parcial", () => {
     const c = api({ bairro: { vazio: true, nivel: "bairro", municipio_ibge: "3303302", anos_disponiveis: [2024, 2026], candidatos: ["Mandato"] } });
     await abrir(c);
     await clicar(aba("Bairro"));
-    expect(document.body.textContent).toContain("Nenhuma votação importada ainda para este recorte");
+    expect(document.body.textContent).toContain("Nenhuma votação carregada ainda para este recorte");
     expect(aba("Município")).toBeDefined();
     expect(document.querySelector("#eleitoral-cidade")).not.toBeNull();
     expect(document.querySelector("#eleitoral-ano")).not.toBeNull();
@@ -735,7 +688,7 @@ describe("comparação sem abertura: dica e rodapé", () => {
       await new Promise((r) => setTimeout(r, 260));
     });
     const dica = document.querySelector("[role='tooltip']")?.textContent ?? "";
-    expect(dica).toContain("anexe eleitorado_local_votacao_2022.zip");
+    expect(dica).toContain("falta carregar eleitorado_local_votacao_2022.zip");
     expect(dica).not.toContain("2024.zip");
     expect(dica).toContain("nenhum voto em Rio de Janeiro em 2024");
   });

@@ -5,6 +5,7 @@ Toda exportação do sistema passa por aqui (`responder_csv`). Regras:
   Sheets tratam como texto, nunca como fórmula). Espaços iniciais não escondem o gatilho: a checagem olha o primeiro
   caractere que não é espaço comum E o primeiro caractere cru;
 - número de verdade (`int`, `float`) fica como número: `-7` de perda de seguidores não é texto e não é fórmula;
+- `Percentual` sai com decimal em vírgula (o Excel em português soma);
 - `None` vira célula vazia; `date` e `datetime` saem em ISO;
 - `Cache-Control: no-store`, `Content-Disposition: attachment` e `X-Content-Type-Options: nosniff` em todo download;
 - teto de linhas (`LIMITE_LINHAS`): passou, 422, para a exportação nunca esgotar a memória.
@@ -21,6 +22,8 @@ from typing import Any
 
 from fastapi import HTTPException
 from fastapi.responses import Response
+
+from gabinete_api.exportacao.tipos import Percentual
 
 LIMITE_LINHAS = 50_000
 GATILHOS = ("=", "+", "-", "@", "\t", "\r")
@@ -46,6 +49,8 @@ def neutralizar(valor: Any) -> str:
 def _celula(valor: Any) -> str:
     if isinstance(valor, bool):
         return "sim" if valor else "não"
+    if isinstance(valor, Percentual):
+        return f"{float(valor):.1f}".replace(".", ",")
     if isinstance(valor, int | float | Decimal):
         return str(valor)
     return neutralizar(valor)

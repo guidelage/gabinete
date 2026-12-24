@@ -6,13 +6,15 @@ import type { LinhaPainel } from "./eleitoral-api";
 import { numero, percentual } from "./graficos-eleitorais";
 
 /** Variação contra o ano de comparação: seta + sinal + número (a cor nunca é o único sinal). */
-export function BadgeVariacao({ pct, votos, semDisputaEm }: { pct: number | null; votos: number | null; semDisputaEm?: number | null | undefined }) {
+export function BadgeVariacao({ pct, votos, semDisputaEm, comAbsoluto = false }: { pct: number | null; votos: number | null; semDisputaEm?: number | null | undefined; comAbsoluto?: boolean }) {
   if (semDisputaEm) return <span data-sem-disputa className="text-xs text-texto-fraco tabular-nums">Sem disputa em {semDisputaEm}</span>;
   if (votos === null) return null;
   if (votos === 0) return <span className="text-xs text-texto-fraco tabular-nums">0%</span>;
   const sobe = votos > 0;
   const Seta = sobe ? ArrowUp : ArrowDown;
-  const texto = pct !== null ? `${sobe ? "+" : "−"}${Math.abs(pct).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%` : `${sobe ? "+" : "−"}${numero(Math.abs(votos))}`;
+  const absoluto = `${sobe ? "+" : "−"}${numero(Math.abs(votos))}`;
+  const relativo = pct === null ? null : `${sobe ? "+" : "−"}${Math.abs(pct).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+  const texto = relativo === null ? absoluto : comAbsoluto ? `${absoluto} · ${relativo}` : relativo;
   return (
     <span
       data-variacao={sobe ? "alta" : "queda"}
@@ -50,12 +52,15 @@ export function ListaRanking({
   selecionadoId,
   aoSelecionar,
   rotulo,
+  comAbsoluto = false,
 }: {
   itens: readonly ItemRanking[];
   maximo: number;
   selecionadoId: string | null;
   aoSelecionar: (id: string) => void;
   rotulo: string;
+  /** Mostra também a diferença em votos, não só o percentual. */
+  comAbsoluto?: boolean;
 }) {
   const lista = useRef<HTMLOListElement>(null);
   // A praça escolhida no mapa aparece na lista: rola só a lista, nunca a página.
@@ -88,7 +93,7 @@ export function ListaRanking({
               {l.percentual_local !== null && <span>{percentual(l.percentual_local)} local</span>}
               {l.colocacao_local !== null && <span>{l.colocacao_local}º lugar</span>}
               {i.semPoligono && <span data-sem-poligono>sem polígono no mapa</span>}
-              <BadgeVariacao pct={l.delta_percentual} votos={l.delta_votos} semDisputaEm={l.sem_disputa_em} />
+              <BadgeVariacao pct={l.delta_percentual} votos={l.delta_votos} semDisputaEm={l.sem_disputa_em} comAbsoluto={comAbsoluto} />
             </span>
           </>
         );

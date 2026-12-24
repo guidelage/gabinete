@@ -19,11 +19,14 @@ import {
   type FiltrosPainel,
   type NivelPainel,
   type PainelEleitoral,
+  type RecorteExportacao,
+  type VisaoExportacao,
+  urlExportarEleitoral,
 } from "./eleitoral-api";
 import { EvolucaoEleitoral } from "./EvolucaoEleitoral";
 import { comSinal, numero, percentual, TabelaVotoPresenca } from "./graficos-eleitorais";
-import { ImportarDialogo } from "./ImportarDialogo";
-import { mensagemApagarBase } from "./importacao-regras";
+import { mensagemApagarBase } from "./bases-regras";
+import { ExportarEleitoral } from "./ExportarEleitoral";
 import { PainelTerritorial, RIO } from "./PainelTerritorial";
 
 const CARTAO = "rounded-painel border border-borda-cartao bg-cartao p-4 shadow-cartao";
@@ -109,7 +112,8 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
   const [candidato, setCandidato] = useState<string | null>(null);
   const [resposta, setResposta] = useState<{ chave: string; painel: PainelEleitoral | null; falha: string | null } | null>(null);
   const [ultimo, setUltimo] = useState<PainelEleitoral | null>(null); // só para os seletores não sumirem enquanto carrega
-  const [importando, setImportando] = useState(false);
+  // `null` = a visão ativa não está montada (ou ainda não disse o que filtrou): não há o que exportar.
+  const [recorteExportacao, setRecorteExportacao] = useState<RecorteExportacao | null>(null);
   const [tentativa, setTentativa] = useState(0);
   const [bases, setBases] = useState<Base[] | null>(null);
   const [erroBases, setErroBases] = useState<string | null>(null);
@@ -178,7 +182,6 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
   const rec = painel?.reconciliacao;
   const nomeCidade = cidade ? (nomeMunicipioRj(cidade) ?? "") : "";
   const unidade = nivel === "bairro" ? "bairros" : nivel === "local" ? "locais" : "municípios";
-  const candidatosCadastrados = useMemo(() => [...new Set([...(bases ?? []).map((b) => b.candidato), ...(ultimo?.candidatos ?? [])])].sort((a, b) => a.localeCompare(b, "pt-BR")), [bases, ultimo]);
 
   // O KPI principal é SEMPRE o total real do recorte; o nível Local só acrescenta quanto disso está em locais cadastrados.
   const totalVotos = rec?.total_votos ?? k?.total_votos;
@@ -203,8 +206,12 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
           : "Sem eleição anterior";
   const naoCarregou = falha !== null ? "Não carregou" : null;
 
-  const importar = () => setImportando(true);
-  const irParaBases = () => setAba("bases");
+  // O recorte é da visão que o informou: trocar de seção, nível ou cidade o descarta, e a nova visão informa o seu.
+  const mudarAba = (nova: SubAba) => {
+    if (nova !== aba) setRecorteExportacao(null);
+    setAba(nova);
+  };
+  const irParaBases = () => mudarAba("bases");
   const abrirBases = (
     <Button variante="secundaria" tamanho="compacto" onClick={irParaBases}>
       <Database aria-hidden="true" focusable="false" size={14} />
@@ -213,23 +220,33 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
   );
   const fonte = fonteEleitoral(painel);
   const navegar = (n: NivelPainel, c: string) => {
+    const novaCidade = n === "municipio" ? cidade : c;
+    if (n !== nivel || novaCidade !== cidade) setRecorteExportacao(null);
     setNivel(n);
-    setCidade(n === "municipio" ? cidade : c);
+    setCidade(novaCidade);
   };
   const temVotacao = painel !== null && !painel.vazio;
+  const visaoExportada: VisaoExportacao | null = aba === "mapa" ? nivel : aba === "presenca" ? "voto_presenca" : null;
+  const urlDeExportacao =
+    visaoExportada !== null && recorteExportacao !== null && painel !== null && !painel.vazio
+      ? (formato: "xlsx" | "csv") => urlExportarEleitoral(formato, visaoExportada, painel, cidade, recorteExportacao)
+      : null;
   const doisAnos = (painel?.anos_disponiveis.length ?? 0) >= 2;
 
   return (
     <div className="space-y-5 pb-4">
       <header className="flex flex-col gap-3 border-b border-borda pb-4">
-        <div>
-          <h2 className="m-0 font-display text-xl font-extrabold tracking-tight text-texto">Votação do mandato (TSE)</h2>
-          <p className="m-0 mt-1 text-sm text-texto-fraco">Só totais públicos por município, bairro e local de votação: nenhum dado de eleitor.</p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="m-0 font-display text-xl font-extrabold tracking-tight text-texto">Votação do mandato (TSE)</h2>
+            <p className="m-0 mt-1 text-sm text-texto-fraco">Só totais públicos por município, bairro e local de votação: nenhum dado de eleitor.</p>
+          </div>
+          {visaoExportada !== null && <ExportarEleitoral cliente={api} urlDe={urlDeExportacao} />}
         </div>
         <SegmentedControl<SubAba>
           rotulo="Seções do Eleitoral"
           valor={aba}
-          aoMudar={setAba}
+          aoMudar={mudarAba}
           opcoes={[
             { valor: "mapa", rotulo: "Mapa & Ranking" },
             { valor: "presenca", rotulo: "Voto × Presença" },
@@ -268,7 +285,7 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
         <>
           {painel?.vazio === true && (
             <Alert variante="neutro" acoes={abrirBases}>
-              Nenhuma votação importada ainda{nivel !== "municipio" ? " para este recorte" : ""}. Carregue a planilha consolidada ou o arquivo do TSE em <strong>Bases carregadas</strong>.
+              Nenhuma votação carregada ainda{nivel !== "municipio" ? " para este recorte" : ""}. A equipe técnica faz a carga dos arquivos do TSE; o inventário está em <strong>Bases carregadas</strong>.
             </Alert>
           )}
           <section aria-label="Indicadores eleitorais" aria-busy={carregando}>
@@ -287,7 +304,8 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
               nivel={nivel}
               cidade={cidade}
               aoNavegar={navegar}
-              aoImportar={irParaBases}
+              aoVerBases={irParaBases}
+              aoMudarRecorte={setRecorteExportacao}
             />
           )}
         </>
@@ -300,7 +318,7 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
           </Carregando>
         ) : falha !== null ? null : painel?.cruzamento ? (
           <>
-            <PresencaTabela linhas={painel.cruzamento.linhas} />
+            <PresencaTabela linhas={painel.cruzamento.linhas} aoMudarRecorte={setRecorteExportacao} />
             <p data-fonte className="m-0 text-xs text-texto-fraco tabular-nums">
               {fonte} · CRM30 e Disk30/Flow30: contagens atuais por município
             </p>
@@ -312,9 +330,7 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
               <Button
                 variante="primaria"
                 tamanho="compacto"
-                onClick={() => {
-                  setNivel("municipio");
-                }}
+                onClick={() => navegar("municipio", cidade)}
               >
                 <MapPinned aria-hidden="true" focusable="false" size={14} />
                 Ver por município
@@ -325,7 +341,7 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
           </EstadoVazio>
         ) : (
           <EstadoVazio titulo="Voto × Presença do Gabinete" acao={abrirBases}>
-            Sem votação importada não há o que cruzar com o CRM30 e o Disk30/Flow30.
+            Sem votação carregada não há o que cruzar com o CRM30 e o Disk30/Flow30.
           </EstadoVazio>
         ))}
 
@@ -344,23 +360,23 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
         ) : (
           <EstadoVazio titulo="Evolução entre eleições" acao={abrirBases}>
             {temVotacao
-              ? "A evolução compara pelo menos duas eleições do mesmo candidato. Importe outro ano (planilha consolidada ou votacao_secao do TSE) para ver o crescimento, a trajetória e o mapa de calor."
-              : "Sem votação importada ainda. Importe pelo menos duas eleições para acompanhar a evolução."}
+              ? "A evolução compara pelo menos duas eleições do mesmo candidato. Quando a equipe técnica carregar outro ano, aparecem o crescimento, a trajetória e o mapa de calor."
+              : "Sem votação carregada ainda. A evolução aparece com pelo menos duas eleições."}
           </EstadoVazio>
         ))}
 
       {aba === "bases" && (
-        <BasesCarregadas bases={bases} carregando={bases === null} erro={erroBases} aoApagar={apagarBase} aoImportar={importar} aoTentarDeNovo={recarregar} />
+        <BasesCarregadas bases={bases} carregando={bases === null} erro={erroBases} aoApagar={apagarBase} aoTentarDeNovo={recarregar} />
       )}
 
-      <ImportarDialogo aberto={importando} aoFechar={() => setImportando(false)} cliente={api} candidatosCadastrados={candidatosCadastrados} aoImportar={recarregar} />
     </div>
   );
 }
 
 /** Voto × Presença com busca por município e ordenação (votos, leads, demandas). */
-function PresencaTabela({ linhas }: { linhas: NonNullable<PainelEleitoral["cruzamento"]>["linhas"] }) {
+function PresencaTabela({ linhas, aoMudarRecorte }: { linhas: NonNullable<PainelEleitoral["cruzamento"]>["linhas"]; aoMudarRecorte: (r: RecorteExportacao) => void }) {
   const [busca, setBusca] = useState("");
+  useEffect(() => aoMudarRecorte({ busca }), [busca, aoMudarRecorte]);
   const [ordem, setOrdem] = useState<"votos" | "leads" | "demandas" | "nome">("votos");
   const filtradas = useMemo(() => {
     const q = busca.trim().toLocaleLowerCase("pt-BR");

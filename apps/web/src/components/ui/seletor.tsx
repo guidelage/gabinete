@@ -329,7 +329,7 @@ export function Seletor({
                 onClick={() => escolher(o)}
                 className={cn(
                   "flex min-h-8 cursor-pointer items-center gap-2 rounded-selo px-2.5 py-1.5 tabular-nums",
-                  i === ativo && "bg-trilho",
+                  i === ativo && "bg-selecao",
                   o.valor === atual?.valor && "font-semibold",
                   o.desabilitada && "cursor-not-allowed opacity-50",
                 )}

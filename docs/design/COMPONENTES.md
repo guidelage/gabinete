@@ -71,7 +71,7 @@ Nenhum `<select>` nativo em `apps/web`: o popup do sistema operacional ignora te
 - **Contraste.** O texto e o chevron identificam o controle (WCAG 1.4.11 não exige borda); a hairline é decorativa.
   Campos de texto continuam com `--borda-campo` (3:1).
 - **Estados.** Hover escurece a borda para `--borda-campo`; foco e painel aberto levam a borda `--foco` de 1px com anel
-  de 2px a 25% (sem o contorno espesso); opção ativa em `--trilho`; escolhida em semibold com ✓ em `--sucesso` (verde
+  de 2px a 25% (sem o contorno espesso); opção ativa em `--selecao`; escolhida em semibold com ✓ em `--sucesso` (verde
   no claro e no escuro, nas 4 paletas); desabilitada a 50%. Números em `tabular-nums`.
 - **Cor (65-20-10-5).** Neutros no gatilho e no painel; navy no foco; verde só no ✓. Nada de amarelo como fundo de
   opção ou de gatilho (no escuro o `--foco` é o ouro, e por isso o anel é fino e translúcido).

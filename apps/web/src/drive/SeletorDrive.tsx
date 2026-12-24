@@ -1,5 +1,5 @@
 import { ChevronRight, ExternalLink, File, Folder, Search } from "lucide-react";
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Button, ButtonLink } from "../components/ui/button";
@@ -56,8 +56,7 @@ export function SeletorDrive({ aberto, aoFechar, cliente, titulo, rotuloDaAcao, 
     }
   }, [aberto]);
 
-  async function buscar(e: FormEvent) {
-    e.preventDefault();
+  async function buscar() {
     if (termo.trim().length < 2) return;
     setBuscando(true);
     setItens(null);
@@ -79,12 +78,20 @@ export function SeletorDrive({ aberto, aoFechar, cliente, titulo, rotuloDaAcao, 
 
   return (
     <Dialog aberto={aberto} aoFechar={aoFechar} titulo={titulo} sobretitulo="Google Drive" rodape={<Button variante="fantasma" onClick={aoFechar}>Fechar</Button>}>
-      <form role="search" onSubmit={(e) => void buscar(e)} className="mb-3 flex items-center gap-2">
+      {/* Sem <form>: este seletor é montado dentro do formulário do card, e um envio aqui salvaria o card. */}
+      <div role="search" className="mb-3 flex items-center gap-2">
         <label htmlFor={`${id}-busca`} className="sr-only">
           Buscar na Pasta Raiz
         </label>
-        <Input id={`${id}-busca`} value={termo} maxLength={100} placeholder="Buscar por nome ou conteúdo" onChange={(e) => setTermo(e.target.value)} />
-        <Button type="submit" variante="secundaria" disabled={termo.trim().length < 2}>
+        <Input id={`${id}-busca`} value={termo} maxLength={100} placeholder="Buscar por nome ou conteúdo" onChange={(e) => setTermo(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            e.stopPropagation();
+            void buscar();
+          }}
+        />
+        <Button variante="secundaria" disabled={termo.trim().length < 2} onClick={() => void buscar()}>
           <Search aria-hidden="true" focusable="false" size={15} />
           Buscar
         </Button>
@@ -93,7 +100,7 @@ export function SeletorDrive({ aberto, aoFechar, cliente, titulo, rotuloDaAcao, 
             Limpar
           </Button>
         )}
-      </form>
+      </div>
       {!buscando && (
         <nav aria-label="Caminho" className="mb-3 flex flex-wrap items-center gap-1 text-sm">
           {trilha.map((t, i) => (

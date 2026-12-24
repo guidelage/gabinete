@@ -80,6 +80,8 @@ _COLUNAS_LISTA = sql.SQL(
        t.sla_vence_em, t.sla_primeira_acao_vence_em,
        mesa.sla_situacao(t) AS sla_situacao, mesa.sla_relogio(t) AS sla_relogio,
        mesa.situacao_prazo(t) AS situacao_prazo,
+       coalesce((SELECT td.exige_revisao FROM mesa.tipo_demanda td WHERE td.id = t.tipo_demanda_id), false)
+         AS exige_revisao,
        (SELECT coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'area_id', e.area_id, 'nome', e.nome, 'cor', e.cor,
                                                      'ativa', e.ativa) ORDER BY lower(e.nome), e.id), '[]'::jsonb)
           FROM mesa.tarefa_etiqueta te JOIN mesa.etiqueta e ON e.id = te.etiqueta_id
@@ -353,7 +355,7 @@ Cursor = Annotated[str | None, Query(max_length=200)]
 # --- rotas ------------------------------------------------------------------------------------------------------------
 @router.get("/areas")
 def areas(ctx: Ctx) -> list[dict[str, Any]]:
-    """Todas as áreas e o que a pessoa da sessão pode fazer em cada uma (o banco calcula; a tela só mostra).
+    """As áreas ativas e o que a pessoa da sessão pode fazer em cada uma (o banco calcula; a tela só mostra).
 
     `gere_etiquetas`: cria e desativa as etiquetas da área; `gere_etiquetas_gabinete`: as do gabinete (só a chefia).
     """
@@ -368,7 +370,7 @@ def areas(ctx: Ctx) -> list[dict[str, Any]]:
                       app.coordena_area(a.id) AS coordena,
                       mesa.pode_gerir_etiqueta(a.id) AS gere_etiquetas,
                       mesa.pode_gerir_etiqueta(NULL) AS gere_etiquetas_gabinete
-                 FROM core.area a ORDER BY a.nome, a.id"""
+                 FROM core.area a WHERE a.ativa ORDER BY a.nome, a.id"""
         )
         return [_card(linha) for linha in cur.fetchall()]
 
@@ -671,8 +673,23 @@ def editar_card(card_id: UUID, edicao: CardEdicao, ctx: Ctx, request: Request) -
     return card
 
 
+# Voltar da revisão para uma destas colunas é devolver para ajustes: quem devolve diz por quê (vai para o histórico).
+DEVOLUCOES = ("backlog", "a_fazer", "em_andamento")
+
+
+def _exigir_motivo_da_devolucao(ctx: Contexto, card_id: UUID, movimento: Movimento) -> None:
+    """422 se o movimento devolve o card sem motivo. Sem lock e só sobre o que a pessoa vê: quem pode escrever e a
+    versão continuam decididos pelo movimento em si."""
+    if movimento.para not in DEVOLUCOES or (movimento.motivo or "").strip():
+        return
+    linha = ctx.conn.execute("SELECT status, versao FROM mesa.tarefa WHERE id = %s", (card_id,)).fetchone()
+    if linha is not None and str(linha[0]) == "em_revisao" and int(linha[1]) == movimento.versao:
+        raise HTTPException(status_code=422, detail="devolver_exige_motivo")
+
+
 @router.post("/cards/{card_id}/mover")
 def mover_card(card_id: UUID, movimento: Movimento, ctx: Ctx, request: Request) -> dict[str, Any]:
+    _exigir_motivo_da_devolucao(ctx, card_id, movimento)
     with _erros_do_banco():
         if movimento.posicao is not None:
             linha = ctx.conn.execute(

@@ -5,12 +5,12 @@ import type { Colorido } from "./camadas-mapa";
 import type { LinhaPainel } from "./eleitoral-api";
 import { GEOMETRIA_RJ, VIEWBOX_RJ } from "./geometria-rj";
 import { numero, percentual } from "./graficos-eleitorais";
-import { MapaCoropletico, type AreaMapa, type MarcadorMapa } from "./MapaCoropletico";
+import { MapaCoropletico, type AreaMapa, type ExtrasDoMapa, type MarcadorMapa } from "./MapaCoropletico";
 import { PROJECAO_RJ, projetar } from "./projecao";
 
 const [LARGURA, ALTURA] = VIEWBOX_RJ.split(" ").slice(2).map(Number) as [number, number];
 
-export interface MapaEstadoEleitoralProps {
+export interface MapaEstadoEleitoralProps extends ExtrasDoMapa {
   /** Ranking do painel por município (`chave` = IBGE). */
   linhas: readonly LinhaPainel[];
   cores: Colorido;
@@ -19,23 +19,19 @@ export interface MapaEstadoEleitoralProps {
   selecionadoId: string | null;
   aoSelecionar: (id: string | null) => void;
   rodape: string;
-  marcadores?: readonly MarcadorMapa[];
-  marcadorAtivoId?: string | null;
-  aoAbrirMarcador?: (id: string) => void;
-  acoes?: React.ReactNode;
-  className?: string;
 }
 
 /** Projeta locais de votação (lat/lon) sobre a malha do Estado; o que cai fora do recorte é descartado. */
-export function marcadoresNoEstado(locais: readonly { id: string; lat: number; lon: number; rotulo: string; linhas: readonly string[] }[]): MarcadorMapa[] {
+export function marcadoresNoEstado(locais: readonly { id: string; lat: number; lon: number; rotulo: string; linhas: readonly string[]; raio?: number; tom?: MarcadorMapa["tom"] }[]): MarcadorMapa[] {
   return locais.flatMap((l) => {
     const { x, y } = projetar(PROJECAO_RJ, l.lon, l.lat);
-    return x < 0 || y < 0 || x > LARGURA || y > ALTURA ? [] : [{ id: l.id, x, y, rotulo: l.rotulo, linhas: l.linhas }];
+    const { lat: _lat, lon: _lon, ...resto } = l;
+    return x < 0 || y < 0 || x > LARGURA || y > ALTURA ? [] : [{ ...resto, x, y }];
   });
 }
 
 /** Os 92 municípios do RJ coloridos pela camada escolhida. Dica: votos, % local, colocação, delta, CRM30 e Disk30. */
-export function MapaEstadoEleitoral({ linhas, cores, presenca, selecionadoId, aoSelecionar, rodape, marcadores, marcadorAtivoId, aoAbrirMarcador, acoes, className }: MapaEstadoEleitoralProps) {
+export function MapaEstadoEleitoral({ linhas, cores, presenca, selecionadoId, aoSelecionar, rodape, ...extras }: MapaEstadoEleitoralProps) {
   const porIbge = useMemo(() => new Map(linhas.map((l) => [l.chave, l])), [linhas]);
   const areas = useMemo<AreaMapa[]>(
     () =>
@@ -74,11 +70,7 @@ export function MapaEstadoEleitoral({ linhas, cores, presenca, selecionadoId, ao
       aoSelecionar={aoSelecionar}
       legenda={cores.legenda}
       rodape={rodape}
-      {...(marcadores !== undefined ? { marcadores } : {})}
-      {...(marcadorAtivoId !== undefined ? { marcadorAtivoId } : {})}
-      {...(aoAbrirMarcador !== undefined ? { aoAbrirMarcador } : {})}
-      {...(acoes !== undefined ? { acoes } : {})}
-      {...(className !== undefined ? { className } : {})}
+      {...extras}
     />
   );
 }

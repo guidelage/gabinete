@@ -29,6 +29,23 @@ export const centralizarVista = (v: Vista, x: number, y: number, largura: number
   limitarVista({ ...v, x: x - v.w / 2, y: y - v.h / 2 }, largura, altura);
 export const vistaAparece = (v: Vista, x: number, y: number) => x >= v.x && x <= v.x + v.w && y >= v.y && y <= v.y + v.h;
 
+/** O retângulo que envolve um contorno das malhas (paths absolutos `M x y L x y … Z`, só números em pares). */
+export function caixaDoContorno(d: string): Vista | null {
+  const n = (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+  if (n.length < 2) return null;
+  const xs = n.filter((_, i) => i % 2 === 0);
+  const ys = n.filter((_, i) => i % 2 === 1);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+/** A vista que enquadra a caixa com folga, na proporção do mapa. */
+export function vistaDaCaixa(c: Vista, largura: number, altura: number): Vista {
+  const w = entre(Math.max(c.w, (c.h * largura) / altura) * 1.35, largura / ZOOM_MAX, largura);
+  const h = (w * altura) / largura;
+  return limitarVista({ x: c.x + c.w / 2 - w / 2, y: c.y + c.h / 2 - h / 2, w, h }, largura, altura);
+}
+
 export interface PanZoom {
   svg: RefObject<SVGSVGElement | null>;
   vista: Vista;

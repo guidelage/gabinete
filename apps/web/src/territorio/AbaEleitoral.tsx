@@ -147,6 +147,15 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
     return () => controle.abort();
   }, [api, filtros, chave]);
 
+  // Dossiê do bairro: as escolas do município com a mesma eleição, comparação e candidato da tela.
+  const buscarEscolas = useCallback(
+    async (municipio: string, sinal: AbortSignal) => {
+      const r = await buscarPainel(api, { ...filtros, nivel: "local", municipio_ibge: municipio }, sinal);
+      return r.painel ? (r.painel.linhas ?? []) : null;
+    },
+    [api, filtros],
+  );
+
   const carregarBases = useCallback(async () => {
     const r = await api.bases();
     if (!r.ok) {
@@ -306,6 +315,7 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
               aoNavegar={navegar}
               aoVerBases={irParaBases}
               aoMudarRecorte={setRecorteExportacao}
+              buscarEscolas={buscarEscolas}
             />
           )}
         </>

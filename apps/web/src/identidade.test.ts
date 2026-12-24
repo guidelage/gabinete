@@ -125,6 +125,11 @@ const PARES: [string, string, number][] = [
   // Mapa do Território: barra do ranking (elemento gráfico, 3:1) no cartão e no trilho.
   ["--mapa-barra", "--cartao", 3],
   ["--mapa-barra", "--trilho", 3],
+  // Pinos das escolas e contorno da malha de fundo (elementos gráficos, 3:1) sobre o preenchimento dos bairros.
+  ["--mapa-ref-contorno", "--mapa-ref", 3],
+  ["--mapa-pino", "--mapa-ref", 3],
+  ["--mapa-pino-alta", "--mapa-ref", 3],
+  ["--mapa-pino-queda", "--mapa-ref", 3],
   // Palco do mapa (PR #57): canvas azul-marinho igual nos dois modos. A rampa (azul, azul-claro, gelo, ouro) e o contorno são
   // elementos gráficos (3:1) sobre o palco; o texto do tooltip, dos números e da escala é 4,5:1 sobre o painel do palco.
   ["--palco-n1", "--palco-fundo", 3],

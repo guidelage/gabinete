@@ -19,6 +19,8 @@ from typing import Any
 
 LIMITE_LINHAS = 20_000
 LIMITE_COLUNAS = 40
+# O `eleitorado_local_votacao` oficial do TSE tem 41 colunas em 2024 e 2026.
+LIMITE_COLUNAS_LOCAIS = 60
 ANO_MIN, ANO_MAX = 1994, 2100
 CANDIDATO_PADRAO = "Mandato"
 CARGO_PADRAO = "deputado_estadual"

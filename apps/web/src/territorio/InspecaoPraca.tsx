@@ -39,27 +39,21 @@ export function InspecaoPraca({
   anoComparacao,
   atalhos,
   aoFechar,
-  dica,
+  children,
 }: {
   praca: Praca | null;
   ano: number | undefined;
   anoComparacao: number | null | undefined;
   atalhos?: ReactNode;
   aoFechar: () => void;
-  /** O convite mostrado enquanto nada está selecionado (o espaço fica reservado para o mapa não pular). */
-  dica: string;
+  /** O dossiê da praça, abaixo dos números. */
+  children?: ReactNode;
 }) {
-  if (praca === null) {
-    return (
-      <p data-inspecao-vazia className="m-0 mb-3 flex min-h-28 items-center justify-center rounded-campo border border-borda-cartao bg-trilho px-3 text-center text-sm text-texto-fraco">
-        {dica}
-      </p>
-    );
-  }
+  if (praca === null) return null;
   const comparando = anoComparacao != null && praca.votosComparacao !== null && praca.votos !== null;
   const votos = praca.votos === null ? "—" : numero(praca.votos);
   return (
-    <section aria-label="Praça selecionada" data-inspecao className="mb-3 min-h-28 rounded-campo border border-marca-ouro bg-superficie p-3">
+    <section aria-label="Praça selecionada" data-inspecao className="mb-3 rounded-campo border border-marca-ouro bg-superficie p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="m-0 font-display text-base font-extrabold text-texto">{praca.nome}</h3>
@@ -99,6 +93,7 @@ export function InspecaoPraca({
           </Dado>
         ))}
       </dl>
+      {children}
     </section>
   );
 }

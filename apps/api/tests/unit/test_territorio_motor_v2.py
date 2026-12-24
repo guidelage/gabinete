@@ -769,3 +769,92 @@ def test_multipart_parte_de_arquivo_vazia_e_tratada_como_ausente(tmp_path: Path)
     # e o arquivo principal vazio vira "ausente" (a rota responde 422 `arquivo_ausente`)
     corpo.write_bytes(_multipart([("arquivo", "", b"")]))
     assert arquivos.separar_multipart(corpo, b"XyZ", tmp_path, limite_arquivo=arquivos.MIB).arquivos == {}
+
+
+# --- arquivos oficiais do TSE: 41 colunas e .zip nacional com um CSV por UF -------------------------------------------------
+def _eleitorado_41(uf_fora: str = "") -> str:
+    """O `eleitorado_local_votacao` de 2024/2026 tem 41 colunas: as usadas aqui mais enchimento."""
+    linhas = eleitorado_csv().rstrip("\n").split("\n")
+    extra = 41 - len(linhas[0].split(";"))
+    cab = linhas[0] + "".join(f";EXTRA_{i}" for i in range(extra))
+    corpo = [linha + ";x" * extra for linha in linhas[1:]]
+    if uf_fora:
+        corpo = [linha.replace("RJ;", f"{uf_fora};", 1) for linha in corpo if linha.startswith("RJ;")]
+    return "\n".join([cab, *corpo]) + "\n"
+
+
+def _zip_nacional(caminho: Path, entradas: dict[str, str]) -> Path:
+    with zipfile.ZipFile(caminho, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("leiame.pdf", b"%PDF")
+        for nome, conteudo in entradas.items():
+            z.writestr(nome, conteudo.encode("latin-1"))
+    return caminho
+
+
+def _importar_com_locais(tmp_path: Path, locais: Path) -> Any:
+    principal = _zip(tmp_path / "p.zip", "votacao_secao_2022_RJ.csv", votacao_csv())
+    return tse.importar_arquivo(principal, locais, MUNICIPIOS, candidato="Costenaro", numero=A)
+
+
+def test_locais_com_41_colunas_do_tse_sao_aceitos(tmp_path: Path) -> None:
+    conteudo = _eleitorado_41()
+    assert len(conteudo.split("\n", 1)[0].split(";")) == 41
+    r = _importar_com_locais(tmp_path, _zip(tmp_path / "l.zip", "eleitorado_local_votacao_2022.csv", conteudo))
+    assert {i["nm_local_votacao"] for i in r.locais} >= {"ESCOLA ICARAÍ", "ESCOLA MUNICIPAL"}
+
+
+def test_locais_acima_de_60_colunas_continuam_recusados(tmp_path: Path) -> None:
+    cab = CAB_ELEITORADO + "".join(f";E{i}" for i in range(61 - len(CAB_ELEITORADO.split(";"))))
+    with pytest.raises(ErroCsv, match="locais_invalido"):
+        _importar_com_locais(tmp_path, _zip(tmp_path / "l.zip", "eleitorado_local_votacao_2022.csv", cab + "\n"))
+
+
+def test_zip_nacional_usa_o_csv_do_rj(tmp_path: Path) -> None:
+    locais = _zip_nacional(
+        tmp_path / "l.zip",
+        {
+            "eleitorado_local_votacao_2026_AC.csv": _eleitorado_41("AC"),
+            "eleitorado_local_votacao_2026_RJ.csv": _eleitorado_41(),
+            "eleitorado_local_votacao_2026_SP.csv": _eleitorado_41("SP"),
+            # se o do Brasil fosse lido, o bairro seria outro (o nome da escola vem do arquivo de votação)
+            "eleitorado_local_votacao_2026_BRASIL.csv": _eleitorado_41().replace(";ICARAÍ;", ";Vila Brasil;"),
+        },
+    )
+    r = _importar_com_locais(tmp_path, locais)
+    bairros = {i["bairro"].casefold() for i in r.locais}
+    assert "icaraí" in bairros and "vila brasil" not in bairros
+
+
+def test_zip_nacional_sem_rj_cai_no_brasil_filtrando_a_uf(tmp_path: Path) -> None:
+    brasil = _eleitorado_41() + "\n".join(_eleitorado_41("SP").split("\n")[1:])
+    locais = _zip_nacional(
+        tmp_path / "l.zip",
+        {
+            "eleitorado_local_votacao_2026_AC.csv": _eleitorado_41("AC"),
+            "eleitorado_local_votacao_2026_BRASIL.csv": brasil.replace(";ICARAÍ;", ";Vila Brasil;"),
+        },
+    )
+    r = _importar_com_locais(tmp_path, locais)
+    assert "vila brasil" in {i["bairro"].casefold() for i in r.locais}
+
+
+def test_zip_nacional_brasil_sem_sg_uf_e_recusado(tmp_path: Path) -> None:
+    sem_uf = "\n".join(linha.split(";", 1)[1] for linha in _eleitorado_41().rstrip("\n").split("\n")) + "\n"
+    locais = _zip_nacional(
+        tmp_path / "l.zip",
+        {"eleitorado_local_votacao_2026_AC.csv": sem_uf, "eleitorado_local_votacao_2026_BRASIL.csv": sem_uf},
+    )
+    with pytest.raises(ErroCsv, match="locais_colunas_obrigatorias"):
+        _importar_com_locais(tmp_path, locais)
+
+
+def test_zip_de_locais_sem_rj_nem_brasil_segue_ambiguo(tmp_path: Path) -> None:
+    locais = _zip_nacional(
+        tmp_path / "l.zip",
+        {
+            "eleitorado_local_votacao_2026_AC.csv": _eleitorado_41("AC"),
+            "eleitorado_local_votacao_2026_SP.csv": _eleitorado_41("SP"),
+        },
+    )
+    with pytest.raises(ErroCsv, match="zip_csv_ambiguo"):
+        _importar_com_locais(tmp_path, locais)

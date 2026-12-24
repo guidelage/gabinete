@@ -5,9 +5,10 @@ import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Seletor } from "../components/ui/seletor";
 import { cn } from "../lib/cn";
-import { casarBairro, normalizarBairro } from "./bairros-rio";
+import { normalizarBairro } from "./bairros-rio";
 import type { LinhaPainel, RecorteExportacao } from "./eleitoral-api";
 import { comSinal, numero, percentual } from "./graficos-eleitorais";
+import { escolasDoBairro } from "./pinos";
 
 const POR_PAGINA = 25;
 
@@ -182,13 +183,23 @@ export interface TabelaLocaisProps {
   aoRemoverBairro?: () => void;
   /** Busca, zona e bairro em uso, para a exportação sair com o mesmo recorte. */
   aoMudarRecorte?: (recorte: RecorteExportacao) => void;
+  /** As escolas que passam por todos os filtros da tabela: são elas que o mapa recorta em pinos. */
+  aoMudarFiltradas?: (f: Filtradas) => void;
+}
+
+export interface Filtradas {
+  linhas: readonly LinhaPainel[];
+  zona: string;
+  /** Texto da busca e do filtro rápido, para o rodapé do mapa dizer o que está valendo. */
+  busca: string;
+  recorte: Recorte;
 }
 
 /**
  * As escolas do recorte lado a lado (ano comparado, ano, variação), pesquisáveis, filtráveis e ordenáveis. É a lista do nível
  * Local com ou sem mapa: a linha escolhida e o pino do mapa são a mesma seleção.
  */
-export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semCoordenadas, mostrarMunicipio, ativoId, aoAbrir, filtroBairro = null, aoRemoverBairro, aoMudarRecorte }: TabelaLocaisProps) {
+export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semCoordenadas, mostrarMunicipio, ativoId, aoAbrir, filtroBairro = null, aoRemoverBairro, aoMudarRecorte, aoMudarFiltradas }: TabelaLocaisProps) {
   const [busca, setBusca] = useState("");
   const [zona, setZona] = useState("");
   const [recorte, setRecorte] = useState<Recorte>("todas");
@@ -200,13 +211,7 @@ export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semC
   const colunaEfetiva: Coluna = !comparando && ["comparacao", "delta", "pct"].includes(ordem.coluna) ? "votos" : ordem.coluna;
 
   const zonas = useMemo(() => [...new Set(linhas.flatMap((l) => (l.nr_zona != null ? [l.nr_zona] : [])))].sort((a, b) => a - b), [linhas]);
-  const doBairro = useMemo(() => {
-    if (!filtroBairro) return linhas;
-    const grafias = new Set(filtroBairro.grafias.map(normalizarBairro));
-    return linhas.filter(
-      (l) => Boolean(l.bairro) && (grafias.has(normalizarBairro(l.bairro ?? "")) || (filtroBairro.codigo !== null && casarBairro(l.bairro ?? "")?.codigo === filtroBairro.codigo)),
-    );
-  }, [linhas, filtroBairro]);
+  const doBairro = useMemo(() => (filtroBairro ? escolasDoBairro(linhas, filtroBairro) : linhas), [linhas, filtroBairro]);
   useEffect(() => {
     const grafias = filtroBairro ? [...new Set(doBairro.map((l) => l.bairro ?? ""))].filter(Boolean) : [];
     aoMudarRecorte?.({ busca, zona, bairros: filtroBairro && grafias.length === 0 ? filtroBairro.grafias : grafias });
@@ -220,6 +225,7 @@ export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semC
         (q === "" || normalizarBairro(`${l.nm_local_votacao ?? l.nome} ${l.endereco ?? ""} ${l.bairro ?? ""}`).includes(q)),
     );
   }, [doBairro, busca, zona, recorteEfetivo]);
+  useEffect(() => aoMudarFiltradas?.({ linhas: filtradas, zona, busca, recorte: recorteEfetivo }), [filtradas, zona, busca, recorteEfetivo, aoMudarFiltradas]);
   const ordenadas = useMemo(() => ordenarLocais(filtradas, colunaEfetiva, ordem.crescente), [filtradas, colunaEfetiva, ordem.crescente]);
   const totalPaginas = Math.max(1, Math.ceil(ordenadas.length / POR_PAGINA));
   const atual = Math.min(pagina, totalPaginas);

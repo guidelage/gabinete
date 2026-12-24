@@ -143,7 +143,7 @@ describe("mapa territorial: níveis e drill-down", () => {
     const c = api();
     await abrir(c);
     await clicarSvg(mapa().querySelector("path[data-area='3304557']"));
-    await clicar(botao(mapa(), "Ver bairros"));
+    await clicar(botao(mapa(), "Abrir bairros"));
     expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "bairro", municipio_ibge: "3304557" }), expect.any(AbortSignal));
     expect(areas().length).toBeGreaterThanOrEqual(160);
     expect(mapa().querySelector("path[data-area][aria-label^='Barra Olímpica']")).not.toBeNull();
@@ -157,7 +157,7 @@ describe("mapa territorial: níveis e drill-down", () => {
     const c = api({ bairro: { ...BAIRRO, municipio_ibge: "3303302", linhas: [linha("Icaraí", 15)], reconciliacao: { ...REC, total_votos: 15 } } });
     await abrir(c);
     await clicarSvg(mapa().querySelector("path[data-area='3303302']"));
-    await clicar(botao(mapa(), "Ver bairros"));
+    await clicar(botao(mapa(), "Abrir bairros"));
     expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "bairro", municipio_ibge: "3303302" }), expect.any(AbortSignal));
     expect(mapa().querySelector("[data-sem-malha]")).not.toBeNull();
     expect(areas()).toHaveLength(0);
@@ -275,7 +275,7 @@ describe("praça selecionada e camada Delta sem abertura", () => {
     expect(d.textContent).toContain("Niterói");
     expect(d.textContent).toContain("Contatos CRM301");
     expect(d.textContent).toContain("Demandas Disk309");
-    expect(botao(d, "Ver bairros")).toBeDefined();
+    expect(botao(d, "Abrir bairros")).toBeDefined();
     expect(botao(d, "Ver escolas")).toBeDefined();
     await clicarSvg(mapa().querySelector("path[data-area='3304557']"));
     expect(mapa().querySelector("[data-ranking='3304557']")?.getAttribute("aria-pressed")).toBe("true");
@@ -629,7 +629,7 @@ describe("seleção de bairro sem polígono", () => {
   it("fora da Capital o bairro é a própria linha, sem a malha do Rio", async () => {
     await abrir(api({ bairro: { ...BAIRRO, municipio_ibge: "3303302", linhas: [linha("São Cristóvão", 15)] } }));
     await clicarSvg(mapa().querySelector("path[data-area='3303302']"));
-    await clicar(botao(mapa(), "Ver bairros"));
+    await clicar(botao(mapa(), "Abrir bairros"));
     expect(mapa().textContent).not.toContain("sem polígono");
     await clicar(mapa().querySelector("[data-ranking='sem:São Cristóvão']"));
     expect(inspecao()?.querySelector("h3")?.textContent).toBe("São Cristóvão");
@@ -642,7 +642,7 @@ describe("“Ver escolas” filtra pelo bairro", () => {
     await abrir(c);
     await clicar(aba("Bairro"));
     await clicarSvg(mapa().querySelector(`path[aria-label^='${area}:']`));
-    await clicar(botao(mapa(), "Ver escolas"));
+    await clicar(botao(mapa(), "Ver todas as escolas no mapa"));
     return c;
   };
 

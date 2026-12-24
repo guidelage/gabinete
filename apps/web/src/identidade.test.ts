@@ -130,6 +130,8 @@ const PARES: [string, string, number][] = [
   ["--mapa-pino", "--mapa-ref", 3],
   ["--mapa-pino-alta", "--mapa-ref", 3],
   ["--mapa-pino-queda", "--mapa-ref", 3],
+  // Foco de teclado no pino selecionado.
+  ["--texto", "--mapa-ref", 3],
   // Palco do mapa (PR #57): canvas azul-marinho igual nos dois modos. A rampa (azul, azul-claro, gelo, ouro) e o contorno são
   // elementos gráficos (3:1) sobre o palco; o texto do tooltip, dos números e da escala é 4,5:1 sobre o painel do palco.
   ["--palco-n1", "--palco-fundo", 3],

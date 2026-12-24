@@ -1,5 +1,5 @@
 import { ArrowLeft, Building2, Layers, MapPinned, Search, Table2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { nomeMunicipioRj } from "../atende/municipios-rj";
 import { Alert } from "../components/ui/alert";
@@ -9,6 +9,7 @@ import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { SegmentedControl } from "../components/ui/segmented-control";
 import { cn } from "../lib/cn";
 import { casarBairro, normalizarBairro, particionarBairros } from "./bairros-rio";
+import { montarPracas, type PracaRanking } from "./pracas-ranking";
 import { CAMADAS, colorir, NEUTRO, type Camada, type EntradaCamada } from "./camadas-mapa";
 import { fonteEleitoral, type LinhaPainel, type NivelPainel, type PainelEleitoral, type RecorteExportacao } from "./eleitoral-api";
 import { numero, percentual } from "./graficos-eleitorais";
@@ -20,7 +21,7 @@ import { MapaBairrosRio, marcadoresNaCapital } from "./MapaBairrosRio";
 import { Chips, LocaisForaDoRecorte, LocaisSemDetalhe, TabelaLocais, type FiltroBairro, type Filtradas } from "./LocaisVotacao";
 import { MapaEstadoEleitoral, marcadoresNoEstado } from "./MapaEstadoEleitoral";
 import { InspecaoPraca, type Praca } from "./InspecaoPraca";
-import { ListaRanking, type ItemRanking } from "./RankingTerritorial";
+import { ListaRanking } from "./RankingTerritorial";
 import { TabelaComparativa, type LinhaComparativa } from "./TabelaComparativa";
 import type { Enquadramento } from "./MapaCoropletico";
 import { MAX_PINOS, pontosDasEscolas, recortarEscolas, ROTULO_RECORTE, temCoordenada, type RecortePinos } from "./pinos";
@@ -68,7 +69,11 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
   const [recorteEscolhido, setRecorteEscolhido] = useState<RecortePinos | null>(null);
   const escolaPendente = useRef<string | null>(null);
   const topoDoMapa = useRef<HTMLDivElement>(null);
-  const [rolar, setRolar] = useState(0);
+  // Pedido de rolagem até o mapa: consumido assim que atendido, para trocar ano ou forma de ver nunca mover a página.
+  const [rolar, setRolar] = useState(false);
+  // "Localizar na tabela": a escola que a tabela deve trazer para a tela, até ela atender.
+  const [localizar, setLocalizar] = useState<string | null>(null);
+  const atenderLocalizar = useCallback(() => setLocalizar(null), []);
   // Município e Bairro: foco tático do mapa e a praça que "Ver no mapa" mandou enquadrar.
   const [foco, setFoco] = useState<Foco>("todos");
   const [enquadrada, setEnquadrada] = useState<string | null>(null);
@@ -81,7 +86,8 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
   useEffect(() => {
     setSelecionado(null);
     setLocalAtivo(escolaPendente.current);
-    if (escolaPendente.current !== null) setRolar((n) => n + 1);
+    if (escolaPendente.current !== null) setRolar(true);
+    setLocalizar(null);
     escolaPendente.current = null;
     setFiltradas(null);
     setRecorteEscolhido(null);
@@ -156,42 +162,27 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
   const cores = useMemo(() => (nivel === "local" ? NEUTRO : colorir(camadaEfetiva, entradas)), [nivel, camadaEfetiva, entradas]);
 
   // Ranking (município e bairro). Bairro sem polígono tem id próprio: abre o resumo sem pintar nada no mapa.
-  const itensRanking = useMemo<ItemRanking[]>(
-    () =>
-      linhas.map((l, i) => {
-        if (nivel === "bairro") {
-          const geo = capital ? casarBairro(l.nome) : null;
-          return { id: geo?.codigo ?? `sem:${l.chave}`, posicao: i + 1, linha: l, semPoligono: capital && geo === null };
-        }
-        return { id: l.chave, posicao: i + 1, linha: l, semPoligono: false };
-      }),
-    [linhas, nivel, capital],
-  );
+  const pracas = useMemo(() => montarPracas(linhas, todas.slice(linhas.length), nivel, capital), [linhas, todas, nivel, capital]);
+  const itensRanking = useMemo(() => pracas.filter((p) => p.comVoto), [pracas]);
   // Trocou eleição, comparação ou candidato e o bairro sem polígono sumiu: a seleção vai junto.
   useEffect(() => {
     if (painel && selecionado?.startsWith("sem:") && !todas.some((l) => `sem:${l.chave}` === selecionado)) setSelecionado(null);
   }, [painel, todas, selecionado]);
   const consulta = normalizarBairro(busca);
-  const filtrados = useMemo(
-    () => (consulta === "" ? itensRanking : itensRanking.filter((i) => normalizarBairro(`${i.linha.nome} ${i.linha.bairro ?? ""} ${i.linha.endereco ?? ""}`).includes(consulta))),
-    [itensRanking, consulta],
-  );
-  const maximo = linhas.reduce((m, l) => Math.max(m, l.votos), 0);
+  const maximo = pracas.reduce((m, p) => Math.max(m, p.linha.votos), 0);
   const temDelta = comparando && !semAbertura;
   const focoEfetivo: Foco = !temDelta && (foco === "alta" || foco === "queda") ? "todos" : foco;
-  const emFoco = useMemo<ItemRanking[] | null>(() => {
-    const delta = (i: ItemRanking) => i.linha.delta_votos ?? 0;
+  const emFoco = useMemo<PracaRanking[] | null>(() => {
+    const delta = (p: PracaRanking) => p.linha.delta_votos ?? 0;
     if (focoEfetivo === "todos") return null;
-    if (focoEfetivo === "alta") return itensRanking.filter((i) => delta(i) > 0).sort((a, b) => delta(b) - delta(a)).slice(0, TOPO_AREAS);
-    if (focoEfetivo === "queda") return itensRanking.filter((i) => delta(i) < 0).sort((a, b) => delta(a) - delta(b));
-    return [...itensRanking].sort((a, b) => (focoEfetivo === "menos" ? a.linha.votos - b.linha.votos : b.linha.votos - a.linha.votos)).slice(0, TOPO_AREAS);
-  }, [itensRanking, focoEfetivo]);
-  const destaque = useMemo(() => (emFoco ? new Set(emFoco.map((i) => i.id)) : null), [emFoco]);
-  const naLista = useMemo(() => {
-    if (!emFoco) return filtrados;
-    const visiveis = new Set(filtrados);
-    return emFoco.filter((i) => visiveis.has(i));
-  }, [emFoco, filtrados]);
+    if (focoEfetivo === "alta") return pracas.filter((p) => delta(p) > 0).sort((a, b) => delta(b) - delta(a)).slice(0, TOPO_AREAS);
+    if (focoEfetivo === "queda") return pracas.filter((p) => delta(p) < 0).sort((a, b) => delta(a) - delta(b));
+    if (focoEfetivo === "menos") return [...pracas].sort((a, b) => a.linha.votos - b.linha.votos).slice(0, TOPO_AREAS);
+    return itensRanking.slice(0, TOPO_AREAS);
+  }, [pracas, itensRanking, focoEfetivo]);
+  const destaque = useMemo(() => (emFoco ? new Set(emFoco.map((p) => p.id)) : null), [emFoco]);
+  // A busca olha todas as praças do recorte: o foco ativo nunca esconde o que a pessoa digitou.
+  const naLista = useMemo(() => (consulta === "" ? (emFoco ?? itensRanking) : pracas.filter((p) => p.termos.includes(consulta))), [pracas, itensRanking, emFoco, consulta]);
 
   const caixaDaArea = (id: string): Vista | null => {
     const g = nivel === "municipio" ? GEOMETRIA_RJ.find((x) => x.codigo === id) : capital ? GEOMETRIA_BAIRROS_RIO.find((x) => x.codigo === id) : undefined;
@@ -232,7 +223,8 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
       comparado: painel?.comparacao_sem_abertura ? null : (painel?.ano_comparacao ?? null),
     });
     const marcadores = capital ? marcadoresNaCapital(pontos) : marcadoresNoEstado(pontos);
-    return { marcadores, comCoordenada: base.length, fora: extra !== undefined };
+    // A escolhida pode cair fora da malha na projeção: só conta se virou pino.
+    return { marcadores, comCoordenada: base.length, fora: extra !== undefined && marcadores.some((m) => m.id === extra.chave) };
   }, [nivel, filtradas, recorteEfetivoDosPinos, localAtivo, linhas, painel, capital]);
   const marcadores = pinos.marcadores;
   // Nos Locais: a escola escolhida manda no zoom; sem ela, o bairro filtrado (polígono ou, fora da Capital, os pinos dele).
@@ -257,7 +249,9 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
   }, [nivel, cidade, busca, recorteLocal, tabelaDeLocais, aoMudarRecorte]);
 
   useEffect(() => {
-    if (rolar > 0 && !carregando) topoDoMapa.current?.scrollIntoView?.({ block: "start" });
+    if (!rolar || carregando) return;
+    topoDoMapa.current?.scrollIntoView?.({ block: "start" });
+    setRolar(false);
   }, [rolar, carregando, forma]);
 
   const fonte = fonteEleitoral(pronto ? painel : null);
@@ -326,7 +320,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
   let dossie: React.ReactNode = null;
   if (ativo) {
     atalhos = (
-      <Button variante="secundaria" tamanho="compacto" onClick={() => localizarNaTabela(ativo.chave)}>
+      <Button variante="secundaria" tamanho="compacto" onClick={() => setLocalizar(ativo.chave)}>
         <Table2 aria-hidden="true" focusable="false" size={14} />
         Localizar na tabela
       </Button>
@@ -438,12 +432,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
   const verNoMapa = (id: string) => {
     setEnquadrada(id);
     setForma("mapa");
-    setRolar((n) => n + 1);
-  };
-  const localizarNaTabela = (chave: string) => {
-    const alvo = [...document.querySelectorAll<HTMLElement>("[data-local]")].find((e) => e.dataset.local === chave);
-    alvo?.scrollIntoView?.({ block: "center" });
-    alvo?.focus();
+    setRolar(true);
   };
 
   const fecharPraca = () => {
@@ -534,11 +523,13 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
               ativoId={localAtivo}
               aoAbrir={(id) => {
                 setLocalAtivo((atualId) => (atualId === id ? null : id));
-                if (localAtivo !== id) setRolar((n) => n + 1);
+                if (localAtivo !== id) setRolar(true);
               }}
               filtroBairro={filtroBairro}
               aoRemoverBairro={() => setFiltroBairro(null)}
               aoMudarRecorte={setRecorteLocal}
+              localizar={localizar}
+              aoLocalizar={atenderLocalizar}
             />
             {!comMapa && <p data-fonte className="m-0 mt-3 text-xs text-texto-fraco tabular-nums">{fonte}</p>}
             {pronto && <Conferencia nivel={nivel} painel={painel} linhas={linhas} particao={particao} nomeCidade={nomeCidade} />}
@@ -632,6 +623,11 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
         {nivel === "bairro" && semAbertura && painel?.ano_comparacao && (
           <p data-sem-comparado className="m-0 text-xs text-texto-fraco tabular-nums">
             Sem dados de bairro em {anosQueFaltam.join(" e ")}
+          </p>
+        )}
+        {consulta !== "" && focoEfetivo !== "todos" && (
+          <p data-busca-em-todas role="status" className="m-0 text-xs text-texto-fraco">
+            A busca considera todas as praças, não só o foco.
           </p>
         )}
         {carregando ? (

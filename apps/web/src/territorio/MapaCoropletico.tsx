@@ -138,8 +138,12 @@ export function MapaCoropletico({
   const hover = ativo?.tipo === "area" && ativo.id !== selecionadoId ? porId.get(ativo.id) : undefined;
   const contorno = contornoId ? porId.get(contornoId) : undefined;
   const { irPara } = pz;
+  const enquadrado = useRef(false);
   useEffect(() => {
     if (enquadrar) irPara(vistaDaCaixa(enquadrar.caixa, largura, altura));
+    // O recorte acabou (saiu o filtro, a escola foi desmarcada): volta à visão geral.
+    else if (enquadrado.current) irPara({ x: 0, y: 0, w: largura, h: altura });
+    enquadrado.current = enquadrar !== null;
     // A caixa é recriada a cada render: só a chave diz que o recorte mudou.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enquadrar?.chave, irPara]);
@@ -213,7 +217,7 @@ export function MapaCoropletico({
             <ZoomOut aria-hidden="true" focusable="false" size={15} />
             <span aria-hidden="true">−</span>
           </BotaoMapa>
-          {enquadrar !== null && zoom > 1.01 && (
+          {(zoom > 1.01 || vista.x !== 0 || vista.y !== 0) && (
             <BotaoMapa rotulo="Voltar à visão geral" aoClicar={pz.resetar}>
               Voltar à visão geral
             </BotaoMapa>

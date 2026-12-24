@@ -17,6 +17,7 @@ import {
   type Base,
   type ClienteEleitoral,
   type FiltrosPainel,
+  type LinhaPainel,
   type NivelPainel,
   type PainelEleitoral,
   type RecorteExportacao,
@@ -147,14 +148,30 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
     return () => controle.abort();
   }, [api, filtros, chave]);
 
-  // Dossiê do bairro: as escolas do município com a mesma eleição, comparação e candidato da tela.
-  const buscarEscolas = useCallback(
-    async (municipio: string, sinal: AbortSignal) => {
-      const r = await buscarPainel(api, { ...filtros, nivel: "local", municipio_ibge: municipio }, sinal);
-      return r.painel ? (r.painel.linhas ?? []) : null;
-    },
-    [api, filtros],
-  );
+  // Dossiê do bairro: as escolas do município com a mesma eleição, comparação e candidato da tela. A lista completa fica em
+  // memória por município até um desses filtros (ou as bases) mudar; falha e busca interrompida não são guardadas.
+  const buscarEscolas = useMemo(() => {
+    const guardadas = new Map<string, readonly LinhaPainel[]>();
+    const base = {
+      ano,
+      ano_comparacao: typeof comparacao === "number" ? comparacao : null,
+      comparar: comparacao !== "nenhuma",
+      nivel: "local" as const,
+      candidato,
+      limite: LIMITE_PAGINA,
+    };
+    return async (municipio: string, sinal: AbortSignal) => {
+      const prontas = guardadas.get(municipio);
+      if (prontas) return prontas;
+      const r = await buscarPainel(api, { ...base, municipio_ibge: municipio }, sinal);
+      if (!r.painel) return null;
+      const linhas = r.painel.linhas ?? [];
+      if (!sinal.aborted) guardadas.set(municipio, linhas);
+      return linhas;
+    };
+    // `tentativa` não entra na consulta: só esvazia o que foi guardado (bases recarregadas).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, ano, comparacao, candidato, tentativa]);
 
   const carregarBases = useCallback(async () => {
     const r = await api.bases();

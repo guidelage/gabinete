@@ -2092,6 +2092,12 @@ svg[data-referencia="true"] .mapa-area[data-faixa]:focus-visible {
   stroke: var(--mapa-halo);
   stroke-width: 3;
 }
+/* Depois da regra do selecionado: o foco de teclado segue visível nele (traço interrompido na cor do texto). */
+.mapa-marcador[data-ativo="true"]:focus-visible {
+  stroke: var(--texto);
+  stroke-width: 5;
+  stroke-dasharray: 4 3;
+}
 @media (prefers-reduced-motion: reduce) {
   .mapa-area {
     transition: none;

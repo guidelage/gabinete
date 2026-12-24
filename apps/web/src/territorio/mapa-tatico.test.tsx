@@ -4,7 +4,7 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ProvedorAvisos } from "../components/ui/toast";
-import { botao, clicar, esperar, falha, montar, ok } from "../mesa/teste-apoio";
+import { botao, clicar, digitar as digitarEm, escolherValor, esperar, falha, montar, ok } from "../mesa/teste-apoio";
 import { AbaEleitoral } from "./AbaEleitoral";
 import type { ClienteEleitoral, LinhaPainel, PainelEleitoral, Reconciliacao } from "./eleitoral-api";
 import { pontosDasEscolas, recortarEscolas } from "./pinos";
@@ -249,5 +249,150 @@ describe("contas puras", () => {
     const v = vistaDaCaixa(caixa as NonNullable<typeof caixa>, 1000, 500);
     expect(v.x).toBeGreaterThanOrEqual(0);
     expect(v.w).toBe(125);
+  });
+});
+
+describe("achados do review do PR #107", () => {
+  const ranking = () => [...mapa().querySelectorAll("[data-ranking]")].map((e) => e.getAttribute("data-ranking"));
+  const esmaecido = (id: string) => mapa().querySelector(`path[data-area='${id}']`)?.getAttribute("data-esmaecido");
+  const foco = (rotulo: string) => botao(mapa().querySelector("[aria-label='Foco']") as HTMLElement, rotulo);
+  const zoom = () => Number(mapa().querySelector("svg[data-zoom]")?.getAttribute("data-zoom"));
+  const assentar = () => act(async () => new Promise((r) => setTimeout(r, 400)));
+  const digitar = (rotulo: string, valor: string) => digitarEm([...mapa().querySelectorAll("label")].find((l) => l.textContent?.startsWith(rotulo))?.querySelector("input"), valor);
+  const com = (mudancas: Record<string, PainelEleitoral>) => {
+    const c = api();
+    const base: Record<string, PainelEleitoral> = { municipio: MUNICIPIO, bairro: BAIRRO, local: LOCAL, ...mudancas };
+    c.painel.mockImplementation(async (f: { nivel: string }) => ok(base[f.nivel]));
+    return c;
+  };
+  const pagina = () => mapa().querySelector("[aria-label='Páginas dos locais']")?.textContent ?? "";
+
+  it("a praça que zerou entra em Em queda e Menos votados, destacada no mapa, e só aparece em Todos pela busca", async () => {
+    await abrir(com({ municipio: { ...MUNICIPIO, zeradas: [{ chave: "3300100", nome: "Angra dos Reis", votos_comparacao: 100 }] } }));
+    expect(ranking()).not.toContain("3300100");
+    await clicar(foco("Em queda"));
+    expect(ranking()).toEqual(["3300100", "3300159"]);
+    expect(esmaecido("3300100")).toBe("false");
+    await clicar(foco("Menos votados"));
+    expect(ranking()[0]).toBe("3300100");
+    await clicar(foco("Top 15 mais votados"));
+    expect(ranking()).not.toContain("3300100");
+    await digitar("Buscar no ranking", "angra");
+    expect(ranking()).toEqual(["3300100"]);
+  });
+
+  it("a busca ignora o foco ativo e diz isso", async () => {
+    await abrir(api());
+    await clicar(foco("Maior alta"));
+    expect(mapa().querySelector("[data-busca-em-todas]")).toBeNull();
+    await digitar("Buscar no ranking", "aperibe");
+    expect(ranking()).toEqual(["3300159"]);
+    expect(mapa().querySelector("[data-busca-em-todas]")?.textContent).toContain("todas as praças");
+  });
+
+  it("duas grafias do mesmo polígono somam votos e Δ no ranking, no foco e na posição do dossiê", async () => {
+    const painel: PainelEleitoral = {
+      ...BAIRRO,
+      linhas: [
+        linha("Copacabana", 400, { votos_comparacao: 450, delta_votos: -50 }),
+        linha("Recreio dos Bandeirantes", 300, { votos_comparacao: 250, delta_votos: 50 }),
+        linha("Recreio", 250, { votos_comparacao: 330, delta_votos: -80 }),
+      ],
+    };
+    await abrir(com({ bairro: painel }), "Bairro");
+    const [primeiro, segundo] = ranking();
+    expect(mapa().querySelector(`path[data-area='${primeiro}']`)?.getAttribute("aria-label")).toContain("Recreio");
+    expect(mapa().querySelector(`path[data-area='${segundo}']`)?.getAttribute("aria-label")).toContain("Copacabana");
+    expect(ranking()).toHaveLength(2);
+    await clicar(foco("Maior alta"));
+    expect(ranking()).toHaveLength(0);
+    await clicar(foco("Em queda"));
+    expect(ranking()).toEqual([segundo, primeiro]);
+    await clicarSvg(mapa().querySelector(`path[data-area='${primeiro}']`));
+    expect(inspecao()?.textContent).toContain("1º de 2");
+    expect(inspecao()?.textContent).toContain("−30");
+  });
+
+  it("o pedido de rolagem vale uma vez: trocar o ano não move a página", async () => {
+    const rolar = vi.fn();
+    Element.prototype.scrollIntoView = rolar;
+    await abrir(api(), "Local");
+    await clicar(mapa().querySelector("button[data-local='3304557-1-1']"));
+    const paraOTopo = () => rolar.mock.calls.filter(([o]) => o?.block === "start").length;
+    expect(paraOTopo()).toBe(1);
+    rolar.mockClear();
+    await escolherValor(document.querySelector("#eleitoral-ano") as HTMLButtonElement, "2024");
+    await esperar();
+    expect(paraOTopo()).toBe(0);
+  });
+
+  it("o pedido de Ver no mapa não se repete ao alternar Tabela e Mapa", async () => {
+    const rolar = vi.fn();
+    Element.prototype.scrollIntoView = rolar;
+    await abrir(api());
+    await clicar(forma("Tabela comparativa"));
+    await clicar([...document.querySelectorAll("[data-linha='Rio de Janeiro'] button")][0]);
+    await clicar(botao(inspecao() as HTMLElement, "Ver no mapa"));
+    expect(rolar.mock.calls.filter(([o]) => o.block === "start")).toHaveLength(1);
+    rolar.mockClear();
+    await clicar(forma("Tabela comparativa"));
+    rolar.mockClear();
+    await clicar(forma("Mapa"));
+    expect(rolar).not.toHaveBeenCalled();
+  });
+
+  it("Localizar na tabela solta o filtro que esconde a escola, vai à página dela e foca a linha", async () => {
+    await abrir(api(), "Local");
+    await clicar(botao(mapa(), "Próxima"));
+    await clicar(botao(mapa(), "Próxima"));
+    await clicar(mapa().querySelector("button[data-local='3304557-1-55']"));
+    await clicar(botao(mapa().querySelector("[aria-label='Mostrar']") as HTMLElement, "Em alta"));
+    await digitar("Buscar escola, endereço ou bairro", "Escola 02");
+    expect(mapa().querySelector("button[data-local='3304557-1-55']")).toBeNull();
+    await clicar(botao(inspecao() as HTMLElement, "Localizar na tabela"));
+    expect(pagina()).toContain("Página 3 de 3");
+    expect(document.activeElement?.getAttribute("data-local")).toBe("3304557-1-55");
+    expect(mapa().querySelector<HTMLInputElement>("input[type='search']")?.value).toBe("");
+    await clicar(botao(mapa(), "Anterior"));
+    await clicar(botao(inspecao() as HTMLElement, "Localizar na tabela"));
+    expect(pagina()).toContain("Página 3 de 3");
+    expect(document.activeElement?.getAttribute("data-local")).toBe("3304557-1-55");
+  });
+
+  it("remover o chip do bairro volta à visão geral", async () => {
+    await abrir(api(), "Bairro");
+    await clicarSvg(mapa().querySelector("path[data-area][aria-label^='Copacabana']"));
+    await clicar(botao(mapa(), "Ver todas as escolas no mapa"));
+    await assentar();
+    expect(zoom()).toBeGreaterThan(1);
+    expect(botao(mapa(), "Voltar à visão geral")).toBeDefined();
+    await clicar(mapa().querySelector("button[aria-label^='Remover filtro de bairro']"));
+    await assentar();
+    expect(zoom()).toBe(1);
+    expect(botao(mapa(), "Voltar à visão geral")).toBeUndefined();
+  });
+
+  it("escola selecionada fora da malha não entra na contagem do rodapé", async () => {
+    // Dentro do retângulo do RJ, fora do município do Rio.
+    const longe = { ...escola(55), latitude: -21.2, longitude: -41.9 };
+    await abrir(com({ local: { ...LOCAL, linhas: ESCOLAS.map((l) => (l.chave === longe.chave ? longe : l)) } }), "Local");
+    await clicar(botao(mapa(), "Próxima"));
+    await clicar(botao(mapa(), "Próxima"));
+    await clicar(mapa().querySelector("button[data-local='3304557-1-55']"));
+    expect(temPino(55)).toBe(false);
+    expect(rodape()).toContain("Mostrando 50 de 60");
+    expect(rodape()).not.toContain("+ a escola selecionada");
+  });
+
+  it("o segundo bairro reaproveita a lista de escolas já buscada", async () => {
+    const c = api();
+    await abrir(c, "Bairro");
+    const buscas = () => c.painel.mock.calls.filter(([f]) => f.nivel === "local").length;
+    await clicarSvg(mapa().querySelector("path[data-area][aria-label^='Copacabana']"));
+    expect(buscas()).toBe(1);
+    await clicar(mapa().querySelector("[data-inspecao] button[aria-label='Fechar o resumo da praça']"));
+    await clicarSvg(mapa().querySelector("path[data-area][aria-label^='Tijuca']"));
+    expect(inspecao()?.querySelectorAll("[data-dossie-escola]")).toHaveLength(5);
+    expect(buscas()).toBe(1);
   });
 });

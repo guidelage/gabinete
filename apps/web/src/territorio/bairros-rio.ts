@@ -2,7 +2,7 @@
 // Regra de integridade: só casa o que existe na malha. O que não tem polígono (Rio das Pedras, Catiri, Bairro de Fátima,
 // São Jorge, "Sem bairro"…) NUNCA é encaixado à força num vizinho: fica à parte, com seus votos, na reconciliação.
 
-import type { LinhaPainel } from "./eleitoral-api";
+import type { LinhaPainel, Zerada } from "./eleitoral-api";
 import { GEOMETRIA_BAIRROS_RIO, type GeometriaBairro } from "./geometria-bairros-rio";
 
 /** Chave de comparação: sem acento, MAIÚSCULAS, pontuação vira espaço, espaços colapsados. */
@@ -60,7 +60,7 @@ export interface BairrosParticionados {
 }
 
 /** Separa o ranking em "tem polígono" e "sem polígono" sem perder voto: `votosNoMapa + votosSemPoligono` = soma das linhas. */
-export function particionarBairros(linhas: readonly LinhaPainel[]): BairrosParticionados {
+export function particionarBairros(linhas: readonly LinhaPainel[], zeradas: readonly Zerada[] = []): BairrosParticionados {
   const noMapa = new Map<string, BairroNoMapa>();
   const semPoligono: LinhaPainel[] = [];
   let votosNoMapa = 0;
@@ -90,6 +90,14 @@ export function particionarBairros(linhas: readonly LinhaPainel[]): BairrosParti
     atual.delta_votos = atual.delta_votos == null && linha.delta_votos == null ? null : (atual.delta_votos ?? 0) + (linha.delta_votos ?? 0);
     atual.linha = null;
     atual.linhas.push(linha);
+  }
+  // Grafia que zerou num polígono que ainda tem voto: o anterior dela entra na comparação do polígono.
+  for (const z of zeradas) {
+    const codigo = casarBairro(z.nome)?.codigo;
+    const atual = codigo === undefined ? undefined : noMapa.get(codigo);
+    if (!atual || atual.votos_comparacao === null) continue;
+    atual.votos_comparacao += z.votos_comparacao;
+    atual.delta_votos = (atual.delta_votos ?? 0) - z.votos_comparacao;
   }
   return { noMapa, semPoligono, votosNoMapa, votosSemPoligono };
 }

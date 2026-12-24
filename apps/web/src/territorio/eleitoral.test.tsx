@@ -126,8 +126,8 @@ describe("aba Eleitoral (TSE)", () => {
     expect(document.querySelector("[aria-label='Top 10 praças']")).toBeNull();
     await irPara("Evolução");
     expect(document.querySelector("[aria-label='Crescimento absoluto']")?.textContent).toContain("Queda −30");
-    expect(document.querySelector("svg[aria-label^='Votos das seis maiores praças']")).not.toBeNull();
-    expect(document.querySelectorAll("[aria-label='Trajetória das top 6 praças'] svg path").length).toBe(2);
+    expect(document.querySelector("svg[aria-label^='Votos das maiores praças']")).not.toBeNull();
+    expect(document.querySelectorAll("[aria-label='Trajetória das top 2 praças'] svg path").length).toBe(2);
     const niveis = [...document.querySelectorAll("td[data-nivel]")].map((td) => td.getAttribute("data-nivel"));
     expect(niveis).toEqual(["5", "5", "0", "2"]);
     expect(document.querySelectorAll("td[data-nivel='5'] .bg-calor-maximo")).toHaveLength(2);
@@ -144,7 +144,7 @@ describe("aba Eleitoral (TSE)", () => {
     await abrir(api({ painel: vi.fn(async () => ok(um)) }));
     await irPara("Evolução");
     expect(document.body.textContent).toContain("A evolução compara pelo menos duas eleições");
-    expect(document.querySelector("svg[aria-label^='Votos das seis maiores praças']")).toBeNull();
+    expect(document.querySelector("svg[aria-label^='Votos das maiores praças']")).toBeNull();
     await clicar(botao(document.body, "Abrir Bases carregadas"));
     expect(botao(document.body, "Importar nova base")).toBeDefined();
   });
@@ -189,7 +189,7 @@ describe("aba Eleitoral (TSE)", () => {
   it("sem votação importada: estado vazio honesto, sem número inventado", async () => {
     await abrir(api({ painel: vi.fn(async () => ok(VAZIO)) }));
     expect(document.body.textContent).toContain("Nenhuma votação importada ainda");
-    expect(document.querySelector("[aria-label='Trajetória das top 6 praças']")).toBeNull();
+    expect(document.querySelector("[aria-label^='Trajetória']")).toBeNull();
   });
 
   it("403 vira mensagem clara e oferece tentar de novo", async () => {

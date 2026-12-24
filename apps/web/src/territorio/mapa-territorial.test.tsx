@@ -291,7 +291,7 @@ describe("praça selecionada e camada Delta sem abertura", () => {
   });
 
   it("ano comparado sem bairro: Delta desabilitado com o motivo, e o mapa continua em votos", async () => {
-    await abrir(api({ bairro: { ...BAIRRO, comparacao_sem_abertura: true } }));
+    await abrir(api({ bairro: { ...BAIRRO, comparacao_sem_abertura: true, anos_sem_abertura: [2024] } }));
     await clicar(aba("Bairro"));
     const delta = mapa().querySelector("[data-camada-botao='delta']") as HTMLButtonElement;
     expect(delta.disabled).toBe(true);
@@ -616,5 +616,161 @@ describe("eleição municipal comparada: onde não houve disputa não há cresci
     await cliente.painel({ nivel: "municipio", comparar: true });
     expect(urls[0]).toContain("comparar=false");
     expect(urls[1]).not.toContain("comparar");
+  });
+});
+
+/** API cujo painel depende do ano pedido, para os cenários de "trocar a eleição". */
+function apiPorAno(montarPainel: (nivel: string, ano: number) => PainelEleitoral) {
+  const c = api();
+  c.painel.mockImplementation(async (f: { nivel: string; ano?: number | null }) => ok(montarPainel(f.nivel, f.ano ?? 2026)));
+  return c;
+}
+const inspecao = () => mapa().querySelector("[data-inspecao]") as HTMLElement | null;
+const dado = (rotulo: string) => [...(inspecao()?.querySelectorAll("dt") ?? [])].find((d) => d.textContent?.startsWith(rotulo))?.nextElementSibling?.textContent;
+const trocarAno = async (ano: string) => {
+  await digitar(document.getElementById("eleitoral-ano"), ano);
+  await esperar();
+};
+const escola = (nome: string, bairro: string, n: number): LinhaPainel => linha(nome, 50 - n, { chave: `3304557-${n}-${n}`, nm_local_votacao: nome, bairro, endereco: "Rua do Centro, 1" });
+const escolasVisiveis = () => [...mapa().querySelectorAll("[data-tabela-locais] tbody th button")].map((b) => b.textContent);
+const comLocais = (escolas: LinhaPainel[]): PainelEleitoral => ({ ...LOCAL, linhas: escolas, paginacao: { pagina: 1, limite: 500, total: escolas.length } });
+
+describe("resumo da praça sem linha: nada de 0 inventado", () => {
+  it("município sem disputa mostra “—” e o motivo, mesmo sem comparação", async () => {
+    const rio = linha("Rio de Janeiro", 300, { chave: "3304557" });
+    await abrir(api({ municipio: { ...MUNICIPIO, ano: 2024, ano_comparacao: null, linhas: [rio], municipios_em_disputa: { "2024": ["3304557"] } } }));
+    await clicarSvg(mapa().querySelector("path[data-area='3303302']"));
+    expect(dado("Votos 2024")).toBe("—");
+    expect(inspecao()?.textContent).toContain("Sem disputa em 2024");
+  });
+
+  it("bairro num ano que só tem o total municipal mostra “—” e “Sem abertura por bairro”", async () => {
+    await abrir(api({ bairro: { ...BAIRRO, linhas: [], anos_sem_abertura: [2026], comparacao_sem_abertura: true } }));
+    await clicar(aba("Bairro"));
+    await clicarSvg(mapa().querySelector("path[aria-label^='Tijuca']"));
+    expect(dado("Votos 2026")).toBe("—");
+    expect(inspecao()?.textContent).toContain("Sem abertura por bairro");
+  });
+
+  it("quem tinha voto e zerou mostra o valor anterior e a queda", async () => {
+    await abrir(api({ bairro: { ...BAIRRO, zeradas: [{ chave: "TIJUCA", nome: "TIJUCA", votos_comparacao: 70 }] } }));
+    await clicar(aba("Bairro"));
+    await clicarSvg(mapa().querySelector("path[aria-label^='Tijuca']"));
+    expect(dado("Votos 2024 → 2026")).toBe("70 → 0");
+    expect(dado("Variação")).toBe("−70 (-100%)");
+  });
+});
+
+describe("seleção de bairro sem polígono", () => {
+  it("trocar para um ano sem o bairro fecha o resumo e nunca mostra o id interno", async () => {
+    await abrir(apiPorAno((nivel, ano) => (nivel !== "bairro" ? MUNICIPIO : ano === 2026 ? BAIRRO : { ...BAIRRO, ano: 2024, ano_comparacao: null, linhas: [linha("RECREIO", 5)] })));
+    await clicar(aba("Bairro"));
+    await clicar(mapa().querySelector("[data-ranking='sem:RIO DAS PEDRAS']"));
+    await trocarAno("2024");
+    expect(mapa().textContent).not.toContain("sem:");
+    expect(inspecao()).toBeNull();
+    await trocarAno("2026");
+    expect(inspecao()).toBeNull();
+  });
+
+  it("fora da Capital o bairro é a própria linha, sem a malha do Rio", async () => {
+    await abrir(api({ bairro: { ...BAIRRO, municipio_ibge: "3303302", linhas: [linha("São Cristóvão", 15)] } }));
+    await clicarSvg(mapa().querySelector("path[data-area='3303302']"));
+    await clicar(botao(mapa(), "Ver bairros"));
+    expect(mapa().textContent).not.toContain("sem polígono");
+    await clicar(mapa().querySelector("[data-ranking='sem:São Cristóvão']"));
+    expect(inspecao()?.querySelector("h3")?.textContent).toBe("São Cristóvão");
+  });
+});
+
+describe("“Ver escolas” filtra pelo bairro", () => {
+  const verEscolasDe = async (area: string, bairros: LinhaPainel[], escolas: LinhaPainel[]) => {
+    const c = api({ bairro: { ...BAIRRO, linhas: bairros }, local: comLocais(escolas) });
+    await abrir(c);
+    await clicar(aba("Bairro"));
+    await clicarSvg(mapa().querySelector(`path[aria-label^='${area}:']`));
+    await clicar(botao(mapa(), "Ver escolas"));
+    return c;
+  };
+
+  it("Penha não traz Penha Circular", async () => {
+    await verEscolasDe("Penha", [linha("Penha", 10), linha("Penha Circular", 5)], [escola("A", "PENHA", 1), escola("B", "Penha Circular", 2)]);
+    expect(escolasVisiveis()).toEqual(["A"]);
+  });
+
+  it("Centro não traz escola de outro bairro com “centro” no nome ou no endereço", async () => {
+    await verEscolasDe("Centro", [linha("Centro", 10)], [escola("A", "Centro", 1), escola("Centro Educacional", "Tijuca", 2)]);
+    expect(escolasVisiveis()).toEqual(["A"]);
+  });
+
+  it("aceita todas as grafias do polígono", async () => {
+    await verEscolasDe(
+      "Recreio dos Bandeirantes",
+      [linha("RECREIO", 10), linha("Recreio dos Bandeirantes", 5)],
+      [escola("A", "Recreio", 1), escola("B", "RECREIO DOS BANDEIRANTES", 2), escola("C", "Vargem Grande", 3)],
+    );
+    expect(escolasVisiveis()).toEqual(["A", "B"]);
+  });
+
+  it("o filtro é um chip removível e não volta depois de recarregar", async () => {
+    await verEscolasDe("Penha", [linha("Penha", 10)], [escola("A", "Penha", 1), escola("B", "Tijuca", 2)]);
+    expect((mapa().querySelector("input[type='search']") as HTMLInputElement).value).toBe("");
+    await clicar(mapa().querySelector("button[aria-label='Remover filtro de bairro Penha']"));
+    expect(escolasVisiveis()).toEqual(["A", "B"]);
+    await trocarAno("2024");
+    expect(escolasVisiveis()).toEqual(["A", "B"]);
+    expect(mapa().querySelector("[data-filtro-bairro]")).toBeNull();
+  });
+});
+
+describe("comparação sem abertura: dica e rodapé", () => {
+  const semAbertura: PainelEleitoral = { ...BAIRRO, ano: 2024, ano_comparacao: 2022, anos_disponiveis: [2022, 2024], linhas: [], comparacao_sem_abertura: true, anos_sem_abertura: [2022], reconciliacao: { ...REC, total_votos: 0 } };
+
+  it("a dica do Delta aponta o ano sem abertura, não o ano em que a cidade só não teve voto", async () => {
+    await abrir(api({ bairro: semAbertura }));
+    await clicar(aba("Bairro"));
+    const involucro = mapa().querySelector("[data-camada-botao='delta']")?.parentElement as HTMLElement;
+    await act(async () => {
+      involucro.focus();
+      await new Promise((r) => setTimeout(r, 260));
+    });
+    const dica = document.querySelector("[role='tooltip']")?.textContent ?? "";
+    expect(dica).toContain("anexe eleitorado_local_votacao_2022.zip");
+    expect(dica).not.toContain("2024.zip");
+    expect(dica).toContain("nenhum voto em Rio de Janeiro em 2024");
+  });
+
+  it("o rodapé não diz “comparada com” quando não há comparação", async () => {
+    await abrir(api({ bairro: semAbertura }));
+    await clicar(aba("Bairro"));
+    const rodape = mapa().querySelector("[data-rodape-mapa]")?.textContent ?? "";
+    expect(rodape).toContain("eleição 2024");
+    expect(rodape).not.toContain("comparada com");
+  });
+});
+
+describe("trajetória", () => {
+  const serie = (n: number) => ({ chave: `p${n}`, nome: `Praça ${n}`, serie: [{ ano: 2024, votos: 1 }, { ano: 2026, votos: 2 }] });
+  const painel = (n: number): PainelEleitoral => ({
+    ...MUNICIPIO,
+    trajetoria: { anos: [2024, 2026], linhas: [1, 2, 3, 4, 5, 6].map(serie), comparaveis: [1, 2, 3, 4, 5, 6].slice(0, n).map(serie) },
+    mapa_de_calor: { anos: [2024, 2026], linhas: [] },
+  });
+  const evolucao = async (p: PainelEleitoral) => {
+    await abrir(api({ municipio: p }));
+    await clicar([...document.querySelectorAll("[aria-label='Seções do Eleitoral'] [role='tab']")].find((t) => t.textContent === "Evolução"));
+  };
+  const altura = () => document.querySelector("svg[aria-label^='Votos']")?.getAttribute("viewBox");
+
+  it("uma praça comparável: título no singular e gráfico mais baixo", async () => {
+    await evolucao(painel(1));
+    expect(document.querySelector("[aria-label='Trajetória da praça comparável']")).not.toBeNull();
+    expect(altura()).toBe("0 0 640 160");
+  });
+
+  it("o título diz quantas praças aparecem", async () => {
+    await evolucao(painel(3));
+    expect(document.querySelectorAll("[aria-label='Trajetória das top 3 praças'] figcaption li")).toHaveLength(3);
+    expect(altura()).toBe("0 0 640 240");
   });
 });

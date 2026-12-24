@@ -9,12 +9,12 @@ import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { cn } from "../lib/cn";
 import { casarBairro, normalizarBairro, particionarBairros } from "./bairros-rio";
 import { CAMADAS, colorir, NEUTRO, type Camada, type EntradaCamada } from "./camadas-mapa";
-import type { LinhaPainel, NivelPainel, PainelEleitoral } from "./eleitoral-api";
+import { fonteEleitoral, type LinhaPainel, type NivelPainel, type PainelEleitoral } from "./eleitoral-api";
 import { numero, percentual } from "./graficos-eleitorais";
 import { GEOMETRIA_BAIRROS_RIO } from "./geometria-bairros-rio";
 import { coordenadaDoRj } from "./projecao";
 import { MapaBairrosRio, marcadoresNaCapital } from "./MapaBairrosRio";
-import { LocaisForaDoRecorte, LocaisSemDetalhe, TabelaLocais } from "./LocaisVotacao";
+import { LocaisForaDoRecorte, LocaisSemDetalhe, TabelaLocais, type FiltroBairro } from "./LocaisVotacao";
 import { MapaEstadoEleitoral, marcadoresNoEstado } from "./MapaEstadoEleitoral";
 import { InspecaoPraca, type Praca } from "./InspecaoPraca";
 import { ListaRanking, type ItemRanking } from "./RankingTerritorial";
@@ -45,15 +45,16 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
   const [busca, setBusca] = useState("");
   const [selecionado, setSelecionado] = useState<string | null>(null);
   const [localAtivo, setLocalAtivo] = useState<string | null>(null);
-  const [buscaEscolas, setBuscaEscolas] = useState("");
-  const buscaPendente = useRef("");
+  // O filtro de "Ver escolas" mora aqui: apagado, não volta quando a tabela é remontada por um novo carregamento.
+  const [filtroBairro, setFiltroBairro] = useState<FiltroBairro | null>(null);
+  const filtroPendente = useRef<FiltroBairro | null>(null);
 
   useEffect(() => {
     setSelecionado(null);
     setLocalAtivo(null);
     setBusca("");
-    setBuscaEscolas(buscaPendente.current);
-    buscaPendente.current = "";
+    setFiltroBairro(filtroPendente.current);
+    filtroPendente.current = null;
   }, [nivel, cidade]);
 
   const linhas: readonly LinhaPainel[] = useMemo(() => painel?.linhas ?? [], [painel]);
@@ -67,14 +68,20 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
   const temPresenca = nivel === "municipio" && presenca.size > 0;
   // O ano escolhido ou o comparado sem abertura neste nível: não há variação a pintar (o mapa ficaria todo cinza).
   const semAbertura = painel?.comparacao_sem_abertura === true;
-  const anoSemAbertura = linhas.length === 0 ? painel?.ano : painel?.ano_comparacao;
-  const motivoSemDelta = semAbertura
-    ? `${anoSemAbertura} sem dados por bairro — anexe eleitorado_local_votacao_${anoSemAbertura}.zip para comparar`
-    : undefined;
+  const anosQueFaltam = (painel?.anos_sem_abertura ?? []).filter((a) => a === painel?.ano || a === painel?.ano_comparacao);
+  const faltaAbertura = anosQueFaltam.length > 0 ? `${anosQueFaltam.join(" e ")} sem dados por bairro` : "Sem dados por bairro";
+  let motivoSemDelta: string | undefined;
+  if (semAbertura) {
+    const arquivos = anosQueFaltam.map((a) => `eleitorado_local_votacao_${a}.zip`).join(" e ");
+    const semVoto = rec?.total_votos === 0 && painel?.ano !== undefined && !anosQueFaltam.includes(painel.ano);
+    motivoSemDelta = `${faltaAbertura}${arquivos ? ` — anexe ${arquivos}` : ""} para comparar${semVoto ? ` (nenhum voto em ${nomeCidade} em ${painel.ano})` : ""}`;
+  }
   const disponivel = (c: Camada) => (c === "votos" ? true : c === "delta" ? comparando && !semAbertura && nivel !== "local" : temPresenca);
   const camadaEfetiva: Camada = disponivel(camada) ? camada : "votos";
 
-  const particao = useMemo(() => (nivel === "bairro" ? particionarBairros(linhas) : null), [nivel, linhas]);
+  // A malha de bairros é só da Capital: fora dela o bairro é a própria linha, sem homônimo renomeado.
+  const zeradas = useMemo(() => painel?.zeradas ?? [], [painel]);
+  const particao = useMemo(() => (nivel === "bairro" && capital ? particionarBairros(linhas, zeradas) : null), [nivel, capital, linhas, zeradas]);
 
   // Entradas de cor por área (município ou bairro).
   const entradas = useMemo<EntradaCamada[]>(() => {
@@ -97,13 +104,17 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
     () =>
       linhas.map((l, i) => {
         if (nivel === "bairro") {
-          const geo = casarBairro(l.nome);
-          return { id: geo?.codigo ?? `sem:${l.chave}`, posicao: i + 1, linha: l, semPoligono: geo === null };
+          const geo = capital ? casarBairro(l.nome) : null;
+          return { id: geo?.codigo ?? `sem:${l.chave}`, posicao: i + 1, linha: l, semPoligono: capital && geo === null };
         }
         return { id: l.chave, posicao: i + 1, linha: l, semPoligono: false };
       }),
-    [linhas, nivel],
+    [linhas, nivel, capital],
   );
+  // Trocou eleição, comparação ou candidato e o bairro sem polígono sumiu: a seleção vai junto.
+  useEffect(() => {
+    if (painel && selecionado?.startsWith("sem:") && !linhas.some((l) => `sem:${l.chave}` === selecionado)) setSelecionado(null);
+  }, [painel, linhas, selecionado]);
   const consulta = normalizarBairro(busca);
   const filtrados = useMemo(
     () => (consulta === "" ? itensRanking : itensRanking.filter((i) => normalizarBairro(`${i.linha.nome} ${i.linha.bairro ?? ""} ${i.linha.endereco ?? ""}`).includes(consulta))),
@@ -138,7 +149,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
     return capital ? marcadoresNaCapital(topo) : marcadoresNoEstado(topo);
   }, [nivel, linhas, capital]);
 
-  const fonte = pronto ? `Fonte: TSE · eleição ${painel.ano}${painel.ano_comparacao ? ` (comparada com ${painel.ano_comparacao})` : ""} · ${painel.candidato ?? ""}` : "Fonte: TSE";
+  const fonte = fonteEleitoral(pronto ? painel : null);
   const rodape =
     nivel === "local"
       ? `${fonte} · ${marcadores.length} de ${numero(linhas.length)} locais com coordenada no recorte`
@@ -160,12 +171,35 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
   );
 
   const selecionarNoRanking = (id: string) => setSelecionado((atualId) => (atualId === id ? null : id));
-  const verEscolas = (codigo: string, filtro = "") => {
-    buscaPendente.current = filtro;
+  const verEscolas = (codigo: string, filtro: FiltroBairro | null = null) => {
+    filtroPendente.current = filtro;
     aoNavegar("local", codigo);
   };
-  const motivoSemComparacao = (l: LinhaPainel | undefined) =>
-    l?.sem_disputa_em ? `Sem disputa em ${l.sem_disputa_em}` : semAbertura ? `${anoSemAbertura} sem dados por bairro` : null;
+  const semDisputa = (ano: number, ibge: string) => {
+    const onde = painel?.municipios_em_disputa?.[String(ano)];
+    return onde !== undefined && !onde.includes(ibge);
+  };
+  const motivoSemComparacao = (l: LinhaPainel | undefined, ibge: string): string | null => {
+    if (l) return l.sem_disputa_em ? `Sem disputa em ${l.sem_disputa_em}` : semAbertura ? faltaAbertura : null;
+    const { ano, ano_comparacao: comparado } = painel ?? {};
+    if (ano !== undefined && semDisputa(ano, ibge)) return `Sem disputa em ${ano}`;
+    if (ano !== undefined && painel?.anos_sem_abertura?.includes(ano)) return "Sem abertura por bairro";
+    if (comparado != null && semDisputa(comparado, ibge)) return `Sem disputa em ${comparado}`;
+    return semAbertura ? faltaAbertura : null;
+  };
+  /** Praça sem linha no recorte: "—" quando não se sabe (sem disputa ou sem abertura); senão é zero de verdade. */
+  const semLinha = (ibge: string, anterior: number) => {
+    const { ano, ano_comparacao: comparado } = painel ?? {};
+    const desconhecido = ano !== undefined && (semDisputa(ano, ibge) || painel?.anos_sem_abertura?.includes(ano) === true);
+    const compara = !desconhecido && comparado != null && !semAbertura && !semDisputa(comparado, ibge);
+    return {
+      votos: desconhecido ? null : 0,
+      votosComparacao: compara ? anterior : null,
+      delta: compara ? 0 - anterior : null,
+      deltaPct: compara && anterior > 0 ? -100 : null,
+      semComparacao: motivoSemComparacao(undefined, ibge),
+    };
+  };
 
   /** A praça escolhida, com o que se sabe dela neste nível. */
   let praca: Praca | null = null;
@@ -178,7 +212,7 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
       votosComparacao: ativo.votos_comparacao,
       delta: ativo.delta_votos,
       deltaPct: ativo.delta_percentual,
-      semComparacao: motivoSemComparacao(ativo),
+      semComparacao: motivoSemComparacao(ativo, ""),
       percentualLocal: ativo.percentual_local,
       colocacao: ativo.colocacao_local,
       extras: [
@@ -192,11 +226,9 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
     const p = presenca.get(selecionado);
     praca = {
       nome: nomeMunicipioRj(selecionado) ?? l?.nome ?? selecionado,
-      votos: l?.votos ?? 0,
-      votosComparacao: l?.votos_comparacao ?? null,
-      delta: l?.delta_votos ?? null,
-      deltaPct: l?.delta_percentual ?? null,
-      semComparacao: motivoSemComparacao(l),
+      ...(l
+        ? { votos: l.votos, votosComparacao: l.votos_comparacao, delta: l.delta_votos, deltaPct: l.delta_percentual, semComparacao: motivoSemComparacao(l, selecionado) }
+        : semLinha(selecionado, zeradas.find((z) => z.chave === selecionado)?.votos_comparacao ?? 0)),
       percentualLocal: l?.percentual_local,
       colocacao: l?.colocacao_local,
       presenca: { leads: p?.leads ?? 0, demandas: p?.demandas ?? 0 },
@@ -212,29 +244,38 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
         </Button>
       </>
     );
-  } else if (selecionado !== null && particao) {
-    const poligono = particao.noMapa.get(selecionado);
+  } else if (selecionado !== null && nivel === "bairro") {
+    const poligono = particao?.noMapa.get(selecionado);
     const l = selecionado.startsWith("sem:") ? linhas.find((x) => `sem:${x.chave}` === selecionado) : (poligono?.linha ?? undefined);
-    const nome = poligono?.geo.nome ?? l?.nome ?? GEOMETRIA_BAIRROS_RIO.find((g) => g.codigo === selecionado)?.nome ?? selecionado;
-    const delta = l?.delta_votos ?? poligono?.delta_votos ?? null;
-    const antes = l?.votos_comparacao ?? poligono?.votos_comparacao ?? null;
-    praca = {
-      nome,
-      local: nomeCidade,
-      votos: poligono?.votos ?? l?.votos ?? 0,
-      votosComparacao: antes,
-      delta,
-      deltaPct: l?.delta_percentual ?? (delta !== null && antes ? (delta / antes) * 100 : null),
-      semComparacao: motivoSemComparacao(l ?? poligono?.linhas[0]),
-      percentualLocal: l?.percentual_local,
-      colocacao: l?.colocacao_local,
-    };
-    atalhos = (
-      <Button variante="secundaria" tamanho="compacto" onClick={() => verEscolas(cidade, poligono?.linhas[0]?.nome ?? nome)}>
-        <Building2 aria-hidden="true" focusable="false" size={14} />
-        Ver escolas
-      </Button>
-    );
+    const nome = poligono?.geo.nome ?? l?.nome ?? GEOMETRIA_BAIRROS_RIO.find((g) => g.codigo === selecionado)?.nome;
+    // Id de bairro sem polígono que já não existe nas linhas: sem cartão, e nunca o id interno como título.
+    if (nome !== undefined) {
+      const antes = poligono ? poligono.votos_comparacao : (l?.votos_comparacao ?? null);
+      const delta = poligono ? poligono.delta_votos : (l?.delta_votos ?? null);
+      const semVotoAgora = zeradas.filter((z) => casarBairro(z.nome)?.codigo === selecionado).reduce((s, z) => s + z.votos_comparacao, 0);
+      praca = {
+        nome,
+        local: nomeCidade,
+        ...(poligono || l
+          ? {
+              votos: poligono?.votos ?? l?.votos ?? 0,
+              votosComparacao: antes,
+              delta,
+              deltaPct: delta !== null && antes ? (delta / antes) * 100 : null,
+              semComparacao: motivoSemComparacao(l ?? poligono?.linhas[0], cidade),
+            }
+          : semLinha(cidade, semVotoAgora)),
+        percentualLocal: l?.percentual_local,
+        colocacao: l?.colocacao_local,
+      };
+      const filtro: FiltroBairro = { rotulo: nome, codigo: capital ? (casarBairro(nome)?.codigo ?? null) : null, grafias: poligono?.linhas.map((x) => x.nome) ?? [nome] };
+      atalhos = (
+        <Button variante="secundaria" tamanho="compacto" onClick={() => verEscolas(cidade, filtro)}>
+          <Building2 aria-hidden="true" focusable="false" size={14} />
+          Ver escolas
+        </Button>
+      );
+    }
   }
 
   const fecharPraca = () => {
@@ -299,7 +340,8 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
               mostrarMunicipio={cidade === ""}
               ativoId={localAtivo}
               aoAbrir={(id) => setLocalAtivo((atualId) => (atualId === id ? null : id))}
-              buscaInicial={buscaEscolas}
+              filtroBairro={filtroBairro}
+              aoRemoverBairro={() => setFiltroBairro(null)}
             />
             {!comMapa && <p data-fonte className="m-0 mt-3 text-xs text-texto-fraco tabular-nums">{fonte}</p>}
             {pronto && <Conferencia nivel={nivel} painel={painel} linhas={linhas} particao={particao} nomeCidade={nomeCidade} />}

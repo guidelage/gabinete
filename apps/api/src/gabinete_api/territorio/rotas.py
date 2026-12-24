@@ -474,6 +474,23 @@ def _linhas_do_nivel(
     return linhas
 
 
+def _zeradas(
+    totais: dict[int, dict[str, tuple[str, int]]],
+    ano: int,
+    comparacao: int | None,
+    disputou: Callable[[int, str], bool],
+) -> list[dict[str, Any]]:
+    """Praças com voto no ano comparado e nenhum no escolhido: não vêm em `linhas`, mas o valor anterior existe."""
+    if comparacao is None:
+        return []
+    atual = totais.get(ano, {})
+    return [
+        {"chave": chave, "nome": rotulo, "votos_comparacao": votos}
+        for chave, (rotulo, votos) in sorted(totais.get(comparacao, {}).items())
+        if votos > 0 and atual.get(chave, ("", 0))[1] == 0 and disputou(ano, chave) and disputou(comparacao, chave)
+    ]
+
+
 @router.get("/painel")
 def painel(
     ctx: Ctx,
@@ -589,6 +606,11 @@ def painel(
         "ano": escolhido_ano,
         "ano_comparacao": comparacao,
         "comparacao_sem_abertura": comparacao_sem_abertura,
+        # Com voto no recorte e sem a abertura deste nível; ano sem voto nenhum não entra (é zero de verdade).
+        "anos_sem_abertura": sorted(sem_abertura),
+        # Só anos de eleição municipal: fora destes municípios não houve disputa, o que não é zero voto.
+        "municipios_em_disputa": {str(a): sorted(onde) for a, onde in disputa.items()},
+        "zeradas": _zeradas(totais, escolhido_ano, base, disputou),
         "sem_disputa_em": sem_disputa_em,
         "comparacao_so_em": so_em,
         "fonte": "TSE",

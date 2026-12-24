@@ -9,7 +9,8 @@ export interface Praca {
   nome: string;
   /** Endereço, bairro, cidade: o que situa a praça. */
   local?: string;
-  votos: number;
+  /** `null` = desconhecido (sem disputa ou sem abertura no ano): vira "—", nunca 0. */
+  votos: number | null;
   /** `null` = não há comparação para mostrar (o motivo vai em `semComparacao`). */
   votosComparacao: number | null;
   delta: number | null;
@@ -55,7 +56,8 @@ export function InspecaoPraca({
       </p>
     );
   }
-  const comparando = anoComparacao != null && praca.votosComparacao !== null;
+  const comparando = anoComparacao != null && praca.votosComparacao !== null && praca.votos !== null;
+  const votos = praca.votos === null ? "—" : numero(praca.votos);
   return (
     <section aria-label="Praça selecionada" data-inspecao className="mb-3 min-h-28 rounded-campo border border-marca-ouro bg-superficie p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -72,7 +74,7 @@ export function InspecaoPraca({
       </div>
       <dl className="m-0 mt-2 flex flex-wrap gap-x-6 gap-y-2">
         <Dado rotulo={comparando ? `Votos ${anoComparacao} → ${ano}` : `Votos ${ano ?? ""}`}>
-          {comparando ? `${numero(praca.votosComparacao ?? 0)} → ${numero(praca.votos)}` : numero(praca.votos)}
+          {comparando ? `${numero(praca.votosComparacao ?? 0)} → ${votos}` : votos}
         </Dado>
         {comparando && praca.delta !== null && (
           <Dado rotulo="Variação">

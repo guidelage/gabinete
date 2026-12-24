@@ -1,11 +1,11 @@
-import { ArrowDown, ArrowUp, Building2, FileUp, MapPinOff, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, Building2, FileUp, MapPinOff, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Seletor } from "../components/ui/seletor";
 import { cn } from "../lib/cn";
-import { normalizarBairro } from "./bairros-rio";
+import { casarBairro, normalizarBairro } from "./bairros-rio";
 import type { LinhaPainel } from "./eleitoral-api";
 import { comSinal, numero, percentual } from "./graficos-eleitorais";
 
@@ -158,6 +158,14 @@ function Chips<T extends string>({ rotulo, opcoes, valor, aoMudar }: { rotulo: s
   );
 }
 
+/** O bairro pedido em "Ver escolas": igualdade no campo `bairro`, nunca trecho de nome ou endereço. */
+export interface FiltroBairro {
+  rotulo: string;
+  /** Polígono da malha da Capital (aceita também os aliases dele); `null` fora da Capital. */
+  codigo: string | null;
+  grafias: readonly string[];
+}
+
 export interface TabelaLocaisProps {
   linhas: readonly LinhaPainel[];
   totalNoServidor: number;
@@ -170,15 +178,16 @@ export interface TabelaLocaisProps {
   mostrarMunicipio: boolean;
   ativoId: string | null;
   aoAbrir: (id: string) => void;
-  buscaInicial?: string;
+  filtroBairro?: FiltroBairro | null;
+  aoRemoverBairro?: () => void;
 }
 
 /**
  * As escolas do recorte lado a lado (ano comparado, ano, variação), pesquisáveis, filtráveis e ordenáveis. É a lista do nível
  * Local com ou sem mapa: a linha escolhida e o pino do mapa são a mesma seleção.
  */
-export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semCoordenadas, mostrarMunicipio, ativoId, aoAbrir, buscaInicial = "" }: TabelaLocaisProps) {
-  const [busca, setBusca] = useState(buscaInicial);
+export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semCoordenadas, mostrarMunicipio, ativoId, aoAbrir, filtroBairro = null, aoRemoverBairro }: TabelaLocaisProps) {
+  const [busca, setBusca] = useState("");
   const [zona, setZona] = useState("");
   const [recorte, setRecorte] = useState<Recorte>("todas");
   const [ordem, setOrdem] = useState<{ coluna: Coluna; crescente: boolean }>({ coluna: "votos", crescente: false });
@@ -189,15 +198,22 @@ export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semC
   const colunaEfetiva: Coluna = !comparando && ["comparacao", "delta", "pct"].includes(ordem.coluna) ? "votos" : ordem.coluna;
 
   const zonas = useMemo(() => [...new Set(linhas.flatMap((l) => (l.nr_zona != null ? [l.nr_zona] : [])))].sort((a, b) => a - b), [linhas]);
+  const doBairro = useMemo(() => {
+    if (!filtroBairro) return linhas;
+    const grafias = new Set(filtroBairro.grafias.map(normalizarBairro));
+    return linhas.filter(
+      (l) => Boolean(l.bairro) && (grafias.has(normalizarBairro(l.bairro ?? "")) || (filtroBairro.codigo !== null && casarBairro(l.bairro ?? "")?.codigo === filtroBairro.codigo)),
+    );
+  }, [linhas, filtroBairro]);
   const filtradas = useMemo(() => {
     const q = normalizarBairro(busca);
-    return linhas.filter(
+    return doBairro.filter(
       (l) =>
         (zona === "" || String(l.nr_zona) === zona) &&
         passa(l, recorteEfetivo) &&
         (q === "" || normalizarBairro(`${l.nm_local_votacao ?? l.nome} ${l.endereco ?? ""} ${l.bairro ?? ""}`).includes(q)),
     );
-  }, [linhas, busca, zona, recorteEfetivo]);
+  }, [doBairro, busca, zona, recorteEfetivo]);
   const ordenadas = useMemo(() => ordenarLocais(filtradas, colunaEfetiva, ordem.crescente), [filtradas, colunaEfetiva, ordem.crescente]);
   const totalPaginas = Math.max(1, Math.ceil(ordenadas.length / POR_PAGINA));
   const atual = Math.min(pagina, totalPaginas);
@@ -296,6 +312,22 @@ export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semC
           </Seletor>
         </div>
       </div>
+      {filtroBairro && (
+        <div data-filtro-bairro className="flex">
+          <button
+            type="button"
+            aria-label={`Remover filtro de bairro ${filtroBairro.rotulo}`}
+            onClick={() => {
+              aoRemoverBairro?.();
+              setPagina(1);
+            }}
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-campo border border-texto bg-superficie px-2.5 text-xs font-semibold text-texto transicao active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-foco"
+          >
+            Bairro: {filtroBairro.rotulo}
+            <X aria-hidden="true" focusable="false" size={13} />
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {comparando && (
           <Chips<Recorte>
@@ -316,7 +348,9 @@ export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semC
         />
       </div>
       {ordenadas.length === 0 ? (
-        <p className="m-0 py-3 text-sm text-texto-fraco">Nenhuma escola para esse filtro.</p>
+        <p className="m-0 py-3 text-sm text-texto-fraco">
+          Nenhuma escola para esse filtro.{filtroBairro && !temBairro ? " As escolas desta base não informam o bairro." : ""}
+        </p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[46rem] border-collapse text-sm">

@@ -373,10 +373,15 @@ def montar_painel(
     def na_serie(a: int, chave: str) -> int | None:
         return totais[a].get(chave, ("", 0))[1] if disputou(a, chave) else None
 
-    trajetoria = [
-        {"chave": k, "nome": r, "serie": [{"ano": a, "votos": na_serie(a, k)} for a in anos]}
-        for k, r, _ in com_voto[:6]
-    ]
+    def serie_das_seis(pracas: list[tuple[str, str, int]]) -> list[dict[str, Any]]:
+        return [
+            {"chave": k, "nome": r, "serie": [{"ano": a, "votos": na_serie(a, k)} for a in anos]}
+            for k, r, _ in pracas[:6]
+        ]
+
+    trajetoria = serie_das_seis(com_voto)
+    # As seis são escolhidas entre as comparáveis aqui: filtrar depois do corte pode não sobrar nenhuma.
+    trajetoria_comparavel = serie_das_seis([p for p in com_voto if p[0] in comparaveis])
     maximos = {a: max((v for _, v in totais[a].values()), default=0) for a in anos}
     calor = [
         {
@@ -406,7 +411,7 @@ def montar_painel(
         },
         "top10": top10,
         "crescimento": {"altas": altas, "quedas": quedas},
-        "trajetoria": {"anos": anos, "linhas": trajetoria},
+        "trajetoria": {"anos": anos, "linhas": trajetoria, "comparaveis": trajetoria_comparavel},
         "mapa_de_calor": {"anos": anos, "linhas": calor},
     }
 
@@ -427,8 +432,9 @@ def cruzar_presenca(votos: dict[str, tuple[str, int]], presenca: dict[str, tuple
     """Votos TSE x leads do CRM30 x demandas do Disk30 por município, com classificação OBJETIVA.
 
     Critérios (medianas só entre municípios com voto, ou com demanda no caso de demandas):
-    - `Base forte com baixa presença`: votos >= mediana dos votos e presença (leads + demandas) abaixo da mediana;
-    - `Praça consolidada`: votos >= mediana dos votos e presença na mediana ou acima (com ao menos 1);
+    - `Base forte com baixa presença`: votos >= mediana dos votos e presença (leads + demandas) zero ou abaixo da
+      mediana: zero é sempre baixa presença, mesmo quando a mediana também é zero;
+    - `Praça consolidada`: votos >= mediana dos votos e presença maior que zero, na mediana ou acima;
     - `Alta demanda / expansão`: votos abaixo da mediana (ou nenhum) e demandas >= mediana das demandas (mín. 1).
     Sem classe quando nenhuma regra vale: o painel não inventa oportunidade."""
     chaves = votos.keys() | presenca.keys()
@@ -445,9 +451,9 @@ def cruzar_presenca(votos: dict[str, tuple[str, int]], presenca: dict[str, tuple
         pres = leads + demandas
         forte = v > 0 and v >= m_votos
         classe: str | None = None
-        if forte and pres < m_pres:
+        if forte and (pres == 0 or pres < m_pres):
             classe = CLASSES[0]
-        elif forte and pres >= max(m_pres, 1):
+        elif forte:
             classe = CLASSES[2]
         elif not forte and demandas >= max(m_dem, 1):
             classe = CLASSES[1]

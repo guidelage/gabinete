@@ -78,6 +78,16 @@ export interface Reconciliacao {
   tem_detalhe_bairro: boolean;
 }
 export type NivelPainel = "municipio" | "bairro" | "local";
+export interface Zerada {
+  chave: string;
+  nome: string;
+  votos_comparacao: number;
+}
+export interface SerieTrajetoria {
+  chave: string;
+  nome: string;
+  serie: { ano: number; votos: number | null }[];
+}
 export interface PainelEleitoral {
   vazio: boolean;
   nivel: NivelPainel;
@@ -92,6 +102,12 @@ export interface PainelEleitoral {
   ano_comparacao?: number | null;
   /** O ano escolhido ou o comparado tem votos, mas não a abertura deste nível: não há variação a mostrar. */
   comparacao_sem_abertura?: boolean;
+  /** Anos com voto no recorte e sem a abertura deste nível (ano sem voto nenhum não entra). */
+  anos_sem_abertura?: number[];
+  /** Só anos de eleição municipal: os IBGE onde houve disputa. */
+  municipios_em_disputa?: Record<string, string[]>;
+  /** Praças com voto no ano comparado e nenhum no escolhido: não vêm em `linhas`. */
+  zeradas?: Zerada[];
   /** O recorte inteiro ficou sem disputa neste ano. */
   sem_disputa_em?: number | null;
   /** Recorte estadual comparado com eleição municipal: os municípios que entram na conta. */
@@ -106,10 +122,17 @@ export interface PainelEleitoral {
   };
   top10?: PracaVotos[];
   crescimento?: { altas: Variacao[]; quedas: Variacao[] };
-  trajetoria?: { anos: number[]; linhas: { chave: string; nome: string; serie: { ano: number; votos: number | null }[] }[] };
+  trajetoria?: { anos: number[]; linhas: SerieTrajetoria[]; comparaveis?: SerieTrajetoria[] };
   mapa_de_calor?: { anos: number[]; linhas: { chave: string; nome: string; celulas: CelulaCalor[] }[] };
   cruzamento?: { linhas: LinhaCruzamento[]; criterios: Record<string, number> };
 }
+/** Rodapé de fonte: só diz "comparada com" quando a comparação foi mesmo feita. */
+export function fonteEleitoral(painel: PainelEleitoral | null): string {
+  if (!painel?.ano) return "Fonte: TSE";
+  const comparou = painel.ano_comparacao != null && !painel.comparacao_sem_abertura && painel.sem_disputa_em == null;
+  return `Fonte: TSE · eleição ${painel.ano}${comparou ? ` (comparada com ${painel.ano_comparacao})` : ""} · ${painel.candidato ?? ""}`;
+}
+
 export interface ResumoImportacao {
   linhas_lidas: number;
   inseridos: number;

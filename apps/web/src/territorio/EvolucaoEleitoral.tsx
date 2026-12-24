@@ -86,6 +86,11 @@ export function EvolucaoEleitoral({ api, painel }: { api: ClienteEleitoral; pain
   const linhasCalor = calor.linhas.filter(mostrar);
   const soEm = painel.comparacao_so_em?.join(", ");
   const semComparacao = painel.ano_comparacao == null;
+  const comparaveisDaTrajetoria = trajetoria.comparaveis ?? trajetoria.linhas.filter(mostrar);
+  const soComparaveis = !incluirSem && !semComparacao && comparaveisDaTrajetoria.length > 0;
+  const series = soComparaveis ? comparaveisDaTrajetoria : trajetoria.linhas;
+  const tituloTrajetoria =
+    series.length === 1 ? `Trajetória da praça${soComparaveis ? " comparável" : ""}` : `Trajetória das ${series.length > 1 ? `top ${series.length} ` : ""}praças`;
   const [um, varios] = painel.nivel === "municipio" ? ["cidade", "cidades"] : ["praça", "praças"];
 
   return (
@@ -106,9 +111,9 @@ export function EvolucaoEleitoral({ api, painel }: { api: ClienteEleitoral; pain
           <BarrasDivergentes altas={painel.crescimento.altas} quedas={painel.crescimento.quedas} rotulo="Variação de votos por praça" />
         </section>
       )}
-      <section aria-label="Trajetória das top 6 praças" className={CARTAO}>
-        <h3 className="m-0 mb-3 font-display text-base font-extrabold text-texto">Trajetória das top 6 praças</h3>
-        <Trajetoria anos={trajetoria.anos} linhas={trajetoria.linhas.filter(mostrar)} rotulo="Votos das seis maiores praças ao longo das eleições importadas" />
+      <section aria-label={tituloTrajetoria} className={CARTAO}>
+        <h3 className="m-0 mb-3 font-display text-base font-extrabold text-texto">{tituloTrajetoria}</h3>
+        <Trajetoria anos={trajetoria.anos} linhas={series} rotulo={`Votos ${series.length === 1 ? "da praça" : "das maiores praças"} ao longo das eleições importadas`} />
       </section>
       <section aria-label="Mapa de calor" className={CARTAO}>
         <h3 className="m-0 mb-3 font-display text-base font-extrabold text-texto">Mapa de calor (praça × ano)</h3>

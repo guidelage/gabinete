@@ -345,10 +345,12 @@ def test_ano_sem_abertura_no_nivel_nao_vira_zero_na_comparacao(cliente: TestClie
 
     municipio = painel("nivel=municipio")
     assert municipio["comparacao_sem_abertura"] is False and municipio["kpis"]["crescimento"]["absoluto"] == 420
+    assert municipio["anos_sem_abertura"] == []
 
     for filtros in ("", "&ano=2024&ano_comparacao=2026"):
         bairro = painel(f"nivel=bairro&municipio_ibge=3304557{filtros}")
         assert bairro["comparacao_sem_abertura"] is True and bairro["kpis"]["crescimento"] is None
+        assert bairro["anos_sem_abertura"] == [2024]
         assert all(x["delta_votos"] is None and x["votos_comparacao"] is None for x in bairro["linhas"])
         assert bairro["crescimento"] == {"altas": [], "quedas": []}
     assert painel("nivel=bairro&municipio_ibge=3304557")["trajetoria"]["anos"] == [2026]
@@ -356,6 +358,7 @@ def test_ano_sem_abertura_no_nivel_nao_vira_zero_na_comparacao(cliente: TestClie
     # Onde o ano anterior não teve voto nenhum, o zero é verdadeiro e a comparação continua.
     niteroi = painel("nivel=bairro&municipio_ibge=3303302")
     assert niteroi["comparacao_sem_abertura"] is False and niteroi["kpis"]["crescimento"]["absoluto"] == 40
+    assert niteroi["anos_sem_abertura"] == []  # cidade sem voto em 2024 não é ano sem abertura
 
 
 def test_ano_sem_locais_nao_vira_queda_no_nivel_local(cliente: TestClient) -> None:
@@ -737,3 +740,37 @@ def test_pasta_temporaria_some_com_sucesso_ou_com_erro_e_nada_do_conteudo_vai_pa
         assert cliente.post(f"{RAIZ}/importar-arquivo", content=b"x" * 10, headers=_h(CHEFIA)).status_code == 422
     assert list(tmp_path.iterdir()) == []
     assert "COSTENARO" not in caplog.text and "SEGREDO" not in caplog.text and "ESCOLA" not in caplog.text
+
+
+def test_cruzamento_sem_presenca_nenhuma_aponta_base_forte(cliente: TestClient) -> None:
+    """O banco é partilhado com a suíte inteira (há contatos e demandas em outras cidades): as cidades daqui ninguém
+    semeia, então a maioria com voto está zerada e a mediana de presença é 0."""
+    cidades = (("São João de Meriti", 2875), ("Cambuci", 2000), ("Italva", 10), ("Varre-Sai", 5), ("Laje do Muriaé", 1))
+    csv = "ano_eleicao;municipio;votos\n" + "".join(f"2026;{c};{v}\n" for c, v in cidades)
+    r = cliente.post(f"{RAIZ}/importar-csv", content=csv.encode(), headers={**_h(CHEFIA), "Content-Type": "text/csv"})
+    assert r.status_code == 201, r.text
+    cruz = cliente.get(f"{RAIZ}/painel", headers=_h(CHEFIA)).json()["cruzamento"]
+    assert cruz["criterios"]["mediana_presenca"] == 0
+    classes = {x["nome"]: x["classe"] for x in cruz["linhas"]}
+    assert classes["São João de Meriti"] == "Base forte com baixa presença"  # forte e zerada
+    assert classes["Varre-Sai"] is None  # fraca e zerada
+
+
+def test_painel_diz_onde_houve_disputa_e_quem_zerou(cliente: TestClient) -> None:
+    """Praça sem voto não vem em `linhas`: a tela precisa saber se não houve disputa e quanto ela tinha antes."""
+    _importar_vereador_so_no_rio(cliente)
+    assert _enviar_tse(cliente).status_code == 201
+    csv = "ano_eleicao;municipio;votos;candidato_nome;cargo\n2018;Niterói;70;Costenaro;deputado_estadual\n"
+    r = cliente.post(f"{RAIZ}/importar-csv", content=csv.encode(), headers={**_h(CHEFIA), "Content-Type": "text/csv"})
+    assert r.status_code == 201, r.text
+
+    def painel(filtros: str) -> Any:
+        return cliente.get(f"{RAIZ}/painel?{filtros}", headers=_h(CHEFIA)).json()
+
+    so_2020 = painel("ano=2020&comparar=false")
+    assert so_2020["municipios_em_disputa"] == {"2020": ["3304557"]}
+    zerou = painel("ano=2022&ano_comparacao=2018")
+    assert zerou["zeradas"] == []  # Niterói tem voto em 2022
+    zerou = painel("ano=2018&ano_comparacao=2022")
+    assert [(z["nome"], z["votos_comparacao"]) for z in zerou["zeradas"]] == [("Rio de Janeiro", 100)]
+    assert painel("ano=2022&comparar=false")["zeradas"] == []

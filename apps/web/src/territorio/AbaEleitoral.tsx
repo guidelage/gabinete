@@ -13,6 +13,7 @@ import { BarraEleitoral } from "./BarraEleitoral";
 import { BasesCarregadas } from "./BasesCarregadas";
 import {
   criarClienteEleitoral,
+  fonteEleitoral,
   type Base,
   type ClienteEleitoral,
   type FiltrosPainel,
@@ -210,9 +211,7 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
       Abrir Bases carregadas
     </Button>
   );
-  const fonte = painel?.ano
-    ? `Fonte: TSE · eleição ${painel.ano}${painel.ano_comparacao ? ` (comparada com ${painel.ano_comparacao})` : ""} · ${painel.candidato ?? ""}`
-    : "Fonte: TSE";
+  const fonte = fonteEleitoral(painel);
   const navegar = (n: NivelPainel, c: string) => {
     setNivel(n);
     setCidade(n === "municipio" ? cidade : c);

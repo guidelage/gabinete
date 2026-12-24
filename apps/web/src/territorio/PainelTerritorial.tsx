@@ -54,6 +54,12 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
   // O filtro de "Ver escolas" mora aqui: apagado, não volta quando a tabela é remontada por um novo carregamento.
   const [filtroBairro, setFiltroBairro] = useState<FiltroBairro | null>(null);
   const filtroPendente = useRef<FiltroBairro | null>(null);
+  const resumoDaTabela = useRef<HTMLDivElement>(null);
+  // Na tabela o resumo fica acima das linhas: escolher uma lá embaixo traz o resumo para a tela (só se estiver fora dela).
+  useEffect(() => {
+    if (forma === "tabela" && selecionado !== null) resumoDaTabela.current?.scrollIntoView?.({ block: "nearest" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selecionado]);
 
   useEffect(() => {
     setSelecionado(null);
@@ -403,7 +409,10 @@ export function PainelTerritorial({ painel, carregando, nivel, cidade, aoNavegar
             </Carregando>
           ) : (
             <>
-              {inspecao(nivel === "bairro" ? "Clique num bairro da tabela para ver o resumo dele." : "Clique num município da tabela para ver o resumo dele.")}
+              {/* `scroll-mt`: o topo fixo do app não cobre o resumo quando a página rola até ele. */}
+              <div ref={resumoDaTabela} className="scroll-mt-20">
+                {inspecao(nivel === "bairro" ? "Clique num bairro da tabela para ver o resumo dele." : "Clique num município da tabela para ver o resumo dele.")}
+              </div>
               {nivel === "bairro" && (
                 <div className="mb-3 flex flex-wrap gap-1.5">
                   {voltarEstado}

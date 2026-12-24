@@ -120,6 +120,16 @@ describe("tabela comparativa por bairro", () => {
     expect(secao.textContent).toContain("Ver escolas");
   });
 
+  it("o resumo fica acima da tabela: escolher uma linha rola até ele", async () => {
+    const rolar = vi.fn();
+    HTMLElement.prototype.scrollIntoView = rolar;
+    await abrirTabela(api());
+    expect(rolar).not.toHaveBeenCalled();
+    await clicar(botao(tabela().querySelector("tr[data-linha='Méier']") as HTMLElement, "Méier"));
+    expect(rolar).toHaveBeenCalledWith({ block: "nearest" });
+    expect((rolar.mock.contexts[0] as HTMLElement).textContent).toContain("Méier");
+  });
+
   it("sem 2024 por bairro: só 2026 e % da cidade, com o aviso de que as colunas acendem sozinhas", async () => {
     await abrirTabela(api(SEM_2024));
     expect(cabecalhos()).toEqual(["Bairro", "Votos 2026", "% da cidade"]);

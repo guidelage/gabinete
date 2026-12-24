@@ -169,6 +169,29 @@ def test_classifica_oportunidades_objetivas() -> None:
     assert eleitoral.cruzar_presenca({}, {})["linhas"] == []
 
 
+def test_presenca_zero_e_sempre_baixa_mesmo_com_mediana_zero() -> None:
+    """Sem contato nem demanda na maioria das cidades, a mediana de presença é 0: zero não pode empatar como alta."""
+    votos = {"1": ("Forte zerada", 2875), "2": ("Forte atendida", 3000), "3": ("Fraca zerada", 10), "4": ("Fraca", 5)}
+    cruz = eleitoral.cruzar_presenca(votos, {"2": (1, 0)})
+    assert cruz["criterios"]["mediana_presenca"] == 0
+    classes = {lin["nome"]: lin["classe"] for lin in cruz["linhas"]}
+    assert classes == {
+        "Forte zerada": "Base forte com baixa presença",
+        "Forte atendida": "Praça consolidada",
+        "Fraca zerada": None,
+        "Fraca": None,
+    }
+
+
+def test_trajetoria_traz_ate_seis_pracas_comparaveis() -> None:
+    """As seis mais votadas sem disputa no ano comparado não podem deixar a trajetória comparável vazia."""
+    atual = {f"sem{i}": (f"Sem {i}", 100 - i) for i in range(6)} | {f"com{i}": (f"Com {i}", 10 - i) for i in range(7)}
+    totais = {2024: {k: v for k, v in atual.items() if k.startswith("com")}, 2026: atual}
+    p = eleitoral.montar_painel(totais, 2026, 2024, lambda a, k: a != 2024 or k.startswith("com"))
+    assert [x["chave"] for x in p["trajetoria"]["linhas"]] == [f"sem{i}" for i in range(6)]
+    assert [x["chave"] for x in p["trajetoria"]["comparaveis"]] == [f"com{i}" for i in range(6)]
+
+
 # --- Imprensa ----------------------------------------------------------------------------------------------------------
 def test_url_so_https() -> None:
     assert url_https("https://oglobo.globo.com/a?b=1") == "https://oglobo.globo.com/a?b=1"

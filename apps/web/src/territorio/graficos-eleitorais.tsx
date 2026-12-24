@@ -96,7 +96,7 @@ export function Trajetoria({
   const T = 12;
   const B = 28;
   const W = 640;
-  const H = 240;
+  const H = linhas.length === 1 ? 160 : 240; // uma série só não precisa da altura toda
   const maximo = Math.max(1, ...linhas.flatMap((l) => l.serie.map((p) => p.votos ?? 0)));
   const x = (i: number): number => (anos.length <= 1 ? L + (W - L - R) / 2 : L + (i * (W - L - R)) / (anos.length - 1));
   const y = (v: number): number => T + (1 - v / maximo) * (H - T - B);

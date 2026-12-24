@@ -102,10 +102,11 @@ describe("Local sem escolas (base por município/bairro)", () => {
     expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "bairro" }), expect.any(AbortSignal));
   });
 
-  it("Importar do TSE abre o diálogo de importação", async () => {
+  it("manda para Bases carregadas, o único lugar de onde se importa", async () => {
     await abrirLocal(api(LOCAL([], { locais_com_voto: 0 })));
-    await clicar(botao(mapa(), "Importar do TSE"));
-    expect(document.querySelector("dialog[open]")).not.toBeNull();
+    await clicar(botao(mapa(), "Abrir Bases carregadas"));
+    expect(botao(document.body, "Importar nova base")).toBeDefined();
+    expect(document.querySelector("dialog[open]")).toBeNull();
   });
 });
 
@@ -120,7 +121,7 @@ describe("Local: a base tem escolas, o município não", () => {
     expect(vazio.querySelector("h3")?.textContent).toBe(titulo);
     expect(mapa().querySelector("[data-sem-locais]")).toBeNull();
     expect(mapa().textContent).not.toContain("planilha");
-    expect(botao(vazio, "Importar do TSE")).toBeUndefined();
+    expect(botao(vazio, "Abrir Bases carregadas")).toBeUndefined();
     await clicar(botao(vazio, "Ver locais de todo o estado"));
     expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "local", municipio_ibge: null }), expect.any(AbortSignal));
   });
@@ -165,14 +166,13 @@ describe("Local com escolas sem coordenadas", () => {
     expect(t.textContent).toContain("4 escolas carregadas sem coordenadas geográficas");
     expect(t.textContent).toContain("reimporte anexando também eleitorado_local_votacao.zip");
     const cab = [...t.querySelectorAll("thead th")].map((h) => h.textContent?.trim());
-    expect(cab).toEqual(["Escola", "Endereço", "Zona", "Bairro", "Votos", "% do recorte", "Δ vs. ano anterior"]);
+    expect(cab).toEqual(["Escola", "Endereço", "Zona", "Bairro", "2024"]); // sem comparação: só o ano
     const nomes = () => [...t.querySelectorAll("tbody th")].map((h) => h.textContent?.trim());
     expect(nomes()).toEqual(["ESCOLA 2", "ESCOLA 3", "ESCOLA 1", "ESCOLA 4"]); // votos decrescente
-    expect(t.querySelector("tbody tr:nth-child(3)")?.textContent).toContain("+5");
   });
 
   it("na coluna de variação, escola de município sem disputa diz isso em vez de um traço", async () => {
-    await abrirLocal(api(LOCAL([escola(1, 100, { delta_votos: null, sem_disputa_em: 2024 })], { locais_com_coordenada: 0 })));
+    await abrirLocal(api({ ...LOCAL([escola(1, 100, { delta_votos: null, sem_disputa_em: 2024 })], { locais_com_coordenada: 0 }), ano: 2026, ano_comparacao: 2024 }));
     expect(mapa().querySelector("[data-tabela-locais] tbody tr")?.textContent).toContain("Sem disputa em 2024");
   });
 
@@ -217,6 +217,64 @@ describe("Local com escolas sem coordenadas", () => {
   });
 });
 
+describe("tabela comparativa de escolas", () => {
+  const com = (n: number, antes: number, agora: number) =>
+    escola(n, agora, { bairro: "", votos_comparacao: antes, delta_votos: agora - antes, delta_percentual: antes ? ((agora - antes) / antes) * 100 : null });
+  const linhas = [com(1, 100, 150), com(2, 200, 120), com(3, 0, 80), com(4, 40, 40)];
+  const painel = (): PainelEleitoral => ({ ...LOCAL(linhas, { locais_com_coordenada: 0 }), anos_disponiveis: [2024, 2026], ano: 2026, ano_comparacao: 2024 });
+  const t = () => mapa().querySelector("[data-tabela-locais]") as HTMLElement;
+  const nomes = () => [...t().querySelectorAll("tbody th button")].map((h) => h.textContent?.trim());
+
+  it("mostra 2024, 2026, Δ e Δ% lado a lado e esconde a coluna Bairro quando ninguém tem bairro", async () => {
+    await abrirLocal(api(painel()));
+    expect([...t().querySelectorAll("thead th")].map((h) => h.textContent?.trim())).toEqual(["Escola", "Endereço", "Zona", "2024", "2026", "Variação (Δ)", "Δ %"]);
+    const celulas = (nome: string) => [...([...t().querySelectorAll("tbody tr")].find((r) => r.textContent?.includes(nome))?.querySelectorAll("td") ?? [])].map((c) => c.textContent);
+    expect(celulas("ESCOLA 1").slice(-4)).toEqual(["100", "150", "+50", "+50%"]);
+    expect(celulas("ESCOLA 3").slice(-4)).toEqual(["0", "80", "+80", "nova"]);
+  });
+
+  it("ordena por maior alta, maior queda, 2024 e nome", async () => {
+    await abrirLocal(api(painel()));
+    await clicar(botao(t(), "Maior alta"));
+    expect(nomes()).toEqual(["ESCOLA 3", "ESCOLA 1", "ESCOLA 4", "ESCOLA 2"]);
+    await clicar(botao(t(), "Maior queda"));
+    expect(nomes()[0]).toBe("ESCOLA 2");
+    await clicar([...t().querySelectorAll("[aria-label='Ordenar'] button")].find((b) => b.textContent === "2024"));
+    expect(nomes()[0]).toBe("ESCOLA 2");
+    await clicar(botao(t(), "Nome"));
+    expect(nomes()).toEqual(["ESCOLA 1", "ESCOLA 2", "ESCOLA 3", "ESCOLA 4"]);
+  });
+
+  it("filtros rápidos: em alta, em queda e novas", async () => {
+    await abrirLocal(api(painel()));
+    await clicar(botao(t(), "Em alta"));
+    expect(nomes().sort()).toEqual(["ESCOLA 1", "ESCOLA 3"]);
+    await clicar(botao(t(), "Em queda"));
+    expect(nomes()).toEqual(["ESCOLA 2"]);
+    await clicar(botao(t(), "Novas em 2026"));
+    expect(nomes()).toEqual(["ESCOLA 3"]);
+    await clicar(botao(t(), "Todas"));
+    expect(nomes()).toHaveLength(4);
+  });
+
+  it("clicar na escola abre o resumo dela com 2024 → 2026", async () => {
+    await abrirLocal(api(painel()));
+    await clicar(t().querySelector("[data-local]"));
+    const d = mapa().querySelector("[data-inspecao]") as HTMLElement;
+    expect(d.textContent).toContain("Votos 2024 → 2026");
+    expect(d.textContent).toContain("100 → 150");
+    expect(d.textContent).toContain("+50 (+50%)");
+  });
+
+  it("acima de 5.000 locais avisa que o recorte é parcial", async () => {
+    const pagina = Array.from({ length: 500 }, (_, i) => com(i + 1, 1, 2));
+    const c = api((p) => ({ ...painel(), linhas: pagina.map((l) => ({ ...l, chave: `${p}-${l.chave}` })), paginacao: { pagina: p, limite: 500, total: 6200 } }));
+    await abrirLocal(c);
+    expect(t().querySelector("[data-recorte-parcial]")?.textContent).toBe("Recorte parcial: 5.000 de 6.200 escolas");
+    expect(c.painel).not.toHaveBeenCalledWith(expect.objectContaining({ pagina: 11 }), expect.any(AbortSignal));
+  });
+});
+
 describe("Local com coordenadas", () => {
   it("mantém o mapa com pinos e o detalhe do colégio (escola, endereço, zona, bairro, votos, aptos, % do eleitorado)", async () => {
     const linhas = [
@@ -224,12 +282,13 @@ describe("Local com coordenadas", () => {
       escola(2, 50, { latitude: -22.95, longitude: -43.25, eleitores_aptos: 500, percentual_eleitorado: 10 }),
     ];
     await abrirLocal(api(LOCAL(linhas, { locais_com_coordenada: 2 })));
-    expect(mapa().querySelector("[data-tabela-locais]")).toBeNull();
+    expect(mapa().querySelector("[data-tabela-locais]")?.textContent).not.toContain("sem coordenadas geográficas");
     expect(mapa().querySelector("[data-sem-locais]")).toBeNull();
     expect(mapa().querySelector("svg[role='group'][data-esc]")).not.toBeNull();
     await clicar(mapa().querySelector("[data-local]"));
-    const d = mapa().querySelector("section[aria-label='Detalhe do colégio']") as HTMLElement;
-    for (const rotulo of ["Votos", "Zona", "Bairro", "Eleitores aptos", "% do eleitorado"]) expect(d.textContent).toContain(rotulo);
+    const d = mapa().querySelector("[data-inspecao]") as HTMLElement;
+    for (const rotulo of ["Votos", "Zona", "Eleitores aptos", "% do eleitorado"]) expect(d.textContent).toContain(rotulo);
+    expect(d.textContent).toContain("TIJUCA");
     expect(d.textContent).toContain("RUA 1");
   });
 });

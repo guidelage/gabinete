@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
+import { useEffect, useRef } from "react";
 
 import { cn } from "../lib/cn";
 import type { LinhaPainel } from "./eleitoral-api";
@@ -36,8 +37,8 @@ export function BarraProporcional({ valor, maximo }: { valor: number; maximo: nu
 }
 
 export interface ItemRanking {
-  /** Id da área no mapa; `null` quando não há polígono (continua no ranking, só não seleciona o mapa). */
-  id: string | null;
+  /** Id da área no mapa; sem polígono, um id próprio (abre o resumo, não pinta o mapa). */
+  id: string;
   posicao: number;
   linha: LinhaPainel;
   semPoligono: boolean;
@@ -56,10 +57,21 @@ export function ListaRanking({
   aoSelecionar: (id: string) => void;
   rotulo: string;
 }) {
+  const lista = useRef<HTMLOListElement>(null);
+  // A praça escolhida no mapa aparece na lista: rola só a lista, nunca a página.
+  useEffect(() => {
+    const ol = lista.current;
+    const alvo = ol && [...ol.querySelectorAll<HTMLElement>("[data-ranking]")].find((e) => e.dataset.ranking === selecionadoId);
+    if (!ol || !alvo) return;
+    const a = alvo.getBoundingClientRect();
+    const b = ol.getBoundingClientRect();
+    if (a.top < b.top) ol.scrollTop -= b.top - a.top;
+    else if (a.bottom > b.bottom) ol.scrollTop += a.bottom - b.bottom;
+  }, [selecionadoId]);
   if (itens.length === 0) return <p className="m-0 py-3 text-sm text-texto-fraco">Nada encontrado para essa busca.</p>;
   return (
     // `relative`: os textos `sr-only` (absolutos) rolam dentro da lista em vez de esticar a página.
-    <ol aria-label={rotulo} className="relative m-0 max-h-[34rem] list-none overflow-y-auto p-0">
+    <ol ref={lista} aria-label={rotulo} className="relative m-0 max-h-[34rem] list-none overflow-y-auto p-0">
       {itens.map((i) => {
         const l = i.linha;
         const corpo = (
@@ -82,22 +94,18 @@ export function ListaRanking({
         );
         return (
           <li key={l.chave} className="border-b border-borda last:border-b-0">
-            {i.id === null ? (
-              <div className="grid gap-1 px-2 py-2">{corpo}</div>
-            ) : (
-              <button
-                type="button"
-                aria-pressed={selecionadoId === i.id}
-                data-ranking={i.id}
-                onClick={() => aoSelecionar(i.id as string)}
-                className={cn(
-                  "grid w-full cursor-pointer gap-1 rounded-campo border-l-[3px] px-2 py-2 text-left transicao active:scale-[0.99] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-foco",
-                  selecionadoId === i.id ? "border-l-marca-ouro bg-selecao" : "border-l-transparent bg-transparent [@media(any-hover:hover)]:hover:bg-selecao",
-                )}
-              >
-                {corpo}
-              </button>
-            )}
+            <button
+              type="button"
+              aria-pressed={selecionadoId === i.id}
+              data-ranking={i.id}
+              onClick={() => aoSelecionar(i.id)}
+              className={cn(
+                "grid w-full cursor-pointer gap-1 rounded-campo border-l-[3px] px-2 py-2 text-left transicao active:scale-[0.99] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-foco",
+                selecionadoId === i.id ? "border-l-marca-ouro bg-selecao" : "border-l-transparent bg-transparent [@media(any-hover:hover)]:hover:bg-selecao",
+              )}
+            >
+              {corpo}
+            </button>
           </li>
         );
       })}

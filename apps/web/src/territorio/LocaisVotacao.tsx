@@ -1,12 +1,11 @@
-import { ArrowDown, ArrowUp, Building2, FileUp, MapPinOff, Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, Building2, FileUp, MapPinOff, Search, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { Campo } from "../components/ui/campos";
 import { Seletor } from "../components/ui/seletor";
 import { cn } from "../lib/cn";
-import { normalizarBairro } from "./bairros-rio";
+import { casarBairro, normalizarBairro } from "./bairros-rio";
 import type { LinhaPainel } from "./eleitoral-api";
 import { comSinal, numero, percentual } from "./graficos-eleitorais";
 
@@ -39,9 +38,9 @@ export function LocaisSemDetalhe({
         <Button variante="secundaria" tamanho="compacto" onClick={aoVerMunicipio}>
           Ver por Município
         </Button>
-        <Button variante="primaria" tamanho="compacto" onClick={aoImportar}>
+        <Button variante="fantasma" tamanho="compacto" onClick={aoImportar}>
           <FileUp aria-hidden="true" focusable="false" size={14} />
-          Importar do TSE
+          Abrir Bases carregadas
         </Button>
       </div>
     </section>
@@ -91,8 +90,9 @@ export function LocaisForaDoRecorte({
   );
 }
 
-type Coluna = "nome" | "endereco" | "zona" | "bairro" | "votos" | "pct" | "delta";
+type Coluna = "nome" | "endereco" | "zona" | "bairro" | "comparacao" | "votos" | "delta" | "pct";
 const TEXTO: ReadonlySet<Coluna> = new Set(["nome", "endereco", "bairro"]);
+type Recorte = "todas" | "alta" | "queda" | "novas";
 
 function valorDe(l: LinhaPainel, c: Coluna): string | number | null {
   switch (c) {
@@ -104,12 +104,14 @@ function valorDe(l: LinhaPainel, c: Coluna): string | number | null {
       return l.nr_zona ?? null;
     case "bairro":
       return l.bairro ?? "";
+    case "comparacao":
+      return l.votos_comparacao;
     case "votos":
       return l.votos;
-    case "pct":
-      return l.pct;
     case "delta":
       return l.delta_votos;
+    case "pct":
+      return l.delta_percentual;
   }
 }
 
@@ -127,60 +129,155 @@ export function ordenarLocais(linhas: readonly LinhaPainel[], coluna: Coluna, cr
   });
 }
 
+/** Sem registro de voto no ano comparado, com disputa no município: a escola é nova para o candidato. */
+const ehNova = (l: LinhaPainel): boolean => !l.sem_disputa_em && l.votos_comparacao === 0;
+const passa = (l: LinhaPainel, r: Recorte): boolean =>
+  r === "todas" || (r === "novas" ? ehNova(l) : r === "alta" ? (l.delta_votos ?? 0) > 0 : (l.delta_votos ?? 0) < 0);
+
+function Chips<T extends string>({ rotulo, opcoes, valor, aoMudar }: { rotulo: string; opcoes: readonly (readonly [T, string])[]; valor: T | null; aoMudar: (v: T) => void }) {
+  return (
+    <div role="group" aria-label={rotulo} className="flex flex-wrap items-center gap-1.5">
+      <span aria-hidden="true" className="text-xs text-texto-fraco">
+        {rotulo}
+      </span>
+      {opcoes.map(([v, texto]) => (
+        <button
+          key={v}
+          type="button"
+          aria-pressed={valor === v}
+          onClick={() => aoMudar(v)}
+          className={cn(
+            "inline-flex h-8 cursor-pointer items-center rounded-campo border px-2.5 text-xs font-semibold whitespace-nowrap transicao active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-foco",
+            valor === v ? "border-texto bg-superficie text-texto shadow-cartao" : "border-borda-cartao bg-trilho text-texto-fraco [@media(any-hover:hover)]:hover:text-texto",
+          )}
+        >
+          {texto}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** O bairro pedido em "Ver escolas": igualdade no campo `bairro`, nunca trecho de nome ou endereço. */
+export interface FiltroBairro {
+  rotulo: string;
+  /** Polígono da malha da Capital (aceita também os aliases dele); `null` fora da Capital. */
+  codigo: string | null;
+  grafias: readonly string[];
+}
+
+export interface TabelaLocaisProps {
+  linhas: readonly LinhaPainel[];
+  totalNoServidor: number;
+  ano: number | undefined;
+  /** `null` = sem comparação: somem as colunas do ano anterior e os filtros de alta e queda. */
+  anoComparacao: number | null;
+  /** Nenhuma escola tem coordenada: avisa como ganhar os pinos no mapa. */
+  semCoordenadas: boolean;
+  /** Recorte estadual: o município vai junto do nome da escola. */
+  mostrarMunicipio: boolean;
+  ativoId: string | null;
+  aoAbrir: (id: string) => void;
+  filtroBairro?: FiltroBairro | null;
+  aoRemoverBairro?: () => void;
+}
+
 /**
- * Caso 2: escolas carregadas, mas sem coordenadas. Em vez de um mapa escuro sem ponto, a área principal vira uma tabela ampla,
- * pesquisável e ordenável (busca, zona, ordem por coluna e páginas), com um aviso discreto de como ganhar os pinos.
+ * As escolas do recorte lado a lado (ano comparado, ano, variação), pesquisáveis, filtráveis e ordenáveis. É a lista do nível
+ * Local com ou sem mapa: a linha escolhida e o pino do mapa são a mesma seleção.
  */
-export function TabelaLocais({ linhas, totalNoServidor }: { linhas: readonly LinhaPainel[]; totalNoServidor: number }) {
+export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semCoordenadas, mostrarMunicipio, ativoId, aoAbrir, filtroBairro = null, aoRemoverBairro }: TabelaLocaisProps) {
   const [busca, setBusca] = useState("");
   const [zona, setZona] = useState("");
-  const [coluna, setColuna] = useState<Coluna>("votos");
-  const [crescente, setCrescente] = useState(false);
+  const [recorte, setRecorte] = useState<Recorte>("todas");
+  const [ordem, setOrdem] = useState<{ coluna: Coluna; crescente: boolean }>({ coluna: "votos", crescente: false });
   const [pagina, setPagina] = useState(1);
+  const comparando = anoComparacao !== null;
+  const temBairro = linhas.some((l) => Boolean(l.bairro));
+  const recorteEfetivo: Recorte = comparando ? recorte : "todas";
+  const colunaEfetiva: Coluna = !comparando && ["comparacao", "delta", "pct"].includes(ordem.coluna) ? "votos" : ordem.coluna;
 
   const zonas = useMemo(() => [...new Set(linhas.flatMap((l) => (l.nr_zona != null ? [l.nr_zona] : [])))].sort((a, b) => a - b), [linhas]);
+  const doBairro = useMemo(() => {
+    if (!filtroBairro) return linhas;
+    const grafias = new Set(filtroBairro.grafias.map(normalizarBairro));
+    return linhas.filter(
+      (l) => Boolean(l.bairro) && (grafias.has(normalizarBairro(l.bairro ?? "")) || (filtroBairro.codigo !== null && casarBairro(l.bairro ?? "")?.codigo === filtroBairro.codigo)),
+    );
+  }, [linhas, filtroBairro]);
   const filtradas = useMemo(() => {
     const q = normalizarBairro(busca);
-    return linhas.filter(
-      (l) => (zona === "" || String(l.nr_zona) === zona) && (q === "" || normalizarBairro(`${l.nm_local_votacao ?? l.nome} ${l.endereco ?? ""} ${l.bairro ?? ""}`).includes(q)),
+    return doBairro.filter(
+      (l) =>
+        (zona === "" || String(l.nr_zona) === zona) &&
+        passa(l, recorteEfetivo) &&
+        (q === "" || normalizarBairro(`${l.nm_local_votacao ?? l.nome} ${l.endereco ?? ""} ${l.bairro ?? ""}`).includes(q)),
     );
-  }, [linhas, busca, zona]);
-  const ordenadas = useMemo(() => ordenarLocais(filtradas, coluna, crescente), [filtradas, coluna, crescente]);
+  }, [doBairro, busca, zona, recorteEfetivo]);
+  const ordenadas = useMemo(() => ordenarLocais(filtradas, colunaEfetiva, ordem.crescente), [filtradas, colunaEfetiva, ordem.crescente]);
   const totalPaginas = Math.max(1, Math.ceil(ordenadas.length / POR_PAGINA));
   const atual = Math.min(pagina, totalPaginas);
   const visiveis = ordenadas.slice((atual - 1) * POR_PAGINA, atual * POR_PAGINA);
 
-  const ordenar = (c: Coluna) => {
-    if (c === coluna) setCrescente((v) => !v);
-    else {
-      setColuna(c);
-      setCrescente(TEXTO.has(c));
-    }
+  // Escola escolhida no mapa: a tabela vai até a página dela. Só a troca da seleção move a página.
+  useEffect(() => {
+    const i = ordenadas.findIndex((l) => l.chave === ativoId);
+    if (i >= 0) setPagina(Math.floor(i / POR_PAGINA) + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ativoId]);
+
+  const ordenar = (coluna: Coluna, crescente: boolean) => {
+    setOrdem({ coluna, crescente });
     setPagina(1);
   };
   const cab = (c: Coluna, texto: string, direita = false) => {
-    const ativa = coluna === c;
+    const ativa = colunaEfetiva === c;
     return (
-      <th scope="col" aria-sort={ativa ? (crescente ? "ascending" : "descending") : "none"} className={cn("px-2 py-2 font-semibold", direita ? "text-right" : "text-left")}>
+      <th scope="col" aria-sort={ativa ? (ordem.crescente ? "ascending" : "descending") : "none"} className={cn("px-2 py-2 font-semibold", direita ? "text-right" : "text-left")}>
         <button
           type="button"
-          onClick={() => ordenar(c)}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-campo text-xs font-semibold text-texto-fraco transicao [@media(any-hover:hover)]:hover:text-texto focus-visible:outline-2 focus-visible:outline-foco"
+          onClick={() => ordenar(c, ativa ? !ordem.crescente : TEXTO.has(c))}
+          className="inline-flex cursor-pointer items-center gap-1 rounded-campo text-xs font-semibold whitespace-nowrap text-texto-fraco transicao [@media(any-hover:hover)]:hover:text-texto focus-visible:outline-2 focus-visible:outline-foco"
         >
           {texto}
-          {ativa && (crescente ? <ArrowUp aria-hidden="true" focusable="false" size={12} /> : <ArrowDown aria-hidden="true" focusable="false" size={12} />)}
+          {ativa && (ordem.crescente ? <ArrowUp aria-hidden="true" focusable="false" size={12} /> : <ArrowDown aria-hidden="true" focusable="false" size={12} />)}
         </button>
       </th>
     );
   };
+  const atalho =
+    colunaEfetiva === "votos" && !ordem.crescente
+      ? "votos"
+      : colunaEfetiva === "comparacao" && !ordem.crescente
+        ? "comparacao"
+        : colunaEfetiva === "delta"
+          ? ordem.crescente
+            ? "queda"
+            : "alta"
+          : colunaEfetiva === "nome" && ordem.crescente
+            ? "nome"
+            : null;
+  const atalhos: (readonly ["votos" | "comparacao" | "alta" | "queda" | "nome", string])[] = comparando
+    ? [["votos", String(ano)], ["comparacao", String(anoComparacao)], ["alta", "Maior alta"], ["queda", "Maior queda"], ["nome", "Nome"]]
+    : [["votos", String(ano)], ["nome", "Nome"]];
 
   return (
     <section aria-label="Locais de votação" data-tabela-locais className="grid min-w-0 gap-3">
-      <Alert variante="neutro">
-        <strong>{numero(totalNoServidor)} escolas carregadas sem coordenadas geográficas.</strong> Para projetar os pinos no mapa e agrupar por bairro, reimporte anexando também <code>eleitorado_local_votacao.zip</code> do TSE.
-      </Alert>
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_11rem]">
-        <label className="relative mb-4 block self-end">
+      {semCoordenadas && (
+        <Alert variante="neutro">
+          <strong>{numero(totalNoServidor)} escolas carregadas sem coordenadas geográficas.</strong> Para projetar os pinos no mapa e agrupar por bairro, reimporte anexando também <code>eleitorado_local_votacao.zip</code> do TSE.
+        </Alert>
+      )}
+      {totalNoServidor > linhas.length && (
+        <Alert variante="atencao">
+          <strong data-recorte-parcial>
+            Recorte parcial: {numero(linhas.length)} de {numero(totalNoServidor)} escolas
+          </strong>{" "}
+          (as mais votadas em {ano}). Busca, filtros e ordenação valem só para elas; escolha uma cidade para ver todas.
+        </Alert>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="relative block min-w-[14rem] flex-1">
           <span className="sr-only">Buscar escola, endereço ou bairro</span>
           <Search aria-hidden="true" focusable="false" size={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-texto-fraco" />
           <input
@@ -191,13 +288,16 @@ export function TabelaLocais({ linhas, totalNoServidor }: { linhas: readonly Lin
               setPagina(1);
             }}
             placeholder="Buscar escola, endereço ou bairro"
-            className="h-9 w-full rounded-campo border border-borda-campo bg-superficie pr-2 pl-8 text-sm text-texto placeholder:text-texto-fraco focus-visible:outline-2 focus-visible:outline-foco"
+            className="h-10 w-full rounded-campo border border-borda-campo bg-superficie pr-2 pl-8 text-sm text-texto placeholder:text-texto-fraco focus-visible:outline-2 focus-visible:outline-foco"
           />
         </label>
-        <Campo id="locais-zona" rotulo="Zona">
+        <div className="w-44">
           <Seletor
             id="locais-zona"
-            value={zona} buscavel buscaPlaceholder="Buscar zona…"
+            aria-label="Zona"
+            value={zona}
+            buscavel
+            buscaPlaceholder="Buscar zona…"
             aoMudar={(escolha) => {
               setZona(escolha);
               setPagina(1);
@@ -210,44 +310,107 @@ export function TabelaLocais({ linhas, totalNoServidor }: { linhas: readonly Lin
               </option>
             ))}
           </Seletor>
-        </Campo>
+        </div>
+      </div>
+      {filtroBairro && (
+        <div data-filtro-bairro className="flex">
+          <button
+            type="button"
+            aria-label={`Remover filtro de bairro ${filtroBairro.rotulo}`}
+            onClick={() => {
+              aoRemoverBairro?.();
+              setPagina(1);
+            }}
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-campo border border-texto bg-superficie px-2.5 text-xs font-semibold text-texto transicao active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-foco"
+          >
+            Bairro: {filtroBairro.rotulo}
+            <X aria-hidden="true" focusable="false" size={13} />
+          </button>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {comparando && (
+          <Chips<Recorte>
+            rotulo="Mostrar"
+            valor={recorte}
+            aoMudar={(r) => {
+              setRecorte(r);
+              setPagina(1);
+            }}
+            opcoes={[["todas", "Todas"], ["alta", "Em alta"], ["queda", "Em queda"], ["novas", `Novas em ${ano}`]]}
+          />
+        )}
+        <Chips
+          rotulo="Ordenar"
+          valor={atalho}
+          aoMudar={(a) => ordenar(a === "alta" || a === "queda" ? "delta" : a, a === "queda" || a === "nome")}
+          opcoes={atalhos}
+        />
       </div>
       {ordenadas.length === 0 ? (
-        <p className="m-0 py-3 text-sm text-texto-fraco">Nenhuma escola para esse filtro.</p>
+        <p className="m-0 py-3 text-sm text-texto-fraco">
+          Nenhuma escola para esse filtro.{filtroBairro && !temBairro ? " As escolas desta base não informam o bairro." : ""}
+        </p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[46rem] border-collapse text-sm">
-            <caption className="sr-only">Locais de votação com votos, participação no recorte e variação</caption>
+            <caption className="sr-only">Locais de votação com os votos de cada eleição e a variação</caption>
             <thead>
               <tr className="border-b border-borda">
                 {cab("nome", "Escola")}
                 {cab("endereco", "Endereço")}
                 {cab("zona", "Zona", true)}
-                {cab("bairro", "Bairro")}
-                {cab("votos", "Votos", true)}
-                {cab("pct", "% do recorte", true)}
-                {cab("delta", "Δ vs. ano anterior", true)}
+                {temBairro && cab("bairro", "Bairro")}
+                {comparando && cab("comparacao", String(anoComparacao), true)}
+                {cab("votos", String(ano), true)}
+                {comparando && cab("delta", "Variação (Δ)", true)}
+                {comparando && cab("pct", "Δ %", true)}
               </tr>
             </thead>
             <tbody>
-              {visiveis.map((l) => (
-                <tr key={l.chave} className="border-b border-borda align-top last:border-b-0">
-                  <th scope="row" className="px-2 py-2 text-left font-medium text-texto">
-                    <span className="inline-flex items-start gap-1.5">
-                      <Building2 aria-hidden="true" focusable="false" size={13} className="mt-0.5 shrink-0 text-texto-fraco" />
-                      {l.nm_local_votacao || l.nome}
-                    </span>
-                  </th>
-                  <td className="px-2 py-2 text-texto-fraco">{l.endereco || "—"}</td>
-                  <td className="px-2 py-2 text-right tabular-nums">{l.nr_zona ?? "—"}</td>
-                  <td className="px-2 py-2 text-texto-fraco">{l.bairro || "—"}</td>
-                  <td className="px-2 py-2 text-right font-semibold text-texto tabular-nums">{numero(l.votos)}</td>
-                  <td className="px-2 py-2 text-right tabular-nums">{percentual(l.pct)}</td>
-                  <td className="px-2 py-2 text-right tabular-nums">
-                    {l.sem_disputa_em ? <span className="text-xs whitespace-nowrap text-texto-fraco">Sem disputa em {l.sem_disputa_em}</span> : l.delta_votos == null ? "—" : comSinal(l.delta_votos)}
-                  </td>
-                </tr>
-              ))}
+              {visiveis.map((l) => {
+                const ativa = l.chave === ativoId;
+                const delta = l.delta_votos;
+                const tom = cn((delta ?? 0) > 0 && "text-sucesso", (delta ?? 0) < 0 && "text-perigo");
+                return (
+                  <tr key={l.chave} data-selecionada={ativa} className={cn("border-b border-borda align-top last:border-b-0", ativa && "bg-selecao")}>
+                    <th scope="row" className="px-2 py-1.5 text-left font-medium text-texto">
+                      <button
+                        type="button"
+                        aria-pressed={ativa}
+                        data-local={l.chave}
+                        onClick={() => aoAbrir(l.chave)}
+                        className="inline-flex cursor-pointer items-start gap-1.5 rounded-campo text-left font-medium text-texto transicao focus-visible:outline-2 focus-visible:outline-foco [@media(any-hover:hover)]:hover:underline"
+                      >
+                        <Building2 aria-hidden="true" focusable="false" size={13} className="mt-0.5 shrink-0 text-texto-fraco" />
+                        {l.nm_local_votacao || l.nome}
+                      </button>
+                      {mostrarMunicipio && l.municipio && <span className="block pl-5 text-xs font-normal text-texto-fraco">{l.municipio}</span>}
+                    </th>
+                    <td className="px-2 py-1.5 text-texto-fraco">{l.endereco || "—"}</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">{l.nr_zona ?? "—"}</td>
+                    {temBairro && <td className="px-2 py-1.5 text-texto-fraco">{l.bairro || "—"}</td>}
+                    {comparando && <td className="px-2 py-1.5 text-right tabular-nums">{l.votos_comparacao === null ? "—" : numero(l.votos_comparacao)}</td>}
+                    <td className="px-2 py-1.5 text-right font-semibold text-texto tabular-nums">{numero(l.votos)}</td>
+                    {comparando && (
+                      <td className={cn("px-2 py-1.5 text-right font-semibold tabular-nums", tom)}>
+                        {l.sem_disputa_em ? (
+                          <span className="text-xs font-normal whitespace-nowrap text-texto-fraco">Sem disputa em {l.sem_disputa_em}</span>
+                        ) : delta === null ? (
+                          "—"
+                        ) : (
+                          comSinal(delta)
+                        )}
+                      </td>
+                    )}
+                    {comparando && (
+                      <td className={cn("px-2 py-1.5 text-right tabular-nums", tom)}>
+                        {ehNova(l) ? <span className="text-xs text-texto-fraco">nova</span> : l.delta_percentual === null ? "—" : `${l.delta_percentual > 0 ? "+" : ""}${percentual(l.delta_percentual)}`}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -263,6 +426,7 @@ export function TabelaLocais({ linhas, totalNoServidor }: { linhas: readonly Lin
           Próxima
         </Button>
       </nav>
+      {comparando && <p className="m-0 text-xs text-texto-fraco">Entram as escolas com voto em {ano}; "nova" é a que não tinha registro de voto em {anoComparacao}.</p>}
     </section>
   );
 }

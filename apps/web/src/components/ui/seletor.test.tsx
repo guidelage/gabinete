@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { act, useState } from "react";
+import { act, StrictMode, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { clicar, digitar, montar } from "../../mesa/teste-apoio";
@@ -222,6 +222,40 @@ describe("Seletor", () => {
     );
     await clicar(gatilho());
     expect(gatilho().getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+describe("Seletor: achados do /code-review do PR #104", () => {
+  it("em StrictMode, duas letras diferentes formam 'az' (o buffer não dobra para 'aazz')", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    tela = montar();
+    await tela.render(
+      <StrictMode>
+        <Seletor id="cor" value="b" aoMudar={() => undefined}>
+          <option value="b">Bege</option>
+          <option value="c">Abacate</option>
+          <option value="a">Azul</option>
+        </Seletor>
+      </StrictMode>,
+    );
+    await clicar(gatilho());
+    await tecla("a");
+    await tecla("z");
+    expect(ativa()).toBe("Azul");
+  });
+
+  it("rolar a própria lista não reposiciona o painel; rolar a página reposiciona", async () => {
+    await abrir();
+    const painel = document.querySelector("[data-painel-seletor]") as HTMLElement;
+    painel.style.maxHeight = "77px";
+    await act(async () => {
+      document.querySelector("[role='listbox']")?.dispatchEvent(new Event("scroll"));
+    });
+    expect(painel.style.maxHeight).toBe("77px");
+    await act(async () => {
+      document.body.dispatchEvent(new Event("scroll"));
+    });
+    expect(painel.style.maxHeight).not.toBe("77px");
   });
 });
 

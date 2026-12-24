@@ -65,12 +65,12 @@ Regras para todos:
 
 Nenhum `<select>` nativo em `apps/web`: o popup do sistema operacional ignora tema, paleta e tipografia.
 
-- **Geometria.** Gatilho de 40px (`h-10`; 36px ou 32px em barras, por `className`), hairline de 1px em `--borda-cartao`
-  (`#E2E7F0` no claro), canto de 6px (`rounded-seletor`), chevron fino de 14px. Painel elevado (`--sombra-cartao-alta`,
-  sombra leve), mesma borda e canto, padding de 4px, opções de no mínimo 32px com canto de 4px (`rounded-selo`).
-- **Contraste.** O texto e o chevron identificam o controle (WCAG 1.4.11 não exige borda); a hairline é decorativa.
-  Campos de texto continuam com `--borda-campo` (3:1).
-- **Estados.** Hover escurece a borda para `--borda-campo`; foco e painel aberto levam a borda `--foco` de 1px com anel
+- **Geometria.** Gatilho de 40px (`h-10`; 36px ou 32px em barras, por `className`), chevron fino de 14px e os MESMOS
+  tokens do campo de texto: borda `--borda-campo` de 1px e canto de 8px (`rounded-input`), para um seletor ao lado de uma
+  busca ter a mesma cara. Painel elevado (`--sombra-cartao-alta`, sombra leve), borda `--borda-cartao`, canto de 8px,
+  padding de 4px, opções de no mínimo 32px com canto de 4px (`rounded-selo`).
+- **Contraste.** A borda do gatilho tem 3:1 sobre superfície, cartão e trilho, como os campos.
+- **Estados.** Hover escurece a borda para `--texto-fraco`; foco e painel aberto levam a borda `--foco` de 1px com anel
   de 2px a 25% (sem o contorno espesso); opção ativa em `--selecao`; escolhida em semibold com ✓ em `--sucesso` (verde
   no claro e no escuro, nas 4 paletas); desabilitada a 50%. Números em `tabular-nums`.
 - **Cor (65-20-10-5).** Neutros no gatilho e no painel; navy no foco; verde só no ✓. Nada de amarelo como fundo de

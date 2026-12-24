@@ -136,9 +136,11 @@ function CartaoDeVideo({ v, marcas, aoAbrir }: { v: Video; marcas: [string, stri
         ].map(([rotulo, valor, titulo]) => (
           <div key={rotulo} className="flex gap-1.5">
             <dt className="text-texto-fraco">{rotulo}</dt>
-            <Dica content={titulo}>
-              <dd className="m-0 tabular-nums text-texto">{valor}</dd>
-            </Dica>
+            <dd className="m-0 tabular-nums text-texto">
+              <Dica content={titulo} focavel>
+                <span>{valor}</span>
+              </Dica>
+            </dd>
           </div>
         ))}
       </dl>

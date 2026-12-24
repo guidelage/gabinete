@@ -796,8 +796,8 @@
   --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Mono", Consolas, monospace;
   /* Geometria Fintech Moderno: campos 12px, cartões/painéis 20px e botões/chips/seletores em pílula (9999px). */
   --radius-campo: 12px; /* botão secundário, item de menu e chip quadrado */
-  --radius-input: 12px; /* campo de texto */
-  --radius-seletor: 6px; /* lista suspensa (Seletor) e dica (Dica): canto firme Costenaro */
+  --radius-input: 8px; /* campo de texto e lista suspensa (Seletor): mesmo canto lado a lado */
+  --radius-seletor: 6px; /* dica (Dica) e dica do menu recolhido */
   --radius-selo: 4px; /* opção dentro do painel do Seletor */
   --radius-painel: 20px; /* cartão Bento, painel, diálogo */
   --radius-pilula: 9999px; /* botão primário, navbar, segmented control e pílula de prioridade */

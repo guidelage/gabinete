@@ -71,9 +71,9 @@ function opcoesDosFilhos(filhos: ReactNode): OpcaoSeletor[] {
 }
 
 const GATILHO =
-  "flex h-10 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-seletor border border-borda-cartao bg-superficie px-3 text-left text-base text-texto transicao " +
+  "flex h-10 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-input border border-borda-campo bg-superficie px-3 text-left text-base text-texto transicao " +
   "focus-visible:border-foco focus-visible:ring-2 focus-visible:ring-foco/25 focus-visible:outline-none aria-expanded:border-foco " +
-  "aria-invalid:border-perigo disabled:cursor-not-allowed disabled:opacity-60 [@media(any-hover:hover)]:hover:border-borda-campo";
+  "aria-invalid:border-perigo disabled:cursor-not-allowed disabled:opacity-60 [@media(any-hover:hover)]:hover:border-texto-fraco";
 
 /**
  * Lista suspensa do design system, no lugar do `<select>` nativo (nenhum popup do sistema operacional). Gatilho
@@ -192,7 +192,8 @@ export function Seletor({
       setAtivo(habilitada(achadas.length - 1, -1));
     } else if (letra) {
       e.preventDefault();
-      setAtivo((i) => saltar(e.key, i));
+      // Fora do updater: o StrictMode o chama duas vezes, e `saltar` acumula o que foi digitado.
+      setAtivo(saltar(e.key, ativo));
     } else if (e.key === "Enter" || (e.key === " " && !buscavel)) {
       e.preventDefault(); // também impede o clique que o navegador sintetizaria no botão
       escolher(achadas[ativo]);
@@ -229,12 +230,17 @@ export function Seletor({
       if (!(e.target instanceof Node)) return;
       if (!gatilho.current?.contains(e.target) && !painel.current?.contains(e.target)) fechar();
     };
+    // Rolar a própria lista não move o gatilho: reposicionar ali zeraria a altura e faria a rolagem pular.
+    const aoRolar = (e: Event) => {
+      if (e.target instanceof Node && painel.current?.contains(e.target)) return;
+      posicionar();
+    };
     document.addEventListener("mousedown", aoClicarFora);
-    window.addEventListener("scroll", posicionar, true);
+    window.addEventListener("scroll", aoRolar, true);
     window.addEventListener("resize", posicionar);
     return () => {
       document.removeEventListener("mousedown", aoClicarFora);
-      window.removeEventListener("scroll", posicionar, true);
+      window.removeEventListener("scroll", aoRolar, true);
       window.removeEventListener("resize", posicionar);
     };
   }, [aberto, posicionar]);
@@ -286,7 +292,7 @@ export function Seletor({
           data-painel-seletor=""
           // Dentro de um <label>, o clique numa opção ativaria o gatilho e reabriria o painel.
           onClick={(e) => e.preventDefault()}
-          className="surge-popover fixed inset-auto z-50 m-0 flex w-max max-w-[min(24rem,calc(100vw-1rem))] origin-top flex-col overflow-hidden rounded-seletor border border-borda-cartao bg-superficie p-0 text-sm font-normal tracking-normal text-texto normal-case shadow-cartao-alta data-[lado=cima]:origin-bottom"
+          className="surge-popover fixed inset-auto z-50 m-0 flex w-max max-w-[min(24rem,calc(100vw-1rem))] origin-top flex-col overflow-hidden rounded-input border border-borda-cartao bg-superficie p-0 text-sm font-normal tracking-normal text-texto normal-case shadow-cartao-alta data-[lado=cima]:origin-bottom"
         >
           {buscavel && (
             <input

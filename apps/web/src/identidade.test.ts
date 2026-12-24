@@ -302,7 +302,7 @@ describe("código do apps/web", () => {
 
   it("geometria Fintech: usa tokens --radius-campo (12px), --radius-painel (20px) e --radius-pilula (9999px), sem cantos arbitrários > 24px", () => {
     expect(css).toMatch(/--radius-campo:\s*12px/);
-    expect(css).toMatch(/--radius-input:\s*12px/);
+    expect(css).toMatch(/--radius-input:\s*8px/);
     expect(css).toMatch(/--radius-painel:\s*20px/);
     expect(css).toMatch(/--radius-pilula:\s*9999px/);
     for (const { nome, texto } of fontes) {

@@ -4,16 +4,16 @@ version = "0.0.1"
 description = "API do gabinete (Onda 0): Mesa de demandas, atendimento, GIP. Dado real só depois do portão de segurança."
 requires-python = ">=3.14,<3.15"
 dependencies = [
-  "fastapi==0.167.0",
+  "fastapi==0.168.2",
   "starlette==1.10.0",
   "pydantic==2.14.4",
   "pydantic-settings==2.16.4",
-  "uvicorn[standard]==0.56.0",
+  "uvicorn[standard]==0.58.0",
   "SQLAlchemy==2.1.9",
   "alembic==1.20.1",
   "psycopg[binary,pool]==3.3.10",
   # OIDC no BFF: Authlib (PKCE e montagem do pedido de autorização) e joserfc (JWS/JWT do ID token e JWKS).
-  "authlib==1.9.11",
+  "authlib==1.9.12",
   "joserfc==1.8.0",
   # Cifra do contato do cidadão (ADR 0005): AES-256-GCM nos campos e RSA-OAEP-256 na chave de cada contato. Já vinha
   # no lock pelo Authlib e pelo joserfc; agora é dependência direta, na mesma versão.
@@ -39,8 +39,8 @@ dependencies = [
 [dependency-groups]
 dev = [
   "pytest==9.2.0",
-  "ruff==0.17.7",
-  "mypy==2.4.1",
+  "ruff==0.17.8",
+  "mypy==2.5.0",
 ]
 
 [build-system]

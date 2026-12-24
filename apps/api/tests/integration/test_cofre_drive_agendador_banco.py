@@ -259,7 +259,8 @@ def _card() -> UUID:
 
 # --- Cofre -------------------------------------------------------------------------------------------------------------------
 def _campo(corpo: dict[str, Any], chave: str) -> dict[str, Any]:
-    return next(f for c in corpo["conectores"] for f in c["campos"] if f["chave"] == chave)
+    campo: dict[str, Any] = next(f for c in corpo["conectores"] for f in c["campos"] if f["chave"] == chave)
+    return campo
 
 
 def test_cofre_nunca_devolve_segredo(cliente: TestClient, saida: io.StringIO) -> None:

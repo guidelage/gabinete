@@ -17,7 +17,7 @@ dependencies = [
   "joserfc==1.8.0",
   # Cifra do contato do cidadão (ADR 0005): AES-256-GCM nos campos e RSA-OAEP-256 na chave de cada contato. Já vinha
   # no lock pelo Authlib e pelo joserfc; agora é dependência direta, na mesma versão.
-  "cryptography==50.0.2",
+  "cryptography==51.0.1",
   # Cliente HTTP do BFF para o IdP (discovery, token, JWKS). O mesmo que o starlette.testclient já usa.
   "httpx2==2.18.1",
   # Anexos (ADR 0006): Pillow sanea toda imagem (recodifica sem metadados) e o SDK do Azure Blob fala com o storage

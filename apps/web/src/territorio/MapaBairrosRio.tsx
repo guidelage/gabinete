@@ -4,35 +4,31 @@ import type { BairroNoMapa } from "./bairros-rio";
 import type { Colorido } from "./camadas-mapa";
 import { GEOMETRIA_BAIRROS_RIO, PROJECAO_BAIRROS_RIO, VIEWBOX_BAIRROS_RIO } from "./geometria-bairros-rio";
 import { numero, percentual } from "./graficos-eleitorais";
-import { MapaCoropletico, type AreaMapa, type MarcadorMapa } from "./MapaCoropletico";
+import { MapaCoropletico, type AreaMapa, type ExtrasDoMapa, type MarcadorMapa } from "./MapaCoropletico";
 import { projetar } from "./projecao";
 
 const [LARGURA, ALTURA] = VIEWBOX_BAIRROS_RIO.split(" ").slice(2).map(Number) as [number, number];
 
-export interface MapaBairrosRioProps {
+export interface MapaBairrosRioProps extends ExtrasDoMapa {
   /** Bairros com voto, por código da malha (o que não tem polígono não entra aqui: vai para a reconciliação). */
   bairros: ReadonlyMap<string, BairroNoMapa>;
   cores: Colorido;
   selecionadoId: string | null;
   aoSelecionar: (id: string | null) => void;
   rodape: string;
-  marcadores?: readonly MarcadorMapa[];
-  marcadorAtivoId?: string | null;
-  aoAbrirMarcador?: (id: string) => void;
-  acoes?: React.ReactNode;
-  className?: string;
 }
 
 /** Projeta locais de votação sobre a malha da Capital; o que cai fora do município é descartado. */
-export function marcadoresNaCapital(locais: readonly { id: string; lat: number; lon: number; rotulo: string; linhas: readonly string[] }[]): MarcadorMapa[] {
+export function marcadoresNaCapital(locais: readonly { id: string; lat: number; lon: number; rotulo: string; linhas: readonly string[]; raio?: number; tom?: MarcadorMapa["tom"] }[]): MarcadorMapa[] {
   return locais.flatMap((l) => {
     const { x, y } = projetar(PROJECAO_BAIRROS_RIO, l.lon, l.lat);
-    return x < 0 || y < 0 || x > LARGURA || y > ALTURA ? [] : [{ id: l.id, x, y, rotulo: l.rotulo, linhas: l.linhas }];
+    const { lat: _lat, lon: _lon, ...resto } = l;
+    return x < 0 || y < 0 || x > LARGURA || y > ALTURA ? [] : [{ ...resto, x, y }];
   });
 }
 
 /** Os bairros oficiais da Capital (malha do IPP/Data.Rio, Barra Olímpica incluída), coloridos pela camada. */
-export function MapaBairrosRio({ bairros, cores, selecionadoId, aoSelecionar, rodape, marcadores, marcadorAtivoId, aoAbrirMarcador, acoes, className }: MapaBairrosRioProps) {
+export function MapaBairrosRio({ bairros, cores, selecionadoId, aoSelecionar, rodape, ...extras }: MapaBairrosRioProps) {
   const areas = useMemo<AreaMapa[]>(
     () =>
       GEOMETRIA_BAIRROS_RIO.map((g) => {
@@ -66,11 +62,7 @@ export function MapaBairrosRio({ bairros, cores, selecionadoId, aoSelecionar, ro
       aoSelecionar={aoSelecionar}
       legenda={cores.legenda}
       rodape={rodape}
-      {...(marcadores !== undefined ? { marcadores } : {})}
-      {...(marcadorAtivoId !== undefined ? { marcadorAtivoId } : {})}
-      {...(aoAbrirMarcador !== undefined ? { aoAbrirMarcador } : {})}
-      {...(acoes !== undefined ? { acoes } : {})}
-      {...(className !== undefined ? { className } : {})}
+      {...extras}
     />
   );
 }

@@ -117,7 +117,7 @@ describe("tabela comparativa por bairro", () => {
     await clicar(botao(tabela().querySelector("tr[data-linha='Penha']") as HTMLElement, "Penha"));
     const secao = document.querySelector("[aria-label='Tabela comparativa']") as HTMLElement;
     expect(tabela().querySelector("tr[data-linha='Penha'] button")?.getAttribute("aria-pressed")).toBe("true");
-    expect(secao.textContent).toContain("Ver escolas");
+    expect(secao.textContent).toContain("Ver todas as escolas no mapa");
   });
 
   it("o resumo fica acima da tabela: escolher uma linha rola até ele", async () => {

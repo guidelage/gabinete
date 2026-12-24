@@ -774,3 +774,28 @@ def test_painel_diz_onde_houve_disputa_e_quem_zerou(cliente: TestClient) -> None
     zerou = painel("ano=2018&ano_comparacao=2022")
     assert [(z["nome"], z["votos_comparacao"]) for z in zerou["zeradas"]] == [("Rio de Janeiro", 100)]
     assert painel("ano=2022&comparar=false")["zeradas"] == []
+
+
+def test_importa_locais_de_41_colunas_em_zip_nacional_usando_o_do_rj(cliente: TestClient) -> None:
+    def com_41(conteudo: str, uf: str = "RJ") -> str:
+        linhas = conteudo.strip().split("\n")
+        extra = 41 - len(linhas[0].split(";"))
+        cab = linhas[0] + "".join(f";EXTRA_{i}" for i in range(extra))
+        return "\n".join([cab, *(x.replace("RJ;", f"{uf};", 1) + ";x" * extra for x in linhas[1:])]) + "\n"
+
+    nacional = io.BytesIO()
+    with zipfile.ZipFile(nacional, "w", zipfile.ZIP_DEFLATED) as z:
+        for uf in ("AC", "RJ", "SP"):
+            z.writestr(f"eleitorado_local_votacao_2026_{uf}.csv", com_41(ELEITORADO, uf).encode("latin-1"))
+        z.writestr("eleitorado_local_votacao_2026_BRASIL.csv", com_41(ELEITORADO).encode("latin-1"))
+    r = cliente.post(
+        f"{RAIZ}/importar-arquivo",
+        files={
+            "arquivo": ("v.zip", _zip("votacao_secao_2022_RJ.csv", votacao()), "application/zip"),
+            "locais_votacao": ("eleitorado_local_votacao_2026.zip", nacional.getvalue(), "application/zip"),
+        },
+        data={"candidato": "Costenaro", "numero": str(A)},
+        headers=_h(CHEFIA),
+    )
+    assert r.status_code == 201, r.text
+    assert (r.json()["locais"], r.json()["bairros"]) == (3, 2)

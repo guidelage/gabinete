@@ -128,6 +128,13 @@
   --mapa-o3: #0a6230;
   --mapa-ouro: #ffd000;
   --mapa-realce-base: #133a68;
+  --mapa-ref: #e3ebf5;
+  --mapa-ref-contorno: #5d7896;
+  --mapa-pino: #133a68;
+  --mapa-pino-aro: #ffffff;
+  --mapa-pino-alta: #0a6230;
+  --mapa-pino-queda: #b91c1c;
+  --mapa-halo: #133a68;
   /* Etiquetas (0015): 8 pares fundo + texto. O nome sempre vai escrito: a cor só reforça. */
   --etiqueta-cinza: #e8ecf2;
   --sobre-etiqueta-cinza: #3b475c;
@@ -282,6 +289,13 @@
   --mapa-o3: #2e8a5b;
   --mapa-ouro: #ffd000;
   --mapa-realce-base: #0c2645;
+  --mapa-ref: #17314f;
+  --mapa-ref-contorno: #6f93c4;
+  --mapa-pino: #9dc4f0;
+  --mapa-pino-aro: #0c2645;
+  --mapa-pino-alta: #5fd08f;
+  --mapa-pino-queda: #ef6b6b;
+  --mapa-halo: #133a68;
   /* Etiquetas (0015): 8 pares fundo + texto. O nome sempre vai escrito: a cor só reforça. */
   --etiqueta-cinza: #2b3038;
   --sobre-etiqueta-cinza: #d8dce3;
@@ -435,6 +449,13 @@
     --mapa-o3: #2e8a5b;
     --mapa-ouro: #ffd000;
     --mapa-realce-base: #0c2645;
+    --mapa-ref: #17314f;
+    --mapa-ref-contorno: #6f93c4;
+    --mapa-pino: #9dc4f0;
+    --mapa-pino-aro: #0c2645;
+    --mapa-pino-alta: #5fd08f;
+    --mapa-pino-queda: #ef6b6b;
+    --mapa-halo: #133a68;
     /* Etiquetas (0015): 8 pares fundo + texto. O nome sempre vai escrito: a cor só reforça. */
     --etiqueta-cinza: #2b3038;
     --sobre-etiqueta-cinza: #d8dce3;
@@ -2018,18 +2039,64 @@ html.transicao-paleta ::after {
   stroke-width: 1.8;
 }
 
-/* Marcador de local de votação: ouro com aro da marca; o ativo cresce (o tamanho vem do atributo r). */
+/* Malha de fundo sob os pinos: contorno visível nos dois temas, para se saber em que bairro cada escola está. */
+svg[data-referencia="true"] .mapa-area[data-faixa] {
+  fill: var(--mapa-ref);
+  stroke: var(--mapa-ref-contorno);
+  stroke-width: 1;
+}
+svg[data-referencia="true"] .mapa-area[data-faixa]:focus-visible {
+  stroke: var(--mapa-ouro);
+  stroke-width: 2.5;
+}
+.mapa-contorno-filtro {
+  fill: none;
+  stroke: var(--mapa-pino);
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+/* Marcador de local de votação: cor por `data-tom` (votos, alta, queda); o selecionado é ouro com halo navy. */
+.mapa-marcador,
+.mapa-amostra-pino {
+  fill: var(--mapa-pino);
+  stroke: var(--mapa-pino-aro);
+}
+:is(.mapa-marcador, .mapa-amostra-pino)[data-tom="alta"] {
+  fill: var(--mapa-pino-alta);
+}
+:is(.mapa-marcador, .mapa-amostra-pino)[data-tom="queda"] {
+  fill: var(--mapa-pino-queda);
+}
+.mapa-halo {
+  fill: none;
+  stroke: var(--mapa-halo);
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
 .mapa-marcador {
-  fill: var(--mapa-ouro);
-  stroke: var(--mapa-realce-base);
   stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
   cursor: pointer;
   outline: none;
 }
-.mapa-marcador:focus-visible,
-.mapa-marcador[data-ativo="true"] {
+.mapa-marcador:focus-visible {
+  stroke: var(--mapa-ouro);
   stroke-width: 3;
+}
+.mapa-marcador[data-ativo="true"] {
+  fill: var(--mapa-ouro);
+  stroke: var(--mapa-halo);
+  stroke-width: 3;
+}
+/* Depois da regra do selecionado: o foco de teclado segue visível nele (traço interrompido na cor do texto). */
+.mapa-marcador[data-ativo="true"]:focus-visible {
+  stroke: var(--texto);
+  stroke-width: 5;
+  stroke-dasharray: 4 3;
 }
 @media (prefers-reduced-motion: reduce) {
   .mapa-area {

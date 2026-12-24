@@ -1,13 +1,14 @@
 import { ArrowDown, ArrowUp, Building2, Database, MapPinOff, Search, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Seletor } from "../components/ui/seletor";
 import { cn } from "../lib/cn";
-import { casarBairro, normalizarBairro } from "./bairros-rio";
+import { normalizarBairro } from "./bairros-rio";
 import type { LinhaPainel, RecorteExportacao } from "./eleitoral-api";
 import { comSinal, numero, percentual } from "./graficos-eleitorais";
+import { escolasDoBairro } from "./pinos";
 
 const POR_PAGINA = 25;
 
@@ -134,6 +135,8 @@ export const ehNova = (l: LinhaPainel): boolean => !l.sem_disputa_em && l.votos_
 export const passa = (l: LinhaPainel, r: Recorte): boolean =>
   r === "todas" || (r === "novas" ? ehNova(l) : r === "alta" ? (l.delta_votos ?? 0) > 0 : (l.delta_votos ?? 0) < 0);
 
+const casaBusca = (l: LinhaPainel, q: string): boolean => q === "" || normalizarBairro(`${l.nm_local_votacao ?? l.nome} ${l.endereco ?? ""} ${l.bairro ?? ""}`).includes(q);
+
 export function Chips<T extends string>({ rotulo, opcoes, valor, aoMudar }: { rotulo: string; opcoes: readonly (readonly [T, string])[]; valor: T | null; aoMudar: (v: T) => void }) {
   return (
     <div role="group" aria-label={rotulo} className="flex flex-wrap items-center gap-1.5">
@@ -182,13 +185,26 @@ export interface TabelaLocaisProps {
   aoRemoverBairro?: () => void;
   /** Busca, zona e bairro em uso, para a exportação sair com o mesmo recorte. */
   aoMudarRecorte?: (recorte: RecorteExportacao) => void;
+  /** As escolas que passam por todos os filtros da tabela: são elas que o mapa recorta em pinos. */
+  aoMudarFiltradas?: (f: Filtradas) => void;
+  /** Escola a trazer para a tela: a tabela solta o filtro que a esconde, vai à página dela e foca a linha. */
+  localizar?: string | null;
+  aoLocalizar?: () => void;
+}
+
+export interface Filtradas {
+  linhas: readonly LinhaPainel[];
+  zona: string;
+  /** Texto da busca e do filtro rápido, para o rodapé do mapa dizer o que está valendo. */
+  busca: string;
+  recorte: Recorte;
 }
 
 /**
  * As escolas do recorte lado a lado (ano comparado, ano, variação), pesquisáveis, filtráveis e ordenáveis. É a lista do nível
  * Local com ou sem mapa: a linha escolhida e o pino do mapa são a mesma seleção.
  */
-export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semCoordenadas, mostrarMunicipio, ativoId, aoAbrir, filtroBairro = null, aoRemoverBairro, aoMudarRecorte }: TabelaLocaisProps) {
+export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semCoordenadas, mostrarMunicipio, ativoId, aoAbrir, filtroBairro = null, aoRemoverBairro, aoMudarRecorte, aoMudarFiltradas, localizar = null, aoLocalizar }: TabelaLocaisProps) {
   const [busca, setBusca] = useState("");
   const [zona, setZona] = useState("");
   const [recorte, setRecorte] = useState<Recorte>("todas");
@@ -200,13 +216,7 @@ export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semC
   const colunaEfetiva: Coluna = !comparando && ["comparacao", "delta", "pct"].includes(ordem.coluna) ? "votos" : ordem.coluna;
 
   const zonas = useMemo(() => [...new Set(linhas.flatMap((l) => (l.nr_zona != null ? [l.nr_zona] : [])))].sort((a, b) => a - b), [linhas]);
-  const doBairro = useMemo(() => {
-    if (!filtroBairro) return linhas;
-    const grafias = new Set(filtroBairro.grafias.map(normalizarBairro));
-    return linhas.filter(
-      (l) => Boolean(l.bairro) && (grafias.has(normalizarBairro(l.bairro ?? "")) || (filtroBairro.codigo !== null && casarBairro(l.bairro ?? "")?.codigo === filtroBairro.codigo)),
-    );
-  }, [linhas, filtroBairro]);
+  const doBairro = useMemo(() => (filtroBairro ? escolasDoBairro(linhas, filtroBairro) : linhas), [linhas, filtroBairro]);
   useEffect(() => {
     const grafias = filtroBairro ? [...new Set(doBairro.map((l) => l.bairro ?? ""))].filter(Boolean) : [];
     aoMudarRecorte?.({ busca, zona, bairros: filtroBairro && grafias.length === 0 ? filtroBairro.grafias : grafias });
@@ -217,9 +227,10 @@ export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semC
       (l) =>
         (zona === "" || String(l.nr_zona) === zona) &&
         passa(l, recorteEfetivo) &&
-        (q === "" || normalizarBairro(`${l.nm_local_votacao ?? l.nome} ${l.endereco ?? ""} ${l.bairro ?? ""}`).includes(q)),
+        casaBusca(l, q),
     );
   }, [doBairro, busca, zona, recorteEfetivo]);
+  useEffect(() => aoMudarFiltradas?.({ linhas: filtradas, zona, busca, recorte: recorteEfetivo }), [filtradas, zona, busca, recorteEfetivo, aoMudarFiltradas]);
   const ordenadas = useMemo(() => ordenarLocais(filtradas, colunaEfetiva, ordem.crescente), [filtradas, colunaEfetiva, ordem.crescente]);
   const totalPaginas = Math.max(1, Math.ceil(ordenadas.length / POR_PAGINA));
   const atual = Math.min(pagina, totalPaginas);
@@ -231,6 +242,38 @@ export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semC
     if (i >= 0) setPagina(Math.floor(i / POR_PAGINA) + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ativoId]);
+
+  const secao = useRef<HTMLElement>(null);
+  const [procurada, setProcurada] = useState<string | null>(null);
+  useEffect(() => {
+    if (localizar === null) return;
+    aoLocalizar?.();
+    const alvo = linhas.find((l) => l.chave === localizar);
+    if (!alvo) return;
+    // Só cai o filtro que esconde a escola: os outros ficam.
+    if (filtroBairro && escolasDoBairro([alvo], filtroBairro).length === 0) aoRemoverBairro?.();
+    if (zona !== "" && String(alvo.nr_zona) !== zona) setZona("");
+    if (!passa(alvo, recorteEfetivo)) setRecorte("todas");
+    if (!casaBusca(alvo, normalizarBairro(busca))) setBusca("");
+    setProcurada(localizar);
+    // Só um pedido novo dispara.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localizar]);
+  // Vai à página da escola e, com a linha já na tela, rola e foca.
+  useEffect(() => {
+    if (procurada === null) return;
+    const i = ordenadas.findIndex((l) => l.chave === procurada);
+    if (i < 0) return;
+    const destino = Math.floor(i / POR_PAGINA) + 1;
+    if (destino !== atual) {
+      setPagina(destino);
+      return;
+    }
+    const botao = [...(secao.current?.querySelectorAll<HTMLElement>("[data-local]") ?? [])].find((e) => e.dataset.local === procurada);
+    botao?.scrollIntoView?.({ block: "center" });
+    botao?.focus();
+    setProcurada(null);
+  }, [procurada, ordenadas, atual]);
 
   const ordenar = (coluna: Coluna, crescente: boolean) => {
     setOrdem({ coluna, crescente });
@@ -268,7 +311,7 @@ export function TabelaLocais({ linhas, totalNoServidor, ano, anoComparacao, semC
     : [["votos", String(ano)], ["nome", "Nome"]];
 
   return (
-    <section aria-label="Locais de votação" data-tabela-locais className="grid min-w-0 gap-3">
+    <section ref={secao} aria-label="Locais de votação" data-tabela-locais className="grid min-w-0 gap-3">
       {semCoordenadas && (
         <Alert variante="neutro">
           <strong>{numero(totalNoServidor)} escolas carregadas sem coordenadas geográficas.</strong> Os pinos no mapa e o agrupamento por bairro aparecem quando a equipe técnica carregar o <code>eleitorado_local_votacao.zip</code> do TSE.

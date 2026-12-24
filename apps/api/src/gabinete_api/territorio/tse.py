@@ -34,6 +34,7 @@ from gabinete_api.territorio.eleitoral import (
     CANDIDATO_PADRAO,
     CARGO_PADRAO,
     LIMITE_COLUNAS,
+    LIMITE_COLUNAS_LOCAIS,
     LIMITE_LINHAS,
     ErroCsv,
     Municipio,
@@ -245,9 +246,11 @@ class _Relogio:
 class _Fonte:
     """Abre o CSV de um arquivo `.csv` ou `.zip` como fluxo de linhas (o zip é inspecionado antes de qualquer leitura)."""
 
-    def __init__(self, caminho: Path, prefixos: tuple[str, ...]) -> None:
+    def __init__(self, caminho: Path, prefixos: tuple[str, ...], por_estado: bool = False) -> None:
         self.caminho = caminho
         self.prefixos = prefixos
+        self.por_estado = por_estado
+        self.nacional = False  # leu o `_BRASIL.csv`: quem lê é obrigado a filtrar a UF
         self._zip: zipfile.ZipFile | None = None
         self._arquivo: Any = None
         self._linhas: Iterator[list[str]] | None = None
@@ -265,6 +268,8 @@ class _Fonte:
             csvs = [i for i in self._zip.infolist() if not i.is_dir() and i.filename.lower().endswith(".csv")]
             preferidos = [i for i in csvs if i.filename.rsplit("/", 1)[-1].lower().startswith(self.prefixos)]
             escolhidos = preferidos or csvs
+            if self.por_estado and len(preferidos) > 1:
+                escolhidos = self._do_estado(preferidos)
             if len(escolhidos) != 1:
                 raise ErroCsv("zip_sem_csv" if not escolhidos else "zip_csv_ambiguo")
             entrada = escolhidos[0]
@@ -277,6 +282,15 @@ class _Fonte:
             self._arquivo = self.caminho.open("rb")
         self._linhas = arquivos.linhas_csv(self._arquivo, codificacao)
         return self._linhas
+
+    def _do_estado(self, entradas: list[zipfile.ZipInfo]) -> list[zipfile.ZipInfo]:
+        """O .zip nacional traz um CSV por UF e o `_BRASIL.csv`: fica o do RJ e, sem ele, o do Brasil."""
+        for sufixo in ("_rj.csv", "_brasil.csv"):
+            achados = [i for i in entradas if i.filename.lower().endswith(sufixo)]
+            if len(achados) == 1:
+                self.nacional = sufixo == "_brasil.csv"
+                return achados
+        return entradas
 
     def __exit__(self, *_: object) -> None:
         if self._linhas is not None:
@@ -291,9 +305,10 @@ def _ler_eleitorado(caminho: Path, relogio: _Relogio) -> _Eleitorado:
     """`eleitorado_local_votacao`: bairro, endereço, coordenadas e eleitores APTOS por local. A linha é por SEÇÃO, então
     os aptos do colégio são a soma das seções (cada seção conta uma vez)."""
     resultado = _Eleitorado()
-    with _Fonte(caminho, ("eleitorado_local_votacao", "eleitorado")) as linhas:
+    fonte = _Fonte(caminho, ("eleitorado_local_votacao", "eleitorado"), por_estado=True)
+    with fonte as linhas:
         cabecalho = next(linhas, None)
-        if cabecalho is None or len(cabecalho) > LIMITE_COLUNAS:
+        if cabecalho is None or len(cabecalho) > LIMITE_COLUNAS_LOCAIS:
             raise ErroCsv("locais_invalido")
         ix = _indices(cabecalho)
         if not {"cd_municipio", "nr_zona", "nr_local_votacao"} <= ix.keys():
@@ -306,6 +321,8 @@ def _ler_eleitorado(caminho: Path, relogio: _Relogio) -> _Eleitorado:
             (ix[k] for k in ("qt_eleitor", "qt_eleitor_secao", "qt_eleitor_eleitorado_apto") if k in ix), None
         )
         pos_secao, pos_uf = ix.get("nr_secao"), ix.get("sg_uf")
+        if fonte.nacional and pos_uf is None:
+            raise ErroCsv("locais_colunas_obrigatorias")
         vistas: set[tuple[int, int, int]] = set()
         for n, linha in enumerate(linhas, start=1):
             if n > LIMITE_LINHAS_TSE:

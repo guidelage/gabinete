@@ -1,15 +1,15 @@
-import { FileUp, LineChart, MapPinned, Search } from "lucide-react";
+import { Database, MapPinned, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { nomeMunicipioRj } from "../atende/municipios-rj";
 import { Alert } from "../components/ui/alert";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { SegmentedControl } from "../components/ui/segmented-control";
 import { useAvisos } from "../components/ui/toast";
 import { Dica } from "../components/ui/Dica";
 import { mensagemDeErro } from "../mesa/regras";
+import { BarraEleitoral } from "./BarraEleitoral";
 import { BasesCarregadas } from "./BasesCarregadas";
 import {
   criarClienteEleitoral,
@@ -19,7 +19,8 @@ import {
   type NivelPainel,
   type PainelEleitoral,
 } from "./eleitoral-api";
-import { BarrasDivergentes, comSinal, MapaDeCalorEleitoral, numero, percentual, TabelaVotoPresenca, Trajetoria } from "./graficos-eleitorais";
+import { EvolucaoEleitoral } from "./EvolucaoEleitoral";
+import { comSinal, numero, percentual, TabelaVotoPresenca } from "./graficos-eleitorais";
 import { ImportarDialogo } from "./ImportarDialogo";
 import { mensagemApagarBase } from "./importacao-regras";
 import { PainelTerritorial, RIO } from "./PainelTerritorial";
@@ -33,10 +34,7 @@ function Kpi({ rotulo, valor, detalhe, carregando, filete }: { rotulo: string; v
   const longo = valor.length > LIMITE_TEXTO_CURTO && /\D/.test(valor.replace(/[.\s]/g, ""));
   return (
     <div className={`flex flex-col justify-between gap-3 rounded-painel border border-t-[3px] border-borda-cartao bg-cartao p-4 text-texto shadow-cartao ${filete}`}>
-      <span className="flex items-center justify-between gap-2">
-        <span className="etiqueta text-texto-fraco">{rotulo}</span>
-        <Badge>TSE</Badge>
-      </span>
+      <span className="etiqueta text-texto-fraco">{rotulo}</span>
       {carregando ? (
         <Esqueleto className="h-9 w-24" />
       ) : longo ? (
@@ -205,22 +203,29 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
   const naoCarregou = falha !== null ? "Não carregou" : null;
 
   const importar = () => setImportando(true);
+  const irParaBases = () => setAba("bases");
+  const abrirBases = (
+    <Button variante="secundaria" tamanho="compacto" onClick={irParaBases}>
+      <Database aria-hidden="true" focusable="false" size={14} />
+      Abrir Bases carregadas
+    </Button>
+  );
+  const fonte = painel?.ano
+    ? `Fonte: TSE · eleição ${painel.ano}${painel.ano_comparacao ? ` (comparada com ${painel.ano_comparacao})` : ""} · ${painel.candidato ?? ""}`
+    : "Fonte: TSE";
+  const navegar = (n: NivelPainel, c: string) => {
+    setNivel(n);
+    setCidade(n === "municipio" ? cidade : c);
+  };
   const temVotacao = painel !== null && !painel.vazio;
   const doisAnos = (painel?.anos_disponiveis.length ?? 0) >= 2;
 
   return (
     <div className="space-y-5 pb-4">
       <header className="flex flex-col gap-3 border-b border-borda pb-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="etiqueta m-0 text-texto-fraco">Base30 · Território Eleitoral</p>
-            <h2 className="m-0 mt-1 font-display text-xl font-extrabold tracking-tight text-texto">Votação do mandato (TSE)</h2>
-            <p className="m-0 mt-1 text-sm text-texto-fraco">Só totais públicos por município, bairro e local de votação: nenhum dado de eleitor.</p>
-          </div>
-          <Button variante="primaria" onClick={importar}>
-            <FileUp aria-hidden="true" focusable="false" size={16} />
-            Importar votação
-          </Button>
+        <div>
+          <h2 className="m-0 font-display text-xl font-extrabold tracking-tight text-texto">Votação do mandato (TSE)</h2>
+          <p className="m-0 mt-1 text-sm text-texto-fraco">Só totais públicos por município, bairro e local de votação: nenhum dado de eleitor.</p>
         </div>
         <SegmentedControl<SubAba>
           rotulo="Seções do Eleitoral"
@@ -233,6 +238,18 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
             { valor: "bases", rotulo: "Bases carregadas", ...(bases !== null ? { contador: bases.length } : {}) },
           ]}
         />
+        {aba !== "bases" && (
+          <BarraEleitoral
+            seletores={seletores}
+            nivel={nivel}
+            cidade={cidade}
+            cidadePadrao={RIO}
+            aoNavegar={navegar}
+            aoMudarAno={setAno}
+            aoMudarComparacao={(a) => setComparacao(a ?? "nenhuma")}
+            aoMudarCandidato={setCandidato}
+          />
+        )}
       </header>
 
       {falha !== null && aba !== "bases" && (
@@ -251,8 +268,8 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
       {aba === "mapa" && (
         <>
           {painel?.vazio === true && (
-            <Alert variante="neutro">
-              Nenhuma votação importada ainda{nivel !== "municipio" ? " para este recorte" : ""}. Use <strong>Importar votação</strong> para carregar a planilha consolidada ou o arquivo do TSE.
+            <Alert variante="neutro" acoes={abrirBases}>
+              Nenhuma votação importada ainda{nivel !== "municipio" ? " para este recorte" : ""}. Carregue a planilha consolidada ou o arquivo do TSE em <strong>Bases carregadas</strong>.
             </Alert>
           )}
           <section aria-label="Indicadores eleitorais" aria-busy={carregando}>
@@ -267,18 +284,11 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
           {(painel?.vazio !== true || nivel !== "municipio") && falha === null && (
             <PainelTerritorial
               painel={painel}
-              seletores={seletores}
               carregando={carregando}
               nivel={nivel}
               cidade={cidade}
-              aoNavegar={(n, c) => {
-                setNivel(n);
-                setCidade(n === "municipio" ? cidade : c);
-              }}
-              aoMudarAno={setAno}
-              aoMudarComparacao={(a) => setComparacao(a ?? "nenhuma")}
-              aoMudarCandidato={setCandidato}
-              aoImportar={importar}
+              aoNavegar={navegar}
+              aoImportar={irParaBases}
             />
           )}
         </>
@@ -290,7 +300,12 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
             <Esqueleto className="h-48 w-full" />
           </Carregando>
         ) : falha !== null ? null : painel?.cruzamento ? (
-          <PresencaTabela linhas={painel.cruzamento.linhas} />
+          <>
+            <PresencaTabela linhas={painel.cruzamento.linhas} />
+            <p data-fonte className="m-0 text-xs text-texto-fraco tabular-nums">
+              {fonte} · CRM30 e Disk30/Flow30: contagens atuais por município
+            </p>
+          </>
         ) : temVotacao ? (
           <EstadoVazio
             titulo="Voto × Presença do Gabinete"
@@ -310,7 +325,7 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
             O cruzamento com o CRM30 e o Disk30/Flow30 é por município. Volte ao nível Município para ver a tabela.
           </EstadoVazio>
         ) : (
-          <EstadoVazio titulo="Voto × Presença do Gabinete" acao={<Button variante="primaria" tamanho="compacto" onClick={importar}>Importar votação</Button>}>
+          <EstadoVazio titulo="Voto × Presença do Gabinete" acao={abrirBases}>
             Sem votação importada não há o que cruzar com o CRM30 e o Disk30/Flow30.
           </EstadoVazio>
         ))}
@@ -321,33 +336,14 @@ export function AbaEleitoral({ cliente }: { cliente?: ClienteEleitoral }) {
             <Esqueleto className="h-48 w-full" />
           </Carregando>
         ) : falha !== null ? null : temVotacao && doisAnos && painel.trajetoria && painel.mapa_de_calor ? (
-          <div className="space-y-4">
-            {painel.ano_comparacao != null && painel.crescimento && painel.crescimento.altas.length + painel.crescimento.quedas.length > 0 && (
-              <section aria-label="Crescimento absoluto" className={CARTAO}>
-                <h3 className="m-0 mb-1 font-display text-base font-extrabold text-texto">Crescimento absoluto</h3>
-                <p className="m-0 mb-3 text-xs text-texto-fraco">{painel.ano_comparacao} → {painel.ano}: maiores altas e quedas{soEm ? `, comparando só ${soEm}` : ""}.</p>
-                <BarrasDivergentes altas={painel.crescimento.altas} quedas={painel.crescimento.quedas} rotulo="Variação de votos por praça" />
-              </section>
-            )}
-            <section aria-label="Trajetória das top 6 praças" className={CARTAO}>
-              <h3 className="m-0 mb-3 font-display text-base font-extrabold text-texto">Trajetória das top 6 praças</h3>
-              <Trajetoria anos={painel.trajetoria.anos} linhas={painel.trajetoria.linhas} rotulo="Votos das seis maiores praças ao longo das eleições importadas" />
-            </section>
-            <section aria-label="Mapa de calor" className={CARTAO}>
-              <h3 className="m-0 mb-3 font-display text-base font-extrabold text-texto">Mapa de calor (praça × ano)</h3>
-              <MapaDeCalorEleitoral anos={painel.mapa_de_calor.anos} linhas={painel.mapa_de_calor.linhas} rotulo="Votos por praça e por eleição, com faixa de intensidade" />
-            </section>
-          </div>
+          <>
+            <EvolucaoEleitoral api={api} painel={painel} />
+            <p data-fonte className="m-0 text-xs text-texto-fraco tabular-nums">
+              {fonte}
+            </p>
+          </>
         ) : (
-          <EstadoVazio
-            titulo="Evolução entre eleições"
-            acao={
-              <Button variante="primaria" tamanho="compacto" onClick={importar}>
-                <LineChart aria-hidden="true" focusable="false" size={14} />
-                Importar outra eleição
-              </Button>
-            }
-          >
+          <EstadoVazio titulo="Evolução entre eleições" acao={abrirBases}>
             {temVotacao
               ? "A evolução compara pelo menos duas eleições do mesmo candidato. Importe outro ano (planilha consolidada ou votacao_secao do TSE) para ver o crescimento, a trajetória e o mapa de calor."
               : "Sem votação importada ainda. Importe pelo menos duas eleições para acompanhar a evolução."}

@@ -49,7 +49,7 @@ export function BasesCarregadas({ bases, carregando, erro, aoApagar, aoImportar,
           <h3 className="m-0 font-display text-base font-extrabold text-texto">Bases carregadas</h3>
           <p className="m-0 mt-1 text-sm text-texto-fraco">Cada linha é uma eleição de um candidato. Apagar uma base não mexe nas outras (só chefia e deputado).</p>
         </div>
-        <Button variante="primaria" tamanho="compacto" onClick={aoImportar}>
+        <Button variante="secundaria" tamanho="compacto" onClick={aoImportar}>
           <FileUp aria-hidden="true" focusable="false" size={15} />
           Importar nova base
         </Button>

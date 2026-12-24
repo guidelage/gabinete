@@ -144,7 +144,7 @@ describe("mapa territorial: níveis e drill-down", () => {
     const c = api();
     await abrir(c);
     await clicarSvg(mapa().querySelector("path[data-area='3304557']"));
-    await clicar(botao(mapa(), "Abrir bairros da Capital"));
+    await clicar(botao(mapa(), "Ver bairros"));
     expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "bairro", municipio_ibge: "3304557" }), expect.any(AbortSignal));
     expect(areas().length).toBeGreaterThanOrEqual(160);
     expect(mapa().querySelector("path[data-area][aria-label^='Barra Olímpica']")).not.toBeNull();
@@ -158,7 +158,7 @@ describe("mapa territorial: níveis e drill-down", () => {
     const c = api({ bairro: { ...BAIRRO, municipio_ibge: "3303302", linhas: [linha("Icaraí", 15)], reconciliacao: { ...REC, total_votos: 15 } } });
     await abrir(c);
     await clicarSvg(mapa().querySelector("path[data-area='3303302']"));
-    await clicar(botao(mapa(), "Ver bairros e locais"));
+    await clicar(botao(mapa(), "Ver bairros"));
     expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "bairro", municipio_ibge: "3303302" }), expect.any(AbortSignal));
     expect(mapa().querySelector("[data-sem-malha]")).not.toBeNull();
     expect(areas()).toHaveLength(0);
@@ -267,24 +267,63 @@ describe("reconciliação dos bairros", () => {
   });
 });
 
+describe("praça selecionada e camada Delta sem abertura", () => {
+  it("mapa e ranking marcam a mesma praça e o resumo traz votos, colocação, CRM30, Disk30 e os atalhos", async () => {
+    await abrir(api());
+    await clicar(mapa().querySelector("[data-ranking='3303302']"));
+    expect(mapa().querySelector("path[data-area='3303302']")?.getAttribute("aria-pressed")).toBe("true");
+    const d = mapa().querySelector("[data-inspecao]") as HTMLElement;
+    expect(d.textContent).toContain("Niterói");
+    expect(d.textContent).toContain("Contatos CRM301");
+    expect(d.textContent).toContain("Demandas Disk309");
+    expect(botao(d, "Ver bairros")).toBeDefined();
+    expect(botao(d, "Ver escolas")).toBeDefined();
+    await clicarSvg(mapa().querySelector("path[data-area='3304557']"));
+    expect(mapa().querySelector("[data-ranking='3304557']")?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("bairro sem polígono também abre o resumo, sem apagar o mapa", async () => {
+    await abrir(api());
+    await clicar(aba("Bairro"));
+    await clicar(mapa().querySelector("[data-ranking='sem:RIO DAS PEDRAS']"));
+    expect(mapa().querySelector("[data-inspecao] h3")?.textContent).toBe("RIO DAS PEDRAS");
+    expect(mapa().querySelectorAll("path[data-area][data-esmaecido='true']")).toHaveLength(0);
+  });
+
+  it("ano comparado sem bairro: Delta desabilitado com o motivo, e o mapa continua em votos", async () => {
+    await abrir(api({ bairro: { ...BAIRRO, comparacao_sem_abertura: true } }));
+    await clicar(aba("Bairro"));
+    const delta = mapa().querySelector("[data-camada-botao='delta']") as HTMLButtonElement;
+    expect(delta.disabled).toBe(true);
+    expect(mapa().querySelector("svg[data-esc='votos']")).not.toBeNull();
+    const involucro = delta.parentElement as HTMLElement;
+    expect(involucro.tabIndex).toBe(0);
+    await act(async () => {
+      involucro.focus();
+      await new Promise((r) => setTimeout(r, 260));
+    });
+    expect(document.querySelector("[role='tooltip']")?.textContent).toBe("2024 sem dados por bairro — anexe eleitorado_local_votacao_2024.zip para comparar");
+  });
+});
+
 describe("locais de votação", () => {
   it("lista pesquisável com % do colégio e marcadores só dos locais com coordenada válida", async () => {
     const c = api();
     await abrir(c);
     await clicar(aba("Local"));
     expect(c.painel).toHaveBeenLastCalledWith(expect.objectContaining({ nivel: "local", municipio_ibge: "3304557" }), expect.any(AbortSignal));
-    expect(mapa().querySelectorAll("ol[aria-label='Maiores locais de votação'] li")).toHaveLength(3);
-    expect(mapa().textContent).toContain("10% do colégio");
+    expect(mapa().querySelectorAll("[data-tabela-locais] tbody tr")).toHaveLength(3);
     expect(mapa().querySelectorAll("circle[data-marcador]")).toHaveLength(2);
     await digitar(mapa().querySelector("input[type='search']"), "penha");
-    expect(mapa().querySelectorAll("ol[aria-label='Maiores locais de votação'] li")).toHaveLength(1);
+    expect(mapa().querySelectorAll("[data-tabela-locais] tbody tr")).toHaveLength(1);
   });
 
-  it("clicar no marcador abre o detalhe do colégio", async () => {
+  it("clicar no marcador abre o resumo do colégio e marca a linha na tabela", async () => {
     await abrir(api());
     await clicar(aba("Local"));
     await clicarSvg(mapa().querySelector("circle[data-marcador='3304557-1-10']"));
-    const detalhe = mapa().querySelector("section[aria-label='Detalhe do colégio']");
+    const detalhe = mapa().querySelector("[data-inspecao]");
+    expect(mapa().querySelector("tr[data-selecionada='true']")?.textContent).toContain("Escola A");
     expect(detalhe?.textContent).toContain("Escola A");
     expect(detalhe?.textContent).toContain("Rua X, 1");
     expect(detalhe?.textContent).toContain("900");
@@ -467,13 +506,13 @@ describe("carregamento: nada de número do filtro anterior", () => {
     expect(mapa().querySelector("[role='status']")?.textContent).toContain("Carregando");
     expect(ranking()).toBeNull();
     expect(areas()).toHaveLength(0);
-    expect(mapa().querySelector("[aria-label='Resumo da votação']")).toBeNull();
+    expect(mapa().querySelector("[data-inspecao]")).toBeNull();
     // Os filtros continuam na tela: dá para corrigir a escolha sem esperar.
     expect(document.getElementById("eleitoral-ano")).not.toBeNull();
 
     await ultimo().responder();
     expect(indicadores().getAttribute("aria-busy")).toBe("false");
-    expect(mapa().querySelectorAll("ol[aria-label='Maiores locais de votação'] li")).toHaveLength(3);
+    expect(mapa().querySelectorAll("[data-tabela-locais] tbody tr")).toHaveLength(3);
   });
 
   it("trocar de filtro aborta o pedido anterior, e a resposta atrasada não aparece", async () => {

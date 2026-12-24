@@ -90,6 +90,11 @@ function api(parcial: Partial<Record<keyof ClienteEleitoral, unknown>> = {}) {
 async function irPara(nome: string): Promise<void> {
   await clicar([...document.querySelectorAll("[aria-label='Seções do Eleitoral'] [role='tab']")].find((t) => t.textContent?.startsWith(nome)));
 }
+/** O único lugar de onde se importa: a sub-aba Bases carregadas. */
+async function abrirImportacao(): Promise<void> {
+  await irPara("Bases carregadas");
+  await clicar(botao(document.body, "Importar nova base"));
+}
 async function abrir(c: ClienteEleitoral): Promise<void> {
   tela = montar();
   await tela.render(
@@ -101,14 +106,16 @@ async function abrir(c: ClienteEleitoral): Promise<void> {
 }
 
 describe("aba Eleitoral (TSE)", () => {
-  it("mostra 4 KPIs com selo TSE e os valores do servidor", async () => {
+  it("mostra 4 KPIs sem selo repetido, sem botão de importar no topo e com a fonte uma vez", async () => {
     await abrir(api());
     const kpis = document.querySelector("[aria-label='Indicadores eleitorais']");
     expect(kpis?.textContent).toContain("Votos no ano");
     expect(kpis?.textContent).toContain("Maior praça");
     expect(kpis?.textContent).toContain("Crescimento vs. anterior");
     expect(kpis?.textContent).toContain("Concentração Top 10");
-    expect([...(kpis?.querySelectorAll("span") ?? [])].filter((s) => s.textContent === "TSE")).toHaveLength(4);
+    expect([...(kpis?.querySelectorAll("span") ?? [])].filter((s) => s.textContent === "TSE")).toHaveLength(0);
+    expect(botao(document.body, "Importar votação")).toBeUndefined();
+    expect(document.querySelector("[aria-label='Resumo da votação']")).toBeNull();
     expect(kpis?.textContent).toContain("400");
     expect(kpis?.textContent).toContain("+240");
     expect(kpis?.textContent).toContain("Rio de Janeiro");
@@ -138,7 +145,8 @@ describe("aba Eleitoral (TSE)", () => {
     await irPara("Evolução");
     expect(document.body.textContent).toContain("A evolução compara pelo menos duas eleições");
     expect(document.querySelector("svg[aria-label^='Votos das seis maiores praças']")).toBeNull();
-    expect(botao(document.body, "Importar outra eleição")).toBeDefined();
+    await clicar(botao(document.body, "Abrir Bases carregadas"));
+    expect(botao(document.body, "Importar nova base")).toBeDefined();
   });
 
   it("Voto × Presença: tabela com busca e ordenação", async () => {
@@ -202,7 +210,7 @@ async function escolher(raiz: ParentNode, seletor: string, arquivo: File | null)
 describe("importar votação (TSE): modal único", () => {
   async function abrirDialogo(c: ClienteEleitoral) {
     await abrir(c);
-    await clicar(botao(document.body, "Importar votação"));
+    await abrirImportacao();
     return document.querySelector("dialog") as HTMLDialogElement;
   }
   const TSE_ZIP = () => new File(["zip"], "votacao_secao_2024_RJ.zip", { type: "application/zip" });
@@ -314,7 +322,7 @@ describe("trocar o arquivo principal não deixa anexo escondido", () => {
 
   async function comLocais(c: ClienteEleitoral) {
     await abrir(c);
-    await clicar(botao(document.body, "Importar votação"));
+    await abrirImportacao();
     const d = document.querySelector("dialog") as HTMLDialogElement;
     await escolher(d, "#eleitoral-arquivo", TSE());
     await escolher(d, "#eleitoral-locais", LOCAIS());
@@ -345,7 +353,7 @@ describe("trocar o arquivo principal não deixa anexo escondido", () => {
   it("CSV bruto do TSE renomeado é reconhecido pelo cabeçalho; planilha .csv continua planilha", async () => {
     const c = api();
     await abrir(c);
-    await clicar(botao(document.body, "Importar votação"));
+    await abrirImportacao();
     const d = document.querySelector("dialog") as HTMLDialogElement;
     await escolher(d, "#eleitoral-arquivo", new File(["\uFEFF" + CABECALHO.replace(/([A-Z_]+)/g, '"$1"')], "costenaro_2024.csv"));
     expect(d.querySelector("#eleitoral-imp-numero")).not.toBeNull();
@@ -448,6 +456,42 @@ describe("sub-abas e KPIs", () => {
     expect(valor.className).not.toContain("text-3xl");
     expect(valor.tabIndex).toBe(0);
     expect(document.querySelector("[aria-label='Indicadores eleitorais'] .text-3xl")?.textContent).toBe("400");
+  });
+});
+
+describe("Evolução comparável", () => {
+  it("esconde a praça sem disputa até pedirem e mostra as top escolas do Rio nos dois anos", async () => {
+    const comLacuna: PainelEleitoral = {
+      ...PAINEL,
+      mapa_de_calor: { anos: [2018, 2022], linhas: [...PAINEL.mapa_de_calor!.linhas, { chave: "3303302", nome: "Niterói", celulas: [{ ano: 2018, votos: null, nivel: 0 }, { ano: 2022, votos: 9, nivel: 1 }] }] },
+    };
+    const escola = { chave: "3304557-1-1", nome: "ESCOLA UM", nm_local_votacao: "ESCOLA UM", votos: 60, votos_comparacao: 40, delta_votos: 20, delta_percentual: 50, pct: null, percentual_local: null, colocacao_local: null };
+    const c = api({ painel: vi.fn(async (f: { nivel: string }) => ok(f.nivel === "local" ? { ...comLacuna, nivel: "local", linhas: [escola] } : comLacuna)) });
+    await abrir(c);
+    await irPara("Evolução");
+    const calor = () => document.querySelector("[aria-label='Mapa de calor']")?.textContent ?? "";
+    expect(calor()).not.toContain("Niterói");
+    await clicar(document.querySelector("input[type='checkbox']"));
+    expect(calor()).toContain("Niterói");
+    expect(c.painel).toHaveBeenCalledWith(expect.objectContaining({ nivel: "local", municipio_ibge: "3304557", limite: 10 }), expect.any(AbortSignal));
+    const topo = document.querySelector("[aria-label='Top escolas do Rio de Janeiro']")?.textContent ?? "";
+    expect(topo).toContain("ESCOLA UM");
+    expect(topo).toContain("+20");
+    expect(topo).toContain("+50%");
+  });
+});
+
+describe("barra única de filtros", () => {
+  it("com um candidato só o seletor some; com dois aparece; a cidade só existe fora do nível Município", async () => {
+    await abrir(api());
+    const barra = () => document.querySelector("[aria-label='Filtros da votação']") as HTMLElement;
+    expect(barra().querySelector("#eleitoral-candidato")).toBeNull();
+    expect(barra().querySelector("#eleitoral-cidade")).toBeNull();
+    expect(barra().querySelector("#eleitoral-comparacao")?.textContent).toContain("vs. 2018");
+    tela?.desmontar();
+    document.body.innerHTML = "";
+    await abrir(api({ painel: vi.fn(async () => ok({ ...PAINEL, candidatos: ["Mandato", "Outro"] })) }));
+    expect(barra().querySelector("#eleitoral-candidato")).not.toBeNull();
   });
 });
 

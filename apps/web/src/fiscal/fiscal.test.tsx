@@ -241,7 +241,7 @@ describe("FiscalTela", () => {
     await clicar([...document.querySelectorAll("li button")].find((b) => b.textContent?.includes("FISC-2026-0001")));
     await clicar(botao("Gerar minuta"));
     const dlg = dialogo("Gerar minuta");
-    await digitar(dlg.querySelector("select"), "oficio");
+    await digitar(dlg.querySelector("[data-seletor]"), "oficio");
     await clicar([...dlg.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Gerar minuta"));
     expect(cliente.gerarMinuta).toHaveBeenCalledWith(ID, "oficio");
     expect((dlg.querySelector("textarea[aria-label='Texto da minuta']") as HTMLTextAreaElement).value).toContain("Texto da minuta.");

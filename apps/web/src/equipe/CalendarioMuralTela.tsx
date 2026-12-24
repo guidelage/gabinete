@@ -8,7 +8,7 @@ import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { SegmentedControl } from "../components/ui/segmented-control";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
 import type { Falha } from "../mesa/api";
 import { mensagemDeErro } from "../mesa/regras";
@@ -60,7 +60,7 @@ function IndicadoresDaSemana({ k }: { k: Kpis }) {
 
 function ChipDoDia({ c, aoAbrir }: { c: Compromisso; aoAbrir: (c: Compromisso) => void }) {
   return (
-    <Tooltip content={frase(c)} className="w-full min-w-0">
+    <Dica content={frase(c)} className="w-full min-w-0">
       <button
         type="button"
         aria-label={frase(c)}
@@ -77,7 +77,7 @@ function ChipDoDia({ c, aoAbrir }: { c: Compromisso; aoAbrir: (c: Compromisso) =
           <span className="block truncate text-texto-fraco">{c.criado_por_nome}</span>
         </span>
       </button>
-    </Tooltip>
+    </Dica>
   );
 }
 

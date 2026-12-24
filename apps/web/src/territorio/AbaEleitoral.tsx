@@ -8,7 +8,7 @@ import { Button } from "../components/ui/button";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { SegmentedControl } from "../components/ui/segmented-control";
 import { useAvisos } from "../components/ui/toast";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { mensagemDeErro } from "../mesa/regras";
 import { BasesCarregadas } from "./BasesCarregadas";
 import {
@@ -40,7 +40,7 @@ function Kpi({ rotulo, valor, detalhe, carregando, filete }: { rotulo: string; v
       {carregando ? (
         <Esqueleto className="h-9 w-24" />
       ) : longo ? (
-        <Tooltip content={valor} className="block min-w-0">
+        <Dica content={valor} className="block min-w-0">
           <span
             tabIndex={0}
             data-valor-longo
@@ -48,7 +48,7 @@ function Kpi({ rotulo, valor, detalhe, carregando, filete }: { rotulo: string; v
           >
             {valor}
           </span>
-        </Tooltip>
+        </Dica>
       ) : (
         <span className="font-display text-3xl leading-none font-extrabold tabular-nums">{valor}</span>
       )}

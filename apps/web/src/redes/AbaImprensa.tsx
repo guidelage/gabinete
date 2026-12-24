@@ -4,13 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Campo, Select, Textarea } from "../components/ui/campos";
+import { Campo, Textarea } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { Esqueleto } from "../components/ui/esqueleto";
 import { Input } from "../components/ui/input";
 import { MenuAcoes, type AcaoDoMenu } from "../components/ui/menu-acoes";
 import { SegmentedControl } from "../components/ui/segmented-control";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { useAvisos } from "../components/ui/toast";
 import { hojeBrasilia } from "../agenda/regras";
 import { mensagemDeErro } from "../mesa/regras";
@@ -64,7 +65,7 @@ function ComparativoQuadrimestres({ itens, rotulo }: { itens: { id: string; nome
       <ul aria-label={rotulo} className="m-0 grid list-none gap-2 p-0">
         {itens.map((i) => (
           <li key={i.id}>
-            <Tooltip content={`${i.nome}: ${QUADRIMESTRES.map((q) => `${q} ${num(i.valores[q])}`).join(" · ")}`} className="block w-full">
+            <Dica content={`${i.nome}: ${QUADRIMESTRES.map((q) => `${q} ${num(i.valores[q])}`).join(" · ")}`} className="block w-full">
               <div tabIndex={0} className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-center gap-2 rounded-campo text-sm text-texto">
                 <span className="truncate">{i.nome}</span>
                 <svg viewBox="0 0 100 15" preserveAspectRatio="none" focusable="false" aria-hidden="true" className="block h-5 w-full">
@@ -73,7 +74,7 @@ function ComparativoQuadrimestres({ itens, rotulo }: { itens: { id: string; nome
                   ))}
                 </svg>
               </div>
-            </Tooltip>
+            </Dica>
           </li>
         ))}
       </ul>
@@ -176,31 +177,31 @@ function FormularioDialogo({
       </Campo>
       <div className="grid gap-x-3 sm:grid-cols-3">
         <Campo id="imp-formato" rotulo="Formato">
-          <Select id="imp-formato" value={campos.formato} onChange={(e) => mudar("formato", e.target.value as FormatoImprensa)}>
+          <Seletor id="imp-formato" value={campos.formato} aoMudar={(escolha) => mudar("formato", escolha as FormatoImprensa)}>
             {FORMATOS_IMPRENSA.map((f) => (
               <option key={f} value={f}>
                 {ROTULO_FORMATO_IMPRENSA[f]}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </Campo>
         <Campo id="imp-tier" rotulo="Tier">
-          <Select id="imp-tier" value={campos.tier} onChange={(e) => mudar("tier", e.target.value as Tier)}>
+          <Seletor id="imp-tier" value={campos.tier} aoMudar={(escolha) => mudar("tier", escolha as Tier)}>
             {TIERS.map((t) => (
               <option key={t} value={t}>
                 {ROTULO_TIER[t]}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </Campo>
         <Campo id="imp-tom" rotulo="Tom">
-          <Select id="imp-tom" value={campos.tom} onChange={(e) => mudar("tom", e.target.value as Tom)}>
+          <Seletor id="imp-tom" value={campos.tom} aoMudar={(escolha) => mudar("tom", escolha as Tom)}>
             {TONS.map((t) => (
               <option key={t} value={t}>
                 {ROTULO_TOM[t]}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </Campo>
       </div>
       <Campo id="imp-data" rotulo="Data de publicação">
@@ -280,13 +281,13 @@ export function AbaImprensa({ cliente }: { cliente?: ClienteImprensa }) {
         <div className="flex flex-wrap items-end gap-2">
           <div className="w-28">
             <Campo id="imp-ano" rotulo="Ano">
-              <Select id="imp-ano" value={ano} onChange={(e) => setAno(Number(e.target.value))}>
+              <Seletor id="imp-ano" value={ano} aoMudar={(escolha) => setAno(Number(escolha))}>
                 {anos.map((a) => (
                   <option key={a} value={a}>
                     {a}
                   </option>
                 ))}
-              </Select>
+              </Seletor>
             </Campo>
           </div>
           <SegmentedControl<Recorte>
@@ -389,26 +390,26 @@ export function AbaImprensa({ cliente }: { cliente?: ClienteImprensa }) {
           </div>
           <div className="w-36">
             <Campo id="imp-f-formato" rotulo="Formato">
-              <Select id="imp-f-formato" value={fFormato} onChange={(e) => setFFormato(e.target.value as FormatoImprensa | "")}>
+              <Seletor id="imp-f-formato" value={fFormato} aoMudar={(escolha) => setFFormato(escolha as FormatoImprensa | "")}>
                 <option value="">Todos</option>
                 {FORMATOS_IMPRENSA.map((f) => (
                   <option key={f} value={f}>
                     {ROTULO_FORMATO_IMPRENSA[f]}
                   </option>
                 ))}
-              </Select>
+              </Seletor>
             </Campo>
           </div>
           <div className="w-32">
             <Campo id="imp-f-tier" rotulo="Tier">
-              <Select id="imp-f-tier" value={fTier} onChange={(e) => setFTier(e.target.value as Tier | "")}>
+              <Seletor id="imp-f-tier" value={fTier} aoMudar={(escolha) => setFTier(escolha as Tier | "")}>
                 <option value="">Todos</option>
                 {TIERS.map((t) => (
                   <option key={t} value={t}>
                     {ROTULO_TIER[t]}
                   </option>
                 ))}
-              </Select>
+              </Seletor>
             </Campo>
           </div>
         </div>

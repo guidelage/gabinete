@@ -3,7 +3,8 @@ import { useEffect, useId, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { Select, Textarea } from "../components/ui/campos";
+import { Textarea } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Input } from "../components/ui/input";
 import type { Area, ClienteMesa, Etiqueta } from "../mesa/api";
 import { NOME_AREA } from "../rotulos";
@@ -73,34 +74,34 @@ function FormCondicao({ id, no, gatilho, catalogo, desabilitado, aoMudar }: { id
       <label htmlFor={`${id}-campo`} className="text-sm font-semibold">
         Campo do evento
       </label>
-      <Select id={`${id}-campo`} value={campo.campo} disabled={desabilitado} onChange={(e) => mudarCampo(e.target.value)}>
+      <Seletor id={`${id}-campo`} value={campo.campo} disabled={desabilitado} aoMudar={(escolha) => mudarCampo(escolha)}>
         {campos.map((c) => (
           <option key={c.campo} value={c.campo}>
             {c.campo}
           </option>
         ))}
-      </Select>
+      </Seletor>
       <label htmlFor={`${id}-op`} className="text-sm font-semibold">
         Operador
       </label>
-      <Select id={`${id}-op`} value={texto(no.config.op)} disabled={desabilitado} onChange={(e) => aoMudar({ ...no.config, op: e.target.value })}>
+      <Seletor id={`${id}-op`} value={texto(no.config.op)} disabled={desabilitado} aoMudar={(escolha) => aoMudar({ ...no.config, op: escolha })}>
         {campo.operadores.map((o) => (
           <option key={o} value={o}>
             {ROTULO_OPERADOR[o] ?? o}
           </option>
         ))}
-      </Select>
+      </Seletor>
       <label htmlFor={`${id}-valor`} className="text-sm font-semibold">
         Valor
       </label>
       {campo.valores !== null ? (
-        <Select id={`${id}-valor`} value={texto(valor)} disabled={desabilitado} onChange={(e) => aoMudar({ ...no.config, valor: e.target.value })}>
+        <Seletor id={`${id}-valor`} value={texto(valor)} disabled={desabilitado} aoMudar={(escolha) => aoMudar({ ...no.config, valor: escolha })}>
           {campo.valores.map((v) => (
             <option key={v} value={v}>
               {NOME_AREA[v] ?? v}
             </option>
           ))}
-        </Select>
+        </Seletor>
       ) : (
         <Input
           id={`${id}-valor`}
@@ -129,13 +130,13 @@ function FormAcao({ id, no, catalogo, pessoas, areasMesa, clienteMesa, desabilit
       <label htmlFor={`${id}-acao`} className="text-sm font-semibold">
         O que fazer
       </label>
-      <Select id={`${id}-acao`} value={acao} disabled={desabilitado} onChange={(e) => mudarAcao(e.target.value as TipoDeAcao)}>
+      <Seletor id={`${id}-acao`} value={acao} disabled={desabilitado} aoMudar={(escolha) => mudarAcao(escolha as TipoDeAcao)}>
         {catalogo.acoes.map((a) => (
           <option key={a} value={a}>
             {ROTULO_ACAO[a]}
           </option>
         ))}
-      </Select>
+      </Seletor>
       {acao === "notificar" && (
         <>
           <SeletorDePessoas
@@ -149,14 +150,14 @@ function FormAcao({ id, no, catalogo, pessoas, areasMesa, clienteMesa, desabilit
           <label htmlFor={`${id}-area`} className="text-sm font-semibold">
             Ou avisar uma área inteira
           </label>
-          <Select id={`${id}-area`} value={texto(base.area)} disabled={desabilitado} onChange={(e) => aoMudar({ ...base, area: e.target.value === "" ? null : e.target.value })}>
+          <Seletor id={`${id}-area`} value={texto(base.area)} disabled={desabilitado} aoMudar={(escolha) => aoMudar({ ...base, area: escolha === "" ? null : escolha })}>
             <option value="">Nenhuma</option>
             {catalogo.areas.map((a) => (
               <option key={a} value={a}>
                 {NOME_AREA[a] ?? a}
               </option>
             ))}
-          </Select>
+          </Seletor>
           <p className="m-0 text-xs text-texto-fraco">O aviso é só o nome do fluxo no sininho; nunca leva dado de cidadão.</p>
         </>
       )}
@@ -165,13 +166,13 @@ function FormAcao({ id, no, catalogo, pessoas, areasMesa, clienteMesa, desabilit
           <label htmlFor={`${id}-area`} className="text-sm font-semibold">
             Área do card
           </label>
-          <Select id={`${id}-area`} value={texto(base.area)} disabled={desabilitado} onChange={(e) => aoMudar({ ...base, area: e.target.value })}>
+          <Seletor id={`${id}-area`} value={texto(base.area)} disabled={desabilitado} aoMudar={(escolha) => aoMudar({ ...base, area: escolha })}>
             {catalogo.areas.map((a) => (
               <option key={a} value={a}>
                 {NOME_AREA[a] ?? a}
               </option>
             ))}
-          </Select>
+          </Seletor>
           <label htmlFor={`${id}-titulo`} className="text-sm font-semibold">
             Título
           </label>
@@ -183,13 +184,13 @@ function FormAcao({ id, no, catalogo, pessoas, areasMesa, clienteMesa, desabilit
           <label htmlFor={`${id}-prio`} className="text-sm font-semibold">
             Prioridade
           </label>
-          <Select id={`${id}-prio`} value={texto(base.prioridade)} disabled={desabilitado} onChange={(e) => aoMudar({ ...base, prioridade: e.target.value })}>
+          <Seletor id={`${id}-prio`} value={texto(base.prioridade)} disabled={desabilitado} aoMudar={(escolha) => aoMudar({ ...base, prioridade: escolha })}>
             {catalogo.prioridades.map((p) => (
               <option key={p} value={p}>
                 {p}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </>
       )}
       {acao === "atribuir_responsavel" && (
@@ -228,24 +229,24 @@ function EscolherEtiqueta({ id, etiquetaId, areasMesa, clienteMesa, desabilitado
       <label htmlFor={`${id}-etq-area`} className="text-sm font-semibold">
         Área da etiqueta
       </label>
-      <Select id={`${id}-etq-area`} value={areaId} disabled={desabilitado} onChange={(e) => setAreaId(e.target.value)}>
+      <Seletor id={`${id}-etq-area`} value={areaId} disabled={desabilitado} aoMudar={(escolha) => setAreaId(escolha)}>
         {areasMesa.map((a) => (
           <option key={a.id} value={a.id}>
             {a.nome}
           </option>
         ))}
-      </Select>
+      </Seletor>
       <label htmlFor={`${id}-etq`} className="text-sm font-semibold">
         Etiqueta
       </label>
-      <Select id={`${id}-etq`} value={etiquetaId} disabled={desabilitado} onChange={(e) => aoEscolher(e.target.value)}>
+      <Seletor id={`${id}-etq`} buscavel buscaPlaceholder="Buscar etiqueta…" value={etiquetaId} disabled={desabilitado} aoMudar={(escolha) => aoEscolher(escolha)}>
         <option value="">Escolha…</option>
         {lista.map((e) => (
           <option key={e.id} value={e.id}>
             {e.nome}
           </option>
         ))}
-      </Select>
+      </Seletor>
     </>
   );
 }

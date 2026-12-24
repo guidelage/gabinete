@@ -4,7 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppSwitcher, MODULOS_BASE30 } from "../components/ui/app-switcher";
 import { ICONE_DO_MODULO } from "../components/ui/icones-modulo";
 import { ProvedorAvisos } from "../components/ui/toast";
-import { clicar, digitar, falha, montar, ok } from "../mesa/teste-apoio";
+import {
+  clicar,
+  digitar,
+  falha,
+  montar,
+  ok,
+  opcoesDe,
+} from "../mesa/teste-apoio";
 import { rotaDoHash } from "../rota";
 import {
   urlExportarSnapshot,
@@ -321,8 +328,8 @@ describe("CockpitTela", () => {
     expect(document.querySelector("h1")?.textContent).toBe("Cockpit de Gestão do Mandato");
     expect(document.body.textContent).toContain("Base30 · tempo real");
     expect([...document.querySelectorAll("[role='tab']")].map((t) => t.textContent?.trim())).toEqual(["Visão Geral", "Digital", "Institucional", "Comparativo", "Snapshots & Metas"]);
-    const recorte = [...document.querySelectorAll("select")].find((s) => s.id.length > 0 && [...s.options].some((o) => o.textContent === "Ano inteiro"));
-    expect([...(recorte?.options ?? [])].map((o) => o.textContent)).toEqual(["Ano inteiro", "1º Quad", "2º Quad", "3º Quad"]);
+    const recorte = [...document.querySelectorAll("[data-seletor]")].find((s) => s.previousElementSibling?.textContent === "Recorte");
+    expect((await opcoesDe(recorte)).map((o) => o.texto)).toEqual(["Ano inteiro", "1º Quad", "2º Quad", "3º Quad"]);
     expect(botao("Congelar snapshot")).toBeDefined();
     expect(botao("Metodologia")).toBeDefined();
   });
@@ -496,7 +503,7 @@ describe("Visão Geral", () => {
     const cartao = document.querySelector("[data-leitura]")!;
     expect(cartao.textContent).toContain("O mandato cresce em redes.");
     expect(cartao.textContent).toContain("Síntese local");
-    const recorte = [...document.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.textContent === "2º Quad"))!;
+    const recorte = [...document.querySelectorAll("[data-seletor]")].find((s) => s.previousElementSibling?.textContent === "Recorte")!;
     await digitar(recorte, "Q2");
     expect(cliente.visaoGeral).toHaveBeenLastCalledWith(2026, "Q2");
     expect(document.querySelector("[data-leitura]")?.textContent).toContain("Ainda sem leitura");
@@ -710,7 +717,7 @@ describe("Comparativo", () => {
     expect(document.querySelector("[data-linha='i2']")?.getAttribute("data-tendencia")).toBe("sem_dado");
     expect(document.querySelector("[data-linha='i2']")?.textContent).toContain("—");
     expect(document.body.textContent).toContain("Compara o mesmo recorte nos dois anos.");
-    const anoA = [...document.querySelectorAll("select")].find((s) => s.previousElementSibling?.textContent === "Ano A (base)")!;
+    const anoA = [...document.querySelectorAll("[data-seletor]")].find((s) => s.previousElementSibling?.textContent === "Ano A (base)")!;
     await digitar(anoA, "2024");
     expect(cliente.comparativo).toHaveBeenLastCalledWith(2024, 2026, "ANUAL");
   });
@@ -734,7 +741,7 @@ describe("Comparativo", () => {
     await abrir(cliente);
     await clicar(aba("Comparativo"));
     const pedidos = (cliente.comparativo as ReturnType<typeof vi.fn>).mock.calls.length;
-    const anoA = [...document.querySelectorAll("select")].find((s) => s.previousElementSibling?.textContent === "Ano A (base)")!;
+    const anoA = [...document.querySelectorAll("[data-seletor]")].find((s) => s.previousElementSibling?.textContent === "Ano A (base)")!;
     await digitar(anoA, "2026"); // o Ano B já é 2026
     expect(cliente.comparativo).toHaveBeenCalledTimes(pedidos);
     const alertas = [...document.querySelectorAll("[role='alert']")];
@@ -889,7 +896,7 @@ describe("Snapshots & Metas", () => {
     await clicar(aba("Digital")); // o filtro de Recorte nem existe nesta aba
     await clicar(botao("Congelar snapshot"));
     const dlg = dialogo("Congelar snapshot");
-    const recorte = [...dlg.querySelectorAll("select")].find((sel) => [...sel.options].some((o) => o.textContent === "2º Quad"))!;
+    const recorte = dlg.querySelectorAll("[data-seletor]")[1]!;
     await digitar(recorte, "Q2");
     const titulo = dlg.querySelector("input[type='text'], input:not([type])") as HTMLInputElement;
     expect(titulo.value).toBe("2º Quad de 2026");

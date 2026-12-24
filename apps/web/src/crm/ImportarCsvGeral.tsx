@@ -2,7 +2,8 @@ import { useEffect, useId, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { Campo, Select } from "../components/ui/campos";
+import { Campo } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { useAvisos } from "../components/ui/toast";
@@ -86,13 +87,13 @@ export function ImportarCsvGeral({ cliente, aoFechar, aoImportou }: { cliente: C
         Um arquivo CSV com a coluna <strong>nome</strong> e ao menos <strong>telefone</strong> ou <strong>email</strong>. Até 2000 linhas e 2 MB. Quem já existe na base é reaproveitado; ninguém é duplicado.
       </p>
       <Campo id={`${id}-destino`} rotulo="Destino do grupo">
-        <Select id={`${id}-destino`} value={destino} onChange={(e) => setDestino(e.target.value as Destino)}>
+        <Seletor id={`${id}-destino`} value={destino} aoMudar={(escolha) => setDestino(escolha as Destino)}>
           {DESTINOS.map((d) => (
             <option key={d} value={d}>
               {ROTULO_DESTINO[d]}
             </option>
           ))}
-        </Select>
+        </Seletor>
       </Campo>
       {destino === "existente" && (
         <Campo
@@ -100,14 +101,14 @@ export function ImportarCsvGeral({ cliente, aoFechar, aoImportou }: { cliente: C
           rotulo="Grupo"
           {...(grupos !== null && grupos.length === 0 ? { dica: "Ainda não há grupos. Escolha “Criar novo grupo na importação”." } : {})}
         >
-          <Select id={`${id}-grupo`} value={grupoId} onChange={(e) => setGrupoId(e.target.value)} disabled={grupos === null || grupos.length === 0}>
+          <Seletor id={`${id}-grupo`} buscavel buscaPlaceholder="Buscar grupo…" value={grupoId} aoMudar={(escolha) => setGrupoId(escolha)} disabled={grupos === null || grupos.length === 0}>
             <option value="">Escolha um grupo</option>
             {(grupos ?? []).map((g) => (
               <option key={g.id} value={g.id}>
                 {g.nome}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </Campo>
       )}
       {destino === "novo" && (

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Esqueleto } from "../components/ui/esqueleto";
 import { Sparkline } from "../components/ui/sparkline";
 import { NOME_REDE, type ClienteRedes, type Cockpit } from "../redes/api";
+import { Dica } from "../components/ui/Dica";
 
 const PONTO_DA_REDE = {
   instagram: "bg-serie-instagram",
@@ -61,9 +62,11 @@ export function CartaoRedes({ cliente }: { cliente: ClienteRedes }) {
         <>
           <div className="flex items-end justify-between gap-3">
             <div>
-              <p className="m-0 font-display text-3xl leading-none font-extrabold tabular-nums" title={total.toLocaleString("pt-BR")}>
-                {compacto(total)}
-              </p>
+              <Dica content={total.toLocaleString("pt-BR")} focavel>
+                <p className="m-0 font-display text-3xl leading-none font-extrabold tabular-nums">
+                  {compacto(total)}
+                </p>
+              </Dica>
               <p className="m-0 mt-1 flex items-center gap-1 text-xs text-texto-fraco">
                 impressões
                 {variacao !== null && (
@@ -84,9 +87,11 @@ export function CartaoRedes({ cliente }: { cliente: ClienteRedes }) {
                   <span aria-hidden="true" className={`size-2 rounded-full ${PONTO_DA_REDE[c.rede]}`} />
                   {NOME_REDE[c.rede]}
                 </span>
-                <span className="font-semibold tabular-nums" title={c.atual.impressoes.toLocaleString("pt-BR")}>
-                  {compacto(c.atual.impressoes)}
-                </span>
+                <Dica content={c.atual.impressoes.toLocaleString("pt-BR")} focavel>
+                  <span className="font-semibold tabular-nums">
+                    {compacto(c.atual.impressoes)}
+                  </span>
+                </Dica>
               </li>
             ))}
           </ul>

@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button, ButtonLink } from "../components/ui/button";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { useAvisos } from "../components/ui/toast";
 import { hashDoDossie, hashDoProtocolo, irSemTransicao } from "../rota";
 import { ROTULO_URGENCIA, mensagemErroConversa, type ClienteConversas, type DetalheConversa } from "./api-conversas";
@@ -105,12 +105,12 @@ export function ConversaInspetor({ detalhe, cliente, podeAbrirDossie, aoMudou }:
           </>
         )}
         <div className="flex flex-wrap gap-2">
-          <Tooltip content={leitura === null ? "Gerar a leitura desta conversa" : "Reler a conversa e atualizar a leitura"}>
+          <Dica content={leitura === null ? "Gerar a leitura desta conversa" : "Reler a conversa e atualizar a leitura"}>
             <Button variante="secundaria" tamanho="compacto" disabled={lendo || !detalhe.pode_escrever} onClick={() => void atualizar()}>
               {lendo ? <Loader2 aria-hidden="true" focusable="false" size={14} className="animate-spin" /> : leitura === null ? <Sparkles aria-hidden="true" focusable="false" size={14} /> : <RefreshCw aria-hidden="true" focusable="false" size={14} />}
               {leitura === null ? "Gerar leitura" : "Atualizar leitura"}
             </Button>
-          </Tooltip>
+          </Dica>
         </div>
         {conversa.demanda_id !== null ? (
           <ButtonLink href={hashDoProtocolo(conversa.demanda_id)} variante="secundaria" className="w-full justify-center">
@@ -118,12 +118,12 @@ export function ConversaInspetor({ detalhe, cliente, podeAbrirDossie, aoMudou }:
             Abrir protocolo {detalhe.protocolo ?? ""}
           </ButtonLink>
         ) : (
-          <Tooltip content="Cria o protocolo 1:1 já preenchido com a leitura">
+          <Dica content="Cria o protocolo 1:1 já preenchido com a leitura">
             <Button variante="primaria" className="w-full justify-center" disabled={abrindo || !detalhe.pode_escrever} onClick={() => void abrirProtocolo()}>
               {abrindo ? <Loader2 aria-hidden="true" focusable="false" size={16} className="animate-spin" /> : <FolderOpen aria-hidden="true" focusable="false" size={16} />}
               Abrir protocolo no Disk30
             </Button>
-          </Tooltip>
+          </Dica>
         )}
       </Cartao>
 

@@ -2,7 +2,20 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { MinhaFila } from "./MinhaFila";
-import { AREA_ATEND, EU, area, botao, card, clicar, clienteFalso, digitar, montar, ok, pagina } from "./teste-apoio";
+import {
+  AREA_ATEND,
+  EU,
+  area,
+  botao,
+  card,
+  clicar,
+  clienteFalso,
+  digitar,
+  montar,
+  ok,
+  pagina,
+  opcoesDe,
+} from "./teste-apoio";
 
 let tela: ReturnType<typeof montar>;
 afterEach(() => {
@@ -70,7 +83,7 @@ describe("Minha fila (S4)", () => {
     await clicar(botaoParados);
     expect(pedidos.at(-1)).toBe("parado_7d");
     expect(tela.caixa.querySelector("aside button")?.getAttribute("aria-pressed")).toBe("true");
-    expect((tela.caixa.querySelector("select") as HTMLSelectElement).value).toBe("parado_7d");
+    expect((tela.caixa.querySelector("[data-seletor]") as HTMLButtonElement).value).toBe("parado_7d");
     await clicar(tela.caixa.querySelector("aside button")); // desliga
     expect(pedidos.at(-1)).toBeNull();
   });
@@ -86,8 +99,8 @@ describe("Minha fila (S4)", () => {
     });
     tela = montar();
     await tela.render(<MinhaFila cliente={cliente} usuarioId={EU} />);
-    const seletor = tela.caixa.querySelector("select") as HTMLSelectElement;
-    expect([...seletor.options].map((o) => o.textContent)).toEqual([
+    const seletor = tela.caixa.querySelector("[data-seletor]");
+    expect((await opcoesDe(seletor)).map((o) => o.texto)).toEqual([
       "Qualquer",
       "Com atividade nas últimas 24 horas",
       "Com atividade nos últimos 7 dias",

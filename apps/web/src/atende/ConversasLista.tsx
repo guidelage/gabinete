@@ -5,11 +5,11 @@ import { Avatar } from "../components/ui/avatar";
 import { AvisoCifra } from "../components/ui/aviso-cifra";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Select } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { Input } from "../components/ui/input";
 import { SegmentedControl, type OpcaoSegmento } from "../components/ui/segmented-control";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
 import { tempoRelativo } from "../mesa/regras";
 import {
@@ -110,7 +110,7 @@ export function ConversasLista({
         {buscaAplicada !== "" && (
           <p className="m-0 flex items-center gap-2 text-xs text-texto-fraco">
             Busca ativa
-            <Tooltip content="Limpar a busca">
+            <Dica content="Limpar a busca">
               <button
                 type="button"
                 aria-label="Limpar a busca"
@@ -122,29 +122,29 @@ export function ConversasLista({
               >
                 <X aria-hidden="true" focusable="false" size={12} />
               </button>
-            </Tooltip>
+            </Dica>
           </p>
         )}
         <label htmlFor={idStatus} className="sr-only">
           Filtrar por situação
         </label>
-        <Select id={idStatus} value={status} onChange={(e) => aoMudarStatus(e.target.value as StatusConversa | "")}>
+        <Seletor id={idStatus} value={status} aoMudar={(escolha) => aoMudarStatus(escolha as StatusConversa | "")}>
           <option value="">Todas as situações</option>
           {STATUS_CONVERSA.map((s) => (
             <option key={s} value={s}>
               {ROTULO_STATUS_CONVERSA[s]}
             </option>
           ))}
-        </Select>
+        </Seletor>
       </form>
 
       {simuladorDisponivel && (
-        <Tooltip content="Finge uma mensagem do cidadão para testar (só em desenvolvimento)">
+        <Dica content="Finge uma mensagem do cidadão para testar (só em desenvolvimento)">
           <Button variante="fantasma" tamanho="compacto" onClick={aoSimular} className="w-fit">
             <FlaskConical aria-hidden="true" focusable="false" size={14} />
             Simular entrada
           </Button>
-        </Tooltip>
+        </Dica>
       )}
 
       {erro !== null && (

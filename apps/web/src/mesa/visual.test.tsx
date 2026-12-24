@@ -26,6 +26,7 @@ import {
   ok,
   pagina,
   soltarArrastoDnd,
+  opcoesDe,
 } from "./teste-apoio";
 
 let tela: ReturnType<typeof montar>;
@@ -130,8 +131,8 @@ describe("colunas e cartões", () => {
       b.textContent?.includes("Adicionar card"),
     );
     await clicar(adicionar);
-    expect(document.querySelector<HTMLSelectElement>("#nc-status")?.value).toBe("a_fazer");
-    expect([...(document.querySelector<HTMLSelectElement>("#nc-prioridade")?.options ?? [])].map((o) => o.value)).toContain(
+    expect(document.querySelector<HTMLButtonElement>("#nc-status")?.value).toBe("a_fazer");
+    expect((await opcoesDe(document.querySelector("#nc-prioridade"))).map((o) => o.valor)).toContain(
       "urgente",
     );
   });
@@ -157,7 +158,7 @@ describe("colunas e cartões", () => {
     expect(html).toMatch(/text-sucesso[^"]*"[^>]*>.*3<!-- -->\/<!-- -->3/); // checklist completo em verde
     expect(html).toContain("completo"); // a mini-barra também
     expect(html).toContain("Tem descrição");
-    expect(html).toContain('title="Ana Maria Souza"');
+    expect(html).toContain('<span class="sr-only">Ana Maria Souza</span>');
     expect(html).toContain(">AS<");
     expect(html).not.toContain("style=");
   });

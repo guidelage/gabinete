@@ -15,7 +15,7 @@ import {
 import { cn } from "../../lib/cn";
 import { useShell, type Comando } from "./comandos";
 import { prepararComandos } from "./paleta-comandos";
-import { Tooltip } from "./Tooltip";
+import { Dica } from "./Dica";
 
 const PRESS = { stiffness: 520, damping: 34, mass: 0.6 };
 const openSpring = (bounce: number) => ({
@@ -229,7 +229,7 @@ export function CommandButton({
         )}
       >
         {!aberto ? (
-          <Tooltip content="Buscar comandos, áreas e cards" shortcut={ehMac ? "⌘ K" : "Ctrl K"} side="bottom" className="h-full">
+          <Dica content="Buscar comandos, áreas e cards" shortcut={ehMac ? "⌘ K" : "Ctrl K"} side="bottom" className="h-full">
             <motion.button
               key="fechado"
               type="button"
@@ -252,7 +252,7 @@ export function CommandButton({
                 </TeclaReativa>
               </span>
             </motion.button>
-          </Tooltip>
+          </Dica>
         ) : (
           <motion.div
             key="aberto"

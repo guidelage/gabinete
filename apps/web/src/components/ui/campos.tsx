@@ -1,15 +1,10 @@
-import type { ComponentPropsWithRef, ReactNode, SelectHTMLAttributes } from "react";
+import type { ComponentPropsWithRef, ReactNode } from "react";
 
 import { cn } from "../../lib/cn";
 import { Label } from "./label";
 
 const CAMPO =
   "w-full rounded-input border border-borda-campo bg-superficie px-3 text-base text-texto transicao aria-invalid:border-perigo disabled:opacity-60";
-
-/** <select> nativo com a borda de campo (3:1). Teclado e leitor de tela são os do navegador. */
-export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select className={cn(CAMPO, "h-10 cursor-pointer", className)} {...props} />;
-}
 
 /** <textarea> nativo, redimensionável só na vertical. Aceita `ref` (React 19: é uma propriedade comum). */
 export function Textarea({ className, rows = 3, ...props }: ComponentPropsWithRef<"textarea">) {

@@ -5,7 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProvedorAvisos } from "../components/ui/toast";
 import { act } from "react";
 
-import { clicar, digitar, falha, montar, ok } from "../mesa/teste-apoio";
+import {
+  clicar,
+  digitar,
+  falha,
+  montar,
+  ok,
+  opcoesDe,
+} from "../mesa/teste-apoio";
 import { crmDoHash, hashDoDossie, rotaDoHash } from "../rota";
 import {
   SEGMENTOS,
@@ -198,7 +205,7 @@ describe("CrmTela — lista, KPIs e filtros", () => {
     await clicar(aba("Arquivado"));
     expect(c.listar).toHaveBeenLastCalledWith(expect.objectContaining({ segmento: "", situacao: "arquivado" }));
 
-    await digitar(document.querySelector("select[aria-label='Ordenar a lista']"), "protocolos");
+    await digitar(document.querySelector("[data-seletor][aria-label='Ordenar a lista']"), "protocolos");
     expect(c.listar).toHaveBeenLastCalledWith(expect.objectContaining({ ordem: "protocolos" }));
   });
 
@@ -327,7 +334,7 @@ describe("CrmTela — Grupos e Listas", () => {
     const c = cliente({ dossie: vi.fn(async () => ok({ ...DOSSIE, pode_escrever: true, grupos: [{ id: "g1", nome: "AP - Hospitais", origem_tipo: "audiencia_publica", data_evento: null, cor_token: "primaria", arquivado: false }] })) });
     tela = montar();
     await renderizar(c);
-    await digitar(document.querySelector("select[aria-label='Filtrar por grupo']"), "g1");
+    await digitar(document.querySelector("[data-seletor][aria-label='Filtrar por grupo']"), "g1");
     expect(c.listar).toHaveBeenLastCalledWith(expect.objectContaining({ grupo_id: "g1" }));
     expect(corpoBuscaCrm({ grupo_id: "g1", q: "" })).toEqual({ grupo_id: "g1" });
 
@@ -489,8 +496,8 @@ describe("Importar CSV geral na aba Contatos (PR #68)", () => {
   it("destino padrão é só a base geral: sem grupo na chamada, resultado em contagem", async () => {
     const c = cliente();
     const d = await abrirDialogo(c);
-    const destino = d.querySelector("select[id$='-destino']") as HTMLSelectElement;
-    expect([...destino.options].map((o) => o.textContent)).toEqual(["Sem grupo (só base geral)", "Grupo existente", "+ Criar novo grupo na importação"]);
+    const destino = d.querySelector("[data-seletor][id$='-destino']");
+    expect((await opcoesDe(destino)).map((o) => o.texto)).toEqual(["Sem grupo (só base geral)", "Grupo existente", "+ Criar novo grupo na importação"]);
     expect(botaoPor("Importar", d)?.hasAttribute("disabled")).toBe(true);
     const arquivo = await escolherArquivo(d);
     await clicar(botaoPor("Importar", d));
@@ -504,10 +511,10 @@ describe("Importar CSV geral na aba Contatos (PR #68)", () => {
   it("grupo existente exige a escolha do grupo; vai grupo_id", async () => {
     const c = cliente();
     const d = await abrirDialogo(c);
-    await digitar(d.querySelector("select[id$='-destino']"), "existente");
+    await digitar(d.querySelector("[data-seletor][id$='-destino']"), "existente");
     await escolherArquivo(d);
     expect(botaoPor("Importar", d)?.hasAttribute("disabled")).toBe(true);
-    await digitar(d.querySelector("select[id$='-grupo']"), "g1");
+    await digitar(d.querySelector("[data-seletor][id$='-grupo']"), "g1");
     await clicar(botaoPor("Importar", d));
     expect(c.importarCsvGeral).toHaveBeenCalledWith({ grupo_id: "g1" }, expect.any(File));
   });
@@ -515,7 +522,7 @@ describe("Importar CSV geral na aba Contatos (PR #68)", () => {
   it("novo grupo cria na importação (nome de 2 a 80) e recarrega os grupos do filtro", async () => {
     const c = cliente({ importarCsvGeral: vi.fn(async () => ok({ ...IMPORTACAO, grupo_id: "g9", grupo_criado: true, vinculados_agora: 5 })) });
     const d = await abrirDialogo(c);
-    await digitar(d.querySelector("select[id$='-destino']"), "novo");
+    await digitar(d.querySelector("[data-seletor][id$='-destino']"), "novo");
     await escolherArquivo(d);
     expect(botaoPor("Importar", d)?.hasAttribute("disabled")).toBe(true);
     await digitar(d.querySelector("input[id$='-nome']"), "  Plenária   da Baixada ");
@@ -595,7 +602,7 @@ describe("CRM30 — chave de cifra incompatível em uma linha (PR #87)", () => {
     expect(gaveta.textContent).toContain("não abrem os dados desta pessoa");
     expect(gaveta.querySelector("[data-cifra-invalida]")).not.toBeNull();
     expect(gaveta.textContent).toContain("2026-000123"); // protocolos e cards seguem visíveis
-    const selects = [...gaveta.querySelectorAll("select")] as HTMLSelectElement[];
+    const selects = [...gaveta.querySelectorAll("[data-seletor]")] as HTMLButtonElement[];
     expect(selects.length).toBeGreaterThan(0);
     expect(selects.every((x) => x.disabled)).toBe(true); // categoria e situação
     const adicionar = botaoPor("Adicionar", gaveta) as HTMLButtonElement;

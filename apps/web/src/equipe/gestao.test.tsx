@@ -90,7 +90,7 @@ describe("Gestão da equipe", () => {
     await digitar(dialogo.querySelector("input[id$='-nome']"), "Nova Pessoa");
     await digitar(dialogo.querySelector("input[id$='-email']"), "NOVA@gabinete.example");
     await digitar(dialogo.querySelector("input[id$='-handle']"), "@nova.pessoa");
-    await digitar(dialogo.querySelector("select[id$='-a-comunicacao']"), "estagiario");
+    await digitar(dialogo.querySelector("[data-seletor][id$='-a-comunicacao']"), "estagiario");
     expect(dialogo.textContent).toContain("não cria senha");
     await clicar(botaoDe(dialogo, "Adicionar"));
     expect(c.gestaoCriar).toHaveBeenCalledWith({
@@ -106,7 +106,7 @@ describe("Gestão da equipe", () => {
     tela = montar();
     await render(cliente(), false);
     await clicar(document.querySelector("button[aria-label='Editar Ana Assessora']"));
-    expect((document.querySelector("dialog select[id$='-papel']") as HTMLSelectElement).disabled).toBe(true);
+    expect((document.querySelector("dialog [data-seletor][id$='-papel']") as HTMLButtonElement).disabled).toBe(true);
     expect(document.querySelector("dialog")?.textContent).toContain("Só o deputado concede");
   });
 
@@ -115,13 +115,13 @@ describe("Gestão da equipe", () => {
     const c = cliente();
     await render(c, true);
     await clicar(document.querySelector("button[aria-label='Editar Chefe Costenaro']"));
-    expect((document.querySelector("dialog select[id$='-papel']") as HTMLSelectElement).disabled).toBe(true);
+    expect((document.querySelector("dialog [data-seletor][id$='-papel']") as HTMLButtonElement).disabled).toBe(true);
     await clicar(botaoDe(document.querySelector("dialog")!, "Cancelar"));
     await clicar(document.querySelector("button[aria-label='Editar Ana Assessora']"));
-    const papel = document.querySelector("dialog select[id$='-papel']") as HTMLSelectElement;
+    const papel = document.querySelector("dialog [data-seletor][id$='-papel']") as HTMLButtonElement;
     expect(papel.disabled).toBe(false);
     await digitar(papel, "chefia");
-    await digitar(document.querySelector("dialog select[id$='-a-fiscalizacao']"), "coordenador");
+    await digitar(document.querySelector("dialog [data-seletor][id$='-a-fiscalizacao']"), "coordenador");
     await clicar(botaoDe(document.querySelector("dialog")!, "Salvar alterações"));
     expect(c.gestaoEditar).toHaveBeenCalledWith(ANA, {
       papel_global: "chefia",

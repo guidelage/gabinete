@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 // ADR 0014 e mandato-ui no PR #64 (Consulta30, Automações, Painel de Saúde): sem <style>/<script>, sem HTML cru, sem cor fixa,
-// sem `title=` nativo (usa <Tooltip>), sem `blob:` e sem `popLayout`; `style=` só nos <motion.*> com x, y e scale.
+// sem `title=` nativo (usa <Dica>), sem `blob:` e sem `popLayout`; `style=` só nos <motion.*> com x, y e scale.
 const lerEm = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf-8");
 const semComentarios = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 const fontes = (dir: string, aceitar: (f: string) => boolean = () => true) =>

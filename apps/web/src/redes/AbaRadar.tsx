@@ -10,7 +10,7 @@ import { Input } from "../components/ui/input";
 import { MenuAcoes, type AcaoDoMenu } from "../components/ui/menu-acoes";
 import { SegmentedControl } from "../components/ui/segmented-control";
 import { useAvisos } from "../components/ui/toast";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { hashDoCard } from "../rota";
 import { BotaoEncaminhar } from "../equipe/ModalEncaminhar";
 import { dataBr, dataHoraBr, ehLinkSeguro, mensagemInteligencia } from "./formato";
@@ -70,7 +70,7 @@ function SeloDeRelevancia({ p }: { p: Pauta }) {
   const nivel = nivelDaPauta(p.relevancia_score);
   const motivos = p.relevancia_motivos.length > 0 ? textoDosMotivos(p.relevancia_motivos) : SEM_MOTIVOS;
   return (
-    <Tooltip content={`Nota ${p.relevancia_score} de 100: ${motivos}`}>
+    <Dica content={`Nota ${p.relevancia_score} de 100: ${motivos}`}>
       <Badge
         tabIndex={0}
         variante={nivel === "alta" ? "destaque" : "neutro"}
@@ -81,7 +81,7 @@ function SeloDeRelevancia({ p }: { p: Pauta }) {
         {NOME_NIVEL_PAUTA[nivel]}
         <span className="tabular-nums">{p.relevancia_score}</span>
       </Badge>
-    </Tooltip>
+    </Dica>
   );
 }
 
@@ -94,12 +94,12 @@ function IndicadorDeLeitura({ p }: { p: Pauta }) {
       ? "A matéria ainda não foi lida; o resumo mostrado vem do feed."
       : "Não foi possível ler o corpo da matéria; o resumo mostrado vem do feed.";
   return (
-    <Tooltip content={dica}>
+    <Dica content={dica}>
       <span tabIndex={0} data-leitura={lida ? "ok" : p.extracao_status} className="inline-flex items-center gap-1 text-xs text-texto-fraco">
         {lida ? <CircleCheck aria-hidden="true" focusable="false" size={13} className="text-sucesso" /> : <FileText aria-hidden="true" focusable="false" size={13} />}
         {texto}
       </span>
-    </Tooltip>
+    </Dica>
   );
 }
 

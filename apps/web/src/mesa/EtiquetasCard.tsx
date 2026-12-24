@@ -1,10 +1,11 @@
 import { X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
-import { Select } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import type { ClienteMesa, Etiqueta, EtiquetaCard } from "./api";
 import { EtiquetaPilula } from "./EtiquetaPilula";
 import { mensagemDeErro } from "./regras";
+import { Dica } from "../components/ui/Dica";
 
 export const MAX_ETIQUETAS_POR_CARD = 10;
 
@@ -20,7 +21,7 @@ interface EtiquetasCardProps {
 }
 
 /**
- * Etiquetas do card (migration 0015). Aplicar é um `<select>` nativo com as etiquetas ATIVAS da área e do gabinete que o
+ * Etiquetas do card (migration 0015). Aplicar é um `Seletor` com as etiquetas ATIVAS da área e do gabinete que o
  * card ainda não tem: escolher já aplica. Remover é um botão por etiqueta ("Remover etiqueta: …"), também para a
  * desativada (que continua no card até alguém tirar). Grava em tabela própria: não toca no rascunho do card.
  */
@@ -84,16 +85,17 @@ export function EtiquetasCard({ cliente, cardId, areaId, iniciais, podeEditar, a
             <li key={e.id} className="min-w-0">
               <EtiquetaPilula etiqueta={e} className={podeEditar ? "pr-0.5" : undefined}>
                 {podeEditar && (
-                  <button
-                    type="button"
-                    aria-label={`Remover etiqueta: ${e.nome}`}
-                    title="Remover etiqueta"
-                    disabled={ocupado}
-                    onClick={() => void remover(e)}
-                    className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-campo border-0 bg-transparent text-current transicao hover:bg-superficie"
-                  >
-                    <X aria-hidden="true" focusable="false" size={12} />
-                  </button>
+                  <Dica content="Remover etiqueta">
+                    <button
+                      type="button"
+                      aria-label={`Remover etiqueta: ${e.nome}`}
+                      disabled={ocupado}
+                      onClick={() => void remover(e)}
+                      className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-campo border-0 bg-transparent text-current transicao hover:bg-superficie"
+                    >
+                      <X aria-hidden="true" focusable="false" size={12} />
+                    </button>
+                  </Dica>
                 )}
               </EtiquetaPilula>
             </li>
@@ -105,13 +107,13 @@ export function EtiquetasCard({ cliente, cardId, areaId, iniciais, podeEditar, a
           <label htmlFor={`${base}-nova`} className="sr-only">
             Adicionar etiqueta
           </label>
-          <Select
+          <Seletor
             id={`${base}-nova`}
             value=""
             disabled={ocupado || cheio || disponiveis.length === 0}
             aria-describedby={erro ? `${base}-erro` : undefined}
             className="h-9 text-sm"
-            onChange={(ev) => void aplicar(ev.target.value)}
+            aoMudar={(escolha) => void aplicar(escolha)}
           >
             <option value="">
               {cheio
@@ -126,7 +128,7 @@ export function EtiquetasCard({ cliente, cardId, areaId, iniciais, podeEditar, a
                 {e.area_id === null ? " (gabinete)" : ""}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </div>
       )}
       {erro && (

@@ -8,7 +8,7 @@ import { useRegistrarComandos, type Comando } from "./comandos";
 import { CommandButton } from "./command-button";
 import { MarcaBase30 } from "./marca-base30";
 import { SeletorTema } from "./theme-toggle";
-import { Tooltip } from "./Tooltip";
+import { Dica } from "./Dica";
 
 /** Item da sidebar: um link de verdade (`href`) ou um botão que faz algo (`aoClicar`: abrir Etiquetas, Temas, o chat). */
 export interface ItemMenu {
@@ -142,9 +142,9 @@ function ItemDoMenu({ item, recolhido, aoNavegar }: { item: ItemMenu; recolhido:
   return (
     <li className={cn("relative", recolhido ? "px-1.5" : "px-2")}>
       {recolhido ? (
-        <Tooltip content={item.rotulo} side="right" className="w-full">
+        <Dica content={item.rotulo} side="right" className="w-full">
           {el}
-        </Tooltip>
+        </Dica>
       ) : (
         el
       )}
@@ -195,7 +195,7 @@ function ConteudoMenu({
               const nome = a.descricao ?? a.rotulo;
               return (
                 <li key={a.rotulo} className="min-w-0 flex-1">
-                  <Tooltip content={nome} side={recolhido ? "right" : "top"} className="w-full">
+                  <Dica content={nome} side={recolhido ? "right" : "top"} className="w-full">
                     <button
                       type="button"
                       aria-label={nome}
@@ -211,7 +211,7 @@ function ConteudoMenu({
                       <Plus aria-hidden="true" focusable="false" size={15} className="shrink-0 text-acento" />
                       {!recolhido && <span className="min-w-0 flex-1 truncate text-left">{a.rotulo.replace(/^\+\s*/, "")}</span>}
                     </button>
-                  </Tooltip>
+                  </Dica>
                 </li>
               );
             })}

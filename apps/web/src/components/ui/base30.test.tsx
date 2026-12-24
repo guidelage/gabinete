@@ -167,7 +167,8 @@ describe("Combobox", () => {
     await clicar(document.getElementById("resp"));
     await digitarTexto(document.querySelector("input[role='searchbox']") as HTMLInputElement, "zzz");
     expect(document.body.textContent).toContain("Nada encontrado.");
-    expect(document.querySelectorAll("[style]")).toHaveLength(0);
+    // O painel é posicionado pelo CSSOM (a CSP permite); nada além dele ganha estilo.
+    expect(document.querySelectorAll("[style]:not([data-painel-seletor])")).toHaveLength(0);
   });
 });
 
@@ -586,7 +587,7 @@ describe("Shell: sidebar única", () => {
     expect(menu.querySelector("a[aria-label^='Ir para a Central']")?.textContent).toBe("");
     const item = menu.querySelector("a[href='#/mesa']") as HTMLElement;
     expect(item.querySelector(".sr-only")?.textContent).toBe("Flow30"); // o nome continua lá
-    expect(item.hasAttribute("data-rotulo")).toBe(false); // a dica agora é a primitiva Tooltip
+    expect(item.hasAttribute("data-rotulo")).toBe(false); // a dica agora é a primitiva Dica
     expect(item.hasAttribute("title")).toBe(false);
     expect(menu.textContent).not.toContain("Demanda"); // os atalhos viram só ícones (nome no aria-label)
     expect(menu.querySelector("button[aria-label='Nova demanda']")).not.toBeNull();
@@ -692,7 +693,7 @@ describe("Shell: sidebar única", () => {
     expect(linha.className).not.toContain("flex-col");
     expect([...linha.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Demanda", "Protocolo"]);
     expect([...linha.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Nova demanda", "Novo protocolo"]);
-    expect(linha.querySelector("button")?.hasAttribute("title")).toBe(false); // dica pela primitiva Tooltip, nunca `title=`
+    expect(linha.querySelector("button")?.hasAttribute("title")).toBe(false); // dica pela primitiva Dica, nunca `title=`
   });
 
   it("o seletor de tema do centro da topbar só troca ao clicar no tema que não está em uso", async () => {

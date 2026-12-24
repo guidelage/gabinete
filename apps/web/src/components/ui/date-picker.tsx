@@ -19,6 +19,7 @@ import {
   somarMeses,
   type Dia,
 } from "../../lib/datas";
+import { Dica } from "./Dica";
 
 interface DatePickerProps {
   /** Id do botão: o `<Label htmlFor>` da tela aponta para ele. */
@@ -176,15 +177,15 @@ export function DatePicker({
           <div ref={grade} role="grid" aria-label={`${MESES[foco.m]} de ${foco.a}`}>
             <div role="row" className="grid grid-cols-7">
               {DIAS_CURTOS.map((d, i) => (
-                <span
-                  key={i}
-                  role="columnheader"
-                  title={DIAS_LONGOS[i]}
-                  className="etiqueta py-1 text-center text-texto-fraco"
-                >
-                  <span aria-hidden="true">{d}</span>
-                  <span className="sr-only">{DIAS_LONGOS[i]}</span>
-                </span>
+                <Dica key={i} content={DIAS_LONGOS[i]} className="justify-center">
+                  <span
+                    role="columnheader"
+                    className="etiqueta py-1 text-center text-texto-fraco"
+                  >
+                    <span aria-hidden="true">{d}</span>
+                    <span className="sr-only">{DIAS_LONGOS[i]}</span>
+                  </span>
+                </Dica>
               ))}
             </div>
             {semanas.map((semana, s) => (

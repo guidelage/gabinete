@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Separator } from "../components/ui/separator";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { useAvisos } from "../components/ui/toast";
 import { criarClienteDrive, type ClienteDrive, type DocumentoDoCard, type ItemDrive } from "../drive/api-drive";
 import { SeletorDrive } from "../drive/SeletorDrive";
@@ -83,7 +83,7 @@ export function DocumentosDrive({ cardId, podeEditar, aoMudar, clienteDrive }: P
               </a>
               <span className="shrink-0 text-xs tabular-nums text-texto-fraco">{dataCurta(d.vinculado_em)}</span>
               {podeEditar && (
-                <Tooltip content="Desvincular (o arquivo continua no Drive)">
+                <Dica content="Desvincular (o arquivo continua no Drive)">
                   <button
                     type="button"
                     aria-label={`Desvincular ${d.nome}`}
@@ -92,7 +92,7 @@ export function DocumentosDrive({ cardId, podeEditar, aoMudar, clienteDrive }: P
                   >
                     <X aria-hidden="true" focusable="false" size={15} />
                   </button>
-                </Tooltip>
+                </Dica>
               )}
             </li>
           ))}

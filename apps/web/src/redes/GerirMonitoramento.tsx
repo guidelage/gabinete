@@ -4,12 +4,13 @@ import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Campo, Select } from "../components/ui/campos";
+import { Campo } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { Input } from "../components/ui/input";
 import { Interruptor } from "../components/ui/interruptor";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { useAvisos } from "../components/ui/toast";
 import { mensagemDeErro } from "../mesa/regras";
 import { NOME_REDE } from "./api";
@@ -205,11 +206,11 @@ export function GerirFontesDialogo({ aberto, aoFechar, cliente, aoMudar }: { abe
                       <Interruptor checked={f.ativo} onChange={(e) => void alterar(f, { ativo: e.target.checked })}>
                         Ativa
                       </Interruptor>
-                      <Tooltip content="Apagar fonte (as pautas já captadas ficam)">
+                      <Dica content="Apagar fonte (as pautas já captadas ficam)">
                         <button type="button" aria-label={`Apagar fonte ${f.nome}`} onClick={() => void apagar(f)} className="inline-flex size-7 cursor-pointer items-center justify-center rounded-campo text-texto-fraco hover:text-perigo">
                           <Trash2 aria-hidden="true" focusable="false" size={14} />
                         </button>
-                      </Tooltip>
+                      </Dica>
                     </span>
                   )}
                 </div>
@@ -219,13 +220,13 @@ export function GerirFontesDialogo({ aberto, aoFechar, cliente, aoMudar }: { abe
                     <label htmlFor={`${id}-cat-${f.id}`} className="sr-only">
                       Categoria de {f.nome}
                     </label>
-                    <Select id={`${id}-cat-${f.id}`} value={f.categoria} onChange={(e) => void alterar(f, { categoria: e.target.value as CategoriaPauta })}>
+                    <Seletor id={`${id}-cat-${f.id}`} value={f.categoria} aoMudar={(escolha) => void alterar(f, { categoria: escolha as CategoriaPauta })}>
                       {CATEGORIAS_PAUTA.map((c) => (
                         <option key={c} value={c}>
                           {ROTULO_CATEGORIA[c]}
                         </option>
                       ))}
-                    </Select>
+                    </Seletor>
                   </>
                 ) : (
                   <Badge className="w-fit">{ROTULO_CATEGORIA[f.categoria]}</Badge>
@@ -242,13 +243,13 @@ export function GerirFontesDialogo({ aberto, aoFechar, cliente, aoMudar }: { abe
                 <Input id={`${id}-url`} type="url" inputMode="url" value={url} maxLength={500} onChange={(e) => setUrl(e.target.value)} />
               </Campo>
               <Campo id={`${id}-cat`} rotulo="Categoria">
-                <Select id={`${id}-cat`} value={categoria} onChange={(e) => setCategoria(e.target.value as CategoriaPauta)}>
+                <Seletor id={`${id}-cat`} value={categoria} aoMudar={(escolha) => setCategoria(escolha as CategoriaPauta)}>
                   {CATEGORIAS_PAUTA.map((c) => (
                     <option key={c} value={c}>
                       {ROTULO_CATEGORIA[c]}
                     </option>
                   ))}
-                </Select>
+                </Seletor>
               </Campo>
               <Button type="submit" variante="primaria" className="w-fit" disabled={ocupado || nome.trim() === "" || url.trim() === ""}>
                 Cadastrar fonte

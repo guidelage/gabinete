@@ -4,12 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
 import { DIAS_CURTOS, MESES, igual, lerData, paraIso, semanasDoMes, somarMeses, type Dia } from "../lib/datas";
 import type { Falha } from "../mesa/api";
 import { mensagemDeErro } from "../mesa/regras";
-import { Campo, Select } from "../components/ui/campos";
+import { Campo } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { CATEGORIAS_ATIVIDADE, type CategoriaAtividade, type ClienteAgenda, type Compromisso, type EstadoGoogle, type FaixaLivre, type SemanaDaAgenda } from "./api";
 import { FaixaGoogle } from "./FaixaGoogle";
 import { ModalCompromisso, type PedidoDoModal } from "./ModalCompromisso";
@@ -70,16 +71,16 @@ function MiniCalendario({ referencia, selecionado, hoje, aoEscolher }: { referen
           {MESES[mes.m]} de {mes.a}
         </p>
         <div className="flex items-center gap-1.5">
-          <Tooltip content="Mês anterior" side="bottom">
+          <Dica content="Mês anterior" side="bottom">
             <button type="button" aria-label="Mês anterior" className={seta} onClick={() => setMes(somarMeses(mes, -1))}>
               <ChevronLeft aria-hidden="true" focusable="false" size={16} className="mx-auto" />
             </button>
-          </Tooltip>
-          <Tooltip content="Próximo mês" side="bottom">
+          </Dica>
+          <Dica content="Próximo mês" side="bottom">
             <button type="button" aria-label="Próximo mês" className={seta} onClick={() => setMes(somarMeses(mes, 1))}>
               <ChevronRight aria-hidden="true" focusable="false" size={16} className="mx-auto" />
             </button>
-          </Tooltip>
+          </Dica>
         </div>
       </div>
       <div role="grid" aria-label={`${MESES[mes.m]} de ${mes.a}`} className="grid grid-cols-7 gap-1 text-center text-xs">
@@ -117,7 +118,7 @@ function MiniCalendario({ referencia, selecionado, hoje, aoEscolher }: { referen
 
 function Chip({ c, aoAbrir }: { c: Compromisso; aoAbrir: (c: Compromisso) => void }) {
   return (
-    <Tooltip content={`${frase(c)} · ${ROTULO_ATIVIDADE[c.categoria_atividade]}`} className="w-full min-w-0">
+    <Dica content={`${frase(c)} · ${ROTULO_ATIVIDADE[c.categoria_atividade]}`} className="w-full min-w-0">
       <button
         type="button"
         aria-label={frase(c)}
@@ -136,7 +137,7 @@ function Chip({ c, aoAbrir }: { c: Compromisso; aoAbrir: (c: Compromisso) => voi
         <span className="truncate">{c.titulo}</span>
         {c.link_meet !== null && <Video aria-hidden="true" focusable="false" size={11} className="shrink-0 text-texto-fraco" />}
       </button>
-    </Tooltip>
+    </Dica>
   );
 }
 
@@ -246,14 +247,14 @@ export function AgendaTela({ cliente, usuarioId }: Props) {
                 </Button>
                 <div className="w-52">
                   <Campo id="agenda-filtro-atividade" rotulo="Filtrar por categoria">
-                    <Select id="agenda-filtro-atividade" value={filtroAtividade} onChange={(e) => setFiltroAtividade(e.target.value as CategoriaAtividade | "")}>
+                    <Seletor id="agenda-filtro-atividade" value={filtroAtividade} aoMudar={(escolha) => setFiltroAtividade(escolha as CategoriaAtividade | "")}>
                       <option value="">Todas as categorias</option>
                       {CATEGORIAS_ATIVIDADE.map((c) => (
                         <option key={c} value={c}>
                           {ROTULO_ATIVIDADE[c]}
                         </option>
                       ))}
-                    </Select>
+                    </Seletor>
                   </Campo>
                 </div>
                 <Button variante="primaria" tamanho="compacto" onClick={() => setPedido({ tipo: "novo", dia: diaEscolhido || hoje })}>

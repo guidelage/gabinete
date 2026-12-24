@@ -10,6 +10,7 @@ import { useAvisos } from "../components/ui/toast";
 import { cn } from "../lib/cn";
 import { CORES_ETIQUETA, type Area, type ClienteMesa, type CorEtiqueta, type Etiqueta } from "./api";
 import { CLASSE_ETIQUETA, ROTULO_COR, mensagemDeErro } from "./regras";
+import { Dica } from "../components/ui/Dica";
 
 export const MAX_NOME_ETIQUETA = 40;
 
@@ -78,20 +79,21 @@ function SeletorCor({ cor, aoEscolher, rotulo, alinhamento = "esquerda" }: Selet
 
   return (
     <div ref={caixaRef} className="relative shrink-0">
-      <button
-        type="button"
-        aria-label={`${rotulo}: ${ROTULO_COR[cor]}`}
-        aria-expanded={aberto}
-        aria-controls={`${id}-cores`}
-        title={`Cor: ${ROTULO_COR[cor]}`}
-        onClick={() => setAberto((v) => !v)}
-        className={cn(
-          "inline-flex size-7 cursor-pointer items-center justify-center rounded-campo border border-borda bg-trilho/60 transicao active:scale-[0.95]",
-          "[@media(any-hover:hover)]:hover:border-borda-campo [@media(any-hover:hover)]:hover:bg-trilho",
-        )}
-      >
-        <span aria-hidden="true" className={cn("size-3 rounded-full ring-1 ring-borda-campo/30", SWATCH_COR[cor])} />
-      </button>
+      <Dica content={`Cor: ${ROTULO_COR[cor]}`}>
+        <button
+          type="button"
+          aria-label={`${rotulo}: ${ROTULO_COR[cor]}`}
+          aria-expanded={aberto}
+          aria-controls={`${id}-cores`}
+          onClick={() => setAberto((v) => !v)}
+          className={cn(
+            "inline-flex size-7 cursor-pointer items-center justify-center rounded-campo border border-borda bg-trilho/60 transicao active:scale-[0.95]",
+            "[@media(any-hover:hover)]:hover:border-borda-campo [@media(any-hover:hover)]:hover:bg-trilho",
+          )}
+        >
+          <span aria-hidden="true" className={cn("size-3 rounded-full ring-1 ring-borda-campo/30", SWATCH_COR[cor])} />
+        </button>
+      </Dica>
       {aberto && (
         <div
           id={`${id}-cores`}
@@ -105,25 +107,25 @@ function SeletorCor({ cor, aoEscolher, rotulo, alinhamento = "esquerda" }: Selet
           {CORES_ETIQUETA.map((c) => {
             const marcada = cor === c;
             return (
-              <button
-                key={c}
-                type="button"
-                role="radio"
-                aria-checked={marcada}
-                aria-label={ROTULO_COR[c]}
-                title={ROTULO_COR[c]}
-                onClick={() => {
-                  aoEscolher(c);
-                  setAberto(false);
-                }}
-                className={cn(
-                  "inline-flex size-7 cursor-pointer items-center justify-center rounded-full border-0 transicao active:scale-[0.92]",
-                  SWATCH_COR[c],
-                  marcada ? "ring-2 ring-foco ring-offset-2 ring-offset-superficie" : "opacity-85 [@media(any-hover:hover)]:hover:scale-110 [@media(any-hover:hover)]:hover:opacity-100",
-                )}
-              >
-                {marcada && <Check aria-hidden="true" focusable="false" size={12} className="text-superficie" />}
-              </button>
+              <Dica key={c} content={ROTULO_COR[c]}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={marcada}
+                  aria-label={ROTULO_COR[c]}
+                  onClick={() => {
+                    aoEscolher(c);
+                    setAberto(false);
+                  }}
+                  className={cn(
+                    "inline-flex size-7 cursor-pointer items-center justify-center rounded-full border-0 transicao active:scale-[0.92]",
+                    SWATCH_COR[c],
+                    marcada ? "ring-2 ring-foco ring-offset-2 ring-offset-superficie" : "opacity-85 [@media(any-hover:hover)]:hover:scale-110 [@media(any-hover:hover)]:hover:opacity-100",
+                  )}
+                >
+                  {marcada && <Check aria-hidden="true" focusable="false" size={12} className="text-superficie" />}
+                </button>
+              </Dica>
             );
           })}
         </div>
@@ -324,29 +326,31 @@ export function GerirEtiquetas({ cliente, area, aoFechar, aoMudar }: GerirEtique
                 }}
                 className="min-w-0 flex-1 border-0 bg-transparent text-sm text-texto outline-none"
               />
-              <button
-                type="submit"
-                disabled={ocupado}
-                aria-label="Salvar"
-                title="Salvar (Enter)"
-                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-campo border border-primaria bg-primaria px-2 text-xs font-semibold text-sobre-primaria transicao active:scale-[0.97] disabled:opacity-50"
-              >
-                <Check aria-hidden="true" focusable="false" size={13} />
-                Salvar
-              </button>
-              <button
-                type="button"
-                disabled={ocupado}
-                aria-label="Cancelar edição"
-                title="Cancelar (Esc)"
-                onClick={() => {
-                  setEditando(null);
-                  setErroEdicao(undefined);
-                }}
-                className={ACAO_ICONE}
-              >
-                <X aria-hidden="true" focusable="false" size={14} />
-              </button>
+              <Dica content="Salvar (Enter)">
+                <button
+                  type="submit"
+                  disabled={ocupado}
+                  aria-label="Salvar"
+                  className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-campo border border-primaria bg-primaria px-2 text-xs font-semibold text-sobre-primaria transicao active:scale-[0.97] disabled:opacity-50"
+                >
+                  <Check aria-hidden="true" focusable="false" size={13} />
+                  Salvar
+                </button>
+              </Dica>
+              <Dica content="Cancelar (Esc)">
+                <button
+                  type="button"
+                  disabled={ocupado}
+                  aria-label="Cancelar edição"
+                  onClick={() => {
+                    setEditando(null);
+                    setErroEdicao(undefined);
+                  }}
+                  className={ACAO_ICONE}
+                >
+                  <X aria-hidden="true" focusable="false" size={14} />
+                </button>
+              </Dica>
             </div>
             {erroEdicao && (
               <p role="alert" className="erro-vibra m-0 pl-1 text-xs font-medium text-perigo">
@@ -401,52 +405,55 @@ export function GerirEtiquetas({ cliente, area, aoFechar, aoMudar }: GerirEtique
                     )}
                   >
                     {!inativa && (
+                      <Dica content="Renomear ou trocar cor">
+                        <button
+                          type="button"
+                          disabled={ocupado}
+                          aria-label={`Editar etiqueta: ${e.nome}`}
+                          className={ACAO_ICONE}
+                          onClick={() => {
+                            setExcluindoId(null);
+                            setErroEdicao(undefined);
+                            setEditando({ id: e.id, nome: e.nome, cor: e.cor });
+                          }}
+                        >
+                          <Pencil aria-hidden="true" focusable="false" size={14} />
+                        </button>
+                      </Dica>
+                    )}
+                    <Dica content={e.ativa ? "Desativar" : "Reativar"}>
                       <button
                         type="button"
                         disabled={ocupado}
-                        aria-label={`Editar etiqueta: ${e.nome}`}
-                        title="Renomear ou trocar cor"
+                        aria-label={`${e.ativa ? "Desativar" : "Reativar"} etiqueta: ${e.nome}`}
                         className={ACAO_ICONE}
+                        onClick={() => void alternar(e)}
+                      >
+                        {e.ativa ? (
+                          <EyeOff aria-hidden="true" focusable="false" size={14} />
+                        ) : (
+                          <RotateCcw aria-hidden="true" focusable="false" size={14} />
+                        )}
+                      </button>
+                    </Dica>
+                    <Dica content="Excluir etiqueta">
+                      <button
+                        type="button"
+                        disabled={ocupado}
+                        aria-expanded={confirmandoExclusao}
+                        aria-label={`Excluir etiqueta: ${e.nome}`}
+                        className={cn(
+                          ACAO_ICONE,
+                          "[@media(any-hover:hover)]:hover:border-perigo/35 [@media(any-hover:hover)]:hover:bg-perigo-suave [@media(any-hover:hover)]:hover:text-perigo",
+                        )}
                         onClick={() => {
-                          setExcluindoId(null);
-                          setErroEdicao(undefined);
-                          setEditando({ id: e.id, nome: e.nome, cor: e.cor });
+                          setEditando(null);
+                          setExcluindoId((atual) => (atual === e.id ? null : e.id));
                         }}
                       >
-                        <Pencil aria-hidden="true" focusable="false" size={14} />
+                        <Trash2 aria-hidden="true" focusable="false" size={14} />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={ocupado}
-                      aria-label={`${e.ativa ? "Desativar" : "Reativar"} etiqueta: ${e.nome}`}
-                      title={e.ativa ? "Desativar" : "Reativar"}
-                      className={ACAO_ICONE}
-                      onClick={() => void alternar(e)}
-                    >
-                      {e.ativa ? (
-                        <EyeOff aria-hidden="true" focusable="false" size={14} />
-                      ) : (
-                        <RotateCcw aria-hidden="true" focusable="false" size={14} />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={ocupado}
-                      aria-expanded={confirmandoExclusao}
-                      aria-label={`Excluir etiqueta: ${e.nome}`}
-                      title="Excluir etiqueta"
-                      className={cn(
-                        ACAO_ICONE,
-                        "[@media(any-hover:hover)]:hover:border-perigo/35 [@media(any-hover:hover)]:hover:bg-perigo-suave [@media(any-hover:hover)]:hover:text-perigo",
-                      )}
-                      onClick={() => {
-                        setEditando(null);
-                        setExcluindoId((atual) => (atual === e.id ? null : e.id));
-                      }}
-                    >
-                      <Trash2 aria-hidden="true" focusable="false" size={14} />
-                    </button>
+                    </Dica>
                   </span>
                 )}
               </span>

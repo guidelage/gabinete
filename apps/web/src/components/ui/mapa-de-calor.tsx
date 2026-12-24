@@ -67,7 +67,7 @@ export function MapaDeCalor({ celulas, rotulo, compacto = false, className }: Ma
   const largura = margemEsq + COLUNAS * (lado + folga) - folga;
   const altura = margemTopo + LINHAS * (lado + folga) - folga;
   const svg = useRef<SVGSVGElement>(null);
-  // Tooltip imediato no mouse e no foco do teclado; um único ponto de Tab (roving) e setas para andar pela grade.
+  // Dica imediato no mouse e no foco do teclado; um único ponto de Tab (roving) e setas para andar pela grade.
   const [ativa, setAtiva] = useState<{ d: number; f: number } | null>(null);
   const [tab, setTab] = useState<{ d: number; f: number }>({ d: 0, f: 0 });
 
@@ -152,7 +152,7 @@ export function MapaDeCalor({ celulas, rotulo, compacto = false, className }: Ma
           </g>
         ))}
         {ativa !== null && (
-          <Dica
+          <DicaSvg
             texto={texto(ativa.d, ativa.f)}
             cx={margemEsq + ativa.f * (lado + folga) + lado / 2}
             topo={margemTopo + ativa.d * (lado + folga)}
@@ -197,7 +197,7 @@ export function MapaDeCalor({ celulas, rotulo, compacto = false, className }: Ma
 }
 
 /** O tooltip da célula, em SVG puro (sem style=): caixa e texto posicionados por atributos, presos às bordas da figura. */
-function Dica({ texto, cx, topo, lado, fonte, larguraTotal }: { texto: string; cx: number; topo: number; lado: number; fonte: number; larguraTotal: number }) {
+function DicaSvg({ texto, cx, topo, lado, fonte, larguraTotal }: { texto: string; cx: number; topo: number; lado: number; fonte: number; larguraTotal: number }) {
   const largura = Math.ceil(texto.length * fonte * 0.62 + fonte * 1.6);
   const altura = Math.ceil(fonte * 2);
   const x = Math.min(Math.max(cx - largura / 2, 0), Math.max(0, larguraTotal - largura));
@@ -205,8 +205,8 @@ function Dica({ texto, cx, topo, lado, fonte, larguraTotal }: { texto: string; c
   const y = topo - altura - 3 >= -altura * 0.2 && topo > altura ? topo - altura - 3 : topo + lado + 3;
   return (
     <g pointerEvents="none" role="presentation" data-dica="">
-      <rect x={x} y={y} width={largura} height={altura} rx={4} className="fill-superficie stroke-borda-cartao" strokeWidth={1} />
-      <text x={x + largura / 2} y={y + altura / 2 + fonte * 0.34} fontSize={fonte} textAnchor="middle" className="fill-texto font-mono">
+      <rect x={x} y={y} width={largura} height={altura} rx={6} className="fill-superficie stroke-borda-cartao" strokeWidth={1} />
+      <text x={x + largura / 2} y={y + altura / 2 + fonte * 0.34} fontSize={fonte} textAnchor="middle" className="fill-texto font-mono tabular-nums">
         {texto}
       </text>
     </g>

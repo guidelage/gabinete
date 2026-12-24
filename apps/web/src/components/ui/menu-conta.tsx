@@ -7,7 +7,7 @@ import type { Escolha } from "../../tema";
 import { Avatar } from "./avatar";
 import { Badge } from "./badge";
 import { Button } from "./button";
-import { Tooltip } from "./Tooltip";
+import { Dica } from "./Dica";
 
 interface MenuContaProps {
   /** O nome que aparece em todo lugar (o de exibição, ou o institucional). */
@@ -85,7 +85,7 @@ export function MenuConta({
 
   return (
     <div ref={caixa} className="relative">
-      <Tooltip content={nome} side="bottom">
+      <Dica content={nome} side="bottom">
         <button
           ref={botao}
           type="button"
@@ -97,7 +97,7 @@ export function MenuConta({
         >
           <Avatar nome={nome} tamanho="medio" usuarioId={usuarioId} versao={avatarVersao} decorativo />
         </button>
-      </Tooltip>
+      </Dica>
       {aberto && (
         <div
           id={`${id}-painel`}
@@ -124,7 +124,7 @@ export function MenuConta({
                 {OPCOES_TEMA.map(({ valor, rotulo, Icone }) => {
                   const selecionado = escolhaTema === valor;
                   return (
-                    <Tooltip key={valor} content={rotulo} side="bottom">
+                    <Dica key={valor} content={rotulo} side="bottom">
                       <button
                         type="button"
                         role="radio"
@@ -146,7 +146,7 @@ export function MenuConta({
                         )}
                         <Icone aria-hidden="true" focusable="false" size={14} className="relative z-10" />
                       </button>
-                    </Tooltip>
+                    </Dica>
                   );
                 })}
               </div>

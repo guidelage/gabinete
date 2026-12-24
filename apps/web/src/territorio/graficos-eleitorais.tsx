@@ -1,12 +1,12 @@
 import { Badge } from "../components/ui/badge";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
 import type { CelulaCalor, LinhaCruzamento, PracaVotos, Variacao } from "./eleitoral-api";
 
 /**
  * Gráficos do Território Eleitoral em SVG puro: zero biblioteca, zero `style=`, zero hex. Geometria só por atributos
  * (`width`, `x`, `d`...) e cor só por classe de token (`fill-*`, `stroke-*`, `bg-calor-*`). O número de cada barra vai
- * sempre escrito (a cor ou o comprimento nunca é o único sinal) e cada linha tem `Tooltip` com o detalhe.
+ * sempre escrito (a cor ou o comprimento nunca é o único sinal) e cada linha tem `Dica` com o detalhe.
  */
 export const numero = (n: number): string => n.toLocaleString("pt-BR");
 export const percentual = (p: number | null): string => (p === null ? "—" : `${p.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`);
@@ -28,7 +28,7 @@ export function BarrasTop({ itens, rotulo }: { itens: readonly PracaVotos[]; rot
     <ol aria-label={rotulo} className="m-0 grid list-none gap-1.5 p-0">
       {itens.map((i, pos) => (
         <li key={i.chave}>
-          <Tooltip content={`${i.nome}: ${numero(i.votos)} votos (${percentual(i.pct)} do total)`} className="block w-full">
+          <Dica content={`${i.nome}: ${numero(i.votos)} votos (${percentual(i.pct)} do total)`} className="block w-full">
             <div tabIndex={0} className="grid grid-cols-[1.25rem_minmax(0,9rem)_minmax(0,1fr)_auto] items-center gap-2 rounded-campo text-sm text-texto">
               <span className="text-xs tabular-nums text-texto-fraco">{pos + 1}</span>
               <span className="truncate">{i.nome}</span>
@@ -38,7 +38,7 @@ export function BarrasTop({ itens, rotulo }: { itens: readonly PracaVotos[]; rot
               </svg>
               <span className="text-right text-xs font-semibold tabular-nums">{numero(i.votos)}</span>
             </div>
-          </Tooltip>
+          </Dica>
         </li>
       ))}
     </ol>
@@ -55,7 +55,7 @@ export function BarrasDivergentes({ altas, quedas, rotulo }: { altas: readonly V
         const sobe = v.delta > 0;
         return (
           <li key={v.chave}>
-            <Tooltip
+            <Dica
               content={`${v.nome}: ${numero(v.base)} → ${numero(v.votos)} (${comSinal(v.delta)}${v.pct !== null ? `, ${percentual(v.pct)}` : ""})`}
               className="block w-full"
             >
@@ -70,7 +70,7 @@ export function BarrasDivergentes({ altas, quedas, rotulo }: { altas: readonly V
                   {sobe ? "Alta" : "Queda"} {comSinal(v.delta)}
                 </span>
               </div>
-            </Tooltip>
+            </Dica>
           </li>
         );
       })}
@@ -202,12 +202,12 @@ export function MapaDeCalorEleitoral({
                       <span className="sr-only">sem disputa</span>
                     </span>
                   ) : (
-                    <Tooltip content={`${l.nome}, ${c.ano}: ${numero(c.votos)} votos (faixa ${c.nivel} de 5)`} className="block w-full">
+                    <Dica content={`${l.nome}, ${c.ano}: ${numero(c.votos)} votos (faixa ${c.nivel} de 5)`} className="block w-full">
                       <span tabIndex={0} className="flex min-w-14 flex-col items-stretch gap-0.5 rounded-campo p-0.5">
                         <span className={cn("block h-4 rounded-campo", CLASSE_NIVEL[c.nivel] ?? "bg-trilho")} />
                         <span className="text-center text-[11px] font-semibold tabular-nums text-texto">{numero(c.votos)}</span>
                       </span>
-                    </Tooltip>
+                    </Dica>
                   )}
                 </td>
               ))}

@@ -115,7 +115,7 @@ describe("Consulta30 · conversas e projetos", () => {
     expect(nav.textContent).toContain("Saneamento");
     expect([...nav.querySelectorAll("section[aria-label]")].map((x) => x.getAttribute("aria-label"))).toEqual(["Projetos", "Fixadas", "Hoje"]);
     expect(botao(nav, "Nova conversa")).toBeDefined();
-    // nenhum title="" nativo: a dica é o Tooltip
+    // nenhum title="" nativo: a dica é o Dica
     expect(document.querySelectorAll("[title]")).toHaveLength(0);
   });
 
@@ -213,7 +213,7 @@ describe("Consulta30 · conversas e projetos", () => {
 
     await clicar(botao(hoje(), "Mover para projeto"));
     const d2 = document.querySelector("dialog[open]") as HTMLElement;
-    await digitar(d2.querySelector("select"), "");
+    await digitar(d2.querySelector("[data-seletor]"), "");
     await clicar(botao(d2, "Mover"));
     expect(c.editarConversa).toHaveBeenCalledWith("cv1", { projeto_id: null });
 
@@ -611,7 +611,7 @@ describe("Consulta30 · popover Fontes, ações da conversa, espera e edição (
     }
   });
 
-  it("editar: botão com Tooltip na bolha, edição no lugar, Esc cancela, Salvar e reenviar troca o fio pela conversa devolvida", async () => {
+  it("editar: botão com Dica na bolha, edição no lugar, Esc cancela, Salvar e reenviar troca o fio pela conversa devolvida", async () => {
     const editada: ConversaCompleta & { aviso: string | null } = {
       ...COMPLETA,
       aviso: null,

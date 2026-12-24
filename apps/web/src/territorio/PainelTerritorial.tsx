@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { MUNICIPIOS_RJ, nomeMunicipioRj } from "../atende/municipios-rj";
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { Campo, Select } from "../components/ui/campos";
+import { Campo } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { SegmentedControl } from "../components/ui/segmented-control";
 import { cn } from "../lib/cn";
@@ -214,16 +215,16 @@ export function PainelTerritorial({ painel, seletores, carregando, nivel, cidade
           {anos.length > 0 && (
             <>
               <Campo id="eleitoral-ano" rotulo="Eleição">
-                <Select id="eleitoral-ano" value={seletores?.ano ?? ""} onChange={(e) => aoMudarAno(Number(e.target.value))}>
+                <Seletor id="eleitoral-ano" value={seletores?.ano ?? ""} aoMudar={(escolha) => aoMudarAno(Number(escolha))}>
                   {anos.map((a) => (
                     <option key={a} value={a}>
                       {a}
                     </option>
                   ))}
-                </Select>
+                </Seletor>
               </Campo>
               <Campo id="eleitoral-comparacao" rotulo="Comparar com">
-                <Select id="eleitoral-comparacao" value={seletores?.ano_comparacao ?? ""} onChange={(e) => aoMudarComparacao(e.target.value === "" ? null : Number(e.target.value))}>
+                <Seletor id="eleitoral-comparacao" value={seletores?.ano_comparacao ?? ""} aoMudar={(escolha) => aoMudarComparacao(escolha === "" ? null : Number(escolha))}>
                   <option value="">Sem comparação</option>
                   {anos
                     .filter((a) => a !== seletores?.ano)
@@ -232,20 +233,20 @@ export function PainelTerritorial({ painel, seletores, carregando, nivel, cidade
                         {a}
                       </option>
                     ))}
-                </Select>
+                </Seletor>
               </Campo>
             </>
           )}
         </div>
         {(seletores?.candidatos.length ?? 0) > 1 && (
           <Campo id="eleitoral-candidato" rotulo="Candidato">
-            <Select id="eleitoral-candidato" value={seletores?.candidato ?? ""} onChange={(e) => aoMudarCandidato(e.target.value)}>
+            <Seletor id="eleitoral-candidato" buscavel buscaPlaceholder="Buscar candidato…" value={seletores?.candidato ?? ""} aoMudar={(escolha) => aoMudarCandidato(escolha)}>
               {seletores?.candidatos.map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
         )}
 
@@ -270,14 +271,14 @@ export function PainelTerritorial({ painel, seletores, carregando, nivel, cidade
         />
         {nivel !== "municipio" && (
           <Campo id="eleitoral-cidade" rotulo="Cidade">
-            <Select id="eleitoral-cidade" value={cidade} onChange={(e) => aoNavegar(nivel, e.target.value)}>
+            <Seletor id="eleitoral-cidade" buscavel buscaPlaceholder="Buscar município…" value={cidade} aoMudar={(escolha) => aoNavegar(nivel, escolha)}>
               {nivel === "local" && <option value="">Todo o estado</option>}
               {MUNICIPIOS_RJ.map((m) => (
                 <option key={m.codigo} value={m.codigo}>
                   {m.nome}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
         )}
 

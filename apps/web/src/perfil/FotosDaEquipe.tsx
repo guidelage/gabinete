@@ -3,7 +3,8 @@ import { useEffect, useId, useState } from "react";
 import { Alert } from "../components/ui/alert";
 import { Avatar } from "../components/ui/avatar";
 import { Button } from "../components/ui/button";
-import { Campo, Select } from "../components/ui/campos";
+import { Campo } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { useAvisos } from "../components/ui/toast";
 import { MOTIVOS_DE_MODERACAO, type ClientePerfil, type FotoDaEquipe, type MotivoDeModeracao } from "./api";
 import { mensagemDoPerfil } from "./regras";
@@ -106,10 +107,10 @@ export function FotosDaEquipe({ cliente, usuarioId }: FotosDaEquipeProps) {
                 {aberta && (
                   <div className="mt-2 rounded-campo border border-borda p-3">
                     <Campo id={idMotivo} rotulo="Motivo (obrigatório)">
-                      <Select
+                      <Seletor
                         id={idMotivo}
                         value={motivo}
-                        onChange={(e) => setMotivo(e.target.value as MotivoDeModeracao | "")}
+                        aoMudar={(escolha) => setMotivo(escolha as MotivoDeModeracao | "")}
                       >
                         <option value="">Escolha o motivo</option>
                         {MOTIVOS_DE_MODERACAO.map((m) => (
@@ -117,7 +118,7 @@ export function FotosDaEquipe({ cliente, usuarioId }: FotosDaEquipeProps) {
                             {ROTULO_MOTIVO[m]}
                           </option>
                         ))}
-                      </Select>
+                      </Seletor>
                     </Campo>
                     <div className="flex gap-2">
                       <Button

@@ -24,6 +24,7 @@ import {
   falha,
   montar,
   ok,
+  dicaDe,
 } from "./teste-apoio";
 
 let tela: ReturnType<typeof montar>;
@@ -38,7 +39,7 @@ const pessoa = (id: string, nome: string, handle: string | null = null, chamado:
 });
 
 describe("menção como pílula", () => {
-  it("desenha cada @handle conhecido como pílula, com o nome completo no title, e deixa o resto como texto", async () => {
+  it("desenha cada @handle conhecido como pílula, com o nome completo na dica, e deixa o resto como texto", async () => {
     tela = montar();
     await tela.render(
       <TextoComMencoes
@@ -48,7 +49,8 @@ describe("menção como pílula", () => {
     );
     const pilulas = [...tela.caixa.querySelectorAll<HTMLElement>("[data-mencao]")];
     expect(pilulas.map((p) => p.textContent)).toEqual(["@mari.souza", "@guilherme.delage"]);
-    expect(pilulas.map((p) => p.title)).toEqual(["Mariana Souza", "Guilherme Delage"]);
+    expect(await dicaDe(pilulas[0])).toBe("Mariana Souza");
+    expect(await dicaDe(pilulas[1])).toBe("Guilherme Delage");
     expect(pilulas[0]?.className).toContain("bg-etiqueta-azul");
     expect(pilulas[0]?.className).toContain("text-sobre-etiqueta-azul");
     expect(tela.caixa.textContent).toContain("@desconhecido fica solto");
@@ -56,10 +58,10 @@ describe("menção como pílula", () => {
     expect(tela.caixa.innerHTML).not.toContain("style=");
   });
 
-  it("a pílula sozinha leva o nome no title", async () => {
+  it("a pílula sozinha leva o nome na dica", async () => {
     tela = montar();
     await tela.render(<MencaoPilula texto="@ana" nome="Ana Maria" />);
-    expect(tela.caixa.querySelector("[data-mencao]")?.getAttribute("title")).toBe("Ana Maria");
+    expect(await dicaDe(tela.caixa.querySelector("[data-mencao]"))).toBe("Ana Maria");
   });
 });
 

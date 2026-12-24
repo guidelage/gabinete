@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Alert } from "../components/ui/alert";
 import { BarraSegmentada } from "../components/ui/barra-segmentada";
 import { Button } from "../components/ui/button";
-import { Select } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { Label } from "../components/ui/label";
 import { cn } from "../lib/cn";
@@ -20,6 +20,7 @@ import {
   mensagemDeErro,
   sinalDePrazo,
 } from "./regras";
+import { Dica } from "../components/ui/Dica";
 
 interface MinhaFilaProps {
   cliente: ClienteMesa;
@@ -149,10 +150,10 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
             <Label htmlFor={idAtividade} className="m-0 text-sm text-texto-fraco">
               Atividade
             </Label>
-            <Select
+            <Seletor
               id={idAtividade}
               value={atividade ?? ""}
-              onChange={(e) => mudarAtividade(e.target.value === "" ? null : (e.target.value as FaixaDeAtividade))}
+              aoMudar={(escolha) => mudarAtividade(escolha === "" ? null : (escolha as FaixaDeAtividade))}
               className="h-9 min-w-0 flex-1 text-sm max-lg:h-10 sm:w-auto sm:min-w-44 sm:flex-none"
             >
               <option value="">Qualquer</option>
@@ -161,7 +162,7 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
                   {ROTULO_ATIVIDADE[f]}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </div>
         }
       />
@@ -278,10 +279,12 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
                           <span className="min-w-0">
                             <span className="block truncate text-sm font-semibold">
                               {c.confidencialidade === "restrito" && (
-                                <span className="mr-1 inline-flex align-[-1px] text-texto-fraco" title="Restrito">
-                                  <Lock aria-hidden="true" focusable="false" size={12} />
-                                  <span className="sr-only">Restrito. </span>
-                                </span>
+                                <Dica content="Restrito">
+                                  <span className="mr-1 inline-flex align-[-1px] text-texto-fraco">
+                                    <Lock aria-hidden="true" focusable="false" size={12} />
+                                    <span className="sr-only">Restrito. </span>
+                                  </span>
+                                </Dica>
                               )}
                               {c.titulo}
                             </span>
@@ -306,17 +309,18 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
                             {sinal === null ? (
                               <span className="sr-only">Sem prazo</span>
                             ) : (
-                              <span
-                                title={sinal.frase}
-                                className={cn(
-                                  sinal.nivel === "perigo" && "rounded-campo border border-perigo bg-perigo-suave px-1.5 font-medium text-perigo",
-                                  sinal.nivel === "atencao" && "rounded-campo border border-destaque px-1.5 font-medium text-texto",
-                                  sinal.nivel === null && "text-texto-fraco",
-                                )}
-                              >
-                                <span aria-hidden="true">{sinal.texto}</span>
-                                <span className="sr-only">{sinal.frase}</span>
-                              </span>
+                              <Dica content={sinal.frase}>
+                                <span
+                                  className={cn(
+                                    sinal.nivel === "perigo" && "rounded-campo border border-perigo bg-perigo-suave px-1.5 font-medium text-perigo",
+                                    sinal.nivel === "atencao" && "rounded-campo border border-destaque px-1.5 font-medium text-texto",
+                                    sinal.nivel === null && "text-texto-fraco",
+                                  )}
+                                >
+                                  <span aria-hidden="true">{sinal.texto}</span>
+                                  <span className="sr-only">{sinal.frase}</span>
+                                </span>
+                              </Dica>
                             )}
                           </span>
                           <span className="hidden text-xs md:block">

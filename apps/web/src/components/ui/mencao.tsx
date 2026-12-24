@@ -4,6 +4,7 @@ import { cn } from "../../lib/cn";
 import type { Mencionavel } from "../../mesa/api";
 import { partirPorMencoes } from "../../mesa/mencoes";
 import { Avatar } from "./avatar";
+import { Dica } from "./Dica";
 
 /** O que a menção precisa saber da pessoa: nome, @handle e como ela quer ser chamada. */
 export type PessoaMencao = Pick<Mencionavel, "nome" | "handle"> & { chamado_como?: string | null | undefined };
@@ -16,16 +17,17 @@ const normalizar = (s: string) => s.toLocaleLowerCase("pt-BR");
  */
 export function MencaoPilula({ texto, nome, className }: { texto: string; nome?: string | undefined; className?: string }) {
   return (
-    <span
-      data-mencao
-      title={nome}
-      className={cn(
-        "inline-block rounded-full bg-etiqueta-azul px-1.5 font-semibold text-sobre-etiqueta-azul [overflow-wrap:anywhere]",
-        className,
-      )}
-    >
-      {texto}
-    </span>
+    <Dica content={nome} className="inline">
+      <span
+        data-mencao
+        className={cn(
+          "inline-block rounded-full bg-etiqueta-azul px-1.5 font-semibold text-sobre-etiqueta-azul [overflow-wrap:anywhere]",
+          className,
+        )}
+      >
+        {texto}
+      </span>
+    </Dica>
   );
 }
 

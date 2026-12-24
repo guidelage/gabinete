@@ -1,9 +1,10 @@
 import { UserRound } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactElement } from "react";
 
 import { cn } from "../../lib/cn";
 import { iniciais } from "../../mesa/regras";
 import { urlDoAvatar } from "../../perfil/api";
+import { Dica } from "./Dica";
 
 interface AvatarProps {
   /** Nome completo; sem nome, um ícone neutro ("Sem responsável"). */
@@ -37,10 +38,12 @@ export function Avatar({ nome, tamanho = "pequeno", decorativo = false, usuarioI
   const [carregada, setCarregada] = useState<string | null>(null);
   const [falhou, setFalhou] = useState<string | null>(null);
   const medida = MEDIDA[tamanho];
+  // Decorativo tem o nome escrito ao lado: a dica (e o segundo balão sobre ele) só no avatar que fala sozinho.
+  const comDica = (no: ReactElement<{ "aria-describedby"?: string }>, texto: string) =>
+    decorativo ? no : <Dica content={texto}>{no}</Dica>;
   if (!nome) {
-    return (
+    return comDica(
       <span
-        title="Sem responsável"
         className={cn(
           "inline-flex shrink-0 items-center justify-center rounded-full border border-dashed border-borda-cartao text-texto-fraco",
           medida,
@@ -49,15 +52,15 @@ export function Avatar({ nome, tamanho = "pequeno", decorativo = false, usuarioI
       >
         <UserRound aria-hidden="true" focusable="false" size={ICONE[tamanho]} />
         {!decorativo && <span className="sr-only">Sem responsável</span>}
-      </span>
+      </span>,
+      "Sem responsável",
     );
   }
   const url = usuarioId && versao ? urlDoAvatar(usuarioId, versao) : null;
   const comFoto = url !== null && falhou !== url;
   const pronta = comFoto && carregada === url;
-  return (
+  return comDica(
     <span
-      title={nome}
       aria-hidden={decorativo ? "true" : undefined}
       className={cn(
         "relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-avatar bg-avatar font-bold tracking-wide text-sobre-avatar select-none",
@@ -89,6 +92,7 @@ export function Avatar({ nome, tamanho = "pequeno", decorativo = false, usuarioI
         />
       )}
       {!decorativo && <span className="sr-only">{nome}</span>}
-    </span>
+    </span>,
+    nome,
   );
 }

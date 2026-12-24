@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { Campo, Select } from "../components/ui/campos";
+import { Campo } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { useAvisos } from "../components/ui/toast";
 import { mensagemDeErro } from "../mesa/regras";
@@ -82,31 +83,31 @@ export function PromoverImprensa({
       </dl>
       <div className="grid gap-x-3 sm:grid-cols-3">
         <Campo id="prom-formato" rotulo="Formato">
-          <Select id="prom-formato" value={formato} onChange={(e) => setFormato(e.target.value as FormatoImprensa)}>
+          <Seletor id="prom-formato" value={formato} aoMudar={(escolha) => setFormato(escolha as FormatoImprensa)}>
             {FORMATOS_IMPRENSA.map((f) => (
               <option key={f} value={f}>
                 {ROTULO_FORMATO_IMPRENSA[f]}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </Campo>
         <Campo id="prom-tier" rotulo="Tier">
-          <Select id="prom-tier" value={tier} onChange={(e) => setTier(e.target.value as Tier)}>
+          <Seletor id="prom-tier" value={tier} aoMudar={(escolha) => setTier(escolha as Tier)}>
             {TIERS.map((t) => (
               <option key={t} value={t}>
                 {ROTULO_TIER[t]}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </Campo>
         <Campo id="prom-tom" rotulo="Tom">
-          <Select id="prom-tom" value={tom} onChange={(e) => setTom(e.target.value as Tom)}>
+          <Seletor id="prom-tom" value={tom} aoMudar={(escolha) => setTom(escolha as Tom)}>
             {TONS.map((t) => (
               <option key={t} value={t}>
                 {ROTULO_TOM[t]}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </Campo>
       </div>
     </Dialog>

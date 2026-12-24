@@ -447,7 +447,7 @@ describe("editar o texto de um item (#40, DT-03)", () => {
     const { no } = comItem();
     tela = montar();
     await tela.render(no);
-    const acoes = botao(tela.caixa, "Editar item: Ler")?.parentElement;
+    const acoes = botao(tela.caixa, "Editar item: Ler")?.parentElement?.parentElement; // o botão mora dentro da Dica
     expect(acoes?.className).toContain("group-focus-within:opacity-100");
     expect(acoes?.className).toContain("group-hover:opacity-100");
     expect(acoes?.className).toContain("[@media(hover:hover)]:opacity-0");

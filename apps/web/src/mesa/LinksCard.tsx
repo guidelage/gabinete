@@ -5,6 +5,7 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import type { ClienteMesa, LinkCard } from "./api";
 import { mensagemDeErro, urlSegura } from "./regras";
+import { Dica } from "../components/ui/Dica";
 
 export const MAX_TITULO_LINK = 120;
 export const MAX_LINKS = 50;
@@ -120,16 +121,17 @@ export function LinksCard({ cliente, cardId, podeEditar, aoMudar }: LinksCardPro
                   <span className="text-xs text-texto-fraco">{l.dominio}</span>
                 </span>
                 {podeEditar && (
-                  <button
-                    type="button"
-                    aria-label={`Remover link: ${l.titulo}`}
-                    title="Remover link"
-                    disabled={ocupado}
-                    onClick={() => void remover(l)}
-                    className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-campo border border-transparent text-texto-fraco transicao hover:border-borda-campo hover:text-perigo"
-                  >
-                    <X aria-hidden="true" focusable="false" size={14} />
-                  </button>
+                  <Dica content="Remover link">
+                    <button
+                      type="button"
+                      aria-label={`Remover link: ${l.titulo}`}
+                      disabled={ocupado}
+                      onClick={() => void remover(l)}
+                      className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-campo border border-transparent text-texto-fraco transicao hover:border-borda-campo hover:text-perigo"
+                    >
+                      <X aria-hidden="true" focusable="false" size={14} />
+                    </button>
+                  </Dica>
                 )}
               </li>
             );

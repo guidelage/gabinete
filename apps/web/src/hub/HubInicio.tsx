@@ -48,6 +48,7 @@ import { hashDoCard } from "../rota";
 import { CartaoRedes } from "./CartaoRedes";
 import { FaixaDeRotina } from "./FaixaDeRotina";
 import { PulsoDaEquipe } from "./PulsoDaEquipe";
+import { Dica } from "../components/ui/Dica";
 
 const LIMITE_EM_ANDAMENTO = 3;
 const MAX_FILA_DESTAQUE = 5;
@@ -568,10 +569,12 @@ export function HubInicio({
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-texto">
                           {c.confidencialidade === "restrito" && (
-                            <span className="mr-1 inline-flex align-[-1px] text-texto-fraco" title="Restrito">
-                              <Lock aria-hidden="true" focusable="false" size={12} />
-                              <span className="sr-only">Restrito. </span>
-                            </span>
+                            <Dica content="Restrito">
+                              <span className="mr-1 inline-flex align-[-1px] text-texto-fraco">
+                                <Lock aria-hidden="true" focusable="false" size={12} />
+                                <span className="sr-only">Restrito. </span>
+                              </span>
+                            </Dica>
                           )}
                           {c.titulo}
                         </span>
@@ -593,20 +596,21 @@ export function HubInicio({
 
                       <span className="flex shrink-0 items-center gap-2">
                         {sinal !== null && (
-                          <span
-                            title={sinal.frase}
-                            className={cn(
-                              "text-xs tabular-nums",
-                              sinal.nivel === "perigo" &&
-                                "rounded-pilula border border-perigo bg-perigo-suave px-2 py-0.5 font-medium text-perigo",
-                              sinal.nivel === "atencao" &&
-                                "rounded-pilula border border-destaque bg-destaque px-2 py-0.5 font-medium text-sobre-destaque",
-                              sinal.nivel === null && "text-texto-fraco",
-                            )}
-                          >
-                            <span aria-hidden="true">{relativo ? `Prazo ${relativo}` : sinal.texto}</span>
-                            <span className="sr-only">{sinal.frase}</span>
-                          </span>
+                          <Dica content={sinal.frase}>
+                            <span
+                              className={cn(
+                                "text-xs tabular-nums",
+                                sinal.nivel === "perigo" &&
+                                  "rounded-pilula border border-perigo bg-perigo-suave px-2 py-0.5 font-medium text-perigo",
+                                sinal.nivel === "atencao" &&
+                                  "rounded-pilula border border-destaque bg-destaque px-2 py-0.5 font-medium text-sobre-destaque",
+                                sinal.nivel === null && "text-texto-fraco",
+                              )}
+                            >
+                              <span aria-hidden="true">{relativo ? `Prazo ${relativo}` : sinal.texto}</span>
+                              <span className="sr-only">{sinal.frase}</span>
+                            </span>
+                          </Dica>
                         )}
                         <span
                           className={cn(

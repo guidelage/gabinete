@@ -7,6 +7,7 @@ import type { CardLista } from "./api";
 import { EtiquetaPilula } from "./EtiquetaPilula";
 import { useRotuloDeArea } from "./rotulo-area";
 import { CLASSE_PRIORIDADE, PONTO_PRIORIDADE, ROTULO_PRIORIDADE, ROTULO_STATUS, sinalDePrazo } from "./regras";
+import { Dica } from "../components/ui/Dica";
 
 interface ItemCardProps {
   card: CardLista;
@@ -122,10 +123,12 @@ export function ItemCard({
       {/* N1: o título. */}
       <span className="line-clamp-2 block text-sm leading-snug font-semibold">
         {card.confidencialidade === "restrito" && (
-          <span className="mr-1 inline-flex align-[-1px] text-texto-fraco" title="Restrito">
-            <Lock aria-hidden="true" focusable="false" size={12} />
-            <span className="sr-only">Restrito. </span>
-          </span>
+          <Dica content="Restrito">
+            <span className="mr-1 inline-flex align-[-1px] text-texto-fraco">
+              <Lock aria-hidden="true" focusable="false" size={12} />
+              <span className="sr-only">Restrito. </span>
+            </span>
+          </Dica>
         )}
         <span data-titulo-card="">{card.titulo}</span>
       </span>
@@ -138,19 +141,20 @@ export function ItemCard({
             {ROTULO_PRIORIDADE[card.prioridade]}
           </span>
           {sinal !== null && (
-            <span
-              data-sinal={sinal.nivel ? "alerta" : undefined}
-              title={sinal.frase}
-              className={cn(
-                "inline-flex items-center gap-1 tabular-nums",
-                sinal.nivel === "perigo" && cn(PILULA, "border-perigo bg-perigo-suave text-perigo"),
-                sinal.nivel === "atencao" && cn(PILULA, "border-destaque text-texto"),
-              )}
-            >
-              <IconeDoPrazo aria-hidden="true" focusable="false" size={12} />
-              <span aria-hidden="true">{sinal.texto}</span>
-              <span className="sr-only">{sinal.frase}</span>
-            </span>
+            <Dica content={sinal.frase}>
+              <span
+                data-sinal={sinal.nivel ? "alerta" : undefined}
+                className={cn(
+                  "inline-flex items-center gap-1 tabular-nums",
+                  sinal.nivel === "perigo" && cn(PILULA, "border-perigo bg-perigo-suave text-perigo"),
+                  sinal.nivel === "atencao" && cn(PILULA, "border-destaque text-texto"),
+                )}
+              >
+                <IconeDoPrazo aria-hidden="true" focusable="false" size={12} />
+                <span aria-hidden="true">{sinal.texto}</span>
+                <span className="sr-only">{sinal.frase}</span>
+              </span>
+            </Dica>
           )}
           {mostrarStatus && <span>{ROTULO_STATUS[card.status]}</span>}
           {card.checklist_total > 0 && (
@@ -168,25 +172,31 @@ export function ItemCard({
           )}
           {/* Contadores (sem pílula, sem cor): comentários, anexos e links. */}
           {card.comentarios_total > 0 && (
-            <span className="inline-flex items-center gap-0.5 tabular-nums" title="Comentários">
-              <MessageSquare aria-hidden="true" focusable="false" size={12} />
-              {card.comentarios_total}
-              <span className="sr-only"> {card.comentarios_total === 1 ? "comentário" : "comentários"}</span>
-            </span>
+            <Dica content="Comentários">
+              <span className="inline-flex items-center gap-0.5 tabular-nums">
+                <MessageSquare aria-hidden="true" focusable="false" size={12} />
+                {card.comentarios_total}
+                <span className="sr-only"> {card.comentarios_total === 1 ? "comentário" : "comentários"}</span>
+              </span>
+            </Dica>
           )}
           {card.anexos_total > 0 && (
-            <span className="inline-flex items-center gap-0.5 tabular-nums" title="Anexos">
-              <Paperclip aria-hidden="true" focusable="false" size={12} />
-              {card.anexos_total}
-              <span className="sr-only"> {card.anexos_total === 1 ? "anexo" : "anexos"}</span>
-            </span>
+            <Dica content="Anexos">
+              <span className="inline-flex items-center gap-0.5 tabular-nums">
+                <Paperclip aria-hidden="true" focusable="false" size={12} />
+                {card.anexos_total}
+                <span className="sr-only"> {card.anexos_total === 1 ? "anexo" : "anexos"}</span>
+              </span>
+            </Dica>
           )}
           {card.links_total > 0 && (
-            <span className="inline-flex items-center gap-0.5 tabular-nums" title="Links">
-              <Link2 aria-hidden="true" focusable="false" size={12} />
-              {card.links_total}
-              <span className="sr-only"> {card.links_total === 1 ? "link" : "links"}</span>
-            </span>
+            <Dica content="Links">
+              <span className="inline-flex items-center gap-0.5 tabular-nums">
+                <Link2 aria-hidden="true" focusable="false" size={12} />
+                {card.links_total}
+                <span className="sr-only"> {card.links_total === 1 ? "link" : "links"}</span>
+              </span>
+            </Dica>
           )}
           {card.tem_descricao && <span className="sr-only">Tem descrição</span>}
         </span>
@@ -201,17 +211,19 @@ export function ItemCard({
             <EtiquetaPilula key={e.id} etiqueta={e} compacta className="max-w-[45%] shrink" />
           ))}
           {sobra > 0 && (
-            <span className="shrink-0 text-xs text-texto-fraco tabular-nums" title={card.etiquetas.map((e) => e.nome).join(", ")}>
-              +{sobra}
-              <span className="sr-only">
-                {" "}
-                {sobra === 1 ? "etiqueta" : "etiquetas"}:{" "}
-                {card.etiquetas
-                  .slice(ETIQUETAS_NO_CARTAO)
-                  .map((e) => e.nome)
-                  .join(", ")}
+            <Dica content={card.etiquetas.map((e) => e.nome).join(", ")} className="shrink-0">
+              <span className="shrink-0 text-xs text-texto-fraco tabular-nums">
+                +{sobra}
+                <span className="sr-only">
+                  {" "}
+                  {sobra === 1 ? "etiqueta" : "etiquetas"}:{" "}
+                  {card.etiquetas
+                    .slice(ETIQUETAS_NO_CARTAO)
+                    .map((e) => e.nome)
+                    .join(", ")}
+                </span>
               </span>
-            </span>
+            </Dica>
           )}
         </span>
       )}

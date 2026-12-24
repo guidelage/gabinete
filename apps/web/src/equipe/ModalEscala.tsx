@@ -22,7 +22,8 @@ import {
 } from "../agenda/regras";
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { Campo, Select } from "../components/ui/campos";
+import { Campo } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Combobox } from "../components/ui/combobox";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
@@ -164,13 +165,13 @@ function LinhaDaRegra({ regra, pessoa, hoje, cliente, aoMudar }: LinhaProps) {
       {editando && (
         <div className="mt-3 grid gap-3 border-t border-borda pt-3">
           <Campo id={`${base}-tipo`} rotulo="Tipo">
-            <Select id={`${base}-tipo`} value={tipo} onChange={(e) => setTipo(e.target.value as TipoEscala)}>
+            <Seletor id={`${base}-tipo`} value={tipo} aoMudar={(escolha) => setTipo(escolha as TipoEscala)}>
               {TIPOS_ESCALA.map((t) => (
                 <option key={t} value={t}>
                   {ROTULO_ESCALA[t]}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
           {regra.recorrente && <SeletorDeDias rotulo="Dias da semana" valor={dias} aoMudar={setDias} />}
           <div>
@@ -313,13 +314,13 @@ export function ModalConfigurarEscala({ cliente, pessoas, hoje, pessoaId = "", a
           {regimes.map((r, i) => (
             <li key={r.chave} className="rounded-campo border border-borda-cartao bg-cartao p-3">
               <div className="mb-2 flex items-center justify-between gap-2">
-                <Select aria-label={`Tipo do regime ${i + 1}`} value={r.tipo} onChange={(e) => setRegimes((a) => a.map((x) => (x.chave === r.chave ? { ...x, tipo: e.target.value as TipoEscala } : x)))} className="w-44">
+                <Seletor aria-label={`Tipo do regime ${i + 1}`} value={r.tipo} aoMudar={(escolha) => setRegimes((a) => a.map((x) => (x.chave === r.chave ? { ...x, tipo: escolha as TipoEscala } : x)))} className="w-44">
                   {TIPOS_ESCALA.map((t) => (
                     <option key={t} value={t}>
                       {ROTULO_ESCALA[t]}
                     </option>
                   ))}
-                </Select>
+                </Seletor>
                 {regimes.length > 1 && (
                   <Button variante="fantasma" tamanho="compacto" aria-label={`Tirar o regime ${i + 1}`} onClick={() => setRegimes((a) => a.filter((x) => x.chave !== r.chave))}>
                     <Trash2 aria-hidden="true" focusable="false" size={14} />
@@ -473,13 +474,13 @@ export function ModalExcecao({ cliente, pessoa, dia, celula, aoFechar, aoMudar, 
       </p>
       <form id={idForm} onSubmit={(e) => void lancar(e)} noValidate>
         <Campo id={`${base}-tipo`} rotulo="Tipo" dica="A exceção vale sobre a escala recorrente neste dia, sem apagá-la.">
-          <Select id={`${base}-tipo`} value={tipo} onChange={(e) => setTipo(e.target.value as TipoEscala)}>
+          <Seletor id={`${base}-tipo`} value={tipo} aoMudar={(escolha) => setTipo(escolha as TipoEscala)}>
             {TIPOS_ESCALA.map((t) => (
               <option key={t} value={t}>
                 {ROTULO_ESCALA[t]}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </Campo>
         <Campo id={`${base}-ate`} rotulo="Até (opcional, para um período como Férias)">
           <Input id={`${base}-ate`} type="date" value={ate} min={dia} onChange={(e) => setAte(e.target.value)} />

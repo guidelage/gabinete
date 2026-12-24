@@ -1,6 +1,6 @@
 import { ExternalLink, TriangleAlert } from "lucide-react";
 
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
 import { dataCurta } from "../mesa/regras";
 import type { AlertaFiscal, FonteEvidencia } from "./api";
@@ -26,11 +26,11 @@ export function SeloFonte({ fonte }: { fonte: FonteEvidencia }) {
 
 /**
  * Sinal automático: um fato objetivo para CONFERIR na fonte oficial, nunca uma acusação. O texto vem do catálogo fechado do
- * servidor; o Tooltip repete a cautela para quem passa o mouse ou foca.
+ * servidor; o Dica repete a cautela para quem passa o mouse ou foca.
  */
 export function SinalDeAlerta({ alerta }: { alerta: AlertaFiscal }) {
   return (
-    <Tooltip content="Sinal automático para conferência técnica. Não indica irregularidade.">
+    <Dica content="Sinal automático para conferência técnica. Não indica irregularidade.">
       <span
         tabIndex={0}
         data-alerta={alerta.codigo}
@@ -42,7 +42,7 @@ export function SinalDeAlerta({ alerta }: { alerta: AlertaFiscal }) {
           {alerta.detalhe ? <span className="text-texto-fraco"> ({alerta.detalhe})</span> : null}
         </span>
       </span>
-    </Tooltip>
+    </Dica>
   );
 }
 

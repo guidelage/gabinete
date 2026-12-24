@@ -3,7 +3,13 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ProvedorAvisos } from "../components/ui/toast";
-import { clicar, esperar, montar, ok } from "../mesa/teste-apoio";
+import {
+  clicar,
+  esperar,
+  montar,
+  ok,
+  opcoesDe,
+} from "../mesa/teste-apoio";
 import { protocoloDoHash, rotaDoHash } from "../rota";
 import { PALETAS } from "../tema";
 import { AtendeTela } from "./AtendeTela";
@@ -334,7 +340,7 @@ describe("AtendeTela — fila, triagem, LGPD e motion", () => {
     expect(gaveta.textContent).toContain("Hospital Estadual Getúlio Vargas");
     expect(gaveta.querySelector("[aria-label='Copiar telefone']")).not.toBeNull();
     expect(gaveta.querySelector("#atende-motivo-contato")).toBeNull();
-    const opcoesStatus = [...gaveta.querySelectorAll("#atende-triagem-status option")].map((o) => (o as HTMLOptionElement).value);
+    const opcoesStatus = (await opcoesDe(gaveta.querySelector("#atende-triagem-status"))).map((o) => o.valor);
     expect(opcoesStatus).toEqual(["recebida", "em_analise", "arquivada"]);
     // Nenhum jargão técnico na tela.
     expect(document.body.textContent).not.toMatch(/LGPD|PII|\bSLA\b|índice cego|Ver contato|Nunca inclua/i);
@@ -399,7 +405,7 @@ describe("AtendeTela — fila, triagem, LGPD e motion", () => {
     const blocos = [...modal.querySelectorAll("fieldset > legend")].map((l) => l.textContent);
     expect(blocos).toEqual(["Denunciante", "Local e órgão", "Demanda", "Execução no Flow30"]);
     expect(modal.querySelector("[role='progressbar'], ol[aria-label]")).toBeNull(); // sem passos
-    const canais = [...modal.querySelectorAll("#disk-canal option")].map((o) => (o as HTMLOptionElement).value);
+    const canais = (await opcoesDe(modal.querySelector("#disk-canal"))).map((o) => o.valor);
     expect(canais).toEqual(["presencial", "telefone", "email", "formulario"]);
     expect(cliente.orgaos).toHaveBeenCalled();
     expect(modal.textContent).not.toMatch(/LGPD|PII|Evite colar/i);

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Select } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { Input } from "../components/ui/input";
 import { dataCurta, mensagemDeErro } from "../mesa/regras";
@@ -112,30 +112,30 @@ export function AbaDossies({
             <Search aria-hidden="true" focusable="false" size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-texto-fraco" />
             <Input aria-label="Buscar dossiê" placeholder="Buscar por código, título ou órgão" value={busca} maxLength={100} onChange={(e) => setBusca(e.target.value)} className="pl-9" />
           </div>
-          <Select aria-label="Filtrar por situação" className="w-auto" value={status} onChange={(e) => setStatus(e.target.value as StatusDossie | "")}>
+          <Seletor aria-label="Filtrar por situação" className="w-auto" value={status} aoMudar={(escolha) => setStatus(escolha as StatusDossie | "")}>
             <option value="">Todas as situações</option>
             {STATUS_DOSSIE.map((s) => (
               <option key={s} value={s}>
                 {ROTULO_STATUS[s]}
               </option>
             ))}
-          </Select>
-          <Select aria-label="Filtrar por eixo" className="w-auto" value={eixo} onChange={(e) => setEixo(e.target.value as Eixo | "")}>
+          </Seletor>
+          <Seletor aria-label="Filtrar por eixo" className="w-auto" value={eixo} aoMudar={(escolha) => setEixo(escolha as Eixo | "")}>
             <option value="">Todos os eixos</option>
             {EIXOS.map((x) => (
               <option key={x} value={x}>
                 {ROTULO_EIXO[x]}
               </option>
             ))}
-          </Select>
-          <Select aria-label="Filtrar por esfera" className="w-auto" value={esfera} onChange={(e) => setEsfera(e.target.value as Esfera | "")}>
+          </Seletor>
+          <Seletor aria-label="Filtrar por esfera" className="w-auto" value={esfera} aoMudar={(escolha) => setEsfera(escolha as Esfera | "")}>
             <option value="">Todas as esferas</option>
             {ESFERAS.map((x) => (
               <option key={x} value={x}>
                 {ROTULO_ESFERA[x]}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </div>
         {erro !== null && <Alert variante="perigo">{erro}</Alert>}
         {itens === null && erro === null && (

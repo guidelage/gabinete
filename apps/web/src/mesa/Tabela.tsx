@@ -34,6 +34,7 @@ import {
 } from "./regras";
 import { RotulosDeArea } from "./rotulo-area";
 import { ordenarCards, proximaOrdenacao, type ColunaOrdenavel, type Ordenacao } from "./tabela-ordenacao";
+import { Dica } from "../components/ui/Dica";
 
 export const POR_PAGINA_TABELA = 50;
 /** Sem os encerrados: a tabela abre no trabalho em curso. */
@@ -163,21 +164,22 @@ function Cab({
   const Seta = ativa === "asc" ? ArrowUp : ativa === "desc" ? ArrowDown : ArrowUpDown;
   return (
     <th scope="col" className={cn(CABECALHO, className)} aria-sort={ativa === "asc" ? "ascending" : ativa === "desc" ? "descending" : "none"}>
-      <button
-        type="button"
-        onClick={() => aoOrdenar(coluna)}
-        className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 font-[inherit] text-inherit hover:text-texto"
-        title={
+      <Dica content={
           ativa === "asc"
             ? "Ordenado do menor ao maior; clique para inverter"
             : ativa === "desc"
               ? "Ordenado do maior ao menor; clique para limpar"
               : "Clique para ordenar"
-        }
-      >
-        {children}
-        <Seta aria-hidden="true" focusable="false" size={12} className={cn(ativa === null && "opacity-40")} />
-      </button>
+        }>
+        <button
+          type="button"
+          onClick={() => aoOrdenar(coluna)}
+          className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 font-[inherit] text-inherit hover:text-texto"
+        >
+          {children}
+          <Seta aria-hidden="true" focusable="false" size={12} className={cn(ativa === null && "opacity-40")} />
+        </button>
+      </Dica>
     </th>
   );
 }
@@ -432,28 +434,32 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
                       className="line-clamp-2 cursor-pointer border-0 bg-transparent p-0 text-left font-semibold text-texto hover:underline"
                     >
                       {c.confidencialidade === "restrito" && (
-                        <span className="mr-1 inline-flex align-[-1px] text-texto-fraco" title="Restrito">
-                          <Lock aria-hidden="true" focusable="false" size={12} />
-                          <span className="sr-only">Restrito. </span>
-                        </span>
+                        <Dica content="Restrito">
+                          <span className="mr-1 inline-flex align-[-1px] text-texto-fraco">
+                            <Lock aria-hidden="true" focusable="false" size={12} />
+                            <span className="sr-only">Restrito. </span>
+                          </span>
+                        </Dica>
                       )}
                       {c.titulo}
                     </button>
                     {c.etiquetas.length > 0 && (
-                      <p className="m-0 mt-0.5 truncate text-xs text-texto-fraco" title={c.etiquetas.map((e) => e.nome).join(", ")}>
-                        <span className="sr-only">Etiquetas: </span>
-                        {c.etiquetas
-                          .slice(0, ETIQUETAS_VISIVEIS)
-                          .map((e) => e.nome)
-                          .join(" · ")}
-                        {sobra > 0 && (
-                          <span className="tabular-nums">
-                            {" "}
-                            +{sobra}
-                            <span className="sr-only"> {sobra === 1 ? "etiqueta" : "etiquetas"}</span>
-                          </span>
-                        )}
-                      </p>
+                      <Dica content={c.etiquetas.map((e) => e.nome).join(", ")} className="flex w-full min-w-0">
+                        <p className="m-0 mt-0.5 truncate text-xs text-texto-fraco">
+                          <span className="sr-only">Etiquetas: </span>
+                          {c.etiquetas
+                            .slice(0, ETIQUETAS_VISIVEIS)
+                            .map((e) => e.nome)
+                            .join(" · ")}
+                          {sobra > 0 && (
+                            <span className="tabular-nums">
+                              {" "}
+                              +{sobra}
+                              <span className="sr-only"> {sobra === 1 ? "etiqueta" : "etiquetas"}</span>
+                            </span>
+                          )}
+                        </p>
+                      </Dica>
                     )}
                   </td>
                   {rotulosDeArea && (
@@ -491,22 +497,24 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
                     {sinal === null ? (
                       <span className="sr-only">Sem prazo</span>
                     ) : (
-                      <span title={sinal.frase} className="inline-flex items-baseline gap-1.5">
-                        <span
-                          className={cn(
-                            sinal.nivel === "perigo" && "rounded-campo border border-perigo bg-perigo-suave px-1.5 font-medium text-perigo",
-                            sinal.nivel === "atencao" && "rounded-campo border border-destaque px-1.5 font-medium text-texto",
-                          )}
-                        >
-                          <span aria-hidden="true">{c.prazo_interno ? dataCurta(c.prazo_interno) : sinal.texto}</span>
-                        </span>
-                        {relativo && (
-                          <span aria-hidden="true" className="text-xs text-texto-fraco">
-                            {relativo}
+                      <Dica content={sinal.frase}>
+                        <span className="inline-flex items-baseline gap-1.5">
+                          <span
+                            className={cn(
+                              sinal.nivel === "perigo" && "rounded-campo border border-perigo bg-perigo-suave px-1.5 font-medium text-perigo",
+                              sinal.nivel === "atencao" && "rounded-campo border border-destaque px-1.5 font-medium text-texto",
+                            )}
+                          >
+                            <span aria-hidden="true">{c.prazo_interno ? dataCurta(c.prazo_interno) : sinal.texto}</span>
                           </span>
-                        )}
-                        <span className="sr-only">{sinal.frase}</span>
-                      </span>
+                          {relativo && (
+                            <span aria-hidden="true" className="text-xs text-texto-fraco">
+                              {relativo}
+                            </span>
+                          )}
+                          <span className="sr-only">{sinal.frase}</span>
+                        </span>
+                      </Dica>
                     )}
                   </td>
                   <td className={cn(CELULA, "whitespace-nowrap")}>
@@ -521,9 +529,11 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
                     )}
                   </td>
                   <td className={cn(CELULA, "whitespace-nowrap text-texto-fraco tabular-nums")}>
-                    <time dateTime={c.ultima_atividade_em} title={dataHora(c.ultima_atividade_em)}>
-                      {tempoRelativo(c.ultima_atividade_em)}
-                    </time>
+                    <Dica content={dataHora(c.ultima_atividade_em)} focavel>
+                      <time dateTime={c.ultima_atividade_em}>
+                        {tempoRelativo(c.ultima_atividade_em)}
+                      </time>
+                    </Dica>
                   </td>
                 </Linha>
               );

@@ -5,11 +5,12 @@ import { Alert } from "../components/ui/alert";
 import { AvisoCifra } from "../components/ui/aviso-cifra";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Campo, Select, Textarea } from "../components/ui/campos";
+import { Campo, Textarea } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { Input } from "../components/ui/input";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { useAvisos } from "../components/ui/toast";
 import { cn } from "../lib/cn";
 import { dataBreve } from "../mesa/regras";
@@ -60,13 +61,13 @@ export function DialogoNovoGrupo({ aberto, aoFechar, aoCriar }: { aberto: boolea
           <Input id={`${id}-nome`} value={nome} maxLength={80} autoFocus onChange={(e) => setNome(e.target.value)} />
         </Campo>
         <Campo id={`${id}-origem`} rotulo="Tipo de origem">
-          <Select id={`${id}-origem`} value={origem} onChange={(e) => setOrigem(e.target.value as OrigemGrupo)}>
+          <Seletor id={`${id}-origem`} value={origem} aoMudar={(escolha) => setOrigem(escolha as OrigemGrupo)}>
             {ORIGENS_GRUPO.map((o) => (
               <option key={o} value={o}>
                 {ROTULO_ORIGEM_GRUPO[o]}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </Campo>
         <Campo id={`${id}-data`} rotulo="Data do evento (opcional)">
           <Input id={`${id}-data`} type="date" value={data} onChange={(e) => setData(e.target.value)} />
@@ -263,11 +264,11 @@ function GrupoAberto({
               <Plus aria-hidden="true" focusable="false" size={16} />
               Adicionar contatos
             </Button>
-            <Tooltip content="Apagar o grupo (os contatos ficam no CRM30)">
+            <Dica content="Apagar o grupo (os contatos ficam no CRM30)">
               <Button variante="perigo" aria-label="Apagar grupo" onClick={() => setApagando(true)}>
                 <Trash2 aria-hidden="true" focusable="false" size={15} />
               </Button>
-            </Tooltip>
+            </Dica>
           </div>
         )}
       </div>
@@ -295,7 +296,7 @@ function GrupoAberto({
                 <span className="block truncate text-xs text-texto-fraco">{p.contato.telefone ?? p.contato.email ?? "Sem contato"}</span>
               </button>
               {podeEscrever && (
-                <Tooltip content="Remover do grupo">
+                <Dica content="Remover do grupo">
                   <button
                     type="button"
                     aria-label={`Remover ${p.nome ?? "contato"} do grupo`}
@@ -304,7 +305,7 @@ function GrupoAberto({
                   >
                     <UserMinus aria-hidden="true" focusable="false" size={15} />
                   </button>
-                </Tooltip>
+                </Dica>
               )}
             </li>
           ))}

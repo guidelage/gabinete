@@ -3,7 +3,8 @@ import { useMemo, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { Campo, Select } from "../components/ui/campos";
+import { Campo } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { cn } from "../lib/cn";
 import { normalizarBairro } from "./bairros-rio";
 import type { LinhaPainel } from "./eleitoral-api";
@@ -194,11 +195,11 @@ export function TabelaLocais({ linhas, totalNoServidor }: { linhas: readonly Lin
           />
         </label>
         <Campo id="locais-zona" rotulo="Zona">
-          <Select
+          <Seletor
             id="locais-zona"
-            value={zona}
-            onChange={(e) => {
-              setZona(e.target.value);
+            value={zona} buscavel buscaPlaceholder="Buscar zona…"
+            aoMudar={(escolha) => {
+              setZona(escolha);
               setPagina(1);
             }}
           >
@@ -208,7 +209,7 @@ export function TabelaLocais({ linhas, totalNoServidor }: { linhas: readonly Lin
                 Zona {z}
               </option>
             ))}
-          </Select>
+          </Seletor>
         </Campo>
       </div>
       {ordenadas.length === 0 ? (

@@ -5,7 +5,7 @@ import { Alert } from "../components/ui/alert";
 import { AvisoCifra } from "../components/ui/aviso-cifra";
 import { Badge } from "../components/ui/badge";
 import { Button, ButtonLink } from "../components/ui/button";
-import { Select } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { SegmentedControl, type OpcaoSegmento } from "../components/ui/segmented-control";
 import { NomeModulo } from "../components/ui/shell";
@@ -349,12 +349,12 @@ export function AtendeTela({
                 setStatusFiltro(novo);
               }}
             />
-            <Select
+            <Seletor
               aria-label="Filtrar por canal"
               value={canalFiltro}
-              onChange={(e) => {
+              aoMudar={(escolha) => {
                 limparBusca();
-                setCanalFiltro(e.target.value as CanalAbertura | "");
+                setCanalFiltro(escolha as CanalAbertura | "");
               }}
               className="h-9 w-40 rounded-pilula text-sm"
             >
@@ -364,7 +364,7 @@ export function AtendeTela({
                   {ROTULO_CANAL[c]}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

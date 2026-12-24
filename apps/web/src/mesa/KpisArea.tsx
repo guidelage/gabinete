@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Esqueleto } from "../components/ui/esqueleto";
 import { cn } from "../lib/cn";
 import type { ClienteMesa, FiltrosQuadro } from "./api";
+import { Dica } from "../components/ui/Dica";
 
 export type KpiId = "aberto" | "atrasados" | "atencao" | "sem_responsavel";
 
@@ -95,7 +96,9 @@ export function KpisArea({ cliente, areaId, recarga, liberado, ligados, aoAltern
               ) : v.ok ? (
                 v.n
               ) : (
-                <span title="Não foi possível carregar este número">—</span>
+                <Dica content="Não foi possível carregar este número" focavel>
+                  <span>—</span>
+                </Dica>
               )}
             </span>
             <span className="etiqueta text-texto-fraco">

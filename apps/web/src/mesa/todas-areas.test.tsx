@@ -24,6 +24,7 @@ import {
   ok,
   opcoesDoCombobox,
   pagina,
+  opcoesDe,
 } from "./teste-apoio";
 
 let tela: ReturnType<typeof montar>;
@@ -183,11 +184,9 @@ describe("Novo card em 'Todas as áreas'", () => {
 
   it("com a área escolhida, cria nela e carrega os membros e os tipos dessa área", async () => {
     const cliente = await abrirNovo();
-    const seletor = document.getElementById("nc-area") as HTMLSelectElement;
-    expect([...seletor.options].map((o) => o.text)).toEqual(["Escolha a área…", "Atendimento", "Fiscalização"]);
-    seletor.value = AREA_FISC;
-    seletor.dispatchEvent(new Event("change", { bubbles: true }));
-    await esperar();
+    const seletor = document.getElementById("nc-area") as HTMLButtonElement;
+    expect((await opcoesDe(seletor)).map((o) => o.texto)).toEqual(["Escolha a área…", "Atendimento", "Fiscalização"]);
+    await digitar(seletor, AREA_FISC);
     expect(cliente.tipos).toHaveBeenCalledWith(AREA_FISC);
     expect(cliente.membros).toHaveBeenCalledWith(AREA_FISC);
     await digitar(document.getElementById("nc-titulo"), "Novo na fiscalização");
@@ -200,7 +199,7 @@ describe("Novo card em 'Todas as áreas'", () => {
 
   it("só oferece as áreas em que a pessoa pode escrever", async () => {
     await abrirNovo([ATEND, SO_LEITURA]);
-    const seletor = document.getElementById("nc-area") as HTMLSelectElement;
-    expect([...seletor.options].map((o) => o.text)).toEqual(["Escolha a área…", "Atendimento"]);
+    const seletor = document.getElementById("nc-area") as HTMLButtonElement;
+    expect((await opcoesDe(seletor)).map((o) => o.texto)).toEqual(["Escolha a área…", "Atendimento"]);
   });
 });

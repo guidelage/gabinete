@@ -300,16 +300,55 @@ export async function clicar(el: Element | null | undefined): Promise<void> {
 }
 
 export async function digitar(el: Element | null | undefined, valor: string): Promise<void> {
-  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)) {
+  if (el instanceof HTMLButtonElement && el.hasAttribute("data-seletor")) return escolherValor(el, valor);
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
     throw new Error("campo não existe");
   }
   const proto = Object.getPrototypeOf(el) as object;
   const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
   await act(async () => {
     setter?.call(el, valor); // o setter nativo, para o React enxergar a mudança
-    el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+    el.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await esperar();
+}
+
+/** As opções (valor e texto) de um `Seletor`: abre, lê a lista e fecha. */
+export async function opcoesDe(el: Element | null | undefined): Promise<{ valor: string; texto: string }[]> {
+  if (!(el instanceof HTMLButtonElement)) throw new Error("seletor não existe");
+  await clicar(el);
+  const lista = document.getElementById(el.getAttribute("aria-controls") ?? "");
+  const opcoes = [...(lista?.querySelectorAll("[role='option']") ?? [])].map((o) => ({
+    valor: o.getAttribute("data-valor") ?? "",
+    texto: o.textContent?.trim() ?? "",
+  }));
+  await clicar(el);
+  return opcoes;
+}
+
+/** Abre o `Seletor` e clica na opção com este valor, como a pessoa faria. */
+export async function escolherValor(el: HTMLButtonElement, valor: string): Promise<void> {
+  if (el.disabled) throw new Error("seletor desabilitado");
+  await clicar(el);
+  const lista = document.getElementById(el.getAttribute("aria-controls") ?? "");
+  const opcao = [...(lista?.querySelectorAll("[role='option']") ?? [])].find((o) => o.getAttribute("data-valor") === valor);
+  if (!opcao) throw new Error(`opção de valor "${valor}" não existe`);
+  await clicar(opcao);
+}
+
+/** Passa o ponteiro sobre o elemento e devolve o texto da `Dica` que abriu (null se não houver), fechando em seguida. */
+export async function dicaDe(el: Element | null | undefined): Promise<string | null> {
+  if (!el) throw new Error("elemento sem dica não existe");
+  await act(async () => {
+    el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 230));
+  });
+  const texto = document.querySelector("[role='tooltip']")?.textContent ?? null;
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    el.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body }));
+  });
+  return texto;
 }
 
 /** O botão com este texto exato (ou nome acessível), dentro de `raiz`. */

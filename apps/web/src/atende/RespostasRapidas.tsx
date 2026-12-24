@@ -7,7 +7,7 @@ import { Campo, Textarea } from "../components/ui/campos";
 import { Dialog } from "../components/ui/dialog";
 import { Interruptor } from "../components/ui/interruptor";
 import { Input } from "../components/ui/input";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { useAvisos } from "../components/ui/toast";
 import { cn } from "../lib/cn";
 import { pedir, type Buscar } from "../mesa/api";
@@ -204,16 +204,16 @@ export function GerirRespostasDialogo({ aberto, aoFechar, cliente, lista, aoMuda
                       <Interruptor checked={r.ativo} onChange={() => void alternar(r)}>
                         Ativa
                       </Interruptor>
-                      <Tooltip content="Editar">
+                      <Dica content="Editar">
                         <button type="button" aria-label={`Editar /${r.atalho}`} onClick={() => abrir(r)} className="inline-flex size-7 cursor-pointer items-center justify-center rounded-campo text-texto-fraco hover:text-texto">
                           <Pencil aria-hidden="true" focusable="false" size={14} />
                         </button>
-                      </Tooltip>
-                      <Tooltip content="Apagar">
+                      </Dica>
+                      <Dica content="Apagar">
                         <button type="button" aria-label={`Apagar /${r.atalho}`} onClick={() => void apagar(r)} className="inline-flex size-7 cursor-pointer items-center justify-center rounded-campo text-texto-fraco hover:text-perigo">
                           <Trash2 aria-hidden="true" focusable="false" size={14} />
                         </button>
-                      </Tooltip>
+                      </Dica>
                     </span>
                   </div>
                   <p className="m-0 line-clamp-2 text-xs text-texto-fraco">{r.conteudo}</p>

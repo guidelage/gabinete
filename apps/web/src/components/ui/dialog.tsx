@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 
 import { cn } from "../../lib/cn";
 import { useFecharFora } from "../../hooks/use-fechar-fora";
-import { Tooltip } from "./Tooltip";
+import { Dica } from "./Dica";
 
 interface DialogProps {
   aberto: boolean;
@@ -105,7 +105,7 @@ export function Dialog({
             {titulo}
           </h2>
         </div>
-        <Tooltip content="Fechar">
+        <Dica content="Fechar">
           <button
             type="button"
             onClick={aoFechar}
@@ -114,7 +114,7 @@ export function Dialog({
           >
             <X aria-hidden="true" focusable="false" size={18} />
           </button>
-        </Tooltip>
+        </Dica>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
       {rodape !== undefined && (

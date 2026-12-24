@@ -49,7 +49,7 @@ describe("ThemeToggle", () => {
     const b = botao();
     expect(b.getAttribute("type")).toBe("button");
     expect(b.getAttribute("aria-label")).toBe("Alternar para tema claro");
-    expect(b.getAttribute("title")).toBeNull(); // a dica acessível é a primitiva Tooltip, não o title nativo
+    expect(b.getAttribute("title")).toBeNull(); // a dica acessível é a primitiva Dica, não o title nativo
     expect(icone()).toBe("sol");
     expect(b.textContent).toBe(""); // só ícone: o nome acessível vem do aria-label
     expect(caixa.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");

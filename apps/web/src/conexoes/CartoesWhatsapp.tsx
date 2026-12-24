@@ -6,7 +6,7 @@ import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Dialog } from "../components/ui/dialog";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { useAvisos } from "../components/ui/toast";
 
 function Cartao({ icone, titulo, estado, children }: { icone: ReactNode; titulo: string; estado: ReactNode; children: ReactNode }) {
@@ -141,12 +141,12 @@ export function CartoesWhatsapp({ cliente }: { cliente: ClienteConversas }) {
             </Button>
           )}
           {status.modo === "gateway_qr" && status.pode_gerenciar && status.conectado !== true && (
-            <Tooltip content="Cria a instância no gateway e aponta o webhook, sem copiar comando">
+            <Dica content="Cria a instância no gateway e aponta o webhook, sem copiar comando">
               <Button variante="secundaria" tamanho="compacto" disabled={ocupado} onClick={() => void provisionar()}>
                 <Wrench aria-hidden="true" focusable="false" size={14} />
                 Configurar instância automaticamente
               </Button>
-            </Tooltip>
+            </Dica>
           )}
           {status.pode_gerenciar && status.modo === "gateway_qr" && status.conectado === true &&
             (!confirmando ? (
@@ -246,7 +246,7 @@ export function CartoesWhatsapp({ cliente }: { cliente: ClienteConversas }) {
           sobretitulo="Gateway QR"
           rodape={
             <>
-              <Tooltip content="Gera outro QR Code">
+              <Dica content="Gera outro QR Code">
                 <Button
                   variante="secundaria"
                   onClick={() => {
@@ -257,7 +257,7 @@ export function CartoesWhatsapp({ cliente }: { cliente: ClienteConversas }) {
                   <RefreshCw aria-hidden="true" focusable="false" size={16} />
                   Atualizar QR
                 </Button>
-              </Tooltip>
+              </Dica>
               <Button variante="fantasma" onClick={() => setQrAberto(false)}>
                 Fechar
               </Button>

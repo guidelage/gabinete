@@ -3,7 +3,7 @@ import { motion, motionValue, type MotionValue } from "motion/react";
 import type { KeyboardEvent, MouseEvent, PointerEvent as PointerReact } from "react";
 
 import { Avatar } from "../components/ui/avatar";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
 import { NOME_PAPEL } from "../rotulos";
 import type { NivelDeCargo, NoOrganograma } from "./api";
@@ -153,7 +153,7 @@ export function CartaoDoNo({ no, densidade, destaque, gestorNome, podeEditar, al
           </span>
           <span className="block truncate text-xs text-texto-fraco">{cargo}</span>
           {no.areas.length > 0 && (
-            <Tooltip content={nomesDasAreas} className="min-w-0">
+            <Dica content={nomesDasAreas} className="min-w-0">
               <span data-areas-do-no className="mt-0.5 flex min-w-0 gap-1 overflow-hidden">
                 {no.areas.map((a) => (
                   <span key={a.codigo} className={cn("min-w-0 truncate rounded-pilula px-2 py-px text-[0.6875rem] font-medium", corDaArea(a.codigo))}>
@@ -161,16 +161,16 @@ export function CartaoDoNo({ no, densidade, destaque, gestorNome, podeEditar, al
                   </span>
                 ))}
               </span>
-            </Tooltip>
+            </Dica>
           )}
           {detalhado && no.handle && <span className="block truncate font-mono text-[0.6875rem] text-texto-fraco">@{no.handle}</span>}
           {detalhado && <span className="block truncate text-[0.6875rem] text-texto-fraco">{NOME_DO_NIVEL[no.nivel]}</span>}
         </span>
-        <Tooltip content={NOME_DO_NIVEL[no.nivel]} className="shrink-0">
+        <Dica content={NOME_DO_NIVEL[no.nivel]} className="shrink-0">
           <span className={cn("shrink-0 rounded-pilula border px-2 py-0.5 font-mono text-[0.6875rem] font-semibold tabular-nums", COR_DO_NIVEL[no.nivel])}>
             {SIGLA_DO_NIVEL[no.nivel]}
           </span>
-        </Tooltip>
+        </Dica>
       </button>
 
       {podeEditar && aoMenu && (
@@ -189,7 +189,7 @@ export function CartaoDoNo({ no, densidade, destaque, gestorNome, podeEditar, al
         </button>
       )}
       {editavel && aoIniciarArraste && (
-        <Tooltip content="Arraste para levar ao quadro">
+        <Dica content="Arraste para levar ao quadro">
           <span
             role="presentation"
             data-alca-no={no.id}
@@ -198,10 +198,10 @@ export function CartaoDoNo({ no, densidade, destaque, gestorNome, podeEditar, al
           >
             <GripVertical aria-hidden="true" focusable="false" size={16} />
           </span>
-        </Tooltip>
+        </Dica>
       )}
       {podeEditar && aoIniciarLigacao && (
-        <Tooltip content="Ligar: puxe a linha até quem passa a reportar a esta pessoa">
+        <Dica content="Ligar: puxe a linha até quem passa a reportar a esta pessoa">
           <motion.span
             role="presentation"
             data-ponto-saida={no.id}
@@ -217,7 +217,7 @@ export function CartaoDoNo({ no, densidade, destaque, gestorNome, podeEditar, al
               Ligar
             </span>
           </motion.span>
-        </Tooltip>
+        </Dica>
       )}
       {podeEditar && (
         <span

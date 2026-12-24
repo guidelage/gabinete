@@ -30,6 +30,7 @@ import {
   montar,
   ok,
   pagina,
+  opcoesDe,
 } from "../mesa/teste-apoio";
 import type { Usuario } from "../api";
 import {
@@ -336,9 +337,9 @@ describe("Avatar com foto", () => {
     expect(tela.caixa.textContent).toContain("Sem responsável");
   });
 
-  it("o nome vai para o leitor de tela e para o title; decorativo esconde; nada de style=, blob: ou data:", () => {
+  it("o nome vai para o leitor de tela e para a dica, nunca para title; decorativo esconde; nada de style=, blob: ou data:", () => {
     const html = renderToString(<Avatar nome="Ana Maria Souza" usuarioId={ID} versao={3} tamanho="grande" />);
-    expect(html).toContain('title="Ana Maria Souza"');
+    expect(html).toContain('<span class="sr-only">Ana Maria Souza</span>');
     expect(html).toContain('<span class="sr-only">Ana Maria Souza</span>');
     expect(html).toContain(`src="/pessoas/${ID}/avatar?v=3"`);
     expect(html).not.toMatch(/style=|blob:|data:/);
@@ -646,7 +647,7 @@ describe("cobertura: o mesmo nome e a mesma foto em todo lugar", () => {
         aoAbrir={() => undefined}
       />,
     );
-    expect(html).toContain('title="Dona Aninha"');
+    expect(html).toContain('<span class="sr-only">Dona Aninha</span>');
     expect(html).toContain(`src="${FOTO_EU}"`);
     expect(html).not.toMatch(/style=|blob:|data:/);
   });
@@ -755,7 +756,9 @@ describe("cobertura: o mesmo nome e a mesma foto em todo lugar", () => {
       `/pessoas/${CHEFIA}/avatar?v=9`,
       FOTO_EU,
     ]);
-    expect(document.body.innerHTML).not.toMatch(/blob:|data:|style=/);
+    expect(document.body.innerHTML).not.toMatch(/blob:|data:/);
+    // Só o painel aberto tem posição, escrita pelo CSSOM.
+    expect(document.querySelectorAll("[style]:not([data-painel-seletor])")).toHaveLength(0);
   });
 
   it("detalhe: o responsável que saiu da lista de membros continua com o nome e a foto do próprio card", async () => {
@@ -803,8 +806,8 @@ describe("Fotos da equipe (só chefia)", () => {
     await clicar(botao(document.body, "Remover foto de Bruno Lima"));
     const confirmar = botao(document.body, "Confirmar remoção");
     expect(confirmar?.disabled).toBe(true); // sem motivo escolhido não confirma
-    const seletor = document.querySelector<HTMLSelectElement>("select");
-    expect([...(seletor?.options ?? [])].map((o) => o.value)).toEqual([
+    const seletor = document.querySelector("[data-seletor]");
+    expect((await opcoesDe(seletor)).map((o) => o.valor)).toEqual([
       "",
       "conteudo_inadequado",
       "nao_e_a_pessoa",
@@ -829,10 +832,10 @@ describe("Fotos da equipe (só chefia)", () => {
     await clicar(botao(document.body, "Remover foto de Bruno Lima"));
     await clicar(botao(document.body, "Cancelar"));
     expect(cliente.moderarFoto).not.toHaveBeenCalled();
-    expect(document.querySelector("select")).toBeNull();
+    expect(document.querySelector("[data-seletor]")).toBeNull();
 
     await clicar(botao(document.body, "Remover foto de Bruno Lima"));
-    await digitar(document.querySelector("select"), "outro");
+    await digitar(document.querySelector("[data-seletor]"), "outro");
     await clicar(botao(document.body, "Confirmar remoção"));
     expect(alertas().join(" ")).toContain("Você não tem permissão para esta ação.");
     expect(document.body.textContent).toContain("Bruno Lima");

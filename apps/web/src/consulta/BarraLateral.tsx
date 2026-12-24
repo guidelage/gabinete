@@ -2,10 +2,11 @@ import { FolderInput, FolderPlus, Landmark, MessageSquarePlus, Pencil, Pin, PinO
 import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
-import { Campo, Select } from "../components/ui/campos";
+import { Campo } from "../components/ui/campos";
+import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
-import { Tooltip } from "../components/ui/Tooltip";
+import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
 import { CORES_PROJETO, type ConversaResumo, type CorProjeto, type Projeto } from "./api";
 import { agruparConversas, PONTO_DO_PROJETO, ROTULO_COR } from "./conversas-util";
@@ -62,11 +63,11 @@ export function BarraLateral(p: Props) {
       <section aria-label="Projetos" className="mb-3 grid gap-1">
         <div className="flex items-center justify-between">
           <h3 className="m-0 font-display text-xs font-semibold text-texto-fraco">Projetos</h3>
-          <Tooltip content="Novo projeto">
+          <Dica content="Novo projeto">
             <button type="button" aria-label="Novo projeto" onClick={() => p.aoProjeto({ tipo: "criar" })} className={ICONE}>
               <FolderPlus aria-hidden="true" focusable="false" size={15} />
             </button>
-          </Tooltip>
+          </Dica>
         </div>
         {p.projetos.length === 0 ? (
           <p className="m-0 text-xs text-texto-fraco">Agrupe conversas por assunto.</p>
@@ -85,16 +86,16 @@ export function BarraLateral(p: Props) {
                   )}
                 >
                   <span aria-hidden="true" className={cn("size-2.5 shrink-0 rounded-full", PONTO_DO_PROJETO[pr.cor_token])} />
-                  <Tooltip content={pr.nome} className="min-w-0 flex-1">
+                  <Dica content={pr.nome} className="min-w-0 flex-1">
                     <span className="block truncate">{pr.nome}</span>
-                  </Tooltip>
+                  </Dica>
                   <span className="shrink-0 text-xs tabular-nums text-texto-fraco">{pr.total_conversas ?? 0}</span>
                 </button>
-                <Tooltip content="Editar projeto">
+                <Dica content="Editar projeto">
                   <button type="button" aria-label={`Editar o projeto ${pr.nome}`} onClick={() => p.aoProjeto({ tipo: "editar", projeto: pr })} className={ICONE}>
                     <Pencil aria-hidden="true" focusable="false" size={14} />
                   </button>
-                </Tooltip>
+                </Dica>
               </li>
             ))}
           </ul>
@@ -124,9 +125,9 @@ export function BarraLateral(p: Props) {
                         )}
                       >
                         {proj !== undefined && <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", PONTO_DO_PROJETO[proj.cor_token])} />}
-                        <Tooltip content={c.titulo} className="min-w-0 flex-1">
+                        <Dica content={c.titulo} className="min-w-0 flex-1">
                           <span className="block truncate">{c.titulo}</span>
-                        </Tooltip>
+                        </Dica>
                       </button>
                       <span className="absolute top-1/2 right-0.5 flex -translate-y-1/2 rounded-campo bg-superficie opacity-0 shadow-cartao transition-opacity focus-within:opacity-100 group-focus-within:opacity-100 [@media(any-hover:hover)]:group-hover:opacity-100 [@media(any-hover:none)]:opacity-100">
                         <Acao rotulo={c.fixada ? "Desafixar" : "Fixar"} aoClicar={() => p.aoFixar(c)}>
@@ -164,7 +165,7 @@ export function BarraLateral(p: Props) {
 
 function Acao({ rotulo, aoClicar, perigo = false, children }: { rotulo: string; aoClicar: () => void; perigo?: boolean; children: ReactNode }) {
   return (
-    <Tooltip content={rotulo}>
+    <Dica content={rotulo}>
       <button
         type="button"
         aria-label={rotulo}
@@ -173,7 +174,7 @@ function Acao({ rotulo, aoClicar, perigo = false, children }: { rotulo: string; 
       >
         {children}
       </button>
-    </Tooltip>
+    </Dica>
   );
 }
 
@@ -228,14 +229,14 @@ export function DialogoDeConversa({
         )}
         {acao.tipo === "mover" && (
           <Campo id={`${id}-p`} rotulo="Projeto">
-            <Select id={`${id}-p`} value={projeto} onChange={(e) => setProjeto(e.target.value)}>
+            <Seletor id={`${id}-p`} buscavel buscaPlaceholder="Buscar projeto…" value={projeto} aoMudar={(escolha) => setProjeto(escolha)}>
               <option value="">Sem projeto</option>
               {projetos.map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.nome}
                 </option>
               ))}
-            </Select>
+            </Seletor>
           </Campo>
         )}
         {acao.tipo === "apagar" && (

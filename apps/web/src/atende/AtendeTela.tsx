@@ -356,7 +356,7 @@ export function AtendeTela({
                 limparBusca();
                 setCanalFiltro(escolha as CanalAbertura | "");
               }}
-              className="h-9 w-40 rounded-pilula text-sm"
+              className="h-9 w-40 text-sm"
             >
               <option value="">Todos os canais</option>
               {CANAIS_ABERTURA.map((c) => (

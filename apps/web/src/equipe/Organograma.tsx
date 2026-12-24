@@ -500,7 +500,7 @@ export function Organograma({ cliente, aoAbrirPessoa, somAtivo = false }: Organo
           <label className="sr-only" htmlFor="organograma-area">
             Filtrar por área
           </label>
-          <Seletor id="organograma-area" value={area} aoMudar={(escolha) => setArea(escolha)} className="h-9 w-auto rounded-pilula text-sm">
+          <Seletor id="organograma-area" value={area} aoMudar={(escolha) => setArea(escolha)} className="h-9 w-auto text-sm">
             <option value="">Todas as áreas</option>
             {areas.map(([codigo, nome]) => (
               <option key={codigo} value={codigo}>

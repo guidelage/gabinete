@@ -1027,7 +1027,7 @@ export function Quadro({
         ]}
         aoMudar={trocarArea}
         buscaPlaceholder="Buscar área…"
-        className="min-w-48 rounded-pilula font-semibold max-lg:h-10"
+        className="min-w-48 font-semibold max-lg:h-10"
       />
     </div>
   ) : null;

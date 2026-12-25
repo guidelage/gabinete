@@ -43,6 +43,12 @@ export interface Membro {
   pode_revisar?: boolean | undefined;
 }
 
+/** Quem de fato revisa o card (o banco resolve revisor definido, coordenação ou chefia). */
+export interface Revisor {
+  id: string;
+  nome: string;
+}
+
 /** Tipo de card da área e a política de SLA (números internos, a calibrar; prazo legal não mora aqui). */
 export interface TipoCard {
   id: string;
@@ -151,10 +157,12 @@ export interface CardLista {
   /** Nome e foto da pessoa responsável, como ela os mostra hoje (nulos sem responsável). */
   responsavel_nome: string | null;
   responsavel_avatar_versao: number | null;
-  /** Quem revisa (null = a coordenação da área). */
+  /** O revisor definido no card (null = nenhum). Quem revisa de verdade está em `revisores_efetivos`. */
   revisor_id?: string | null | undefined;
   revisor_nome?: string | null | undefined;
   revisor_avatar_versao?: number | null | undefined;
+  /** Quem de fato revisa e é avisado. Na listagem só vem preenchido em "Em revisão"; no detalhe, sempre. */
+  revisores_efetivos?: Revisor[] | undefined;
   origem: "iniciativa" | "demanda" | "rotina";
   rotina_descricao: string | null;
   status: Status;
@@ -566,6 +574,9 @@ export function ehCardLista(v: unknown): v is CardLista {
     ehVersaoDeFotoOuNula(v.responsavel_avatar_versao) &&
     (v.revisor_id === undefined || ehTextoOuNulo(v.revisor_id)) &&
     (v.revisor_nome === undefined || ehTextoOuNulo(v.revisor_nome)) &&
+    (v.revisores_efetivos === undefined ||
+      (Array.isArray(v.revisores_efetivos) &&
+        v.revisores_efetivos.every((r: unknown) => ehObjeto(r) && ehTexto(r.id) && ehTexto(r.nome)))) &&
     ehStatus(v.status) &&
     typeof v.versao === "number" &&
     typeof v.checklist_total === "number" &&

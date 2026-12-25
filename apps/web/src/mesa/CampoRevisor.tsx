@@ -1,5 +1,5 @@
 import { Seletor } from "../components/ui/seletor";
-import type { Membro } from "./api";
+import type { Membro, Revisor } from "./api";
 
 export const REVISAO_AUTOMATICA = "Coordenação da área (automático)";
 
@@ -33,4 +33,21 @@ export function CampoRevisor({
       ))}
     </Seletor>
   );
+}
+
+const LISTA = new Intl.ListFormat("pt-BR", { style: "long", type: "conjunction" });
+
+/** "Ana", "Ana e Bia", "Ana, Bia e Caio"; a própria pessoa aparece como "Você". */
+export function nomesDosRevisores(revisores: readonly Revisor[], usuarioId?: string): string {
+  return LISTA.format(revisores.map((r) => (r.id === usuarioId ? "Você" : r.nome)));
+}
+
+/** O que dizer antes de "Enviar para revisão". Quem envia nunca recebe aviso do próprio movimento. */
+export function avisoDeRevisao(revisores: readonly Revisor[], usuarioId: string): string {
+  const outros = revisores.filter((r) => r.id !== usuarioId);
+  const reviso = outros.length < revisores.length;
+  const prefixo = reviso ? (outros.length > 0 ? "Você também revisa este card. " : "Você é quem revisa este card. ") : "";
+  return outros.length > 0
+    ? `${prefixo}Ao enviar para revisão, o aviso vai para: ${nomesDosRevisores(outros)}.`
+    : `${prefixo}Ao enviar para revisão, ninguém além de você será avisado.`;
 }

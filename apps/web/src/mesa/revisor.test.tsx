@@ -58,6 +58,10 @@ async function detalhe(c: Card, cliente = clienteFalso({ card: vi.fn(async () =>
   return cliente;
 }
 
+const CHEFE = { id: CHEFIA, nome: "Chefia Teste" };
+const EU_REVISO = { id: EU, nome: "Coordenadora Atend." };
+const aviso = () => document.querySelector("[data-aviso-de-revisao]")?.textContent;
+
 describe("Revisor no card", () => {
   it("lista só quem pode aprovar, com a coordenação automática no topo, e envia o escolhido", async () => {
     const cliente = clienteFalso();
@@ -96,24 +100,34 @@ describe("Revisor no card", () => {
     expect(cliente.editar).toHaveBeenCalledWith(c.id, { revisor_id: null, versao: 1 });
   });
 
-  it("antes de enviar para revisão diz quem será avisado", async () => {
-    await detalhe(card({ status: "em_andamento", revisor_id: CHEFIA, revisor_nome: "Chefia Teste" }));
-    expect(document.querySelector("[data-aviso-de-revisao]")?.textContent).toContain("Chefia Teste");
+  it("antes de enviar para revisão diz quem será avisado, sem contar quem envia", async () => {
+    await detalhe(card({ status: "em_andamento", revisores_efetivos: [CHEFE, EU_REVISO] }));
+    expect(aviso()).toBe("Você também revisa este card. Ao enviar para revisão, o aviso vai para: Chefia Teste.");
   });
 
-  it("sem revisor, o aviso é da coordenação; sendo a própria pessoa, diz isso", async () => {
-    await detalhe(card({ status: "em_andamento" }));
-    expect(document.querySelector("[data-aviso-de-revisao]")?.textContent).toContain("Coordenação da área");
-    tela.desmontar();
-    await detalhe(card({ status: "em_andamento", revisor_id: EU, revisor_nome: "Coordenadora Atend." }));
-    expect(document.querySelector("[data-aviso-de-revisao]")?.textContent).toBe("Você é quem revisa este card.");
+  it("quando o único revisor é quem envia, diz que ninguém mais será avisado", async () => {
+    await detalhe(card({ status: "em_andamento", revisor_id: EU, revisores_efetivos: [EU_REVISO] }));
+    expect(aviso()).toBe("Você é quem revisa este card. Ao enviar para revisão, ninguém além de você será avisado.");
   });
 
-  it("o cartão só mostra o revisor em revisão", async () => {
+  it("sem ninguém para revisar, não promete aviso", async () => {
+    await detalhe(card({ status: "em_andamento", revisores_efetivos: [] }));
+    expect(aviso()).toBe("Ao enviar para revisão, ninguém além de você será avisado.");
+  });
+
+  it("em revisão, o detalhe nomeia quem de fato revisa, não o revisor gravado que caiu", async () => {
+    await detalhe(
+      card({ status: "em_revisao", revisor_id: ESTAGIARIA, revisor_nome: "Estagiária Atend.", revisores_efetivos: [CHEFE] }),
+    );
+    expect(document.querySelector("[data-revisor]")?.textContent).toBe("Aguarda revisão de: Chefia Teste");
+  });
+
+  it("o cartão mostra quem de fato revisa, e só em revisão", async () => {
     tela = montar();
-    await tela.render(<ItemCard card={card({ status: "em_revisao" })} aoAbrir={() => {}} />);
-    expect(tela.caixa.querySelector("[data-revisor-do-card]")?.textContent).toBe("Revisa: coordenação");
-    await tela.render(<ItemCard card={card({ status: "em_andamento" })} aoAbrir={() => {}} />);
+    const revisores_efetivos = [CHEFE, { id: ESTAGIARIA, nome: "Outra Pessoa" }];
+    await tela.render(<ItemCard card={card({ status: "em_revisao", revisores_efetivos })} aoAbrir={() => {}} />);
+    expect(tela.caixa.querySelector("[data-revisor-do-card]")?.textContent).toBe("Revisa: Chefia Teste e Outra Pessoa");
+    await tela.render(<ItemCard card={card({ status: "em_andamento", revisores_efetivos })} aoAbrir={() => {}} />);
     expect(tela.caixa.querySelector("[data-revisor-do-card]")).toBeNull();
   });
 });

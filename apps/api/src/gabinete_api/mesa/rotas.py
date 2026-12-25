@@ -67,6 +67,7 @@ _COLUNAS_LISTA = sql.SQL(
        t.cancelado_motivo,
        r.nome AS responsavel_nome, r.avatar_versao AS responsavel_avatar_versao,
        t.revisor_id, rv.nome AS revisor_nome, rv.avatar_versao AS revisor_avatar_versao,
+       CASE WHEN t.status = 'em_revisao' THEN mesa.revisores_efetivos(t.id) ELSE '[]'::jsonb END AS revisores_efetivos,
        (SELECT count(*)::integer FROM mesa.checklist_item i WHERE i.tarefa_id = t.id) AS checklist_total,
        (SELECT count(*)::integer FROM mesa.checklist_item i WHERE i.tarefa_id = t.id AND i.feito) AS checklist_feitos,
        (SELECT count(*)::integer FROM mesa.checklist k WHERE k.tarefa_id = t.id) AS checklists_total,
@@ -101,9 +102,12 @@ _COLUNAS = sql.SQL(
        ) AS sla_calendario_confirmado"""
 ).format(_COLUNAS_LISTA)
 # `r` e `rv`: a pessoa responsável e a revisora, como a tela as vê (nome e versão da foto; core.pessoa, 0017).
+# `rv` é LATERAL com LIMIT 1 de propósito: um segundo JOIN comum na view multiplica a estimativa de linhas, o custo
+# do detalhe passa do limite do JIT e abrir um card leva segundos.
 _DE = sql.SQL(
     "FROM mesa.tarefa t JOIN core.area a ON a.id = t.area_id LEFT JOIN core.pessoa r ON r.id = t.responsavel_id"
-    " LEFT JOIN core.pessoa rv ON rv.id = t.revisor_id"
+    " LEFT JOIN LATERAL (SELECT p.nome, p.avatar_versao FROM core.pessoa p WHERE p.id = t.revisor_id LIMIT 1) rv"
+    " ON true"
 )
 
 # Código fixo por regra do banco. Restrição nomeada (CHECK da tabela) ou começo da mensagem dos gatilhos da Mesa.
@@ -272,6 +276,9 @@ def _card_completo(ctx: Contexto, card_id: UUID) -> dict[str, Any] | None:
             (card_id,),
         )
         card["historico"] = [_card(linha) for linha in cur.fetchall()]
+        # No detalhe vale para qualquer status: a tela diz quem será avisado antes de enviar para revisão.
+        cur.execute("SELECT mesa.revisores_efetivos(%s) AS revisores", (card_id,))
+        card["revisores_efetivos"] = cur.fetchall()[0]["revisores"]
     card["checklists"] = _checklists_do_card(ctx, card_id)
     return card
 

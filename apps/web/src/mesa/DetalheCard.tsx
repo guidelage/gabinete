@@ -28,7 +28,7 @@ import { MarcarPessoas, convidarMarcadas, marcarPessoa, membroComoMencionavel } 
 import { EtiquetasCard } from "./EtiquetasCard";
 import { LinksCard } from "./LinksCard";
 import { PrazosCard } from "./PrazosCard";
-import { CampoRevisor } from "./CampoRevisor";
+import { avisoDeRevisao, CampoRevisor, nomesDosRevisores } from "./CampoRevisor";
 import { CamposPrazoExterno } from "./CamposPrazoExterno";
 import { SeguirCard } from "./SeguirCard";
 import {
@@ -267,9 +267,9 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
   const nomeDoResponsavel = (c: Card) =>
     c.responsavel_id === null ? "Sem responsável" : c.responsavel_id === usuarioId ? "Você" : (c.responsavel_nome ?? nome(c.responsavel_id));
 
-  /** O revisor do card; sem um definido, a coordenação da área. */
-  const nomeDoRevisor = (c: Card) =>
-    !c.revisor_id ? "Coordenação da área" : c.revisor_id === usuarioId ? "Você" : (c.revisor_nome ?? nome(c.revisor_id));
+  /** Quem de fato revisa (o banco resolve); nunca o revisor gravado que já não pode aprovar. */
+  const quemRevisa = (c: Card) =>
+    c.revisores_efetivos?.length ? nomesDosRevisores(c.revisores_efetivos, usuarioId) : "Sem revisor disponível";
 
   // Segue o movimento que veio do arrastar e soltar, uma vez só, quando o card carrega.
   useEffect(() => {
@@ -653,7 +653,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                 </p>
                 {card.status === "em_revisao" && (
                   <p data-revisor="" className="m-0 mb-3 text-sm text-texto-fraco">
-                    Aguarda revisão de: <span className="font-semibold text-texto">{nomeDoRevisor(card)}</span>
+                    Aguarda revisão de: <span className="font-semibold text-texto">{quemRevisa(card)}</span>
                   </p>
                 )}
                 {card.status === "cancelado" && card.cancelado_motivo && (
@@ -686,9 +686,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                           )}
                           {permitidas.includes("em_revisao") && (
                             <p data-aviso-de-revisao="" className="m-0 mt-2 text-xs text-texto-fraco">
-                              {card.revisor_id === usuarioId
-                                ? "Você é quem revisa este card."
-                                : `Ao enviar para revisão, o aviso vai para: ${nomeDoRevisor(card)}.`}
+                              {avisoDeRevisao(card.revisores_efetivos ?? [], usuarioId)}
                             </p>
                           )}
                           {emRevisao && (
@@ -945,7 +943,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                     <dt className="text-texto-fraco">Responsável</dt>
                     <dd className="m-0">{nomeDoResponsavel(card)}</dd>
                     <dt className="text-texto-fraco">Revisor</dt>
-                    <dd className="m-0">{nomeDoRevisor(card)}</dd>
+                    <dd className="m-0">{quemRevisa(card)}</dd>
                     <dt className="text-texto-fraco">Prioridade</dt>
                     <dd className="m-0">
                       <span

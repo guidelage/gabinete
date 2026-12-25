@@ -184,3 +184,7 @@ O #36 foi fatiado em quatro PRs ([ADR 0009](0009-worker-alertas-de-sla-e-retenca
   texto fixo de sempre (ADR 0010). O motivo da devolução não vai no e-mail; no Sininho é lido ao vivo do histórico.
 - Quem recebe um deles não recebe o "status" do mesmo movimento. Saiu da revisão, o pedido não lido é marcado como
   lido e o e-mail ainda na fila é descartado.
+- O item já reservado ou em nova tentativa é conferido de novo por `mesa.saida_preparar`: pedido de revisão de card
+  que saiu da revisão, e devolução de card que voltou à revisão ou se encerrou, são descartados como `substituido`.
+- Trocar o revisor com o card em revisão avisa só quem não estava no conjunto anterior.
+- Cada aviso de devolução mostra o motivo do próprio momento, não o da devolução mais recente.

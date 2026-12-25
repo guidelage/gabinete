@@ -66,6 +66,22 @@ $fn$;
 REVOKE ALL ON FUNCTION mesa.aguarda_minha_revisao(uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION mesa.aguarda_minha_revisao(uuid, uuid) TO app_api;
 
+-- Quem de fato revisa o card, para a tela dizer os nomes: a mesma regra do aviso, só com quem enxerga o card (quem
+-- não enxerga não é avisado). Vazio: ninguém. Só responde sobre card que a pessoa da sessão vê.
+CREATE FUNCTION mesa.revisores_efetivos(p_tarefa uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+  SELECT coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'nome', p.nome) ORDER BY lower(p.nome), p.id), '[]'::jsonb)
+    FROM mesa.tarefa t
+    CROSS JOIN LATERAL mesa.revisores_do_card(t.area_id, t.revisor_id) AS r(id)
+    JOIN core.pessoa p ON p.id = r.id
+   WHERE t.id = p_tarefa
+     AND mesa.usuario_ve_card(app.usuario_atual(), t.id)
+     AND mesa.usuario_ve_card(r.id, t.id)
+$fn$;
+REVOKE ALL ON FUNCTION mesa.revisores_efetivos(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION mesa.revisores_efetivos(uuid) TO app_api;
+
 -- Elegibilidade: conferida só quando o revisor (ou a área) muda, para um revisor que saiu da área não travar o card.
 CREATE FUNCTION mesa.tarefa_revisor() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
@@ -89,11 +105,16 @@ ALTER TABLE mesa.notificacao DROP CONSTRAINT notificacao_tipo_check;
 ALTER TABLE mesa.notificacao ADD CONSTRAINT notificacao_tipo_check
   CHECK (tipo IN ('atribuicao', 'mencao', 'comentario', 'status', 'sla_atencao', 'sla_estourado',
                   'mensagem', 'mencao_mural', 'convite_agenda', 'escala_atualizada',
-                  'mencao_conversa', 'conversa_atribuida', 'automacao', 'revisao', 'devolucao'));
+                  'mencao_conversa', 'conversa_atribuida', 'automacao', 'revisao', 'devolucao')) NOT VALID;
+ALTER TABLE mesa.notificacao VALIDATE CONSTRAINT notificacao_tipo_check;
 ALTER TABLE mesa.saida_externa DROP CONSTRAINT saida_externa_tipo_check;
 ALTER TABLE mesa.saida_externa ADD CONSTRAINT saida_externa_tipo_check
   CHECK (tipo IN ('atribuicao', 'mencao', 'comentario', 'status', 'sla_atencao', 'sla_estourado', 'resumo_diario',
-                  'revisao', 'devolucao'));
+                  'revisao', 'devolucao')) NOT VALID;
+ALTER TABLE mesa.saida_externa VALIDATE CONSTRAINT saida_externa_tipo_check;
+
+-- A fila "Para revisar" percorre só os cards em revisão, na ordem em que a API os devolve.
+CREATE INDEX tarefa_em_revisao_idx ON mesa.tarefa (criado_em DESC, id DESC) WHERE status = 'em_revisao';
 
 -- Uma linha não lida por (pessoa, card, tipo): entrar, sair e voltar à revisão não empilha avisos.
 DROP INDEX mesa.notificacao_agrupada_uq;
@@ -166,6 +187,7 @@ DECLARE
   v_atribuido uuid;
   v_devolvido uuid;
   v_revisores uuid[] := '{}';
+  v_ja_avisados uuid[] := '{}';
   v_id uuid;
 BEGIN
   IF TG_OP = 'INSERT' THEN
@@ -181,14 +203,20 @@ BEGIN
   END IF;
 
   IF TG_OP = 'UPDATE' THEN
-    -- Entrou em revisão, ou o revisor mudou com o card já em revisão.
+    -- Entrou em revisão, ou o revisor (ou a área) mudou com o card já em revisão: aí só quem é novo é avisado.
     IF NEW.status = 'em_revisao'
-       AND (OLD.status <> 'em_revisao' OR NEW.revisor_id IS DISTINCT FROM OLD.revisor_id) THEN
+       AND (OLD.status <> 'em_revisao' OR NEW.revisor_id IS DISTINCT FROM OLD.revisor_id
+            OR NEW.area_id <> OLD.area_id) THEN
+      IF OLD.status = 'em_revisao' THEN
+        v_ja_avisados := ARRAY(SELECT r FROM mesa.revisores_do_card(OLD.area_id, OLD.revisor_id) AS r);
+      END IF;
       v_revisores := ARRAY(SELECT r FROM mesa.revisores_do_card(NEW.area_id, NEW.revisor_id) AS r ORDER BY r);
       PERFORM mesa.aviso_dispensar(NEW.id, 'revisao', v_revisores);
       PERFORM mesa.aviso_dispensar(NEW.id, 'devolucao', '{}');
       FOREACH v_id IN ARRAY v_revisores LOOP
-        PERFORM mesa.notificar(v_id, 'revisao', NEW.id, v_ator, NULL);  -- o próprio autor é ignorado lá
+        IF NOT (v_id = ANY (v_ja_avisados)) THEN
+          PERFORM mesa.notificar(v_id, 'revisao', NEW.id, v_ator, NULL);  -- o próprio autor é ignorado lá
+        END IF;
       END LOOP;
     ELSIF OLD.status = 'em_revisao' AND NEW.status <> 'em_revisao' THEN
       PERFORM mesa.aviso_dispensar(NEW.id, 'revisao', '{}');
@@ -268,5 +296,71 @@ BEGIN
     END IF;
   END IF;
   RETURN NULL;
+END
+$fn$;
+
+-- Corpo da 0020 mais o descarte do aviso vencido: um item já reservado (ou em nova tentativa) escapa de
+-- mesa.aviso_dispensar, então o estado do card é conferido de novo na hora de enviar.
+CREATE OR REPLACE FUNCTION mesa.saida_preparar(p_id uuid, p_token uuid)
+RETURNS TABLE (r_tipo text, r_email text, r_tarefa uuid, r_vencendo_hoje integer, r_atrasados integer,
+               r_prazos_externos integer, r_nao_lidas integer, r_links text[])
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  v_agora timestamptz := app.agora();
+  s mesa.saida_externa%ROWTYPE;
+  v_ativo boolean; v_email text; v_status text;
+  v_motivo text; v_ate timestamptz; v_resumo record;
+BEGIN
+  SELECT x.* INTO s FROM mesa.saida_externa x
+   WHERE x.id = p_id AND x.reserva = p_token AND x.estado = 'pendente' AND x.reservado_ate >= v_agora
+   FOR UPDATE;
+  IF NOT FOUND THEN RETURN; END IF;
+
+  SELECT u.ativo, u.email INTO v_ativo, v_email FROM core.usuario u WHERE u.id = s.usuario_id;
+  IF v_ativo IS NOT TRUE THEN
+    v_motivo := 'inativo';
+  ELSIF NOT core.preferencia_ativa(s.usuario_id, s.tipo, 'email') THEN
+    v_motivo := 'preferencia_desligada';
+  ELSIF s.tipo <> 'resumo_diario' THEN
+    SELECT t.status INTO v_status FROM mesa.tarefa t WHERE t.id = s.tarefa_id;
+    IF v_status IS NULL OR NOT mesa.usuario_ve_card(s.usuario_id, s.tarefa_id) THEN
+      v_motivo := 'sem_acesso';
+    ELSIF (s.tipo = 'revisao' AND v_status <> 'em_revisao')
+          OR (s.tipo = 'devolucao' AND v_status IN ('em_revisao', 'concluido', 'cancelado')) THEN
+      v_motivo := 'substituido';  -- o aviso venceu enquanto esperava (nova tentativa, silêncio)
+    ELSIF v_status IN ('concluido', 'cancelado') THEN
+      v_motivo := 'card_encerrado';
+    END IF;
+  ELSE
+    SELECT * INTO v_resumo FROM mesa.resumo_do_dia(s.usuario_id);
+    IF v_resumo.vencendo_hoje + v_resumo.atrasados + v_resumo.prazos_externos + v_resumo.nao_lidas = 0 THEN
+      v_motivo := 'vazio';  -- nunca sai resumo vazio
+    END IF;
+  END IF;
+
+  IF v_motivo IS NOT NULL THEN
+    UPDATE mesa.saida_externa SET estado = 'descartado', motivo = v_motivo, concluido_em = v_agora,
+           reserva = NULL, reservado_ate = NULL WHERE id = s.id;
+    PERFORM auditoria.registrar('saida.descartar', 'mesa.saida_externa', s.id::text,
+      jsonb_build_object('saida_id', s.id, 'tipo', s.tipo, 'motivo', v_motivo, 'papel_banco', session_user));
+    RETURN;
+  END IF;
+
+  -- O silêncio de novo: a pessoa pode ter mudado a faixa depois que o item entrou na fila. Adia (e devolve a tentativa).
+  v_ate := core.silencio_ate(s.usuario_id, v_agora, s.urgente);
+  IF v_ate > v_agora THEN
+    UPDATE mesa.saida_externa SET disponivel_em = v_ate, reserva = NULL, reservado_ate = NULL,
+           tentativas = greatest(tentativas - 1, 0) WHERE id = s.id;
+    RETURN;
+  END IF;
+
+  IF s.tipo = 'resumo_diario' THEN
+    RETURN QUERY SELECT s.tipo, v_email, NULL::uuid, v_resumo.vencendo_hoje, v_resumo.atrasados,
+                        v_resumo.prazos_externos, v_resumo.nao_lidas, v_resumo.links;
+  ELSE
+    RETURN QUERY SELECT s.tipo, v_email, s.tarefa_id, NULL::integer, NULL::integer, NULL::integer, NULL::integer,
+                        NULL::text[];
+  END IF;
 END
 $fn$;

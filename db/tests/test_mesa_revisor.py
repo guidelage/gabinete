@@ -7,15 +7,19 @@ assessor (ASSESSOR_FISC). Quem revisa: o revisor definido, senão a coordenaçã
 from __future__ import annotations
 
 import psycopg
+import pytest
 
 from conftest import ASSESSOR_FISC, AUDITOR, CHEFIA, COORD_ATEND, DEPUTADO, ESTAGIARIA_ATEND
 from helpers import como, consulta, recusa, tarefa, um
+from test_preferencias_saida import TER, estado, optar, preparar, reservar
+from test_sla_calendario import relogio
 
 
 def _mover(db: psycopg.Connection, card: str, quem: str, para: str, motivo: str = "") -> None:
     como(db, "app_api", quem)
     versao = um(db, "SELECT versao FROM mesa.tarefa WHERE id = %s", (card,))
-    db.execute("SELECT mesa.mover(%s, %s, %s, %s, NULL, false)", (card, para, versao, motivo))
+    cancelamento = motivo if para == "cancelado" else None
+    db.execute("SELECT mesa.mover(%s, %s, %s, %s, %s, false)", (card, para, versao, motivo, cancelamento))
 
 
 def _nao_lidas(db: psycopg.Connection, card: str, tipo: str) -> list[str]:
@@ -189,3 +193,107 @@ def test_auditoria_da_troca_de_revisor_leva_so_ids(db: psycopg.Connection) -> No
         (card,),
     )
     assert detalhe["campos"] == ["revisor_id"] and detalhe["revisor"] == {"de": None, "para": CHEFIA}
+
+
+def _avisos(db: psycopg.Connection, card: str, tipo: str) -> list[tuple[str, int, bool]]:
+    """(destinatário, contagem, lido) de cada linha do Sininho, lidas inclusive."""
+    como(db, "app_migrator")
+    return [
+        (str(u), n, lido)
+        for u, n, lido in consulta(
+            db,
+            "SELECT usuario_id, contagem, lida_em IS NOT NULL FROM mesa.notificacao"
+            " WHERE tarefa_id = %s AND tipo = %s ORDER BY criada_em",
+            (card, tipo),
+        )
+    ]
+
+
+def test_trocar_o_revisor_nao_reavisa_quem_ja_estava_no_conjunto(db: psycopg.Connection) -> None:
+    # Sem revisor, a coordenação é avisada; defini-la como revisora não muda o conjunto, mesmo com o aviso já lido.
+    com = tarefa(db, "atendimento", CHEFIA, status="em_andamento")
+    _mover(db, com, ESTAGIARIA_ATEND, "em_revisao")
+    como(db, "app_migrator")
+    db.execute("UPDATE mesa.notificacao SET lida_em = now() WHERE tarefa_id = %s", (com,))
+    _definir(db, com, ESTAGIARIA_ATEND, COORD_ATEND)
+    assert _avisos(db, com, "revisao") == [(COORD_ATEND, 1, True)]
+
+    # Na chefia por falta de coordenador, o mesmo vale; e não entra segundo item no outbox.
+    como(db, "app_migrator")
+    optar(db, CHEFIA, "status")
+    sem = tarefa(db, "fiscalizacao", CHEFIA, status="em_andamento")
+    _mover(db, sem, ASSESSOR_FISC, "em_revisao")
+    _definir(db, sem, ASSESSOR_FISC, CHEFIA)
+    assert _avisos(db, sem, "revisao") == [(CHEFIA, 1, False)]
+    como(db, "app_migrator")
+    assert consulta(db, "SELECT estado FROM mesa.saida_externa WHERE tarefa_id = %s AND tipo = 'revisao'", (sem,)) == [
+        ("pendente",)
+    ]
+
+
+def _item_reservado(db: psycopg.Connection, card: str, tipo: str) -> tuple[str, str]:
+    como(db, "app_migrator")
+    item = str(um(db, "SELECT id FROM mesa.saida_externa WHERE tarefa_id = %s AND tipo = %s", (card, tipo)))
+    return item, dict(reservar(db, 100))[item]
+
+
+def _em_revisao_com_email(db: psycopg.Connection) -> str:
+    relogio(db, TER)
+    card = tarefa(db, "atendimento", CHEFIA, status="em_andamento", responsavel_id=ESTAGIARIA_ATEND)
+    for quem in (COORD_ATEND, ESTAGIARIA_ATEND):
+        optar(db, quem, "status")
+    _mover(db, card, ESTAGIARIA_ATEND, "em_revisao")
+    return card
+
+
+@pytest.mark.parametrize("saida_da_revisao", ["em_andamento", "concluido"])
+def test_email_de_revisao_vencido_e_substituido(db: psycopg.Connection, saida_da_revisao: str) -> None:
+    card = _em_revisao_com_email(db)
+    item, token = _item_reservado(db, card, "revisao")  # reservado: mesa.aviso_dispensar não o alcança
+    _mover(db, card, COORD_ATEND, saida_da_revisao, "motivo")
+    assert preparar(db, item, token) == []
+    assert estado(db, item) == ("descartado", "substituido")
+
+
+@pytest.mark.parametrize("depois", ["em_revisao", "concluido", "cancelado"])
+def test_email_de_devolucao_vencido_e_substituido(db: psycopg.Connection, depois: str) -> None:
+    card = _em_revisao_com_email(db)
+    _mover(db, card, COORD_ATEND, "em_andamento", "Refazer")
+    item, token = _item_reservado(db, card, "devolucao")
+    if depois == "concluido":
+        _mover(db, card, ESTAGIARIA_ATEND, "em_revisao")
+    _mover(db, card, COORD_ATEND if depois != "em_revisao" else ESTAGIARIA_ATEND, depois, "motivo")
+    assert preparar(db, item, token) == []
+    assert estado(db, item) == ("descartado", "substituido")
+
+
+def test_email_ainda_valido_sai(db: psycopg.Connection) -> None:
+    card = _em_revisao_com_email(db)
+    item, token = _item_reservado(db, card, "revisao")
+    assert len(preparar(db, item, token)) == 1
+    _mover(db, card, COORD_ATEND, "em_andamento", "Refazer")
+    item, token = _item_reservado(db, card, "devolucao")
+    assert len(preparar(db, item, token)) == 1
+
+
+def test_revisores_efetivos_nomeia_quem_revisa_so_para_quem_ve_o_card(db: psycopg.Connection) -> None:
+    card = tarefa(db, "fiscalizacao", CHEFIA, revisor_id=ASSESSOR_FISC)
+    como(db, "app_api", CHEFIA)
+    assert [r["id"] for r in um(db, "SELECT mesa.revisores_efetivos(%s)", (card,))] == [ASSESSOR_FISC]
+    como(db, "app_migrator")
+    db.execute("UPDATE core.membro_area SET ativo = false WHERE usuario_id = %s", (ASSESSOR_FISC,))
+    como(db, "app_api", CHEFIA)
+    assert [r["id"] for r in um(db, "SELECT mesa.revisores_efetivos(%s)", (card,))] == [CHEFIA]
+    como(db, "app_api", ESTAGIARIA_ATEND)  # não vê card da fiscalização
+    assert um(db, "SELECT mesa.revisores_efetivos(%s)", (card,)) == []
+
+
+def test_checks_validados_e_indice_parcial_da_fila_de_revisao(db: psycopg.Connection) -> None:
+    como(db, "app_migrator")
+    assert consulta(
+        db,
+        "SELECT conname, convalidated FROM pg_constraint WHERE conname IN"
+        " ('notificacao_tipo_check', 'saida_externa_tipo_check', 'tarefa_revisor_fk') ORDER BY 1",
+    ) == [("notificacao_tipo_check", True), ("saida_externa_tipo_check", True), ("tarefa_revisor_fk", True)]
+    definicao = um(db, "SELECT pg_get_indexdef('mesa.tarefa_em_revisao_idx'::regclass)")
+    assert "(criado_em DESC, id DESC) WHERE (status = 'em_revisao'::text)" in definicao

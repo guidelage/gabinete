@@ -119,3 +119,39 @@ def test_devolucao_avisa_o_responsavel_com_o_motivo(cliente: TestClient) -> None
     (aviso,) = _avisos(cliente, ESTAGIARIA, card, "devolucao")
     assert aviso["motivo"] == "Faltou citar a fonte"
     assert str(card) not in _para_revisar(cliente, COORD_ATEND)
+
+
+def _efetivos(card: dict[str, Any]) -> list[str]:
+    return [r["id"] for r in card["revisores_efetivos"]]
+
+
+def _membro_ativo(usuario: UUID, ativo: bool) -> None:
+    with _su() as su:
+        su.execute("UPDATE core.membro_area SET ativo = %s WHERE usuario_id = %s", (ativo, usuario))
+
+
+def test_revisores_efetivos_com_revisor_inelegivel_e_fallback_na_chefia(cliente: TestClient) -> None:
+    card = _card(area_id=_area("fiscalizacao"), criado_por=CHEFIA, revisor_id=ASSESSOR_FISC)
+    assert _efetivos(_ver(cliente, CHEFIA, card)) == [str(ASSESSOR_FISC)]
+    _mover(cliente, CHEFIA, card, "em_andamento")
+    _mover(cliente, CHEFIA, card, "em_revisao")
+    _membro_ativo(ASSESSOR_FISC, False)
+    try:
+        detalhe = _ver(cliente, CHEFIA, card)
+        assert detalhe["revisor_id"] == str(ASSESSOR_FISC)
+        assert _efetivos(detalhe) == [str(CHEFIA)] and detalhe["revisores_efetivos"][0]["nome"]
+        r = cliente.get("/mesa/minha-fila", params={"para_revisar": "true", "limite": 200}, headers=_h(CHEFIA))
+        (item,) = [c for c in r.json()["itens"] if c["id"] == str(card)]
+        assert _efetivos(item) == [str(CHEFIA)]
+    finally:
+        _membro_ativo(ASSESSOR_FISC, True)
+
+
+def test_cada_devolucao_guarda_o_proprio_motivo(cliente: TestClient) -> None:
+    card = _card(responsavel_id=ESTAGIARIA)
+    _mover(cliente, ESTAGIARIA, card, "em_andamento")
+    for motivo, quem in (("Primeiro", COORD_ATEND), ("Segundo", COORD_ATEND), ("Recolhi", ESTAGIARIA)):
+        _mover(cliente, ESTAGIARIA, card, "em_revisao")
+        _mover(cliente, quem, card, "em_andamento", motivo=motivo)
+    avisos = [n for n in _do_card(cliente, ESTAGIARIA, card) if n["tipo"] == "devolucao"]
+    assert sorted(n["motivo"] for n in avisos) == ["Primeiro", "Segundo"]

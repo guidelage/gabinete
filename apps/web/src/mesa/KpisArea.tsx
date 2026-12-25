@@ -75,25 +75,30 @@ export function KpisArea({ cliente, areaId, recarga, liberado, ligados, aoAltern
     };
   }, [cliente, areaId, recarga, liberado]);
 
+  // No celular a faixa é uma linha deslizável (número e rótulo lado a lado), para o primeiro card aparecer logo.
   return (
-    <div role="group" aria-label="Indicadores da área" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+    <div
+      role="group"
+      aria-label="Indicadores da área"
+      className="relative flex gap-2 overflow-x-auto sm:grid sm:grid-cols-4 sm:overflow-visible"
+    >
       {KPIS.map((k) => {
         const v = valores[k.id];
         const ligado = ligados.has(k.id);
         const falhou = v !== undefined && !v.ok;
         return (
-          <Dica key={k.id} content={falhou ? FALHA : undefined} className="flex">
+          <Dica key={k.id} content={falhou ? FALHA : undefined} className="flex shrink-0">
             <button
               type="button"
               aria-pressed={ligado}
               onClick={() => aoAlternar(k.id)}
               className={cn(
-                "flex w-full min-h-12 cursor-pointer flex-col items-start justify-center gap-0.5 rounded-painel border border-t-[3px] border-borda-cartao bg-cartao px-3 py-1.5 text-left text-texto transicao hover:border-texto-fraco hover:shadow-cartao active:scale-[0.985] motion-reduce:active:scale-100 max-lg:min-h-14",
+                "flex w-full min-h-12 cursor-pointer flex-col items-start justify-center gap-0.5 rounded-painel border border-t-[3px] border-borda-cartao bg-cartao px-3 py-1.5 text-left text-texto transicao hover:border-texto-fraco hover:shadow-cartao active:scale-[0.985] motion-reduce:active:scale-100 max-lg:min-h-14 max-sm:min-h-10 max-sm:flex-row max-sm:items-center max-sm:justify-start max-sm:gap-2 max-sm:whitespace-nowrap",
                 k.filete,
                 ligado && "border-texto-fraco bg-selecao",
               )}
             >
-              <span className="font-display text-2xl leading-none font-bold tracking-[-0.02em] tabular-nums">
+              <span className="font-display text-2xl leading-none font-bold tracking-[-0.02em] tabular-nums max-sm:text-lg">
                 {v === undefined ? (
                   <Esqueleto className="h-6 w-8" />
                 ) : v.ok ? (

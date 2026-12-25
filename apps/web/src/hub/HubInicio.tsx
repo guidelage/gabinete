@@ -559,7 +559,7 @@ export function HubInicio({
             <ul className="m-0 list-none p-0">
               {prioritarios.map((c) => {
                 const sinal = sinalDePrazo(c, dataRef);
-                const relativo = c.prazo_interno && sinal?.nivel !== null ? prazoRelativo(c.prazo_interno, dataRef) : "";
+                const relativo = sinal?.data && sinal.nivel !== null ? prazoRelativo(sinal.data, dataRef) : "";
                 return (
                   <li key={c.id} className="border-b border-borda last:border-b-0">
                     <a
@@ -607,7 +607,7 @@ export function HubInicio({
                                 sinal.nivel === null && "text-texto-fraco",
                               )}
                             >
-                              <span aria-hidden="true">{relativo ? `Prazo ${relativo}` : sinal.texto}</span>
+                              <span aria-hidden="true">{relativo ? `${sinal.origem === "externo" ? "Prazo legal" : "Prazo"} ${relativo}` : sinal.texto}</span>
                               <span className="sr-only">{sinal.frase}</span>
                             </span>
                           </Dica>

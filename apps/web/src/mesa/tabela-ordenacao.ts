@@ -34,7 +34,11 @@ function chaveDe(c: CardLista, coluna: ColunaOrdenavel, areaDe: (c: CardLista) =
     case "responsavel":
       return c.responsavel_id === null ? null : (c.responsavel_nome ?? "");
     case "prazo":
-      return c.prazo_interno === null ? null : instante(c.prazo_interno);
+    {
+      // O mais próximo entre o interno e o legal: é o que a coluna mostra.
+      const datas = [c.prazo_interno, c.prazo_externo].flatMap((d) => (d ? [instante(d)] : []));
+      return datas.length ? Math.min(...datas) : null;
+    }
     case "checklist":
       return c.checklist_total > 0 ? c.checklist_feitos / c.checklist_total : null;
     case "atividade":

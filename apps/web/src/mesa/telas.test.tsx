@@ -374,7 +374,7 @@ describe("Detalhe do card", () => {
     const novo = { ...antes, descricao: "d2", prioridade: "alta" as const, versao: 2 };
     const r = mesclarRascunho(
       antes,
-      { titulo: "Meu", descricao: "d1", responsavel_id: "", prioridade: "baixa", prazo_interno: "", confidencialidade: "interno" },
+      { titulo: "Meu", descricao: "d1", responsavel_id: "", prioridade: "baixa", prazo_interno: "", tipo_demanda_id: "", prazo_externo: "", prazo_externo_base_legal: "", prazo_externo_url: "", confidencialidade: "interno" },
       novo,
     );
     expect(r).toMatchObject({ titulo: "Meu", descricao: "d2", prioridade: "alta" });

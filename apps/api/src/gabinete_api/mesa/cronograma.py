@@ -57,7 +57,7 @@ _SLA_DATA = sql.SQL(
 _COLUNAS = sql.SQL(
     """t.id, t.titulo, t.area_id, a.codigo AS area_codigo, t.status, t.prioridade, t.confidencialidade,
        t.responsavel_id, r.nome AS responsavel_nome, r.avatar_versao AS responsavel_avatar_versao,
-       t.prazo_interno, t.prazo_externo, mesa.situacao_prazo(t) AS situacao_prazo,
+       t.prazo_interno, t.prazo_externo, t.prazo_externo_base_legal, mesa.situacao_prazo(t) AS situacao_prazo,
        {sla_data} AS sla_data, {sla_situacao} AS sla_situacao"""
 )
 _DE = sql.SQL(

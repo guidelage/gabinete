@@ -146,6 +146,15 @@ Nunca `title=` nativo.
   tempo (avatar de quem fez, linha vertical, data em `tabular-nums`). Lateral num painel `--trilho`: acompanhar (`SeguirCard`), acesso por convite (`ConvitesCard`, só para quem escreve na área), status e botões
   de mudança, prazos e as propriedades. "Salvar alterações" fica no `rodape` do `Dialog`, fora da área que rola.
   O motivo da mudança fica recolhido ("Adicionar motivo"); cancelar e confirmar exceção de WIP pedem o motivo.
+- **Prazos no cartão, na tabela e na fila (`sinalDePrazo`, PR #110):** um sinal só, sempre com a data. Vale a mais
+  próxima entre o prazo externo, o interno e o SLA que pede atenção (empate: o legal). O externo leva `Landmark`, a
+  palavra "Legal" e, sem alerta, contorno próprio; a `Dica` traz todos os prazos e a base legal.
+- **`CamposPrazoExterno` (`NovoCard` em "Mais opções" e `DetalheCard`):** data, base legal e link; os dois últimos só
+  aparecem com data e são obrigatórios. Só `https://` (a API e o banco recusam o resto).
+- **Tipo no `DetalheCard`:** `Seletor` no topo das Propriedades. Trocar refaz o SLA a partir da criação (migration
+  0059) e não muda o prazo interno; sem coordenar a área, a opção que tira a revisão obrigatória não aparece.
+- **Topo no celular (< 640px):** KPIs em uma linha deslizável; "Comigo", "Atrasadas", chips e "Exportar CSV" ficam na
+  gaveta do "Filtrar", presa ao pé da tela; "Novo card" vira só o ícone (o nome continua para o leitor de tela).
 - **SLA (`SeloSla`, `PrazosCard`):** a situação vem pronta do banco (regras em
   [calendario-e-sla.md](../dados/calendario-e-sla.md)). O selo do cartão e da Minha fila só aparece em atenção
   (amarelo com texto azul), estourado (`--perigo-suave`) ou pausado (neutro, ícone de pausa); no prazo não desenha

@@ -18,7 +18,7 @@ import { CampoMencoes } from "../atende/CampoMencoes";
 import { Separator } from "../components/ui/separator";
 import { cn } from "../lib/cn";
 import { BotaoEncaminhar } from "../equipe/ModalEncaminhar";
-import type { Area, Card, ClienteMesa, Evento, Falha, Membro, Mencionavel, Prioridade, Status } from "./api";
+import type { Area, Card, ClienteMesa, Evento, Falha, Membro, Mencionavel, Prioridade, Status, TipoCard } from "./api";
 import { AnexosCard } from "./AnexosCard";
 import { ChecklistCard } from "./ChecklistCard";
 import { ComentariosCard } from "./ComentariosCard";
@@ -28,6 +28,7 @@ import { MarcarPessoas, convidarMarcadas, marcarPessoa, membroComoMencionavel } 
 import { EtiquetasCard } from "./EtiquetasCard";
 import { LinksCard } from "./LinksCard";
 import { PrazosCard } from "./PrazosCard";
+import { CamposPrazoExterno } from "./CamposPrazoExterno";
 import { SeguirCard } from "./SeguirCard";
 import {
   CLASSE_PRIORIDADE,
@@ -42,6 +43,7 @@ import {
   dataCurta,
   dataHora,
   mensagemDeErro,
+  errosDoPrazoExterno,
 } from "./regras";
 
 interface DetalheCardProps {
@@ -68,6 +70,10 @@ interface Rascunho {
   responsavel_id: string;
   prioridade: Prioridade;
   prazo_interno: string;
+  tipo_demanda_id: string;
+  prazo_externo: string;
+  prazo_externo_base_legal: string;
+  prazo_externo_url: string;
   confidencialidade: Card["confidencialidade"];
 }
 
@@ -78,6 +84,10 @@ function rascunhoDe(card: Card): Rascunho {
     responsavel_id: card.responsavel_id ?? "",
     prioridade: card.prioridade,
     prazo_interno: card.prazo_interno ?? "",
+    tipo_demanda_id: card.tipo_demanda_id ?? "",
+    prazo_externo: card.prazo_externo ?? "",
+    prazo_externo_base_legal: card.prazo_externo_base_legal ?? "",
+    prazo_externo_url: card.prazo_externo_url ?? "",
     confidencialidade: card.confidencialidade,
   };
 }
@@ -91,6 +101,16 @@ function alteracoes(card: Card, r: Rascunho): Record<string, unknown> {
   if (r.prioridade !== card.prioridade) mudou.prioridade = r.prioridade;
   if ((r.prazo_interno || null) !== card.prazo_interno) mudou.prazo_interno = r.prazo_interno || null;
   if (r.confidencialidade !== card.confidencialidade) mudou.confidencialidade = r.confidencialidade;
+  if ((r.tipo_demanda_id || null) !== (card.tipo_demanda_id ?? null)) mudou.tipo_demanda_id = r.tipo_demanda_id || null;
+  // Sem data, a base legal e o link saem junto: não fica referência de um prazo que não existe mais.
+  const externo = {
+    prazo_externo: r.prazo_externo || null,
+    prazo_externo_base_legal: r.prazo_externo ? r.prazo_externo_base_legal.trim() || null : null,
+    prazo_externo_url: r.prazo_externo ? r.prazo_externo_url.trim() || null : null,
+  };
+  for (const [campo, valor] of Object.entries(externo)) {
+    if (valor !== (card[campo as keyof typeof externo] ?? null)) mudou[campo] = valor;
+  }
   return mudou;
 }
 
@@ -141,6 +161,8 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
   const [motivoDevolucao, setMotivoDevolucao] = useState("");
   const [motivoLongo, setMotivoLongo] = useState(false);
   const [erroTitulo, setErroTitulo] = useState<string | undefined>(undefined);
+  const [errosExterno, setErrosExterno] = useState<{ base?: string; url?: string }>({});
+  const [tipos, setTipos] = useState<TipoCard[]>([]);
   const cardAtual = useRef<Card | null>(null);
   const intencaoFeita = useRef(false);
   const [outrasAbertas, setOutrasAbertas] = useState(false);
@@ -159,6 +181,23 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
   const podeEscrever = area?.pode_escrever ?? false;
   const encerrado = card !== null && TRANSICOES[card.status].length === 0;
   const editavel = podeEscrever && !encerrado;
+  const nomeDoTipo = card?.tipo_demanda_id
+    ? (tipos.find((t) => t.id === card.tipo_demanda_id)?.nome ?? "Tipo atual")
+    : null;
+  // Só a coordenação tira a revisão obrigatória (o banco recusa de novo): para os demais, a opção nem aparece.
+  const travaRevisao = Boolean(card?.exige_revisao) && !area?.coordena;
+
+  function dicaDoTipo(atual: Card, escolhido: string): string | undefined {
+    const revisa = tipos.find((t) => t.id === escolhido)?.exige_revisao ?? (escolhido === atual.tipo_demanda_id && atual.exige_revisao);
+    const frases = [
+      escolhido !== (atual.tipo_demanda_id ?? "")
+        ? "Ao salvar, o prazo automático é recalculado desde a criação do card; o prazo interno não muda."
+        : null,
+      revisa ? "Este tipo só conclui depois de “Em revisão”." : null,
+      travaRevisao ? "Só a coordenação tira a revisão obrigatória." : null,
+    ].filter(Boolean);
+    return frases.length ? frases.join(" ") : undefined;
+  }
 
   /** Troca a versão do card na tela e mantém o que a pessoa alterou no formulário e ainda não salvou. */
   const aplicarVersaoNova = useCallback((novo: Card, manterRascunho: boolean) => {
@@ -198,6 +237,17 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
       vivo = false;
     };
   }, [cliente, card?.area_id]); // busca de novo só quando a área do card muda
+
+  useEffect(() => {
+    if (!card) return;
+    let vivo = true;
+    void cliente.tipos(card.area_id).then((r) => {
+      if (vivo) setTipos(r.ok ? r.dados : []);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [cliente, card?.area_id]); // o catálogo é da área do card
 
   /** Para o avatar: as iniciais são as do nome de verdade, mesmo quando o texto diz "Você". */
   const nomeCompleto = (id: string) => membros.find((m) => m.id === id)?.nome ?? nome(id);
@@ -290,6 +340,12 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
       return;
     }
     setErroTitulo(undefined);
+    const faltas = errosDoPrazoExterno(rascunho.prazo_externo, rascunho.prazo_externo_base_legal, rascunho.prazo_externo_url);
+    setErrosExterno(faltas);
+    if (faltas.base || faltas.url) {
+      document.getElementById(`ed-externo-${faltas.base ? "base" : "url"}`)?.focus();
+      return;
+    }
     const dados = alteracoes(card, rascunho);
     if (Object.keys(dados).length === 0 && marcadas.length === 0) {
       setAviso("Nenhuma alteração para salvar.");
@@ -385,7 +441,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
       variante="gaveta"
       tamanho="largo"
       aoFechar={aoFechar}
-      sobretitulo={card ? `${area?.nome ?? card.area_codigo} · ${ROTULO_STATUS[card.status]}` : "Card"}
+      sobretitulo={card ? [area?.nome ?? card.area_codigo, nomeDoTipo, ROTULO_STATUS[card.status]].filter(Boolean).join(" · ") : "Card"}
       titulo={titulo}
       // Editando, o título aparece uma vez só: no cabeçalho editável da coluna principal.
       tituloVisivel={!(card && rascunho && editavel)}
@@ -758,6 +814,26 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                 </h3>
                 {editavel ? (
                   <>
+                    <Campo id="ed-tipo" rotulo="Tipo" dica={dicaDoTipo(card, rascunho.tipo_demanda_id)}>
+                      <Seletor
+                        id="ed-tipo"
+                        value={rascunho.tipo_demanda_id}
+                        aria-describedby="ed-tipo-dica"
+                        aoMudar={(escolha) => setRascunho({ ...rascunho, tipo_demanda_id: escolha })}
+                      >
+                        {!travaRevisao && <option value="">Sem tipo (sem prazo automático)</option>}
+                        {card.tipo_demanda_id && !tipos.some((t) => t.id === card.tipo_demanda_id) && (
+                          <option value={card.tipo_demanda_id}>Tipo atual</option>
+                        )}
+                        {tipos
+                          .filter((t) => !travaRevisao || t.exige_revisao)
+                          .map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.nome}
+                            </option>
+                          ))}
+                      </Seletor>
+                    </Campo>
                     <Campo id="ed-responsavel" rotulo="Responsável">
                       <Combobox
                         id="ed-responsavel"
@@ -801,6 +877,18 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                         placeholder="Sem prazo"
                       />
                     </Campo>
+                    <CamposPrazoExterno
+                      id="ed-externo"
+                      valor={{
+                        data: rascunho.prazo_externo,
+                        base: rascunho.prazo_externo_base_legal,
+                        url: rascunho.prazo_externo_url,
+                      }}
+                      erros={errosExterno}
+                      aoMudar={(v) =>
+                        setRascunho({ ...rascunho, prazo_externo: v.data, prazo_externo_base_legal: v.base, prazo_externo_url: v.url })
+                      }
+                    />
                     {area?.coordena && (
                       <Campo
                         id="ed-confidencialidade"
@@ -823,6 +911,8 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                   </>
                 ) : (
                   <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                    <dt className="text-texto-fraco">Tipo</dt>
+                    <dd className="m-0">{nomeDoTipo ?? "Sem tipo"}</dd>
                     <dt className="text-texto-fraco">Responsável</dt>
                     <dd className="m-0">{nomeDoResponsavel(card)}</dd>
                     <dt className="text-texto-fraco">Prioridade</dt>

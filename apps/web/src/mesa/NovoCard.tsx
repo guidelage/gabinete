@@ -10,10 +10,11 @@ import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { useAvisos } from "../components/ui/toast";
 import { CampoMencoes } from "../atende/CampoMencoes";
+import { CamposPrazoExterno } from "./CamposPrazoExterno";
 import type { Area, Card, ClienteMesa, Etiqueta, Falha, Membro, Mencionavel, TipoCard } from "./api";
 import { EtiquetaPilula } from "./EtiquetaPilula";
 import { MarcarPessoas, convidarMarcadas, marcarPessoa, membroComoMencionavel } from "./MarcarPessoas";
-import { mensagemDeErro } from "./regras";
+import { errosDoPrazoExterno, mensagemDeErro } from "./regras";
 
 interface NovoCardProps {
   cliente: ClienteMesa;
@@ -30,7 +31,7 @@ interface NovoCardProps {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type Erros = Partial<Record<"area" | "titulo" | "iniciativa", string>>;
+type Erros = Partial<Record<"area" | "titulo" | "iniciativa" | "base" | "url", string>>;
 
 /** Formulário de card novo. A validação aqui só adianta o aviso; quem decide é a API e o banco. */
 export function NovoCard({
@@ -58,6 +59,7 @@ export function NovoCard({
   const [responsavel, setResponsavel] = useState("");
   const [prioridade, setPrioridade] = useState("media");
   const [prazo, setPrazo] = useState("");
+  const [externo, setExterno] = useState({ data: "", base: "", url: "" });
   const [status, setStatus] = useState<string>(statusInicial);
   const [confidencialidade, setConfidencialidade] = useState("interno");
   const [tipos, setTipos] = useState<TipoCard[]>([]);
@@ -147,7 +149,7 @@ export function NovoCard({
     if (t.length === 0) e.titulo = "Informe o título.";
     else if (t.length > 200) e.titulo = "O título tem no máximo 200 caracteres.";
     if (origem === "iniciativa" && !UUID.test(iniciativa.trim())) e.iniciativa = "Cole o identificador da iniciativa.";
-    return e;
+    return { ...e, ...errosDoPrazoExterno(externo.data, externo.base, externo.url) };
   }
 
   async function aoEnviar(ev: FormEvent<HTMLFormElement>) {
@@ -157,13 +159,14 @@ export function NovoCard({
     setErros(e);
     if (Object.keys(e).length > 0) {
       // Foco no primeiro campo com erro, pela ordem do formulário (o campo já existe; o aria-invalid vem no render).
-      const primeiro = (["area", "titulo", "iniciativa"] as const).find((k) => e[k] !== undefined);
-      if (primeiro === "iniciativa") {
+      const primeiro = (["area", "titulo", "iniciativa", "base", "url"] as const).find((k) => e[k] !== undefined);
+      const alvo = primeiro === "base" || primeiro === "url" ? `externo-${primeiro}` : primeiro;
+      if (primeiro === "iniciativa" || primeiro === "base" || primeiro === "url") {
         setMaisAberto(true);
         // O campo está dentro do bloco recolhido: só aceita foco depois de o bloco abrir.
         document.getElementById("nc-mais")?.setAttribute("open", "");
       }
-      if (primeiro) document.getElementById(`nc-${primeiro}`)?.focus();
+      if (alvo) document.getElementById(`nc-${alvo}`)?.focus();
       return;
     }
     if (area === undefined) return; // `validar` já barrou: a área é obrigatória
@@ -182,6 +185,9 @@ export function NovoCard({
       responsavel_id: responsavel || null,
       prioridade,
       prazo_interno: prazo || null,
+      ...(externo.data
+        ? { prazo_externo: externo.data, prazo_externo_base_legal: externo.base.trim(), prazo_externo_url: externo.url.trim() }
+        : {}),
       status,
       confidencialidade,
     });
@@ -290,6 +296,7 @@ export function NovoCard({
               dica="Digite @ e o nome ou o @handle para marcar mais gente neste card; cada pessoa marcada ganha acesso e recebe aviso no Sininho."
             />
           </Campo>
+          <CamposPrazoExterno id="nc-externo" valor={externo} erros={erros} aoMudar={setExterno} />
           <div className="grid gap-x-4 sm:grid-cols-2">
             <Campo id="nc-origem" rotulo="Origem">
               <Seletor id="nc-origem" value={origem} aoMudar={(escolha) => setOrigem(escolha as "rotina" | "iniciativa")}>

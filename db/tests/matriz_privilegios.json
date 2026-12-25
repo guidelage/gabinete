@@ -602,7 +602,7 @@
   "tabela mesa.politica_sla: UPDATE",
   "tabela mesa.tarefa: INSERT(titulo,descricao,area_id,responsavel_id,tipo_demanda_id,origem,iniciativa_id,rotina_descricao,rotina_administrativa,status,prioridade,tamanho,prazo_interno,prazo_externo,prazo_externo_base_legal,prazo_externo_url,confidencialidade,criado_por)",
   "tabela mesa.tarefa: SELECT",
-  "tabela mesa.tarefa: UPDATE(titulo,descricao,responsavel_id,status,prioridade,tamanho,prazo_interno,prazo_externo,prazo_externo_base_legal,prazo_externo_url,checklist_marcado,confidencialidade,cancelado_motivo)",
+  "tabela mesa.tarefa: UPDATE(titulo,descricao,responsavel_id,tipo_demanda_id,status,prioridade,tamanho,prazo_interno,prazo_externo,prazo_externo_base_legal,prazo_externo_url,checklist_marcado,confidencialidade,cancelado_motivo)",
   "tabela mesa.tarefa_atividade: SELECT",
   "tabela mesa.tarefa_etiqueta: DELETE",
   "tabela mesa.tarefa_etiqueta: INSERT(tarefa_id,etiqueta_id,criado_por)",

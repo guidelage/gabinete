@@ -13,7 +13,16 @@ from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 Status = Literal["backlog", "a_fazer", "em_andamento", "aguardando_terceiro", "em_revisao", "concluido", "cancelado"]
 # "urgente" desde a migration 0010.
@@ -23,7 +32,26 @@ Confidencialidade = Literal["interno", "restrito"]
 Titulo = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Descricao = Annotated[str, StringConstraints(max_length=10_000)]
 TextoCurto = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
-UrlFonte = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2_000, pattern=r"^https://\S+$")]
+
+
+def _tem_controle(texto: str) -> bool:
+    return any(unicodedata.category(c) == "Cc" for c in texto)
+
+
+def url_https_segura(valor: str) -> str:
+    """A única forma de link que o card aceita (fonte do prazo externo e links): https, com host, sem usuário ou senha,
+    sem branco, barra invertida nem caractere de controle. `javascript:`, `data:` e `http:` caem no primeiro teste."""
+    if not valor.startswith("https://") or _tem_controle(valor) or any(c.isspace() or c == "\\" for c in valor):
+        raise ValueError("a URL precisa começar com https:// e não ter espaço nem caractere de controle")
+    partes = urlsplit(valor)
+    if partes.scheme != "https" or not partes.netloc or not partes.hostname:
+        raise ValueError("a URL precisa ter um host")
+    if "@" in partes.netloc or partes.username is not None or partes.password is not None:
+        raise ValueError("a URL não pode ter usuário ou senha")
+    return valor
+
+
+UrlFonte = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2_000), AfterValidator(url_https_segura)]
 ItemChecklist = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
@@ -69,6 +97,8 @@ class CardEdicao(_Entrada):
     prazo_externo: date | None = None
     prazo_externo_base_legal: TextoCurto | None = None
     prazo_externo_url: UrlFonte | None = None
+    # Trocar o tipo refaz o prazo automático; o banco decide quem pode tirar a revisão obrigatória (migration 0059).
+    tipo_demanda_id: UUID | None = None
     checklist_marcado: list[ItemChecklist] | None = Field(default=None, max_length=50)
     confidencialidade: Confidencialidade | None = None
     # Pedido de passar do limite de WIP ao trocar o responsável de um card em andamento (só a coordenação consegue).
@@ -77,7 +107,14 @@ class CardEdicao(_Entrada):
 
 # Campos que podem ser nulos de propósito (limpar o valor). Os outros, se vierem null, são 422.
 ANULAVEIS = frozenset(
-    {"responsavel_id", "prazo_interno", "prazo_externo", "prazo_externo_base_legal", "prazo_externo_url"}
+    {
+        "responsavel_id",
+        "prazo_interno",
+        "prazo_externo",
+        "prazo_externo_base_legal",
+        "prazo_externo_url",
+        "tipo_demanda_id",
+    }
 )
 CAMPOS_EDITAVEIS = (
     "titulo",
@@ -88,6 +125,7 @@ CAMPOS_EDITAVEIS = (
     "prazo_externo",
     "prazo_externo_base_legal",
     "prazo_externo_url",
+    "tipo_demanda_id",
     "checklist_marcado",
     "confidencialidade",
 )
@@ -121,10 +159,6 @@ TituloLink = Annotated[
 ]
 
 
-def _tem_controle(texto: str) -> bool:
-    return any(unicodedata.category(c) == "Cc" for c in texto)
-
-
 class ComentarioNovo(_Entrada):
     """Comentário e quem foi mencionado com `@` (ids de pessoa, nunca nome: o texto não decide quem é avisado).
 
@@ -142,7 +176,7 @@ class ObservadorMudanca(_Entrada):
 
 
 class LinkNovo(_Entrada):
-    """Link do card. A URL passa pelo parser: https, host presente, sem credenciais, sem branco nem controle."""
+    """Link do card. A URL passa por `url_https_segura`."""
 
     titulo: TituloLink
     url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=TAMANHO_MAXIMO_URL)]
@@ -157,14 +191,7 @@ class LinkNovo(_Entrada):
     @field_validator("url")
     @classmethod
     def _url_segura(cls, valor: str) -> str:
-        if not valor.startswith("https://") or _tem_controle(valor) or any(c.isspace() or c == "\\" for c in valor):
-            raise ValueError("a URL precisa começar com https:// e não ter espaço nem caractere de controle")
-        partes = urlsplit(valor)
-        if partes.scheme != "https" or not partes.netloc or not partes.hostname:
-            raise ValueError("a URL precisa ter um host")
-        if "@" in partes.netloc or partes.username is not None or partes.password is not None:
-            raise ValueError("a URL não pode ter usuário ou senha")
-        return valor
+        return url_https_segura(valor)
 
 
 # --- etiquetas e filtros (migration 0015) ----------------------------------------------------------------------------

@@ -29,6 +29,8 @@ interface FiltrosMesaProps {
   etiquetas: Etiqueta[];
   /** Abre "Gerenciar etiquetas"; só vem quando a pessoa gere alguma etiqueta. */
   aoGerirEtiquetas?: (() => void) | undefined;
+  /** Ações que no celular saem do topo e moram no pé da gaveta (ex.: exportar). Acima de 640px não aparecem. */
+  rodapeNoCelular?: ReactNode | undefined;
 }
 
 function alternar<T>(lista: readonly T[] | undefined, valor: T): T[] {
@@ -76,7 +78,7 @@ interface ChipAtivo {
  * - Filtros aplicados aparecem inline como chips compactos removíveis (× discreto) com transição em mola (sem popLayout).
  * - Zero overflow horizontal em Desktop e 375px; 100% tokens Base30 com contraste WCAG AA+.
  */
-export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiquetas }: FiltrosMesaProps) {
+export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiquetas, rodapeNoCelular }: FiltrosMesaProps) {
   const [aberto, setAberto] = useState(false);
   const id = useId();
   const reduzido = Boolean(useReducedMotion());
@@ -189,7 +191,7 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
         aria-pressed={comigoAtivo}
         onClick={() => aoMudar({ ...filtros, responsavel: comigoAtivo ? null : "meus" })}
         className={cn(
-          "inline-flex h-9 cursor-pointer items-center gap-1 rounded-campo border px-2 text-xs font-medium transicao active:scale-[0.97]",
+          "inline-flex h-9 cursor-pointer items-center gap-1 rounded-campo border px-2 text-xs font-medium transicao active:scale-[0.97] max-sm:hidden",
           comigoAtivo
             ? "border-primaria bg-selecao text-texto"
             : "border-borda bg-superficie text-texto-fraco [@media(any-hover:hover)]:hover:border-borda-campo [@media(any-hover:hover)]:hover:text-texto",
@@ -204,7 +206,7 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
         aria-pressed={atrasadasAtivo}
         onClick={() => aoMudar({ ...filtros, prazos: alternar(filtros.prazos, "atrasado") })}
         className={cn(
-          "inline-flex h-9 cursor-pointer items-center gap-1 rounded-campo border px-2 text-xs font-medium transicao active:scale-[0.97]",
+          "inline-flex h-9 cursor-pointer items-center gap-1 rounded-campo border px-2 text-xs font-medium transicao active:scale-[0.97] max-sm:hidden",
           atrasadasAtivo
             ? "border-perigo bg-perigo-suave text-perigo"
             : "border-borda bg-superficie text-texto-fraco [@media(any-hover:hover)]:hover:border-borda-campo [@media(any-hover:hover)]:hover:text-texto",
@@ -223,7 +225,7 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
             animate={{ opacity: 1, scale: 1 }}
             exit={reduzido ? { opacity: 0 } : { opacity: 0, scale: 0.92 }}
             transition={reduzido ? { duration: 0.01 } : MOLA_CHIP}
-            className="inline-flex h-9 max-w-[11rem] items-center gap-1 rounded-campo border border-borda-cartao bg-trilho px-2 text-xs font-medium text-texto"
+            className="inline-flex h-9 max-w-[11rem] items-center gap-1 rounded-campo border border-borda-cartao bg-trilho px-2 text-xs font-medium text-texto max-sm:hidden"
           >
             <span className="truncate">{chip.rotulo}</span>
             <button
@@ -243,7 +245,7 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
           id={`${id}-painel`}
           role="group"
           aria-label="Filtros da Mesa"
-          className="surge-popover absolute top-full left-0 z-20 mt-2 max-h-[calc(100dvh-10rem)] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-painel border border-borda-cartao bg-superficie p-4 text-texto shadow-cartao-alta"
+          className="surge-popover absolute top-full left-0 z-20 mt-2 max-h-[calc(100dvh-10rem)] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-painel border border-borda-cartao bg-superficie p-4 text-texto shadow-cartao-alta max-sm:fixed max-sm:inset-x-3 max-sm:top-auto max-sm:bottom-3 max-sm:z-40 max-sm:mt-0 max-sm:max-h-[70dvh] max-sm:w-auto"
         >
           <div className="mb-3">
             <label htmlFor={`${id}-resp`} className="etiqueta mb-1.5 block text-texto-fraco">
@@ -349,6 +351,7 @@ export function FiltrosMesa({ filtros, aoMudar, membros, etiquetas, aoGerirEtiqu
                 Gerenciar etiquetas
               </Button>
             )}
+            {rodapeNoCelular && <span className="sm:hidden">{rodapeNoCelular}</span>}
           </div>
         </div>
       )}

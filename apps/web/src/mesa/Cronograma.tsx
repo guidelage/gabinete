@@ -142,7 +142,7 @@ function ChipDePrazo({
   const { card } = chip;
   const areaDoCard = useRotuloDeArea(card.area_id); // só no modo "Todas as áreas"
   return (
-    <Dica content={`${DESCRICAO_TIPO_PRAZO[chip.tipo]}: ${card.titulo}${areaDoCard !== null ? ` (${areaDoCard})` : ""}`} className="flex w-full min-w-0">
+    <Dica content={`${DESCRICAO_TIPO_PRAZO[chip.tipo]} ${dataCurta(chip.dia)}: ${card.titulo}${areaDoCard !== null ? ` (${areaDoCard})` : ""}${chip.tipo === "externo" && card.prazo_externo_base_legal ? `. Base legal: ${card.prazo_externo_base_legal}` : ""}`} className="flex w-full min-w-0">
       <button
         type="button"
         tabIndex={semFoco ? -1 : undefined}

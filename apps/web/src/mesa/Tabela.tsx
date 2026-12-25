@@ -9,7 +9,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronUp, GripVertical, ListChecks, Lock } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronUp, GripVertical, Landmark, ListChecks, Lock } from "lucide-react";
 import { useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { Alert } from "../components/ui/alert";
@@ -412,7 +412,7 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
               const sobra = c.etiquetas.length - ETIQUETAS_VISIVEIS;
               const encerrado = c.status === "concluido" || c.status === "cancelado";
               const sinal = sinalDePrazo(c);
-              const relativo = encerrado ? "" : prazoRelativo(c.prazo_interno);
+              const relativo = encerrado ? "" : prazoRelativo(sinal?.data ?? null);
               const completo = c.checklist_total > 0 && c.checklist_feitos === c.checklist_total;
               return (
                 <Linha
@@ -505,7 +505,11 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
                               sinal.nivel === "atencao" && "rounded-campo border border-destaque px-1.5 font-medium text-texto",
                             )}
                           >
-                            <span aria-hidden="true">{c.prazo_interno ? dataCurta(c.prazo_interno) : sinal.texto}</span>
+                            <span aria-hidden="true" className="inline-flex items-center gap-1">
+                              {sinal.origem === "externo" && <Landmark focusable="false" size={12} />}
+                              {sinal.origem === "externo" ? "Legal " : ""}
+                              {sinal.origem !== "sla" && sinal.data ? dataCurta(sinal.data) : sinal.texto}
+                            </span>
                           </span>
                           {relativo && (
                             <span aria-hidden="true" className="text-xs text-texto-fraco">

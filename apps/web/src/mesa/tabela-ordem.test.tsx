@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Card } from "./api";
 import { Tabela } from "./Tabela";
+import { ordenarCards } from "./tabela-ordenacao";
 import { AREA_ATEND, botao, card, clicar, clienteFalso, falha, montar, ok, pagina } from "./teste-apoio";
 
 let tela: ReturnType<typeof montar> | null = null;
@@ -148,5 +149,25 @@ describe("Tabela: ordenação por coluna", () => {
     await clicarCab("Título");
     expect(botao(document.body, "Subir: Beta")).toBeUndefined();
     expect(cab("Título").getAttribute("aria-sort")).toBe("ascending");
+  });
+});
+
+describe("ordenar por Prazo usa a data que a célula mostra", () => {
+  const atrasadoNoSla = { sla_situacao: "estourado" as const, sla_relogio: "conclusao" as const, sla_vence_em: "2026-12-18" };
+  const titulosEm = (cards: ReturnType<typeof card>[], sentido: "asc" | "desc") =>
+    ordenarCards(cards, { coluna: "prazo", sentido }).map((c) => c.titulo);
+
+  it("card só com SLA vencido vem antes de prazo interno futuro", () => {
+    const cards = [card({ titulo: "interno", prazo_interno: "2027-01-30" }), card({ titulo: "sla", ...atrasadoNoSla })];
+    expect(titulosEm(cards, "asc")).toEqual(["sla", "interno"]);
+    expect(titulosEm(cards, "desc")).toEqual(["interno", "sla"]);
+  });
+
+  it("com prazo interno 30/01 e SLA estourado em 18/12, vale 18/12", () => {
+    const cards = [
+      card({ titulo: "janeiro", prazo_interno: "2027-01-10" }),
+      card({ titulo: "os dois", prazo_interno: "2027-01-30", ...atrasadoNoSla }),
+    ];
+    expect(titulosEm(cards, "asc")).toEqual(["os dois", "janeiro"]);
   });
 });

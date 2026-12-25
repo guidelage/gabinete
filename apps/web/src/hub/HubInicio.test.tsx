@@ -732,3 +732,32 @@ describe("Roteamento Base30 (#/inicio) e preservação de deep-links", () => {
     expect(document.querySelector("dialog[open]")?.textContent).toContain("Perfil");
   });
 });
+
+describe("Central: prazo externo conta como o card mostra", () => {
+  const distante = card({ titulo: "Interno distante", prazo_interno: "2027-01-30", responsavel_id: USUARIO.id });
+  const renderizar = async (cards: Card[]) => {
+    const cliente = clienteFalso({ minhaFila: vi.fn(async () => pagina(cards)) });
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <HubInicio usuario={USUARIO} cliente={cliente} clienteNotificacoes={clienteNotifFalso(0)} areas={[ATEND]} aoAbrirAvisos={vi.fn()} agora={AGORA} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+  };
+  const primeiros = () => [...document.querySelectorAll("section[aria-labelledby='hub-fila-titulo'] li a")].map((a) => a.textContent ?? "");
+
+  it("só prazo externo hoje: entra em atrasadas/hoje, na barra de hoje e na frente", async () => {
+    await renderizar([distante, card({ titulo: "Legal de hoje", prazo_externo: "2026-12-06", responsavel_id: USUARIO.id })]);
+    const invertido = document.querySelector("section[aria-label='Pulso real'] [data-cartao='invertido']")!;
+    expect(invertido.querySelector(".tabular-nums")?.textContent).toBe("1");
+    expect(document.querySelector("[data-pilula='prazos']")?.textContent).toContain("1 prazo hoje");
+    expect(document.querySelector("li[aria-current='date'] .sr-only")?.textContent).toBe("1 prazo");
+    expect(primeiros()[0]).toContain("Legal de hoje");
+  });
+
+  it("desempata pelo prazo externo mais próximo que o interno de outro card", async () => {
+    await renderizar([distante, card({ titulo: "Legal próximo", prazo_externo: "2026-12-12", responsavel_id: USUARIO.id })]);
+    expect(primeiros()[0]).toContain("Legal próximo");
+  });
+});

@@ -638,4 +638,5 @@ def test_o_livro_de_alertas_e_so_ids_datas_e_enums(db: psycopg.Connection) -> No
         ("nivel", "text"),
         ("vence_em", "date"),
         ("gerado_em", "timestamp with time zone"),
+        ("dispensado_em", "timestamp with time zone"),
     ]

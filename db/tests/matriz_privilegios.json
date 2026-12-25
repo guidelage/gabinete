@@ -211,6 +211,7 @@
   "funcao mesa.posicionar(p_tarefa uuid, p_posicao integer): EXECUTE",
   "funcao mesa.situacao_prazo(t mesa.tarefa): EXECUTE",
   "funcao mesa.sla_recalcular(p_tarefa uuid): EXECUTE",
+  "funcao mesa.sla_recalcular_linha(t mesa.tarefa, p_de text, p_para text, p_quando timestamp with time zone): EXECUTE",
   "funcao mesa.sla_relogio(t mesa.tarefa): EXECUTE",
   "funcao mesa.sla_situacao(t mesa.tarefa): EXECUTE",
   "funcao mesa.wip_em_andamento(p_usuario uuid, p_exceto uuid): EXECUTE",

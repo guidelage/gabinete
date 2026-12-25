@@ -154,7 +154,7 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
               id={idAtividade}
               value={atividade ?? ""}
               aoMudar={(escolha) => mudarAtividade(escolha === "" ? null : (escolha as FaixaDeAtividade))}
-              className="h-9 min-w-0 flex-1 text-sm max-lg:h-10 sm:w-auto sm:min-w-44 sm:flex-none"
+              className="h-9 min-w-0 flex-1 text-sm sm:w-auto sm:min-w-44 sm:flex-none"
             >
               <option value="">Qualquer</option>
               {FAIXAS_DE_ATIVIDADE.map((f) => (

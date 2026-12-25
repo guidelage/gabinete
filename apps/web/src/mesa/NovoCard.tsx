@@ -10,7 +10,8 @@ import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { useAvisos } from "../components/ui/toast";
 import { CampoMencoes } from "../atende/CampoMencoes";
-import type { Area, Card, ClienteMesa, Falha, Membro, Mencionavel, TipoCard } from "./api";
+import type { Area, Card, ClienteMesa, Etiqueta, Falha, Membro, Mencionavel, TipoCard } from "./api";
+import { EtiquetaPilula } from "./EtiquetaPilula";
 import { MarcarPessoas, convidarMarcadas, marcarPessoa, membroComoMencionavel } from "./MarcarPessoas";
 import { mensagemDeErro } from "./regras";
 
@@ -29,7 +30,7 @@ interface NovoCardProps {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type Erros = Partial<Record<"area" | "titulo" | "rotina" | "iniciativa", string>>;
+type Erros = Partial<Record<"area" | "titulo" | "iniciativa", string>>;
 
 /** Formulário de card novo. A validação aqui só adianta o aviso; quem decide é a API e o banco. */
 export function NovoCard({
@@ -64,6 +65,11 @@ export function NovoCard({
   const [erros, setErros] = useState<Erros>({});
   const [falha, setFalha] = useState<Falha | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const [maisAberto, setMaisAberto] = useState(false);
+  const [etiquetas, setEtiquetas] = useState<Etiqueta[]>([]);
+  const [etiquetasMarcadas, setEtiquetasMarcadas] = useState<string[]>([]);
+  const [semEtiquetas, setSemEtiquetas] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
 
   // Tipos da área (catálogo). Sem tipo, o card não tem SLA; a política vem do banco, nunca da tela.
   const areaIdAlvo = area?.id;
@@ -80,6 +86,24 @@ export function NovoCard({
       vivo = false;
     };
   }, [cliente, areaIdAlvo]);
+  useEffect(() => {
+    setEtiquetas([]);
+    setEtiquetasMarcadas([]);
+    setSemEtiquetas(false);
+    if (areaIdAlvo === undefined) return;
+    let vivo = true;
+    cliente
+      .etiquetas(areaIdAlvo)
+      .then((r) => {
+        if (!vivo) return;
+        if (r.ok) setEtiquetas(r.dados);
+        else setSemEtiquetas(true);
+      })
+      .catch(() => vivo && setSemEtiquetas(true));
+    return () => {
+      vivo = false;
+    };
+  }, [cliente, areaIdAlvo, tentativa]);
   // No modo "Todas as áreas" quem pode ser responsável depende da área escolhida.
   useEffect(() => {
     if (!escolhendo || areaIdAlvo === undefined) {
@@ -122,18 +146,23 @@ export function NovoCard({
     const t = titulo.trim();
     if (t.length === 0) e.titulo = "Informe o título.";
     else if (t.length > 200) e.titulo = "O título tem no máximo 200 caracteres.";
-    if (origem === "rotina" && rotina.trim().length === 0) e.rotina = "Descreva a rotina.";
     if (origem === "iniciativa" && !UUID.test(iniciativa.trim())) e.iniciativa = "Cole o identificador da iniciativa.";
     return e;
   }
 
   async function aoEnviar(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault();
+    if (ocupado) return;
     const e = validar();
     setErros(e);
     if (Object.keys(e).length > 0) {
       // Foco no primeiro campo com erro, pela ordem do formulário (o campo já existe; o aria-invalid vem no render).
-      const primeiro = (["area", "titulo", "rotina", "iniciativa"] as const).find((k) => e[k] !== undefined);
+      const primeiro = (["area", "titulo", "iniciativa"] as const).find((k) => e[k] !== undefined);
+      if (primeiro === "iniciativa") {
+        setMaisAberto(true);
+        // O campo está dentro do bloco recolhido: só aceita foco depois de o bloco abrir.
+        document.getElementById("nc-mais")?.setAttribute("open", "");
+      }
       if (primeiro) document.getElementById(`nc-${primeiro}`)?.focus();
       return;
     }
@@ -145,7 +174,10 @@ export function NovoCard({
       descricao,
       area_id: area.id,
       origem,
-      ...(origem === "rotina" ? { rotina_descricao: rotina.trim() } : { iniciativa_id: iniciativa.trim() }),
+      // O banco exige a rotina; quem não quiser descrevê-la leva o nome do tipo.
+      ...(origem === "rotina"
+        ? { rotina_descricao: rotina.trim() || escolhido?.nome || "Demanda avulsa" }
+        : { iniciativa_id: iniciativa.trim() }),
       tipo_demanda_id: tipo || null,
       responsavel_id: responsavel || null,
       prioridade,
@@ -153,8 +185,9 @@ export function NovoCard({
       status,
       confidencialidade,
     });
-    setOcupado(false);
+    // Só se reabilita quando o card NÃO nasceu: depois do POST, um segundo clique criaria outro igual.
     if (!r.ok) {
+      setOcupado(false);
       setFalha(r);
       return;
     }
@@ -164,6 +197,11 @@ export function NovoCard({
       const { falhas } = await convidarMarcadas(cliente.convidar, r.dados.id, convidar);
       if (falhas > 0) avisar(`Card criado, mas ${falhas} pessoa(s) marcada(s) não puderam ser avisadas. Use “Dar acesso” no card.`, "erro");
     }
+    let semEtiqueta = 0;
+    for (const id of etiquetasMarcadas) {
+      if (!(await cliente.aplicarEtiqueta(r.dados.id, id)).ok) semEtiqueta += 1;
+    }
+    if (semEtiqueta > 0) avisar(`Card criado, mas ${semEtiqueta} etiqueta(s) não foram aplicadas. Aplique-as no card.`, "erro");
     aoCriar(r.dados);
   }
 
@@ -201,18 +239,6 @@ export function NovoCard({
             onChange={(e) => setTitulo(e.target.value)}
           />
         </Campo>
-        <Campo id="nc-descricao" rotulo="Descrição">
-          <CampoMencoes
-            id="nc-descricao"
-            rows={4}
-            maxLength={10000}
-            valor={descricao}
-            aoMudar={setDescricao}
-            pessoas={pessoasMarcaveis}
-            aoMarcar={(p) => setMarcadas((atual) => marcarPessoa(atual, p))}
-            dica="Digite @ e o nome ou o @handle para marcar mais gente neste card; cada pessoa marcada ganha acesso e recebe aviso no Sininho."
-          />
-        </Campo>
         <div className="grid gap-x-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <Campo id="nc-tipo" rotulo="Tipo" dica={dicaTipo}>
@@ -226,39 +252,6 @@ export function NovoCard({
               </Seletor>
             </Campo>
           </div>
-          <Campo id="nc-origem" rotulo="Origem">
-            <Seletor id="nc-origem" value={origem} aoMudar={(escolha) => setOrigem(escolha as "rotina" | "iniciativa")}>
-              <option value="rotina">Rotina</option>
-              <option value="iniciativa">Iniciativa (GIP)</option>
-            </Seletor>
-          </Campo>
-          {origem === "rotina" ? (
-            <Campo id="nc-rotina" rotulo="Rotina" erro={erros.rotina}>
-              <Input
-                id="nc-rotina"
-                value={rotina}
-                maxLength={500}
-                aria-invalid={erros.rotina !== undefined}
-                aria-describedby={descritoPor("nc-rotina", erros.rotina)}
-                onChange={(e) => setRotina(e.target.value)}
-              />
-            </Campo>
-          ) : (
-            <Campo
-              id="nc-iniciativa"
-              rotulo="Identificador da iniciativa"
-              erro={erros.iniciativa}
-              dica="Enquanto não há tela do GIP, cole o identificador."
-            >
-              <Input
-                id="nc-iniciativa"
-                value={iniciativa}
-                aria-invalid={erros.iniciativa !== undefined}
-                aria-describedby={descritoPor("nc-iniciativa", erros.iniciativa, "dica")}
-                onChange={(e) => setIniciativa(e.target.value)}
-              />
-            </Campo>
-          )}
           <Campo id="nc-responsavel" rotulo="Responsável">
             <Combobox
               id="nc-responsavel"
@@ -271,57 +264,143 @@ export function NovoCard({
               aoMudar={setResponsavel}
             />
           </Campo>
-          <Campo
-            id="nc-marcadas"
-            rotulo="Mais pessoas no card"
-            dica={
-              confidencialidade === "restrito"
-                ? "Card restrito não aceita convite: só quem a regra de restrito já alcança vê o card."
-                : "Quantas quiser (até 20). Elas ganham acesso ao card e recebem aviso no Sininho. Também vale digitar @ na descrição."
-            }
-          >
-            <MarcarPessoas
-              id="nc-marcadas"
-              pessoas={pessoasMarcaveis}
-              marcadas={marcadas}
-              aoMudar={setMarcadas}
-              excluir={responsavel ? [responsavel] : []}
-              desabilitado={confidencialidade === "restrito"}
-            />
-          </Campo>
           <Campo id="nc-prazo" rotulo="Prazo interno">
             <DatePicker id="nc-prazo" valor={prazo} aoMudar={setPrazo} placeholder="Sem prazo" />
           </Campo>
-          <Campo id="nc-prioridade" rotulo="Prioridade">
-            <Seletor id="nc-prioridade" value={prioridade} aoMudar={(escolha) => setPrioridade(escolha)}>
-              <option value="baixa">Baixa</option>
-              <option value="media">Média</option>
-              <option value="alta">Alta</option>
-              <option value="urgente">Urgente</option>
-            </Seletor>
-          </Campo>
-          <Campo id="nc-status" rotulo="Começa em">
-            <Seletor id="nc-status" value={status} aoMudar={(escolha) => setStatus(escolha)}>
-              <option value="backlog">Backlog</option>
-              <option value="a_fazer">A fazer</option>
-            </Seletor>
-          </Campo>
-          <Campo
-            id="nc-confidencialidade"
-            rotulo="Confidencialidade"
-            dica="Restrito: só coordenação e assessoria da área, quem criou, o responsável, chefia e deputado."
-          >
-            <Seletor
-              id="nc-confidencialidade"
-              value={confidencialidade}
-              aria-describedby="nc-confidencialidade-dica"
-              aoMudar={(escolha) => setConfidencialidade(escolha)}
-            >
-              <option value="interno">Interno</option>
-              <option value="restrito">Restrito</option>
-            </Seletor>
-          </Campo>
         </div>
+        <details
+          id="nc-mais"
+          open={maisAberto}
+          onToggle={(e) => setMaisAberto(e.currentTarget.open)}
+          className="mb-4"
+        >
+          <summary className="cursor-pointer rounded-campo px-1 py-1 text-sm font-semibold text-texto-fraco hover:text-texto">
+            Mais opções
+          </summary>
+          <div className="mt-3">
+          <Campo id="nc-descricao" rotulo="Descrição">
+            <CampoMencoes
+              id="nc-descricao"
+              rows={4}
+              maxLength={10000}
+              valor={descricao}
+              aoMudar={setDescricao}
+              pessoas={pessoasMarcaveis}
+              aoMarcar={(p) => setMarcadas((atual) => marcarPessoa(atual, p))}
+              dica="Digite @ e o nome ou o @handle para marcar mais gente neste card; cada pessoa marcada ganha acesso e recebe aviso no Sininho."
+            />
+          </Campo>
+          <div className="grid gap-x-4 sm:grid-cols-2">
+            <Campo id="nc-origem" rotulo="Origem">
+              <Seletor id="nc-origem" value={origem} aoMudar={(escolha) => setOrigem(escolha as "rotina" | "iniciativa")}>
+                <option value="rotina">Rotina</option>
+                <option value="iniciativa">Iniciativa (GIP)</option>
+              </Seletor>
+            </Campo>
+            {origem === "rotina" ? (
+              <Campo id="nc-rotina" rotulo="Rotina (opcional)" dica="Em branco, usa o nome do tipo ou “Demanda avulsa”.">
+                <Input
+                  id="nc-rotina"
+                  value={rotina}
+                  maxLength={500}
+                  aria-describedby="nc-rotina-dica"
+                  onChange={(e) => setRotina(e.target.value)}
+                />
+              </Campo>
+            ) : (
+              <Campo
+                id="nc-iniciativa"
+                rotulo="Identificador da iniciativa"
+                erro={erros.iniciativa}
+                dica="Enquanto não há tela do GIP, cole o identificador."
+              >
+                <Input
+                  id="nc-iniciativa"
+                  value={iniciativa}
+                  aria-invalid={erros.iniciativa !== undefined}
+                  aria-describedby={descritoPor("nc-iniciativa", erros.iniciativa, "dica")}
+                  onChange={(e) => setIniciativa(e.target.value)}
+                />
+              </Campo>
+            )}
+            <Campo
+              id="nc-marcadas"
+              rotulo="Mais pessoas no card"
+              dica={
+                confidencialidade === "restrito"
+                  ? "Card restrito não aceita convite: só quem a regra de restrito já alcança vê o card."
+                  : "Quantas quiser (até 20). Elas ganham acesso ao card e recebem aviso no Sininho. Também vale digitar @ na descrição."
+              }
+            >
+              <MarcarPessoas
+                id="nc-marcadas"
+                pessoas={pessoasMarcaveis}
+                marcadas={marcadas}
+                aoMudar={setMarcadas}
+                excluir={responsavel ? [responsavel] : []}
+                desabilitado={confidencialidade === "restrito"}
+              />
+            </Campo>
+            <Campo id="nc-prioridade" rotulo="Prioridade">
+              <Seletor id="nc-prioridade" value={prioridade} aoMudar={(escolha) => setPrioridade(escolha)}>
+                <option value="baixa">Baixa</option>
+                <option value="media">Média</option>
+                <option value="alta">Alta</option>
+                <option value="urgente">Urgente</option>
+              </Seletor>
+            </Campo>
+            <Campo id="nc-status" rotulo="Começa em">
+              <Seletor id="nc-status" value={status} aoMudar={(escolha) => setStatus(escolha)}>
+                <option value="backlog">Backlog</option>
+                <option value="a_fazer">A fazer</option>
+              </Seletor>
+            </Campo>
+            <Campo
+              id="nc-confidencialidade"
+              rotulo="Confidencialidade"
+              dica="Restrito: só coordenação e assessoria da área, quem criou, o responsável, chefia e deputado."
+            >
+              <Seletor
+                id="nc-confidencialidade"
+                value={confidencialidade}
+                aria-describedby="nc-confidencialidade-dica"
+                aoMudar={(escolha) => setConfidencialidade(escolha)}
+              >
+                <option value="interno">Interno</option>
+                <option value="restrito">Restrito</option>
+              </Seletor>
+            </Campo>
+          </div>
+          {semEtiquetas && (
+            <p className="m-0 mb-4 flex flex-wrap items-center gap-2 text-sm text-texto-fraco">
+              <span role="status">Não foi possível carregar as etiquetas.</span>
+              <Button variante="fantasma" tamanho="compacto" onClick={() => setTentativa((n) => n + 1)}>
+                Tentar de novo
+              </Button>
+            </p>
+          )}
+          {etiquetas.length > 0 && (
+            <fieldset className="m-0 mb-4 border-0 p-0">
+              <legend className="mb-1.5 p-0 text-sm font-semibold">Etiquetas</legend>
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
+                {etiquetas.map((e) => (
+                  <label key={e.id} className="inline-flex cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      className="caixa-marca shrink-0 cursor-pointer"
+                      checked={etiquetasMarcadas.includes(e.id)}
+                      onChange={() =>
+                        setEtiquetasMarcadas((atual) => (atual.includes(e.id) ? atual.filter((x) => x !== e.id) : [...atual, e.id]))
+                      }
+                    />
+                    <EtiquetaPilula etiqueta={e} />
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          </div>
+        </details>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" variante="primaria" disabled={ocupado}>
             Criar card

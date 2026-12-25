@@ -592,6 +592,7 @@ def test_areas_dizem_o_que_a_pessoa_pode(cliente: TestClient) -> None:
         "id": None,
         "codigo": "atendimento",
         "nome": None,
+        "ativa": True,
         "ve_cards": True,
         "membro": True,
         "pode_escrever": True,
@@ -979,3 +980,86 @@ def test_escrita_devolve_o_mesmo_formato_do_detalhe(cliente: TestClient) -> None
     assert movido.status_code == 200 and set(movido.json()) == set(detalhe)
     assert movido.json()["status"] == "em_andamento" and movido.json()["versao"] == 3
     assert [(e["de"], e["para"]) for e in movido.json()["historico"]][-1] == ("backlog", "em_andamento")
+
+
+# --- área inativa, revisão obrigatória e devolução (PR #109) ---------------------------------------------------------
+def test_areas_dizem_quais_estao_ativas_e_o_card_antigo_continua_editavel(cliente: TestClient) -> None:
+    h = _h(COORD_ATEND)
+    card = _em_revisao(cliente)
+    area = cliente.get(f"/mesa/cards/{card}", headers=h).json()["area_id"]
+    with _su() as su:
+        su.execute("UPDATE core.area SET ativa = false WHERE id = %s", (area,))
+    try:
+        (antiga,) = [a for a in cliente.get("/mesa/areas", headers=h).json() if a["id"] == area]
+        assert antiga["ativa"] is False and antiga["pode_escrever"] and antiga["pode_concluir"] and antiga["nome"]
+        r = cliente.patch(f"/mesa/cards/{card}", json={"titulo": "Editado", "versao": _versao(card)}, headers=h)
+        assert r.status_code == 200, r.text
+        r = cliente.post(f"/mesa/cards/{card}/mover", json={"para": "concluido", "versao": _versao(card)}, headers=h)
+        assert r.status_code == 200, r.text
+    finally:
+        with _su() as su:
+            su.execute("UPDATE core.area SET ativa = true WHERE id = %s", (area,))
+
+
+def _tipo_por_revisao(exige_revisao: bool) -> tuple[UUID, str]:
+    with _su() as su:
+        linha = su.execute(
+            "SELECT td.id, a.codigo FROM mesa.tipo_demanda td JOIN core.area a ON a.id = td.area_id"
+            " WHERE td.exige_revisao = %s AND a.ativa ORDER BY a.codigo, td.nome LIMIT 1",
+            (exige_revisao,),
+        ).fetchone()
+    assert linha
+    return UUID(str(linha[0])), str(linha[1])
+
+
+@pytest.mark.parametrize("exige", [True, False])
+def test_card_diz_se_o_tipo_exige_revisao(cliente: TestClient, exige: bool) -> None:
+    tipo, area = _tipo_por_revisao(exige)
+    card = _card(area, CHEFIA, tipo_demanda_id=tipo)
+    h = _h(CHEFIA)
+    assert cliente.get(f"/mesa/cards/{card}", headers=h).json()["exige_revisao"] is exige
+    lista = cliente.get("/mesa/cards", params={"area_id": str(_area(area)), "limite": 200}, headers=h).json()
+    assert next(i for i in lista["itens"] if i["id"] == str(card))["exige_revisao"] is exige
+
+
+def test_card_sem_tipo_nao_exige_revisao(cliente: TestClient) -> None:
+    card = _card("atendimento", COORD_ATEND)
+    assert cliente.get(f"/mesa/cards/{card}", headers=_h(COORD_ATEND)).json()["exige_revisao"] is False
+
+
+def _em_revisao(cliente: TestClient) -> UUID:
+    card = _card("atendimento", COORD_ATEND)
+    r = cliente.post(f"/mesa/cards/{card}/mover", json={"para": "em_revisao", "versao": 1}, headers=_h(COORD_ATEND))
+    assert r.status_code == 200, r.text
+    return card
+
+
+@pytest.mark.parametrize("para", ["em_andamento", "a_fazer", "backlog"])
+@pytest.mark.parametrize("extra", [{}, {"motivo": "   "}, {"posicao": 0}])
+def test_devolver_da_revisao_exige_motivo(cliente: TestClient, para: str, extra: dict[str, Any]) -> None:
+    card = _em_revisao(cliente)
+    r = cliente.post(
+        f"/mesa/cards/{card}/mover", json={"para": para, "versao": _versao(card), **extra}, headers=_h(COORD_ATEND)
+    )
+    assert r.status_code == 422, r.text
+    # Motivo só com espaços cai antes, na validação do corpo; sem motivo, é a regra da devolução.
+    if "motivo" not in extra:
+        assert r.json() == {"detail": "devolver_exige_motivo"}
+    assert cliente.get(f"/mesa/cards/{card}", headers=_h(COORD_ATEND)).json()["status"] == "em_revisao"
+
+
+def test_devolver_com_motivo_fica_no_historico_e_aprovar_nao_pede_motivo(cliente: TestClient) -> None:
+    h = _h(COORD_ATEND)
+    card = _em_revisao(cliente)
+    r = cliente.post(
+        f"/mesa/cards/{card}/mover",
+        json={"para": "em_andamento", "versao": _versao(card), "motivo": "Falta a fonte do dado"},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["historico"][-1]["motivo"] == "Falta a fonte do dado"
+    aprovado = _em_revisao(cliente)
+    r = cliente.post(
+        f"/mesa/cards/{aprovado}/mover", json={"para": "concluido", "versao": _versao(aprovado)}, headers=h
+    )
+    assert r.status_code == 200, r.text

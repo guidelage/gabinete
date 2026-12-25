@@ -445,7 +445,7 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
                     </button>
                     {c.etiquetas.length > 0 && (
                       <Dica content={c.etiquetas.map((e) => e.nome).join(", ")} className="flex w-full min-w-0">
-                        <p className="m-0 mt-0.5 truncate text-xs text-texto-fraco">
+                        <span className="mt-0.5 block w-full truncate text-xs text-texto-fraco">
                           <span className="sr-only">Etiquetas: </span>
                           {c.etiquetas
                             .slice(0, ETIQUETAS_VISIVEIS)
@@ -458,7 +458,7 @@ export function Tabela({ cliente, areaId, filtros, aoAbrir, recarga }: TabelaPro
                               <span className="sr-only"> {sobra === 1 ? "etiqueta" : "etiquetas"}</span>
                             </span>
                           )}
-                        </p>
+                        </span>
                       </Dica>
                     )}
                   </td>

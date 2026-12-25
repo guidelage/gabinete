@@ -18,6 +18,9 @@ export const variantesBotao = cva(
         // CTA de destaque (acento ouro, no máximo um por tela): sempre com texto azul-marinho em negrito.
         destaque:
           "rounded-pilula border-destaque bg-destaque font-bold text-sobre-destaque [@media(any-hover:hover)]:hover:brightness-95 [@media(any-hover:hover)]:hover:shadow-cartao [@media(any-hover:hover)]:hover:-translate-y-px active:translate-y-0",
+        // Aprovação: o verde da marca, igual nos dois temas.
+        aprovar:
+          "rounded-pilula border-marca-verde bg-marca-verde text-sobre-marca-verde [@media(any-hover:hover)]:hover:brightness-110 [@media(any-hover:hover)]:hover:shadow-cartao [@media(any-hover:hover)]:hover:-translate-y-px active:translate-y-0",
         secundaria: "border-borda-campo/70 bg-superficie text-texto [@media(any-hover:hover)]:hover:border-texto-fraco [@media(any-hover:hover)]:hover:bg-trilho/60 [@media(any-hover:hover)]:hover:shadow-cartao",
         fantasma: "border-transparent bg-transparent text-texto [@media(any-hover:hover)]:hover:border-borda [@media(any-hover:hover)]:hover:bg-trilho/70",
         perigo: "border-perigo/80 bg-superficie text-perigo [@media(any-hover:hover)]:hover:border-perigo [@media(any-hover:hover)]:hover:bg-perigo-suave",

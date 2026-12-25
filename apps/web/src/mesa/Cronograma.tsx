@@ -16,7 +16,7 @@ import {
   type Dia,
   diaDaSemana,
   fimDaSemana,
-  hojeLocal,
+  hojeNoGabinete,
   igual,
   inicioDaSemana,
   lerData,
@@ -213,7 +213,7 @@ interface CronogramaProps {
  * ARIA com tabindex móvel (setas, PageUp e PageDown, Home e End; Enter abre o painel do dia; Esc fecha); em tela
  * estreita vira uma agenda por dia, na mesma estrutura. Tudo por classe: zero `style=`.
  */
-export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, hoje = hojeLocal }: CronogramaProps) {
+export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, hoje = hojeNoGabinete }: CronogramaProps) {
   const base = useId();
   const larga = useGradeLarga();
   const [escala, setEscala] = useState<Escala>("mes");
@@ -413,19 +413,19 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, 
           <Button
             variante="secundaria"
             tamanho="compacto"
-            className="h-9 w-9 px-0 max-lg:h-10 max-lg:w-10"
+            className="h-9 w-9 px-0"
             aria-label={escala === "mes" ? "Mês anterior" : "Semana anterior"}
             onClick={() => irPara(deslocar(foco, escala, -1))}
           >
             <ChevronLeft aria-hidden="true" focusable="false" size={16} />
           </Button>
-          <Button variante="secundaria" tamanho="compacto" className="h-9 max-lg:h-10" onClick={irParaHoje}>
+          <Button variante="secundaria" tamanho="compacto" className="h-9" onClick={irParaHoje}>
             Hoje
           </Button>
           <Button
             variante="secundaria"
             tamanho="compacto"
-            className="h-9 w-9 px-0 max-lg:h-10 max-lg:w-10"
+            className="h-9 w-9 px-0"
             aria-label={escala === "mes" ? "Próximo mês" : "Próxima semana"}
             onClick={() => irPara(deslocar(foco, escala, 1))}
           >
@@ -447,7 +447,7 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, 
               setAnoSeletor(foco.a);
               setSeletorAberto((v) => !v);
             }}
-            className="inline-flex h-9 max-w-full cursor-pointer items-center gap-1.5 rounded-campo border border-transparent px-2 font-display text-base font-bold text-texto transicao hover:border-borda-campo hover:bg-superficie hover:shadow-cartao active:scale-[0.98] max-lg:h-10"
+            className="inline-flex h-9 max-w-full cursor-pointer items-center gap-1.5 rounded-campo border border-transparent px-2 font-display text-base font-bold text-texto transicao hover:border-borda-campo hover:bg-superficie hover:shadow-cartao active:scale-[0.98]"
           >
             <span className="truncate first-letter:uppercase">{tituloCurto.principal}</span>
             {tituloCurto.ano && (
@@ -566,7 +566,7 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, 
           aria-expanded={opcoesAbertas}
           aria-controls={`${base}-opcoes`}
           onClick={() => setOpcoesAbertas((v) => !v)}
-          className="ml-auto inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-campo border border-borda-campo bg-superficie px-3 text-sm font-medium text-texto transicao md:hidden"
+          className="ml-auto inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-campo border border-borda-campo bg-superficie px-3 text-sm font-medium text-texto transicao md:hidden"
         >
           <SlidersHorizontal aria-hidden="true" focusable="false" size={16} />
           Opções
@@ -581,7 +581,7 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, 
           <div
             role="group"
             aria-label="Escala"
-            className="inline-flex h-9 items-center rounded-campo border border-borda-campo bg-superficie p-0.5"
+            className="inline-flex h-9 items-center rounded-campo border border-borda-campo bg-superficie p-px"
           >
             {(
               [
@@ -595,7 +595,7 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, 
                 aria-pressed={escala === valor}
                 onClick={() => mudarEscala(valor)}
                 className={cn(
-                  "inline-flex h-7 cursor-pointer items-center rounded-campo border px-2.5 text-sm font-medium transicao",
+                  "inline-flex h-8 cursor-pointer items-center rounded-campo border px-2.5 text-sm font-medium transicao",
                   escala === valor
                     ? "border-primaria bg-primaria text-sobre-primaria"
                     : "border-transparent bg-transparent text-texto-fraco hover:text-texto",
@@ -746,9 +746,9 @@ export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, 
                     </button>
                     {doDia.map((f) => (
                       <Dica key={f.data + f.descricao} content={rotuloDoFeriado(f)} className="flex w-full min-w-0">
-                        <p className="etiqueta m-0 truncate text-texto-fraco">
+                        <span className="etiqueta block w-full truncate text-texto-fraco">
                           {rotuloDoFeriado(f)}
-                        </p>
+                        </span>
                       </Dica>
                     ))}
                     {visiveis.length > 0 && (

@@ -171,7 +171,7 @@ describe("colunas e cartões", () => {
 });
 
 describe("regras visuais", () => {
-  const HOJE = new Date(2026, 10, 30); // 30/11/2026, hora local
+  const HOJE = new Date("2026-11-30T12:00:00-03:00"); // meio-dia de 30/11/2026 em São Paulo, em qualquer fuso de quem roda
 
   it("estado do prazo: vencido, hoje até 2 dias, normal e concluído", () => {
     const de = (prazo_interno: string | null, status: Status = "a_fazer") => estadoDoPrazo({ prazo_interno, status }, HOJE);

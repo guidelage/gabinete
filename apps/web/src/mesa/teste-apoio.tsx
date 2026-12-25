@@ -47,6 +47,7 @@ export const AREA_FISC = "a0000000-0000-4000-8000-000000000002";
 export function area(parcial: Partial<Area> & Pick<Area, "id" | "codigo" | "nome">): Area {
   return {
     ve_cards: true,
+    ativa: true,
     membro: false,
     pode_escrever: true,
     pode_concluir: true,
@@ -109,6 +110,7 @@ export function card(parcial: Partial<Card> = {}): Card {
     links_total: 0,
     anexos_total: 0,
     situacao_prazo: null,
+    exige_revisao: false,
     etiquetas: [],
     ...parcial,
     checklists_total: parcial.checklists_total ?? parcial.checklists?.length ?? 0,

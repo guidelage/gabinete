@@ -9,6 +9,8 @@ export type Prioridade = "baixa" | "media" | "alta" | "urgente";
 export type Confidencialidade = "interno" | "restrito";
 
 export interface Area {
+  /** Área desativada: não entra em seletor nem em card novo, mas os cards antigos dela continuam editáveis. */
+  ativa: boolean;
   id: string;
   codigo: string;
   nome: string;
@@ -181,6 +183,8 @@ export interface CardLista {
   etiquetas: EtiquetaCard[];
   /** Card de outra área em que esta pessoa entrou por convite explícito (migration 0025; só leitura e comentário). */
   convidado?: boolean | undefined;
+  /** O tipo do card pede revisão antes de concluir (vem do catálogo, no banco). */
+  exige_revisao: boolean;
 }
 
 /** Comentário do card (mesa.comentario): imutável; comenta quem vê o card, também encerrado. */
@@ -511,7 +515,7 @@ export function ehArea(v: unknown): v is Area {
     ehTexto(v.id) &&
     ehTexto(v.codigo) &&
     ehTexto(v.nome) &&
-    [v.ve_cards, v.membro, v.pode_escrever, v.pode_concluir, v.coordena, v.gere_etiquetas, v.gere_etiquetas_gabinete].every(
+    [v.ativa, v.ve_cards, v.membro, v.pode_escrever, v.pode_concluir, v.coordena, v.gere_etiquetas, v.gere_etiquetas_gabinete].every(
       (b) => typeof b === "boolean",
     )
   );
@@ -564,7 +568,8 @@ export function ehCardLista(v: unknown): v is CardLista {
     ehSituacaoPrazoOuNula(v.situacao_prazo) &&
     Array.isArray(v.etiquetas) &&
     v.etiquetas.every(ehEtiquetaCard) &&
-    (v.convidado === undefined || typeof v.convidado === "boolean")
+    (v.convidado === undefined || typeof v.convidado === "boolean") &&
+    typeof v.exige_revisao === "boolean"
   );
 }
 

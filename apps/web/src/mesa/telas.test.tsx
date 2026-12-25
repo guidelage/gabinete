@@ -139,7 +139,7 @@ describe("Minha fila", () => {
 });
 
 describe("Novo card", () => {
-  it("valida antes de enviar: título e descrição da rotina, com aria-invalid e mensagem ligada ao campo", async () => {
+  it("valida antes de enviar: o título, com aria-invalid e mensagem ligada ao campo", async () => {
     const cliente = clienteFalso();
     tela = montar();
     await tela.render(<NovoCard cliente={cliente} area={ATEND} membros={MEMBROS} aoFechar={() => undefined} aoCriar={() => undefined} />);
@@ -149,7 +149,7 @@ describe("Novo card", () => {
     expect(titulo?.getAttribute("aria-invalid")).toBe("true");
     expect(titulo?.getAttribute("aria-describedby")).toBe("nc-titulo-erro");
     expect(document.getElementById("nc-titulo-erro")?.textContent).toBe("Informe o título.");
-    expect(document.getElementById("nc-rotina-erro")?.textContent).toBe("Descreva a rotina.");
+    expect(document.getElementById("nc-rotina-erro")).toBeNull(); // a rotina é opcional
     expect(document.activeElement).toBe(titulo); // o foco vai ao primeiro campo com erro
   });
 

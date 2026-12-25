@@ -275,7 +275,7 @@ export function HubInicio({
     void carregar();
   }, [carregar]);
 
-  const areasVisiveis = useMemo(() => (areas ?? []).filter((a) => a.ve_cards), [areas]);
+  const areasVisiveis = useMemo(() => (areas ?? []).filter((a) => a.ve_cards && a.ativa), [areas]);
   const areasEscrita = useMemo(() => areasVisiveis.filter((a) => a.pode_escrever), [areasVisiveis]);
   const podeCriar = areasEscrita.length > 0;
   const unicaAreaEscrita = areasEscrita.length === 1 ? areasEscrita[0] : undefined;

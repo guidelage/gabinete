@@ -1,7 +1,7 @@
 // Regras da Agenda do lado da tela. O gabinete trabalha em horário de Brasília (sem horário de verão desde 2019): os
 // instantes vêm do servidor em ISO com fuso e são mostrados em America/Sao_Paulo, sempre. Quem decide é o banco.
 
-import { DIAS_ABREVIADOS, MESES, lerData, type Dia } from "../lib/datas";
+import { DIAS_ABREVIADOS, MESES, lerData, hojeBrasilia, type Dia } from "../lib/datas";
 import type { Categoria, CategoriaAtividade, Compromisso, Escopo, TipoEscala } from "./api";
 
 export const FUSO = "America/Sao_Paulo";
@@ -65,10 +65,7 @@ export function somarDias(dia: string, n: number): string {
   return `${String(t.getUTCFullYear()).padStart(4, "0")}-${dois(t.getUTCMonth() + 1)}-${dois(t.getUTCDate())}`;
 }
 
-/** O dia de hoje em Brasília, "AAAA-MM-DD". Nunca adianta para amanhã entre 21h e 23h59 (o UTC já virou o dia). */
-export function hojeBrasilia(agora: Date = new Date()): string {
-  return agora.toLocaleDateString("en-CA", { timeZone: FUSO });
-}
+export { hojeBrasilia };
 
 /** "2026-12-14" -> "14/12". */
 export function dataCurta(dia: string): string {

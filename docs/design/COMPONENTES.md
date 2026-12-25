@@ -157,10 +157,13 @@ Nunca `title=` nativo.
   "Enviar para revisão". Em "Em revisão" o detalhe mostra "Aprovar e concluir" (`Button` `aprovar`, só com
   `pode_concluir`) e "Devolver para ajustes". Devolver (para Em andamento, A fazer ou Backlog, inclusive por arraste) abre
   o campo "Motivo da devolução (obrigatório)"; a API recusa sem ele (422 `devolver_exige_motivo`).
+- **Área desativada (#109):** `/mesa/areas` traz `ativa`. Seletores, menu lateral e Novo card só oferecem as ativas; o
+  card antigo de área desativada mantém o nome e continua editável.
 - **Criação rápida e atalhos (#109):** o Novo card mostra Área (quando é preciso escolher), Título, Tipo, Responsável e
   Prazo interno; o resto fica no `<details>` "Mais opções". Rotina é opcional: em branco vai o nome do tipo ou "Demanda
   avulsa". No Quadro, `N` abre o Novo card e `/` foca a busca; os dois ficam inertes em campos de texto, listas e menus e
-  com um diálogo aberto. Os controles das barras do Quadro, do Cronograma e da Minha fila têm 36px (`h-9`).
+  com um diálogo ou popover aberto (`[role=dialog]`, `[aria-modal=true]`). O "Hoje" do `DatePicker` é o de
+  São Paulo. Se as etiquetas não carregam, "Mais opções" avisa e oferece "Tentar de novo". Os controles das barras do Quadro, do Cronograma e da Minha fila têm 36px (`h-9`).
 - **Novo card:** campo "Tipo" (`<select>` nativo, "Sem tipo (sem SLA)" por padrão) com a dica do SLA do tipo. O "Esforço"
   (`P · Rápido`, `M · Moderado`, `G · Complexo`) **saiu da interface e da API no #42**: a coluna `tamanho` fica no banco,
   deprecada, só para as views do GIP. Em **"Todas as áreas"** o diálogo abre com o campo obrigatório "Área" (`<select>`

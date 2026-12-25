@@ -11,7 +11,7 @@ import type {
   Status,
 } from "./api";
 import { STATUS } from "./api";
-import { hojeBrasilia } from "../agenda/regras";
+import { hojeBrasilia } from "../lib/datas";
 
 export const ROTULO_STATUS: Record<Status, string> = {
   backlog: "Backlog",

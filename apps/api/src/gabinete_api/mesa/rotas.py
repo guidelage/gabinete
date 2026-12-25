@@ -355,13 +355,14 @@ Cursor = Annotated[str | None, Query(max_length=200)]
 # --- rotas ------------------------------------------------------------------------------------------------------------
 @router.get("/areas")
 def areas(ctx: Ctx) -> list[dict[str, Any]]:
-    """As áreas ativas e o que a pessoa da sessão pode fazer em cada uma (o banco calcula; a tela só mostra).
+    """As áreas (as inativas vêm com `ativa: false`, só para os cards antigos)
+    e o que a pessoa da sessão pode fazer em cada uma (o banco calcula; a tela só mostra).
 
     `gere_etiquetas`: cria e desativa as etiquetas da área; `gere_etiquetas_gabinete`: as do gabinete (só a chefia).
     """
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            """SELECT a.id, a.codigo, a.nome,
+            """SELECT a.id, a.codigo, a.nome, a.ativa,
                       (app.tem_papel('chefia') OR app.tem_papel('deputado')
                        OR a.id = ANY (app.minhas_areas())) AS ve_cards,
                       a.id = ANY (app.minhas_areas()) AS membro,
@@ -370,7 +371,7 @@ def areas(ctx: Ctx) -> list[dict[str, Any]]:
                       app.coordena_area(a.id) AS coordena,
                       mesa.pode_gerir_etiqueta(a.id) AS gere_etiquetas,
                       mesa.pode_gerir_etiqueta(NULL) AS gere_etiquetas_gabinete
-                 FROM core.area a WHERE a.ativa ORDER BY a.nome, a.id"""
+                 FROM core.area a ORDER BY a.nome, a.id"""
         )
         return [_card(linha) for linha in cur.fetchall()]
 

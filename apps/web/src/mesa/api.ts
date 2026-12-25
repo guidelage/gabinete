@@ -9,6 +9,8 @@ export type Prioridade = "baixa" | "media" | "alta" | "urgente";
 export type Confidencialidade = "interno" | "restrito";
 
 export interface Area {
+  /** Área desativada: não entra em seletor nem em card novo, mas os cards antigos dela continuam editáveis. */
+  ativa: boolean;
   id: string;
   codigo: string;
   nome: string;
@@ -513,7 +515,7 @@ export function ehArea(v: unknown): v is Area {
     ehTexto(v.id) &&
     ehTexto(v.codigo) &&
     ehTexto(v.nome) &&
-    [v.ve_cards, v.membro, v.pode_escrever, v.pode_concluir, v.coordena, v.gere_etiquetas, v.gere_etiquetas_gabinete].every(
+    [v.ativa, v.ve_cards, v.membro, v.pode_escrever, v.pode_concluir, v.coordena, v.gere_etiquetas, v.gere_etiquetas_gabinete].every(
       (b) => typeof b === "boolean",
     )
   );

@@ -96,7 +96,13 @@ export function semanasDoMes(dia: Dia, semanas?: number): Dia[][] {
   return Array.from({ length: total }, (_, s) => Array.from({ length: 7 }, (_, d) => somar(inicio, s * 7 + d)));
 }
 
-export function hojeLocal(): Dia {
-  const h = new Date();
-  return { a: h.getFullYear(), m: h.getMonth(), d: h.getDate() };
+/** O dia de hoje em Brasília, "AAAA-MM-DD". Nunca adianta para amanhã entre 21h e 23h59 (o UTC já virou o dia). */
+export function hojeBrasilia(agora: Date = new Date()): string {
+  return agora.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+}
+
+/** O mesmo dia como `Dia`: o "hoje" dos calendários, qualquer que seja o fuso do navegador. */
+export function hojeNoGabinete(): Dia {
+  const [a = 0, m = 1, d = 1] = hojeBrasilia().split("-").map(Number);
+  return { a, m: m - 1, d };
 }

@@ -16,7 +16,7 @@ import {
   type Dia,
   diaDaSemana,
   fimDaSemana,
-  hojeLocal,
+  hojeNoGabinete,
   igual,
   inicioDaSemana,
   lerData,
@@ -213,7 +213,7 @@ interface CronogramaProps {
  * ARIA com tabindex móvel (setas, PageUp e PageDown, Home e End; Enter abre o painel do dia; Esc fecha); em tela
  * estreita vira uma agenda por dia, na mesma estrutura. Tudo por classe: zero `style=`.
  */
-export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, hoje = hojeLocal }: CronogramaProps) {
+export function Cronograma({ cliente, areaId, filtros, aoAbrir, recarga, barra, hoje = hojeNoGabinete }: CronogramaProps) {
   const base = useId();
   const larga = useGradeLarga();
   const [escala, setEscala] = useState<Escala>("mes");

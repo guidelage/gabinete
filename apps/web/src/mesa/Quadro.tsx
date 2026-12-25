@@ -342,7 +342,7 @@ export function Quadro({
         return;
       }
       const { areaId: atual, areas: lista } = doLink.current;
-      if (atual !== TODAS_AS_AREAS && r.dados.area_id !== atual && (lista ?? []).some((a) => a.id === r.dados.area_id && a.ve_cards)) {
+      if (atual !== TODAS_AS_AREAS && r.dados.area_id !== atual && (lista ?? []).some((a) => a.id === r.dados.area_id && a.ve_cards && a.ativa)) {
         (aoMudarArea ?? setAreaId)(r.dados.area_id);
       }
       setAberto({ id: r.dados.id });
@@ -363,7 +363,7 @@ export function Quadro({
       }
       setAreas(r.dados);
       // Abre na área da pessoa; sem área (ex.: deputado), na primeira que ela vê.
-      const primeira = r.dados.find((a) => a.ve_cards && a.membro) ?? r.dados.find((a) => a.ve_cards);
+      const primeira = r.dados.find((a) => a.ativa && a.ve_cards && a.membro) ?? r.dados.find((a) => a.ativa && a.ve_cards);
       if (primeira) setAreaId(primeira.id);
     });
   }, [cliente, areasDeFora]);
@@ -409,7 +409,9 @@ export function Quadro({
     comTransicao(() => (aoMudarModo ?? setModoInterno)(novo));
   }
 
+  // `visiveis` resolve nome e permissões de qualquer card; `ativas` é o que se escolhe (seletores e card novo).
   const visiveis = (areas ?? []).filter((a) => a.ve_cards);
+  const ativas = visiveis.filter((a) => a.ativa);
   const area = todas ? undefined : visiveis.find((a) => a.id === areaId);
   useTrecho(todas ? "Todas as áreas" : area?.nome);
   /** A área do card: na visão de uma área é a dela; em "Todas as áreas", a do próprio card (quem pode o quê vem do banco, por área). */
@@ -928,7 +930,7 @@ export function Quadro({
 
   // Comandos da paleta (Ctrl+K) que só esta tela sabe: pular de área, trocar a visão, novo card, limpar filtros e abrir
   // um card já carregado. Ids e títulos vêm da própria tela (nada novo é pedido ao servidor).
-  const areasParaCriar = visiveis.filter((a) => a.pode_escrever);
+  const areasParaCriar = ativas.filter((a) => a.pode_escrever);
   const podeCriar = todas ? areasParaCriar.length > 0 : Boolean(area?.pode_escrever);
   useEffect(() => {
     if (abrirNovoNaCarga && podeCriar) {
@@ -948,7 +950,7 @@ export function Quadro({
     if (podeVerTodas) {
       lista.push({ id: "area-todas", rotulo: "Área: Todas as áreas", grupo: "Áreas", palavras: "mesa flow", executar: () => trocarAreaRef.current(TODAS_AS_AREAS) });
     }
-    for (const a of visiveis) {
+    for (const a of ativas) {
       lista.push({ id: `area-${a.id}`, rotulo: `Área: ${a.nome}`, grupo: "Áreas", palavras: "mesa flow", executar: () => trocarAreaRef.current(a.id) });
     }
     for (const c of cardsCarregados) {
@@ -957,7 +959,7 @@ export function Quadro({
     return lista;
     // mudarModo muda a cada desenho, mas só lê `modo` e as props de controle: a lista refaz quando elas mudam.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modo, podeCriar, podeVerTodas, visiveis.map((a) => a.id).join(","), cardsCarregados]);
+  }, [modo, podeCriar, podeVerTodas, ativas.map((a) => a.id).join(","), cardsCarregados]);
   useRegistrarComandos("quadro", comandos);
 
   // N abre o card novo e / foca a busca. Nunca enquanto a pessoa digita, com um diálogo aberto ou numa lista.
@@ -966,7 +968,8 @@ export function Quadro({
       if (e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
       const alvo = e.target;
       if (alvo instanceof Element && alvo.closest(ONDE_SE_DIGITA)) return;
-      if (document.querySelector("dialog[open]")) return;
+      // Diálogo nativo ou popover (calendário, Sininho, chat): a tecla é de quem está aberto.
+      if (document.querySelector("dialog[open], [role='dialog'], [aria-modal='true']")) return;
       if (e.key.toLowerCase() === "n" && podeCriar) {
         e.preventDefault();
         setCriando("backlog");
@@ -1028,7 +1031,7 @@ export function Quadro({
     );
   }
 
-  const umaArea = visiveis.length === 1 && !podeVerTodas;
+  const umaArea = ativas.length === 1 && !podeVerTodas;
   const comAbas = aoMudarModo !== undefined; // no shell, as visões são as abas do cabeçalho; fora dele, o grupo "Visão"
   const ligados = new Set<KpiId>();
   if (!filtrando) ligados.add("aberto");
@@ -1060,7 +1063,7 @@ export function Quadro({
         valor={areaId}
         opcoes={[
           ...(podeVerTodas ? [{ valor: TODAS_AS_AREAS, rotulo: "Todas as áreas" }] : []),
-          ...visiveis.map((a) => ({ valor: a.id, rotulo: a.nome })),
+          ...ativas.map((a) => ({ valor: a.id, rotulo: a.nome })),
         ]}
         aoMudar={trocarArea}
         buscaPlaceholder="Buscar área…"

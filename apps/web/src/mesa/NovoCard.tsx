@@ -68,6 +68,8 @@ export function NovoCard({
   const [maisAberto, setMaisAberto] = useState(false);
   const [etiquetas, setEtiquetas] = useState<Etiqueta[]>([]);
   const [etiquetasMarcadas, setEtiquetasMarcadas] = useState<string[]>([]);
+  const [semEtiquetas, setSemEtiquetas] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
 
   // Tipos da área (catálogo). Sem tipo, o card não tem SLA; a política vem do banco, nunca da tela.
   const areaIdAlvo = area?.id;
@@ -87,15 +89,21 @@ export function NovoCard({
   useEffect(() => {
     setEtiquetas([]);
     setEtiquetasMarcadas([]);
+    setSemEtiquetas(false);
     if (areaIdAlvo === undefined) return;
     let vivo = true;
-    void cliente.etiquetas(areaIdAlvo).then((r) => {
-      if (vivo && r.ok) setEtiquetas(r.dados);
-    });
+    cliente
+      .etiquetas(areaIdAlvo)
+      .then((r) => {
+        if (!vivo) return;
+        if (r.ok) setEtiquetas(r.dados);
+        else setSemEtiquetas(true);
+      })
+      .catch(() => vivo && setSemEtiquetas(true));
     return () => {
       vivo = false;
     };
-  }, [cliente, areaIdAlvo]);
+  }, [cliente, areaIdAlvo, tentativa]);
   // No modo "Todas as áreas" quem pode ser responsável depende da área escolhida.
   useEffect(() => {
     if (!escolhendo || areaIdAlvo === undefined) {
@@ -144,6 +152,7 @@ export function NovoCard({
 
   async function aoEnviar(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault();
+    if (ocupado) return;
     const e = validar();
     setErros(e);
     if (Object.keys(e).length > 0) {
@@ -176,8 +185,9 @@ export function NovoCard({
       status,
       confidencialidade,
     });
-    setOcupado(false);
+    // Só se reabilita quando o card NÃO nasceu: depois do POST, um segundo clique criaria outro igual.
     if (!r.ok) {
+      setOcupado(false);
       setFalha(r);
       return;
     }
@@ -361,6 +371,14 @@ export function NovoCard({
               </Seletor>
             </Campo>
           </div>
+          {semEtiquetas && (
+            <p className="m-0 mb-4 flex flex-wrap items-center gap-2 text-sm text-texto-fraco">
+              <span role="status">Não foi possível carregar as etiquetas.</span>
+              <Button variante="fantasma" tamanho="compacto" onClick={() => setTentativa((n) => n + 1)}>
+                Tentar de novo
+              </Button>
+            </p>
+          )}
           {etiquetas.length > 0 && (
             <fieldset className="m-0 mb-4 border-0 p-0">
               <legend className="mb-1.5 p-0 text-sm font-semibold">Etiquetas</legend>

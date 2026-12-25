@@ -4,9 +4,11 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { DatePicker } from "../components/ui/date-picker";
 import { SeletorDrive } from "../drive/SeletorDrive";
 import type { ClienteDrive } from "../drive/api-drive";
-import type { Card, Status, TipoCard } from "./api";
+import type { Area, Card, Status, TipoCard } from "./api";
+import { ehArea } from "./api";
 import { Cronograma } from "./Cronograma";
 import { DetalheCard } from "./DetalheCard";
 import { NovoCard } from "./NovoCard";
@@ -22,12 +24,15 @@ import {
   card,
   clicar,
   clienteFalso,
+  escolherNoCombobox,
   digitar,
   esperar,
   etiqueta,
   falha,
   montar,
   ok,
+  opcoesDe,
+  opcoesDoCombobox,
   pagina,
 } from "./teste-apoio";
 
@@ -317,5 +322,150 @@ describe("HTML válido dentro das dicas", () => {
     );
     expect(tela.caixa.textContent).toContain("Natal");
     expect(tela.caixa.querySelectorAll(INVALIDO)).toHaveLength(0);
+  });
+});
+
+// --- achados do /code-review 109 -------------------------------------------------------------------------------------
+
+const ANTIGA = area({ id: "a0000000-0000-4000-8000-000000000009", codigo: "mobilizacao", nome: "Mobilização antiga", ativa: false, membro: true, coordena: true });
+
+describe("achado 1: área inativa não trava o card antigo nem volta aos seletores", () => {
+  const velho = card({ titulo: "Card antigo", status: "a_fazer", area_id: ANTIGA.id, area_codigo: "mobilizacao" });
+
+  it("o contrato exige o campo ativa", () => {
+    expect(ehArea(ATEND)).toBe(true);
+    expect(ehArea({ ...ATEND, ativa: undefined })).toBe(false);
+  });
+
+  it("o detalhe mostra o nome da área e deixa editar e mover", async () => {
+    const { c, cliente } = await abrirDetalhe({ status: "em_andamento", area_id: ANTIGA.id, area_codigo: "mobilizacao" }, {}, ANTIGA);
+    expect(document.body.textContent).toContain("Mobilização antiga");
+    expect(document.getElementById("ed-titulo")).not.toBeNull();
+    await clicar(principal());
+    expect(cliente.mover).toHaveBeenCalledWith(c.id, { para: "concluido", versao: 1 });
+  });
+
+  const mover = vi.fn(async () => ok(velho));
+  async function quadroDeTodas() {
+    const cliente = clienteFalso({
+      areas: async () => ok([ATEND, ANTIGA]),
+      cards: async ({ status }: { status: Status | readonly Status[] }) =>
+        pagina([velho].filter((c) => (typeof status === "string" ? status === c.status : status.includes(c.status)))),
+      card: async () => ok(velho),
+      mover,
+    });
+    tela = montar();
+    await tela.render(<Quadro cliente={cliente} usuarioId={EU} podeVerTodas />);
+  }
+
+  it("some do seletor de área, mas o card continua com o nome e movível em 'Todas as áreas'", async () => {
+    await quadroDeTodas();
+    expect(await opcoesDoCombobox("area")).toEqual(["Todas as áreas", "Atendimento"]);
+    await escolherNoCombobox("area", "Todas as áreas");
+    await esperar();
+    expect(tela.caixa.querySelector("[data-area-do-card]")?.textContent).toContain("Mobilização antiga");
+    await arrastarCardParaColuna(tela.caixa, cartao("Card antigo"), "em_andamento");
+    expect(mover).toHaveBeenCalledWith(velho.id, expect.objectContaining({ para: "em_andamento" }));
+    await clicar(botao(document.body, "Novo card"));
+    const areas = await opcoesDe(document.getElementById("nc-area") as Element);
+    expect(areas.map((o) => o.texto)).toContain("Atendimento");
+    expect(areas.map((o) => o.texto)).not.toContain("Mobilização antiga");
+  });
+});
+
+describe("achado 2: um card só, mesmo com clique repetido", () => {
+  it("o botão fica desligado enquanto as etiquetas são aplicadas", async () => {
+    let soltar: () => void = () => undefined;
+    const cliente = clienteFalso({
+      etiquetas: async () => ok([etiqueta({ nome: "Orçamento" })]),
+      criar: vi.fn(async () => ok(card())),
+      aplicarEtiqueta: vi.fn(() => new Promise((r) => (soltar = () => r(ok([]))))),
+    });
+    tela = montar();
+    await tela.render(<NovoCard cliente={cliente} area={ATEND} membros={[]} aoFechar={() => undefined} aoCriar={() => undefined} />);
+    await digitar(document.getElementById("nc-titulo"), "Uma vez só");
+    await clicar(document.querySelector("#nc-mais input[type='checkbox']"));
+    await clicar(botao(document.body, "Criar card"));
+    expect(botao(document.body, "Criar card")?.disabled).toBe(true);
+    await clicar(botao(document.body, "Criar card"));
+    await act(async () => soltar());
+    expect(botao(document.body, "Criar card")?.disabled).toBe(true);
+    expect(cliente.criar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("achado 3: devolução com exceção de WIP nunca é cortada", () => {
+  it("acima de 500 caracteres avisa, não envia e deixa editar os dois textos", async () => {
+    const mover = vi.fn(async () => falha(409, "limite_wip"));
+    await abrirDetalhe({ status: "em_revisao" }, { mover });
+    await clicar(botao(document.body, "Devolver para ajustes"));
+    await digitar(motivo(), "a".repeat(400));
+    await clicar(botao(document.body, "Confirmar devolução"));
+    await digitar(document.getElementById("motivo-excecao"), "b".repeat(200));
+    await clicar(botao(document.body, "Confirmar exceção ao limite (fica registrada)"));
+    expect(mover).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain("passam de 500 caracteres");
+    expect(motivo()).not.toBeNull();
+    await digitar(motivo(), "a".repeat(297));
+    await clicar(botao(document.body, "Confirmar exceção ao limite (fica registrada)"));
+    expect(mover).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ motivo: `${"a".repeat(297)} | ${"b".repeat(200)}` }));
+  });
+});
+
+describe("achado 4: 'Hoje' do seletor de data é o de São Paulo", () => {
+  it.each(["UTC", "Asia/Tokyo"])("no navegador em %s", async (fuso) => {
+    vi.stubEnv("TZ", fuso);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-25T02:00:00Z"));
+    try {
+      const mudou: string[] = [];
+      tela = montar();
+      await tela.render(<DatePicker id="prazo" valor="" aoMudar={(v) => mudou.push(v)} />);
+      await clicar(document.getElementById("prazo"));
+      await clicar(botao(document.body, "Hoje"));
+      expect(mudou).toEqual(["2026-12-24"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("achado 5: motivo opcional em revisão", () => {
+  it("acompanha as mudanças que não são devolução", async () => {
+    const { c, cliente } = await abrirDetalhe({ status: "em_revisao" });
+    await clicar(botao(document.body, "Adicionar motivo"));
+    await digitar(document.getElementById("motivo"), "Esperando o órgão");
+    await clicar(botao(document.body, "Aguardar terceiro"));
+    expect(cliente.mover).toHaveBeenCalledWith(c.id, { para: "aguardando_terceiro", versao: 1, motivo: "Esperando o órgão" });
+  });
+});
+
+describe("achado 6: falha nas etiquetas não some calada", () => {
+  it.each([
+    ["resposta 500", async () => falha(500, "http_500")],
+    ["rejeição", async () => Promise.reject(new Error("rede"))],
+  ])("%s: avisa dentro de 'Mais opções' e tenta de novo", async (_nome, primeira) => {
+    const etiquetas = vi.fn().mockImplementationOnce(primeira).mockImplementation(async () => ok([etiqueta({ nome: "Orçamento" })]));
+    tela = montar();
+    await tela.render(<NovoCard cliente={clienteFalso({ etiquetas })} area={ATEND} membros={[]} aoFechar={() => undefined} aoCriar={() => undefined} />);
+    expect(document.querySelector("#nc-mais")?.textContent).toContain("Não foi possível carregar as etiquetas");
+    await clicar(botao(document.body, "Tentar de novo"));
+    expect(document.querySelector("#nc-mais")?.textContent).toContain("Orçamento");
+  });
+});
+
+describe("achado 7: atalhos inertes com um diálogo aberto", () => {
+  it.each([["role", "dialog"], ["aria-modal", "true"]])("[%s=%s] na tela", async (atributo, valor) => {
+    await abrirQuadro();
+    const popover = document.createElement("div");
+    popover.setAttribute(atributo, valor);
+    document.body.append(popover);
+    try {
+      expect((await teclar(document.body, "n")).defaultPrevented).toBe(false);
+      expect((await teclar(popover, "/")).defaultPrevented).toBe(false);
+      expect(document.querySelector("form[aria-label='Novo card']")).toBeNull();
+    } finally {
+      popover.remove();
+    }
   });
 });

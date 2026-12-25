@@ -8,7 +8,7 @@ import {
   DIAS_LONGOS,
   MESES,
   dataBr,
-  hojeLocal,
+  hojeNoGabinete,
   igual,
   inicioDaSemana,
   fimDaSemana,
@@ -47,7 +47,7 @@ export function DatePicker({
   placeholder = "Sem data",
   desabilitado = false,
   ariaLabel,
-  hoje = hojeLocal,
+  hoje = hojeNoGabinete,
   className,
 }: DatePickerProps) {
   const [aberto, setAberto] = useState(false);

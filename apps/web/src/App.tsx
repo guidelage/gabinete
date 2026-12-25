@@ -227,19 +227,21 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
       }
       setAreas(r.dados);
       // Abre na área da pessoa; sem área (ex.: deputado), na primeira que ela vê.
-      const primeira = r.dados.find((a) => a.ve_cards && a.membro) ?? r.dados.find((a) => a.ve_cards);
+      const primeira = r.dados.find((a) => a.ativa && a.ve_cards && a.membro) ?? r.dados.find((a) => a.ativa && a.ve_cards);
       if (primeira) setAreaId(primeira.id);
     });
     return () => {
       vivo = false;
     };
   }, [autenticado, cliente]);
-  const visiveis = useMemo(() => (areas ?? []).filter((a) => a.ve_cards), [areas]);
+  // Áreas desativadas só servem para mostrar card antigo (Quadro e Início recebem a lista inteira).
+  const areasAtivas = useMemo(() => (areas ?? []).filter((a) => a.ativa), [areas]);
+  const visiveis = useMemo(() => areasAtivas.filter((a) => a.ve_cards), [areasAtivas]);
   const areaAtual = visiveis.find((a) => a.id === areaId);
   const podeGerirEtiquetas = Boolean(areaAtual?.gere_etiquetas || areaAtual?.gere_etiquetas_gabinete);
 
   const ehFlow = ehMesa || rota === "fila";
-  const podeCriarDemanda = (areas ?? []).some((a) => a.ve_cards && a.pode_escrever);
+  const podeCriarDemanda = areasAtivas.some((a) => a.ve_cards && a.pode_escrever);
 
   // Protocolos que esperam triagem (recebidos): o selo do Disk30 na sidebar. Falha de rede só deixa o selo apagado.
   useEffect(() => {
@@ -408,7 +410,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
         key={chavePerfil}
         cliente={clienteEquipe}
         usuarioId={usuario.id}
-        areas={(areas ?? []).filter((a) => a.membro || podeVerTodas).map((a) => ({ id: a.id, nome: a.nome }))}
+        areas={areasAtivas.filter((a) => a.membro || podeVerTodas).map((a) => ({ id: a.id, nome: a.nome }))}
         podeGerir={podeVerTodas}
         ehDeputado={usuario.papeis.includes("deputado")}
         somAtivo={somChat}
@@ -422,7 +424,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     ) : rota === "consulta" ? (
       <ConsultaTela cliente={clienteConsulta} />
     ) : rota === "automacoes" ? (
-      <AutomacoesTela cliente={clienteAutomacoes} clienteEquipe={clienteEquipe} clienteMesa={cliente} areas={areas ?? []} />
+      <AutomacoesTela cliente={clienteAutomacoes} clienteEquipe={clienteEquipe} clienteMesa={cliente} areas={areasAtivas} />
     ) : rota === "redes" ? (
       <RedesTela cliente={clienteRedes} />
     ) : rota === "disk" ? (
@@ -556,7 +558,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
           id={idChat}
           cliente={clienteEquipe}
           usuarioId={usuario.id}
-          areas={(areas ?? []).filter((a) => a.membro || podeVerTodas).map((a) => ({ id: a.id, nome: a.nome }))}
+          areas={areasAtivas.filter((a) => a.membro || podeVerTodas).map((a) => ({ id: a.id, nome: a.nome }))}
           somAtivo={somChat}
           aoFechar={() => {
             setChatAberto(false);

@@ -108,6 +108,9 @@ export function mesclarRascunho(abertoAntes: Card, digitado: Rascunho, novo: Car
 type Pendente = { tipo: "editar"; dados: Record<string, unknown> } | { tipo: "mover"; para: Status };
 type Erro = Falha & { pendente?: Pendente };
 
+/** O limite do campo `motivo` na API. */
+const MOTIVO_MAXIMO = 500;
+
 /**
  * Detalhe do card num <dialog> nativo largo, em duas colunas (empilhadas no celular):
  * - principal: título, descrição, checklist e histórico;
@@ -136,6 +139,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
   /** Destino da devolução em preenchimento (card em revisão voltando): nulo com o bloco fechado. */
   const [devolverPara, setDevolverPara] = useState<Status | null>(null);
   const [motivoDevolucao, setMotivoDevolucao] = useState("");
+  const [motivoLongo, setMotivoLongo] = useState(false);
   const [erroTitulo, setErroTitulo] = useState<string | undefined>(undefined);
   const cardAtual = useRef<Card | null>(null);
   const intencaoFeita = useRef(false);
@@ -240,14 +244,17 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
 
   async function mover(para: Status, excecaoWip = false) {
     if (!card) return;
-    setOcupado(true);
-    setErro(null);
-    setAviso(null);
     // Na devolução o motivo é o dela; se ainda vier a exceção ao limite, os dois vão juntos para o histórico.
     const motivos = ehDevolucao(card.status, para)
       ? [motivoDevolucao, excecaoWip ? motivoExcecao : ""]
       : [excecaoWip ? motivoExcecao : motivo];
-    const motivoFinal = motivos.map((m) => m.trim()).filter(Boolean).join(" | ").slice(0, 500);
+    const motivoFinal = motivos.map((m) => m.trim()).filter(Boolean).join(" | ");
+    // Nada é cortado em silêncio: passou do limite, não envia, e o aviso do erro anterior continua com os dois campos.
+    setMotivoLongo(motivoFinal.length > MOTIVO_MAXIMO);
+    if (motivoFinal.length > MOTIVO_MAXIMO) return;
+    setOcupado(true);
+    setErro(null);
+    setAviso(null);
     const r = await cliente.mover(card.id, {
       para,
       versao: card.versao,
@@ -338,6 +345,11 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                 onChange={(e) => setMotivoExcecao(e.target.value)}
               />
             </Campo>
+          )}
+          {motivoLongo && (
+            <p role="alert" className="m-0 mb-2 text-sm font-semibold">
+              O motivo da devolução e o da exceção, juntos, passam de {MOTIVO_MAXIMO} caracteres. Encurte um deles.
+            </p>
           )}
           <Button
             tamanho="compacto"
@@ -715,7 +727,7 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                           Confirmar cancelamento
                         </Button>
                       </div>
-                    ) : card.status === "em_revisao" ? null : comMotivo ? (
+                    ) : comMotivo ? (
                       <div className="mt-3">
                         <Campo id="motivo" rotulo="Motivo da próxima mudança (opcional)">
                           <Input id="motivo" value={motivo} maxLength={500} onChange={(e) => setMotivo(e.target.value)} />

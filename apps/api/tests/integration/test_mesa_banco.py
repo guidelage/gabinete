@@ -592,6 +592,7 @@ def test_areas_dizem_o_que_a_pessoa_pode(cliente: TestClient) -> None:
         "id": None,
         "codigo": "atendimento",
         "nome": None,
+        "ativa": True,
         "ve_cards": True,
         "membro": True,
         "pode_escrever": True,
@@ -982,14 +983,22 @@ def test_escrita_devolve_o_mesmo_formato_do_detalhe(cliente: TestClient) -> None
 
 
 # --- área inativa, revisão obrigatória e devolução (PR #109) ---------------------------------------------------------
-def test_areas_nao_listam_area_inativa(cliente: TestClient) -> None:
+def test_areas_dizem_quais_estao_ativas_e_o_card_antigo_continua_editavel(cliente: TestClient) -> None:
+    h = _h(COORD_ATEND)
+    card = _em_revisao(cliente)
+    area = cliente.get(f"/mesa/cards/{card}", headers=h).json()["area_id"]
     with _su() as su:
-        ativas = {str(i) for (i,) in su.execute("SELECT id FROM core.area WHERE ativa").fetchall()}
-        inativas = su.execute("SELECT count(*) FROM core.area WHERE NOT ativa").fetchone()
-    assert inativas and inativas[0] >= 1, "o seed de referência tem a área antiga inativa"
-    r = cliente.get("/mesa/areas", headers=_h(CHEFIA))
-    assert r.status_code == 200
-    assert {a["id"] for a in r.json()} == ativas
+        su.execute("UPDATE core.area SET ativa = false WHERE id = %s", (area,))
+    try:
+        (antiga,) = [a for a in cliente.get("/mesa/areas", headers=h).json() if a["id"] == area]
+        assert antiga["ativa"] is False and antiga["pode_escrever"] and antiga["pode_concluir"] and antiga["nome"]
+        r = cliente.patch(f"/mesa/cards/{card}", json={"titulo": "Editado", "versao": _versao(card)}, headers=h)
+        assert r.status_code == 200, r.text
+        r = cliente.post(f"/mesa/cards/{card}/mover", json={"para": "concluido", "versao": _versao(card)}, headers=h)
+        assert r.status_code == 200, r.text
+    finally:
+        with _su() as su:
+            su.execute("UPDATE core.area SET ativa = true WHERE id = %s", (area,))
 
 
 def _tipo_por_revisao(exige_revisao: bool) -> tuple[UUID, str]:

@@ -95,6 +95,7 @@ export function card(parcial: Partial<Card> = {}): Card {
     status: "a_fazer",
     prioridade: "media",
     prazo_interno: null,
+    prazo_externo: null,
     confidencialidade: "interno",
     versao: 1,
     criado_por: EU,

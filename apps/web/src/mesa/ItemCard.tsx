@@ -1,4 +1,4 @@
-import { AlarmClock, CalendarClock, Link2, ListChecks, Lock, MessageSquare, Paperclip, Pause } from "lucide-react";
+import { AlarmClock, CalendarClock, Landmark, Link2, ListChecks, Lock, MessageSquare, Paperclip, Pause } from "lucide-react";
 import type { HTMLAttributes, KeyboardEvent, Ref } from "react";
 
 import { Avatar } from "../components/ui/avatar";
@@ -68,7 +68,9 @@ export function ItemCard({
   const verde = completo && usados < MAXIMO_DE_SINAIS;
   // Nome e foto vêm do próprio card, já resolvidos no banco (core.pessoa): os mesmos em todo lugar.
   const nome = card.responsavel_id === null ? null : (card.responsavel_nome ?? "Responsável definido");
-  const IconeDoPrazo = card.prazo_interno ? CalendarClock : sinal?.pausado ? Pause : AlarmClock;
+  // O prazo legal tem ícone, palavra ("Legal") e, sem alerta, contorno próprio: a cor nunca é o único sinal.
+  const legal = sinal?.origem === "externo";
+  const IconeDoPrazo = legal ? Landmark : sinal?.origem === "interno" ? CalendarClock : sinal?.pausado ? Pause : AlarmClock;
   const sobra = card.etiquetas.length - ETIQUETAS_NO_CARTAO;
 
   function aoTeclar(e: KeyboardEvent<HTMLButtonElement>) {
@@ -146,6 +148,7 @@ export function ItemCard({
                 data-sinal={sinal.nivel ? "alerta" : undefined}
                 className={cn(
                   "inline-flex items-center gap-1 tabular-nums",
+                  legal && sinal.nivel === null && cn(PILULA, "border-borda-campo text-texto"),
                   sinal.nivel === "perigo" && cn(PILULA, "border-perigo bg-perigo-suave text-perigo"),
                   sinal.nivel === "atencao" && cn(PILULA, "border-destaque text-texto"),
                 )}

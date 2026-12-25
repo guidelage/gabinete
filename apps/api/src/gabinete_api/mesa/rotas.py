@@ -121,6 +121,7 @@ _POR_RESTRICAO = {
     "tarefa_ordem_invalida": "ordem_invalida",
     "tarefa_ordem_nao_negativa": "ordem_invalida",
     "tarefa_tipo_da_area": "tipo_de_outra_area",
+    "tarefa_tipo_encerrado": "card_encerrado_sem_troca_de_tipo",
     "comentario_texto_check": "comentario_invalido",
     "comentario_texto_tamanho": "comentario_invalido",
     "comentario_texto_nao_branco": "comentario_invalido",

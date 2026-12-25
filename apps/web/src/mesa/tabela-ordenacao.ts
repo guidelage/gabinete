@@ -1,4 +1,5 @@
 import { STATUS, type CardLista, type Prioridade } from "./api";
+import { sinalDePrazo } from "./regras";
 
 export type ColunaOrdenavel = "titulo" | "area" | "status" | "prioridade" | "responsavel" | "prazo" | "checklist" | "atividade";
 export type Sentido = "asc" | "desc";
@@ -33,8 +34,11 @@ function chaveDe(c: CardLista, coluna: ColunaOrdenavel, areaDe: (c: CardLista) =
       return ORDEM_PRIORIDADE[c.prioridade];
     case "responsavel":
       return c.responsavel_id === null ? null : (c.responsavel_nome ?? "");
-    case "prazo":
-      return c.prazo_interno === null ? null : instante(c.prazo_interno);
+    case "prazo": {
+      // A mesma data que a célula mostra (externo, interno ou SLA).
+      const data = sinalDePrazo(c)?.data;
+      return data ? instante(data) : null;
+    }
     case "checklist":
       return c.checklist_total > 0 ? c.checklist_feitos / c.checklist_total : null;
     case "atividade":

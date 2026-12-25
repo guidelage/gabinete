@@ -171,10 +171,14 @@ function diasAte(iso: string, hoje: Date): number {
 
 /** Cor semântica do prazo: concluído verde; vencido vermelho; hoje até 2 dias, atenção; o resto neutro. */
 export function estadoDoPrazo(card: Pick<CardLista, "prazo_interno" | "status">, hoje = new Date()): EstadoPrazo | null {
-  if (!card.prazo_interno) return null;
-  if (card.status === "concluido") return "concluido";
-  if (card.status === "cancelado") return "normal";
-  const dias = diasAte(card.prazo_interno, hoje);
+  return card.prazo_interno ? estadoDaData(card.prazo_interno, card.status, hoje) : null;
+}
+
+/** A mesma regra para qualquer das datas do card (interna ou externa). */
+function estadoDaData(data: string, status: CardLista["status"], hoje: Date): EstadoPrazo {
+  if (status === "concluido") return "concluido";
+  if (status === "cancelado") return "normal";
+  const dias = diasAte(data, hoje);
   if (dias < 0) return "vencido";
   if (dias <= 2) return "proximo";
   return "normal";
@@ -245,6 +249,18 @@ export function iniciais(nome: string): string {
   const primeira = partes[0]?.[0] ?? "";
   const ultima = partes.length > 1 ? (partes[partes.length - 1]?.[0] ?? "") : "";
   return (primeira + ultima).toUpperCase();
+}
+
+/** O que falta para o prazo externo ser aceito (o banco exige base legal e link https; a tela só adianta o aviso). */
+export function errosDoPrazoExterno(data: string, base: string, url: string): { base?: string; url?: string } {
+  if (!data) return {};
+  const link = url.trim();
+  return {
+    ...(base.trim() ? {} : { base: "Informe a base legal ou a referência." }),
+    ...(link.startsWith("https://") && !/[\s\\]/.test(link) && urlSegura(link) !== null
+      ? {}
+      : { url: "O link precisa começar com https://, sem espaços, usuário nem senha." }),
+  };
 }
 
 // --- etiquetas e situação de prazo (migration 0015) ----------------------------------------------------------------
@@ -336,6 +352,7 @@ const MENSAGEM: Record<string, string> = {
   status_inicial_invalido: "Um card novo começa em Backlog ou A fazer.",
   responsavel_fora_da_area: "Essa pessoa não pode ser responsável por cards desta área.",
   prazo_externo_sem_base_legal: "Prazo externo só com a base legal e o link da fonte.",
+  card_encerrado_sem_troca_de_tipo: "Card encerrado não troca de tipo.",
   origem_invalida: "Confira a origem do card: rotina pede a descrição; iniciativa, o identificador.",
   titulo_invalido: "O título está vazio ou passou do tamanho máximo (200 no card, 120 no link, 80 no checklist).",
   referencia_invalida: "Algum item escolhido não existe mais. Recarregue e tente de novo.",
@@ -475,53 +492,83 @@ export function fraseDoSla({ sla_situacao, sla_relogio, sla_vence_em, sla_primei
 
 export type NivelDeAlerta = "perigo" | "atencao";
 
-/** Prazo interno e SLA fundidos num sinal só: o que o cartão e a fila desenham no lugar de duas pílulas. */
+/** De onde vem a data que o sinal mostra: o prazo legal (externo), o interno ou o relógio do SLA. */
+export type OrigemDoPrazo = "externo" | "interno" | "sla";
+
+/** Os prazos e o SLA fundidos num sinal só: o que o cartão, a tabela e a fila desenham. */
 export interface SinalDePrazo {
   /** `perigo` (atrasado ou SLA estourado), `atencao` (vence em breve ou SLA em atenção) ou nenhum (só informa). */
   nivel: NivelDeAlerta | null;
-  /** Visível: a data do prazo ("01/03"), ou a situação do SLA quando não há prazo interno ("Estourado", "Atenção"). */
+  origem: OrigemDoPrazo | null;
+  /** A data da origem (AAAA-MM-DD); null só quando não há o que datar (SLA pausado sem prazo digitado). */
+  data: string | null;
+  /** Visível: "01/03" (interno), "Legal 01/03" (externo) ou "Atrasado 01/03" (SLA). */
   texto: string;
-  /** A frase completa, para o `title` e o leitor de tela. */
+  /** A frase completa, para a dica e o leitor de tela: o prazo mostrado primeiro, sem esconder os outros. */
   frase: string;
   /** O relógio do SLA está parado (aguardando terceiro). */
   pausado: boolean;
 }
 
-type PartesDoPrazo = Pick<CardLista, "prazo_interno" | "status" | "situacao_prazo"> & PartesDoSla;
+type PartesDoPrazo = Pick<
+  CardLista,
+  "prazo_interno" | "prazo_externo" | "prazo_externo_base_legal" | "status" | "situacao_prazo"
+> &
+  PartesDoSla;
 
 /**
- * Um sinal só para prazo e SLA. Colorido apenas se atrasado ou em atenção; se há SLA estourado e nenhum prazo interno,
- * o texto é "Estourado". Card encerrado só mostra a data, sem cor (o status já diz que acabou).
+ * A data mostrada é a mais próxima entre o prazo externo, o interno e o SLA que pede atenção (empate: o legal, depois o
+ * interno). A cor considera todos. Card encerrado só mostra a data, sem cor (o status já diz que acabou).
  */
 export function sinalDePrazo(card: PartesDoPrazo, hoje = new Date()): SinalDePrazo | null {
-  const prazo = estadoDoPrazo(card, hoje);
   const encerrado = card.status === "concluido" || card.status === "cancelado";
-  const frasePrazo = card.prazo_interno
-    ? `Prazo ${dataCurta(card.prazo_interno)}${prazo && ROTULO_PRAZO[prazo] ? ` (${ROTULO_PRAZO[prazo]})` : ""}`
-    : null;
-  if (encerrado) {
-    return frasePrazo ? { nivel: null, texto: dataBreve(card.prazo_interno), frase: frasePrazo, pausado: false } : null;
-  }
-  const sla = fraseDoSla(card);
+  const sla = encerrado ? null : fraseDoSla(card);
   const situacaoSla = sla ? card.sla_situacao : null;
-  const nivel: NivelDeAlerta | null =
-    prazo === "vencido" || situacaoSla === "estourado" || card.situacao_prazo === "atrasado"
+  const pausado = situacaoSla === "pausado";
+
+  const digitados = [
+    { origem: "externo" as const, data: card.prazo_externo, rotulo: "Prazo externo" },
+    { origem: "interno" as const, data: card.prazo_interno, rotulo: "Prazo" },
+  ].flatMap(({ origem, data, rotulo }) => {
+    if (!data) return [];
+    const estado = estadoDaData(data, card.status, hoje);
+    const base = origem === "externo" && card.prazo_externo_base_legal ? `. Base legal: ${card.prazo_externo_base_legal}` : "";
+    const sufixo = ROTULO_PRAZO[estado] ? ` (${ROTULO_PRAZO[estado]})` : "";
+    const texto = origem === "externo" ? `Legal ${dataBreve(data)}` : dataBreve(data);
+    return [{ origem: origem as OrigemDoPrazo, data, estado, texto, frase: `${rotulo} ${dataCurta(data)}${sufixo}${base}` }];
+  });
+
+  const vence = card.sla_relogio === "primeira_acao" ? card.sla_primeira_acao_vence_em : card.sla_vence_em;
+  const doSla =
+    sla && situacaoSla && !pausado && vence
+      ? [{ origem: "sla" as OrigemDoPrazo, data: vence, estado: null, texto: `${ROTULO_SITUACAO_SLA[situacaoSla]} ${dataBreve(vence)}`, frase: sla }]
+      : [];
+  // `sort` é estável: no empate vale a ordem da lista (externo, interno, SLA).
+  const candidatos = [...digitados, ...doSla].sort((a, b) => a.data.localeCompare(b.data));
+  const mostrado = candidatos[0];
+
+  const vencido = digitados.some((d) => d.estado === "vencido");
+  const proximo = digitados.some((d) => d.estado === "proximo");
+  const nivel: NivelDeAlerta | null = encerrado
+    ? null
+    : vencido || situacaoSla === "estourado" || card.situacao_prazo === "atrasado"
       ? "perigo"
-      : prazo === "proximo" || situacaoSla === "atencao" || card.situacao_prazo === "atencao"
+      : proximo || situacaoSla === "atencao" || card.situacao_prazo === "atencao"
         ? "atencao"
         : null;
-  const texto = card.prazo_interno
-    ? dataBreve(card.prazo_interno)
-    : situacaoSla
-      ? ROTULO_SITUACAO_SLA[situacaoSla]
-      : nivel === "perigo"
-        ? "Atrasado"
-        : nivel === "atencao"
-          ? "Atenção"
-          : "";
+
+  const texto = mostrado?.texto ?? (pausado ? ROTULO_SITUACAO_SLA.pausado : "");
   if (!texto) return null;
-  const frase = [frasePrazo, sla].filter(Boolean).join(". ");
-  return { nivel, texto, frase: frase || texto, pausado: situacaoSla === "pausado" && nivel === null };
+  const frases = candidatos.map((c) => c.frase);
+  if (sla && doSla.length === 0) frases.push(sla);
+  return {
+    nivel,
+    origem: mostrado?.origem ?? null,
+    data: mostrado?.data ?? null,
+    texto,
+    frase: frases.join(". ") || texto,
+    pausado: pausado && nivel === null,
+  };
 }
 
 // --- tempo relativo para a Tabela (#40) -------------------------------------------------------------------------------

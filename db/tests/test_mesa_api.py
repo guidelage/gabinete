@@ -52,7 +52,6 @@ def _versao(db: psycopg.Connection, t: str) -> int:
         ("sla_iniciado_em", "now()"),
         ("sla_pausado_desde", "now()"),
         ("sla_politica_id", "NULL"),
-        ("tipo_demanda_id", "NULL"),
         ("origem", "'rotina'"),
         ("demanda_id", "NULL"),
         ("id", "gen_random_uuid()"),

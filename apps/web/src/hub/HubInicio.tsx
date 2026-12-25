@@ -159,12 +159,15 @@ function diasAte(iso: string, hoje: Date): number {
   return Math.round((alvo - base) / 86_400_000);
 }
 
-/** Ordena cards da fila por urgência real: atrasados -> atenção/vence hoje -> prioridade -> prazo interno. */
+/** A data que a linha da fila mostra (a mais próxima entre prazo externo, interno e SLA), ou null. */
+const dataDoPrazo = (c: CardLista, hoje: Date) => sinalDePrazo(c, hoje)?.data ?? null;
+
+/** Ordena cards da fila por urgência real: atrasados -> atenção/vence hoje -> prioridade -> data mostrada. */
 function ordenarPrioritarios(itens: CardLista[], hoje: Date): CardLista[] {
   const pesoSinal = (c: CardLista) => {
     const s = sinalDePrazo(c, hoje);
     if (s?.nivel === "perigo") return 0;
-    if (s?.nivel === "atencao" || prazoRelativo(c.prazo_interno, hoje) === "hoje") return 1;
+    if (s?.nivel === "atencao" || prazoRelativo(s?.data ?? null, hoje) === "hoje") return 1;
     return 2;
   };
   return [...itens].sort((a, b) => {
@@ -174,9 +177,11 @@ function ordenarPrioritarios(itens: CardLista[], hoje: Date): CardLista[] {
     const pa = PESO_PRIORIDADE[a.prioridade];
     const pb = PESO_PRIORIDADE[b.prioridade];
     if (pa !== pb) return pa - pb;
-    if (a.prazo_interno && b.prazo_interno) return a.prazo_interno.localeCompare(b.prazo_interno);
-    if (a.prazo_interno) return -1;
-    if (b.prazo_interno) return 1;
+    const da = dataDoPrazo(a, hoje);
+    const db = dataDoPrazo(b, hoje);
+    if (da && db && da !== db) return da.localeCompare(db);
+    if (da && !db) return -1;
+    if (db && !da) return 1;
     return b.ultima_atividade_em.localeCompare(a.ultima_atividade_em);
   });
 }
@@ -296,7 +301,7 @@ export function HubInicio({
     () =>
       lista.filter((c) => {
         const s = sinalDePrazo(c, dataRef);
-        return s?.nivel === "perigo" || prazoRelativo(c.prazo_interno, dataRef) === "hoje";
+        return s?.nivel === "perigo" || prazoRelativo(s?.data ?? null, dataRef) === "hoje";
       }).length,
     [lista, dataRef],
   );
@@ -312,8 +317,9 @@ export function HubInicio({
   const semana = useMemo(() => {
     const dias = Array.from({ length: 7 }, () => 0);
     for (const c of lista) {
-      if (!c.prazo_interno || c.status === "concluido" || c.status === "cancelado") continue;
-      const d = diasAte(c.prazo_interno, dataRef);
+      const data = dataDoPrazo(c, dataRef);
+      if (!data || c.status === "concluido" || c.status === "cancelado") continue;
+      const d = diasAte(data, dataRef);
       if (d >= 0 && d < 7) dias[d] = (dias[d] ?? 0) + 1;
     }
     return dias;
@@ -559,7 +565,7 @@ export function HubInicio({
             <ul className="m-0 list-none p-0">
               {prioritarios.map((c) => {
                 const sinal = sinalDePrazo(c, dataRef);
-                const relativo = c.prazo_interno && sinal?.nivel !== null ? prazoRelativo(c.prazo_interno, dataRef) : "";
+                const relativo = sinal?.data && sinal.nivel !== null ? prazoRelativo(sinal.data, dataRef) : "";
                 return (
                   <li key={c.id} className="border-b border-borda last:border-b-0">
                     <a
@@ -607,7 +613,7 @@ export function HubInicio({
                                 sinal.nivel === null && "text-texto-fraco",
                               )}
                             >
-                              <span aria-hidden="true">{relativo ? `Prazo ${relativo}` : sinal.texto}</span>
+                              <span aria-hidden="true">{relativo ? `${sinal.origem === "externo" ? "Prazo legal" : "Prazo"} ${relativo}` : sinal.texto}</span>
                               <span className="sr-only">{sinal.frase}</span>
                             </span>
                           </Dica>

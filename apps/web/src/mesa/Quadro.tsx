@@ -1073,7 +1073,7 @@ export function Quadro({
   ) : null;
 
   const campoDeBusca = (
-    <div className="w-full sm:w-48">
+    <div className="w-full max-sm:min-w-0 max-sm:flex-1 sm:w-48">
       <Label htmlFor="busca" className="sr-only">
         Buscar no título
       </Label>
@@ -1106,6 +1106,14 @@ export function Quadro({
       aoGerirEtiquetas={
         !aoMudarGerindo && (area?.gere_etiquetas || area?.gere_etiquetas_gabinete) ? () => setGerindo(true) : undefined
       }
+      rodapeNoCelular={
+        areaId && modo !== "cronograma" ? (
+          <ButtonLink href={urlExportarMesa(areaId, filtros)} download variante="fantasma" tamanho="compacto">
+            <Download aria-hidden="true" focusable="false" size={14} />
+            Exportar CSV
+          </ButtonLink>
+        ) : undefined
+      }
     />
   );
   const botaoLimpar = filtrando ? (
@@ -1116,7 +1124,7 @@ export function Quadro({
   const botaoNovoCard = podeCriar ? (
     <Button variante="primaria" tamanho="compacto" className="h-9" aria-keyshortcuts="N" onClick={() => setCriando("backlog")}>
       <Plus aria-hidden="true" focusable="false" size={16} />
-      Novo card
+      <span className="max-sm:sr-only">Novo card</span>
     </Button>
   ) : null;
 
@@ -1152,7 +1160,7 @@ export function Quadro({
         acoes={
           // Cronograma: barra própria da visão (Filtrar e Novo card entram nela); Quadro e Tabela: busca e filtros aqui.
           modo === "cronograma" ? undefined : (
-            <div role="search" aria-label="Quadro e filtros" className="ml-auto flex flex-wrap items-center gap-2">
+            <div role="search" aria-label="Quadro e filtros" className="ml-auto flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-nowrap">
               {campoDeBusca}
               {botaoFiltrar}
               {botaoLimpar}
@@ -1178,7 +1186,7 @@ export function Quadro({
                 </div>
               )}
               {areaId && (
-                <ButtonLink href={urlExportarMesa(areaId, filtros)} download variante="secundaria" tamanho="compacto" className="h-9">
+                <ButtonLink href={urlExportarMesa(areaId, filtros)} download variante="secundaria" tamanho="compacto" className="h-9 max-sm:hidden">
                   <Download aria-hidden="true" focusable="false" size={14} />
                   Exportar CSV
                 </ButtonLink>

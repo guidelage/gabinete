@@ -1063,3 +1063,76 @@ def test_devolver_com_motivo_fica_no_historico_e_aprovar_nao_pede_motivo(cliente
         f"/mesa/cards/{aprovado}/mover", json={"para": "concluido", "versao": _versao(aprovado)}, headers=h
     )
     assert r.status_code == 200, r.text
+
+
+# --- prazo externo e troca de tipo (PR #110, migration 0059) --------------------------------------------------------
+_EXTERNO = {
+    "prazo_externo": "2027-03-01",
+    "prazo_externo_base_legal": "Lei 12.527/2011 · LAI 20 dias",
+    "prazo_externo_url": "https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2011/lei/l12527.htm",
+}
+
+
+def test_prazo_externo_grava_edita_e_limpa(cliente: TestClient) -> None:
+    card = _card("fiscalizacao", CHEFIA)
+    h = _h(CHEFIA)
+    r = cliente.patch(f"/mesa/cards/{card}", json={"versao": 1, **_EXTERNO}, headers=h)
+    assert r.status_code == 200
+    assert {k: r.json()[k] for k in _EXTERNO} == _EXTERNO
+    limpo = dict.fromkeys(_EXTERNO)
+    r = cliente.patch(f"/mesa/cards/{card}", json={"versao": 2, **limpo}, headers=h)
+    assert r.status_code == 200
+    assert {k: r.json()[k] for k in _EXTERNO} == limpo
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "javascript:alert(1)",
+        "data:text/html,<script>1</script>",
+        "http://exemplo.invalid/norma",
+        "https://",
+        "https://usuario:senha@exemplo.invalid/norma",
+        "https://exemplo.invalid\\@outro.invalid",
+        "https://exemplo.invalid/a\u0000b",
+    ],
+)
+def test_link_da_norma_so_https_sem_credencial(cliente: TestClient, url: str) -> None:
+    card = _card("fiscalizacao", CHEFIA)
+    corpo = {"versao": 1, **_EXTERNO, "prazo_externo_url": url}
+    assert cliente.patch(f"/mesa/cards/{card}", json=corpo, headers=_h(CHEFIA)).status_code == 422
+    assert _versao(card) == 1
+
+
+def test_trocar_o_tipo_atualiza_a_revisao_e_o_sla_sem_tocar_o_prazo_manual(cliente: TestClient) -> None:
+    card = _card("fiscalizacao", CHEFIA, prazo_interno="2027-04-30", tipo_demanda_id=_tipo("Análise de ato"))
+    h = _h(ASSESSOR_FISC)
+    pedido = str(_tipo("Pedido de informação"))
+    r = cliente.patch(f"/mesa/cards/{card}", json={"versao": 1, "tipo_demanda_id": pedido}, headers=h)
+    assert r.status_code == 200
+    corpo = r.json()
+    assert (corpo["tipo_demanda_id"], corpo["exige_revisao"], corpo["prazo_interno"], corpo["versao"]) == (
+        pedido,
+        True,
+        "2027-04-30",
+        2,
+    )
+    assert corpo["sla_vence_em"] is not None or corpo["sla_primeira_acao_vence_em"] is not None
+    # quem escreve na área, mas não coordena, não tira a revisão (nem trocando nem limpando o tipo)
+    for alvo in (str(_tipo("Análise de ato")), None):
+        r = cliente.patch(f"/mesa/cards/{card}", json={"versao": 2, "tipo_demanda_id": alvo}, headers=h)
+        assert r.status_code == 403
+    r = cliente.patch(f"/mesa/cards/{card}", json={"versao": 2, "tipo_demanda_id": None}, headers=_h(CHEFIA))
+    assert r.status_code == 200
+    assert (r.json()["exige_revisao"], r.json()["sla_vence_em"]) == (False, None)
+
+
+def test_tipo_de_card_encerrado_ou_de_outra_area_e_422(cliente: TestClient) -> None:
+    h = _h(CHEFIA)
+    card = _card("fiscalizacao", CHEFIA, status="em_andamento")
+    r = cliente.patch(f"/mesa/cards/{card}", json={"versao": 2, "tipo_demanda_id": str(_tipo("Reunião"))}, headers=h)
+    assert r.json() == {"detail": "tipo_de_outra_area"}
+    assert cliente.post(f"/mesa/cards/{card}/mover", json={"para": "concluido", "versao": 2}, headers=h).is_success
+    corpo = {"versao": 3, "tipo_demanda_id": str(_tipo("Análise de ato"))}
+    r = cliente.patch(f"/mesa/cards/{card}", json=corpo, headers=h)
+    assert r.json() == {"detail": "card_encerrado_sem_troca_de_tipo"}

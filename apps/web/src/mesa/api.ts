@@ -154,6 +154,12 @@ export interface CardLista {
   status: Status;
   prioridade: Prioridade;
   prazo_interno: string | null;
+  /** Prazo legal ou regimental, digitado com a fonte: o banco exige base e link https quando há data. */
+  prazo_externo?: string | null;
+  prazo_externo_base_legal?: string | null;
+  prazo_externo_url?: string | null;
+  /** O tipo escolhido no catálogo da área (null = sem tipo, sem prazo automático). */
+  tipo_demanda_id?: string | null;
   confidencialidade: Confidencialidade;
   versao: number;
   /** Posição persistida na coluna do Kanban (0 = topo, migration 0027). */
@@ -275,9 +281,6 @@ export interface Card extends CardLista {
   demanda_id?: string | null;
   checklists: Checklist[];
   historico?: Evento[];
-  prazo_externo?: string | null;
-  prazo_externo_base_legal?: string | null;
-  prazo_externo_url?: string | null;
   sla_politica?: string | null;
   sla_observacao?: string | null;
   sla_conclusao_du?: number | null;
@@ -310,6 +313,7 @@ export interface CardCronograma {
   responsavel_avatar_versao: number | null;
   prazo_interno: string | null;
   prazo_externo: string | null;
+  prazo_externo_base_legal?: string | null;
   situacao_prazo: SituacaoPrazo | null;
   /** Vencimento do relógio de SLA que vale agora; só vem com "Mostrar SLA" ligado (senão, null). */
   sla_data: string | null;
@@ -566,6 +570,7 @@ export function ehCardLista(v: unknown): v is CardLista {
     typeof v.links_total === "number" &&
     typeof v.anexos_total === "number" &&
     ehSituacaoPrazoOuNula(v.situacao_prazo) &&
+    (v.prazo_externo === undefined || ehDataIsoOuNula(v.prazo_externo)) &&
     Array.isArray(v.etiquetas) &&
     v.etiquetas.every(ehEtiquetaCard) &&
     (v.convidado === undefined || typeof v.convidado === "boolean") &&

@@ -62,7 +62,7 @@ function grupoDe(c: CardLista): IdGrupo {
   const sinal = sinalDePrazo(c);
   if (sinal?.nivel === "perigo") return "atrasados";
   if (sinal?.nivel === "atencao") return "atencao";
-  return c.prazo_interno ? "com_prazo" : "sem_prazo";
+  return c.prazo_interno || c.prazo_externo ? "com_prazo" : "sem_prazo";
 }
 
 /**

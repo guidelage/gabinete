@@ -103,7 +103,7 @@ _COLUNAS = sql.SQL(
 ).format(_COLUNAS_LISTA)
 # `r` e `rv`: a pessoa responsável e a revisora, como a tela as vê (nome e versão da foto; core.pessoa, 0017).
 # `rv` é LATERAL com LIMIT 1 de propósito: um segundo JOIN comum na view multiplica a estimativa de linhas, o custo
-# do detalhe passa do limite do JIT e abrir um card leva segundos.
+# do detalhe passa do limite do JIT e abrir um card leva segundos (a conexão da API já vai com jit=off; config.py).
 _DE = sql.SQL(
     "FROM mesa.tarefa t JOIN core.area a ON a.id = t.area_id LEFT JOIN core.pessoa r ON r.id = t.responsavel_id"
     " LEFT JOIN LATERAL (SELECT p.nome, p.avatar_versao FROM core.pessoa p WHERE p.id = t.revisor_id LIMIT 1) rv"

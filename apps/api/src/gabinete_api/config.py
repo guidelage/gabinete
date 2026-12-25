@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Literal, Self
 from urllib.parse import urlsplit
 
+from psycopg import ProgrammingError, conninfo
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -16,6 +17,11 @@ ALGORITMOS_PERMITIDOS = frozenset({"RS256", "RS384", "RS512", "PS256", "PS384", 
 URL_GEMINI_CHAT = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 URL_GEMINI_GERAR = "https://generativelanguage.googleapis.com/v1beta/models"
 
+# As consultas da API são curtas: quando o custo estimado passa do `jit_above_cost`, o Postgres gasta mais compilando
+# do que executando (abrir um card ia quase todo nisso). Vai na conexão, e não no papel do banco, porque em staging e
+# produção os papéis nascem fora das migrations, e o dono das tabelas não tem permissão para configurá-los.
+OPCAO_SEM_JIT = "-c jit=off"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="GABINETE_", extra="ignore")
@@ -24,6 +30,18 @@ class Settings(BaseSettings):
     # Papel app_api (sem SUPERUSER e sem BYPASSRLS). Nunca o app_migrator.
     database_url: SecretStr = Field(description="URL libpq do papel app_api")
     db_connect_timeout_s: int = Field(default=2, ge=1, le=30)
+
+    @field_validator("database_url")
+    @classmethod
+    def _conexao_sem_jit(cls, url: SecretStr) -> SecretStr:
+        """Acrescenta `jit=off` ANTES das opções da URL: no libpq o último `-c` vence, então a URL ainda manda."""
+        try:
+            pedidas = conninfo.conninfo_to_dict(url.get_secret_value()).get("options")
+        except ProgrammingError:
+            return url  # conninfo inválida: quem recusa continua sendo a conexão
+        opcoes = f"{OPCAO_SEM_JIT} {pedidas}" if pedidas else OPCAO_SEM_JIT
+        return SecretStr(conninfo.make_conninfo(url.get_secret_value(), options=opcoes))
+
     # Origem do BFF vista pelo navegador. Sem Sec-Fetch-Site, a guarda de CSRF exige Origin exatamente igual a ela.
     # Também forma o redirect_uri do OIDC ({origem}/auth/callback), que tem que estar cadastrado igual no IdP.
     origem_publica: str = Field(default="http://localhost:8000", pattern=r"^https?://[^/]+$")

@@ -55,6 +55,12 @@ def cliente() -> TestClient:
     return TestClient(app)
 
 
+def test_a_transacao_do_usuario_roda_sem_jit(cliente: TestClient) -> None:
+    """Abrir um card passava do limite do JIT e o banco gastava quase todo o tempo compilando a consulta."""
+    with psycopg.connect(cliente.app.state.settings.database_url.get_secret_value()) as c:  # type: ignore[attr-defined]
+        assert c.execute("SELECT current_user, current_setting('jit')").fetchone() == ("app_api", "off")
+
+
 @pytest.fixture
 def auditor() -> Iterator[psycopg.Connection]:
     c = psycopg.connect(conninfo.make_conninfo(_url(), user="app_auditor", password=SENHA_DEV_AUDITOR), autocommit=True)

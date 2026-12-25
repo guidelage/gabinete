@@ -73,7 +73,8 @@ def test_subida_aprovada_com_chave_valida(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(canario, "verificar_na_subida", valida)
     with _app(_provedor()) as cliente:
         assert cliente.get("/healthz").status_code == 200
-    assert vistos == [URL_INEXISTENTE]  # o app_api da configuração, uma vez
+    configurada = Settings(database_url=SecretStr(URL_INEXISTENTE)).database_url.get_secret_value()
+    assert vistos == [configurada]  # o app_api da configuração (com jit=off), uma vez
 
 
 def test_subida_aborta_com_chave_incompativel(monkeypatch: pytest.MonkeyPatch) -> None:

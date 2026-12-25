@@ -52,6 +52,8 @@ class TipoDeAviso(StrEnum):
     STATUS = "status"
     SLA_ATENCAO = "sla_atencao"
     SLA_ESTOURADO = "sla_estourado"
+    REVISAO = "revisao"
+    DEVOLUCAO = "devolucao"
 
 
 # O único texto que sai por tipo: assunto e a frase do corpo. Nenhuma lacuna, nenhuma interpolação de dado do card.
@@ -68,6 +70,11 @@ _TEXTO_DO_AVISO: dict[TipoDeAviso, tuple[str, str]] = {
     ),
     TipoDeAviso.SLA_ATENCAO: ("Flow30: prazo de um card em atenção", "O prazo de um card chegou ao ponto de atenção."),
     TipoDeAviso.SLA_ESTOURADO: ("Flow30: prazo de um card estourado", "O prazo de um card estourou."),
+    TipoDeAviso.REVISAO: ("Flow30: um card aguarda a sua revisão", "Um card aguarda a sua revisão."),
+    TipoDeAviso.DEVOLUCAO: (
+        "Flow30: um card seu foi devolvido para ajustes",
+        "Um card seu foi devolvido para ajustes. O motivo está no card.",
+    ),
 }
 _RODAPE = (
     "Você recebe esta mensagem porque ligou o e-mail em Perfil > Notificações.\n"

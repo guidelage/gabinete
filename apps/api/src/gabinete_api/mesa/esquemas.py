@@ -76,6 +76,8 @@ class CardNovo(_Entrada):
     iniciativa_id: UUID | None = None
     tipo_demanda_id: UUID | None = None
     responsavel_id: UUID | None = None
+    # Quem revisa (migration 0060); vazio = a coordenação da área. O banco só aceita quem pode aprovar.
+    revisor_id: UUID | None = None
     status: Literal["backlog", "a_fazer"] = "backlog"
     prioridade: Prioridade = "media"
     prazo_interno: date | None = None
@@ -92,6 +94,7 @@ class CardEdicao(_Entrada):
     titulo: Titulo | None = None
     descricao: Descricao | None = None
     responsavel_id: UUID | None = None
+    revisor_id: UUID | None = None
     prioridade: Prioridade | None = None
     prazo_interno: date | None = None
     prazo_externo: date | None = None
@@ -109,6 +112,7 @@ class CardEdicao(_Entrada):
 ANULAVEIS = frozenset(
     {
         "responsavel_id",
+        "revisor_id",
         "prazo_interno",
         "prazo_externo",
         "prazo_externo_base_legal",
@@ -120,6 +124,7 @@ CAMPOS_EDITAVEIS = (
     "titulo",
     "descricao",
     "responsavel_id",
+    "revisor_id",
     "prioridade",
     "prazo_interno",
     "prazo_externo",

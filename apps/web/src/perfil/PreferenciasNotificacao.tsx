@@ -16,7 +16,7 @@ const LINHAS: { tipo: TipoDeAviso; rotulo: string }[] = [
   { tipo: "atribuicao", rotulo: "Um card é atribuído a você" },
   { tipo: "mencao", rotulo: "Você é mencionado" },
   { tipo: "comentario", rotulo: "Comentário num card que você acompanha" },
-  { tipo: "status", rotulo: "Card que você acompanha muda de coluna" },
+  { tipo: "status", rotulo: "Card que você acompanha muda de coluna (o e-mail vale também para revisão e devolução)" },
   { tipo: "sla_atencao", rotulo: "Prazo em atenção" },
   { tipo: "sla_estourado", rotulo: "Prazo estourado" },
   { tipo: "resumo_diario", rotulo: "Resumo do dia (só por e-mail)" },

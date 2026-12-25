@@ -175,3 +175,12 @@ O #36 foi fatiado em quatro PRs ([ADR 0009](0009-worker-alertas-de-sla-e-retenca
 - E-mail e as preferências por tipo de aviso, com a sessão e o consentimento definidos antes: **#37**. WhatsApp: **#38**.
   Google Calendar: **#39**.
 - Rever o teto de 200 observadores e o de 200 notificações com o uso real da equipe.
+
+## Atualização: revisão e devolução (PR #111, migration 0060)
+
+- Dois tipos novos, ainda ponteiros: `revisao` (ao revisor do card; sem revisor elegível, à coordenação da área; sem
+  coordenador ativo, à chefia) e `devolucao` (ao responsável). O autor do movimento não recebe.
+- Não têm preferência própria: o Sininho sempre recebe e o e-mail segue a preferência de e-mail de "status", com o
+  texto fixo de sempre (ADR 0010). O motivo da devolução não vai no e-mail; no Sininho é lido ao vivo do histórico.
+- Quem recebe um deles não recebe o "status" do mesmo movimento. Saiu da revisão, o pedido não lido é marcado como
+  lido e o e-mail ainda na fila é descartado.

@@ -1,4 +1,4 @@
-import { AlarmClock, CalendarClock, Landmark, Link2, ListChecks, Lock, MessageSquare, Paperclip, Pause } from "lucide-react";
+import { AlarmClock, CalendarClock, Eye, Landmark, Link2, ListChecks, Lock, MessageSquare, Paperclip, Pause } from "lucide-react";
 import type { HTMLAttributes, KeyboardEvent, Ref } from "react";
 
 import { Avatar } from "../components/ui/avatar";
@@ -205,6 +205,14 @@ export function ItemCard({
         </span>
         <Avatar nome={nome} usuarioId={card.responsavel_id} versao={card.responsavel_avatar_versao} className="ml-auto" />
       </span>
+
+      {/* Só em revisão: quem precisa agir agora. Sem cor, para não gastar o orçamento de sinais. */}
+      {card.status === "em_revisao" && (
+        <span data-revisor-do-card="" className="mt-1.5 flex min-w-0 items-center gap-1 text-xs text-texto-fraco">
+          <Eye aria-hidden="true" focusable="false" size={12} className="shrink-0" />
+          <span className="truncate">Revisa: {card.revisor_id ? (card.revisor_nome ?? "pessoa definida") : "coordenação"}</span>
+        </span>
+      )}
 
       {/* N3: etiquetas numa linha só. */}
       {temEtiquetas && (

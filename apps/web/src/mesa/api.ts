@@ -39,6 +39,14 @@ export interface Membro {
   handle?: string | null | undefined;
   papel_na_area: string | null;
   chefia: boolean;
+  /** Pode ser escolhida como revisora: quem consegue aprovar card da área (migration 0060). */
+  pode_revisar?: boolean | undefined;
+}
+
+/** Quem de fato revisa o card (o banco resolve revisor definido, coordenação ou chefia). */
+export interface Revisor {
+  id: string;
+  nome: string;
 }
 
 /** Tipo de card da área e a política de SLA (números internos, a calibrar; prazo legal não mora aqui). */
@@ -149,6 +157,12 @@ export interface CardLista {
   /** Nome e foto da pessoa responsável, como ela os mostra hoje (nulos sem responsável). */
   responsavel_nome: string | null;
   responsavel_avatar_versao: number | null;
+  /** O revisor definido no card (null = nenhum). Quem revisa de verdade está em `revisores_efetivos`. */
+  revisor_id?: string | null | undefined;
+  revisor_nome?: string | null | undefined;
+  revisor_avatar_versao?: number | null | undefined;
+  /** Quem de fato revisa e é avisado. Na listagem só vem preenchido em "Em revisão"; no detalhe, sempre. */
+  revisores_efetivos?: Revisor[] | undefined;
   origem: "iniciativa" | "demanda" | "rotina";
   rotina_descricao: string | null;
   status: Status;
@@ -558,6 +572,11 @@ export function ehCardLista(v: unknown): v is CardLista {
     ehTextoOuNulo(v.responsavel_id) &&
     ehTextoOuNulo(v.responsavel_nome) &&
     ehVersaoDeFotoOuNula(v.responsavel_avatar_versao) &&
+    (v.revisor_id === undefined || ehTextoOuNulo(v.revisor_id)) &&
+    (v.revisor_nome === undefined || ehTextoOuNulo(v.revisor_nome)) &&
+    (v.revisores_efetivos === undefined ||
+      (Array.isArray(v.revisores_efetivos) &&
+        v.revisores_efetivos.every((r: unknown) => ehObjeto(r) && ehTexto(r.id) && ehTexto(r.nome)))) &&
     ehStatus(v.status) &&
     typeof v.versao === "number" &&
     typeof v.checklist_total === "number" &&
@@ -880,10 +899,11 @@ export function criarCliente(buscar: Buscar = fetch) {
           : `/mesa/areas/${seg(areaId)}/resumo${q ? `?${q}` : ""}`;
       return pedir(buscar, rota, ehResumo, signal ? { signal } : {});
     },
-    minhaFila: (cursor?: string | null, atividade?: FaixaDeAtividade | null) => {
+    minhaFila: (cursor?: string | null, atividade?: FaixaDeAtividade | null, paraRevisar = false) => {
       const q = new URLSearchParams({ limite: "50" });
       if (cursor) q.set("cursor", cursor);
       if (atividade) q.set("atividade", atividade);
+      if (paraRevisar) q.set("para_revisar", "true");
       return pedir(buscar, `/mesa/minha-fila?${q.toString()}`, ehPagina);
     },
     card: (id: string) => pedir(buscar, `/mesa/cards/${seg(id)}`, ehCard),

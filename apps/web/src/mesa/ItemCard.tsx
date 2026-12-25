@@ -1,4 +1,4 @@
-import { AlarmClock, CalendarClock, Landmark, Link2, ListChecks, Lock, MessageSquare, Paperclip, Pause } from "lucide-react";
+import { AlarmClock, CalendarClock, Eye, Landmark, Link2, ListChecks, Lock, MessageSquare, Paperclip, Pause } from "lucide-react";
 import type { HTMLAttributes, KeyboardEvent, Ref } from "react";
 
 import { Avatar } from "../components/ui/avatar";
@@ -6,6 +6,7 @@ import { cn } from "../lib/cn";
 import type { CardLista } from "./api";
 import { EtiquetaPilula } from "./EtiquetaPilula";
 import { useRotuloDeArea } from "./rotulo-area";
+import { nomesDosRevisores } from "./CampoRevisor";
 import { CLASSE_PRIORIDADE, PONTO_PRIORIDADE, ROTULO_PRIORIDADE, ROTULO_STATUS, sinalDePrazo } from "./regras";
 import { Dica } from "../components/ui/Dica";
 
@@ -205,6 +206,14 @@ export function ItemCard({
         </span>
         <Avatar nome={nome} usuarioId={card.responsavel_id} versao={card.responsavel_avatar_versao} className="ml-auto" />
       </span>
+
+      {/* Só em revisão: quem precisa agir agora. Sem cor, para não gastar o orçamento de sinais. */}
+      {card.status === "em_revisao" && Boolean(card.revisores_efetivos?.length) && (
+        <span data-revisor-do-card="" className="mt-1.5 flex min-w-0 items-center gap-1 text-xs text-texto-fraco">
+          <Eye aria-hidden="true" focusable="false" size={12} className="shrink-0" />
+          <span className="truncate">Revisa: {nomesDosRevisores(card.revisores_efetivos ?? [])}</span>
+        </span>
+      )}
 
       {/* N3: etiquetas numa linha só. */}
       {temEtiquetas && (

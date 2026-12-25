@@ -696,3 +696,15 @@ Aba Eleitoral (TSE) do Território: split analítico com ranking à esquerda e m
   válidas) projetados com a mesma projeção da malha (`projecao.ts`).
 - **Carga:** a tela não importa. `importar-arquivo` e `importar-csv` seguem na API para a equipe técnica.
 
+
+## Revisor do card e fila "Para revisar" (PR #111, migration 0060)
+
+- `mesa/CampoRevisor.tsx`: `Seletor` com "Coordenação da área (automático)" no topo e só quem a API marca com
+  `pode_revisar`. No `NovoCard` fica em "Mais opções" e sobe para o bloco principal quando o tipo exige revisão; no
+  `DetalheCard`, em Propriedades.
+- `DetalheCard`: ao lado das ações de status, uma linha diz quem será avisado ao enviar para revisão, sem contar quem
+  envia, e diz quando ninguém além dessa pessoa será avisado; em revisão, de quem o card aguarda.
+- `ItemCard`: só na coluna Em revisão, a linha "Revisa: …" (sem cor: não entra no orçamento de sinais).
+- Os nomes vêm de `revisores_efetivos`, que o banco resolve (`mesa.revisores_efetivos`): revisor definido ainda
+  elegível, senão a coordenação, senão a chefia. A tela nunca deduz o revisor a partir de `revisor_id`.
+- `MinhaFila`: botões "Meus cards" e "Para revisar" (`aria-pressed`). Na revisão, o painel Pulso não aparece.

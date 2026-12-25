@@ -10,6 +10,7 @@ import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { useAvisos } from "../components/ui/toast";
 import { CampoMencoes } from "../atende/CampoMencoes";
+import { CampoRevisor } from "./CampoRevisor";
 import { CamposPrazoExterno } from "./CamposPrazoExterno";
 import type { Area, Card, ClienteMesa, Etiqueta, Falha, Membro, Mencionavel, TipoCard } from "./api";
 import { EtiquetaPilula } from "./EtiquetaPilula";
@@ -57,6 +58,7 @@ export function NovoCard({
   const [rotina, setRotina] = useState("");
   const [iniciativa, setIniciativa] = useState("");
   const [responsavel, setResponsavel] = useState("");
+  const [revisor, setRevisor] = useState("");
   const [prioridade, setPrioridade] = useState("media");
   const [prazo, setPrazo] = useState("");
   const [externo, setExterno] = useState({ data: "", base: "", url: "" });
@@ -124,6 +126,7 @@ export function NovoCard({
     setAreaEscolhida(id);
     setTipo("");
     setResponsavel("");
+    setRevisor("");
     setErros((atuais) => {
       const resto = { ...atuais };
       delete resto.area;
@@ -141,6 +144,14 @@ export function NovoCard({
         ]
           .filter(Boolean)
           .join(", ")}. Conta pelo calendário oficial; "aguardando terceiro" pausa.`;
+
+  // Um campo só: à vista quando o tipo pede revisão, senão dentro de "Mais opções".
+  const campoRevisor = (
+    <Campo id="nc-revisor" rotulo="Revisor" dica="Quem é avisado quando o card entra em revisão.">
+      <CampoRevisor id="nc-revisor" valor={revisor} membros={membros} aoMudar={setRevisor} />
+    </Campo>
+  );
+  const pedeRevisao = escolhido?.exige_revisao === true;
 
   function validar(): Erros {
     const e: Erros = {};
@@ -183,6 +194,7 @@ export function NovoCard({
         : { iniciativa_id: iniciativa.trim() }),
       tipo_demanda_id: tipo || null,
       responsavel_id: responsavel || null,
+      ...(revisor ? { revisor_id: revisor } : {}),
       prioridade,
       prazo_interno: prazo || null,
       ...(externo.data
@@ -273,6 +285,7 @@ export function NovoCard({
           <Campo id="nc-prazo" rotulo="Prazo interno">
             <DatePicker id="nc-prazo" valor={prazo} aoMudar={setPrazo} placeholder="Sem prazo" />
           </Campo>
+          {pedeRevisao && <div className="sm:col-span-2">{campoRevisor}</div>}
         </div>
         <details
           id="nc-mais"
@@ -296,6 +309,7 @@ export function NovoCard({
               dica="Digite @ e o nome ou o @handle para marcar mais gente neste card; cada pessoa marcada ganha acesso e recebe aviso no Sininho."
             />
           </Campo>
+          {!pedeRevisao && campoRevisor}
           <CamposPrazoExterno id="nc-externo" valor={externo} erros={erros} aoMudar={setExterno} />
           <div className="grid gap-x-4 sm:grid-cols-2">
             <Campo id="nc-origem" rotulo="Origem">

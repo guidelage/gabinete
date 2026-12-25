@@ -370,6 +370,7 @@ export function Sininho({ cliente, aleatorio, sinalAbrir = 0 }: SininhoProps) {
                               <span className="block truncate text-sm text-texto-fraco">
                                 {n.tarefa_titulo ?? (n.tipo === "mensagem" ? "Mensagem direta" : n.tipo === "convite_agenda" ? "Agenda da equipe" : n.tipo === "escala_atualizada" ? "Escala da equipe" : n.tipo === "automacao" ? "Automações" : n.tipo === "mencao_conversa" || n.tipo === "conversa_atribuida" ? "Conversa do Disk30" : "Mural da equipe")}
                               </span>
+                              {n.motivo && <span className="line-clamp-2 block text-sm">Motivo: {n.motivo}</span>}
                               <time dateTime={n.atualizada_em} className="block text-xs text-texto-fraco tabular-nums">
                                 {dataHora(n.atualizada_em)}
                               </time>

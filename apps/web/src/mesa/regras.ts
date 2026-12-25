@@ -363,6 +363,7 @@ const MENSAGEM: Record<string, string> = {
   limite_de_itens: "Este checklist já tem 50 itens, o máximo.",
   limite_de_itens_no_card: "Este card já tem 200 itens de checklist no total, o máximo.",
   ordem_invalida: "A ordem não confere com os checklists do card. Recarregue e tente de novo.",
+  revisor_nao_elegivel: "Essa pessoa não pode aprovar cards desta área. Escolha outro revisor.",
   tipo_de_outra_area: "Esse tipo de card é de outra área. Escolha um tipo da área do card.",
   comentario_invalido: "O comentário precisa ter texto, com até 2000 caracteres.",
   url_invalida: "O link precisa começar com https://, ter um endereço e não ter usuário, senha nem espaços.",

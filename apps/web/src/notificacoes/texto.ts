@@ -32,6 +32,10 @@ export function textoDaNotificacao(
       return `${quem} mencionou você numa conversa do Disk30`;
     case "conversa_atribuida":
       return `${quem} atribuiu uma conversa do Disk30 a você`;
+    case "revisao":
+      return `Aguarda a sua revisão (enviado por ${quem})`;
+    case "devolucao":
+      return `${quem} devolveu o card para ajustes`;
     case "atribuicao":
       return `${quem} atribuiu um card a você`;
     case "mencao":

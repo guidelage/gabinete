@@ -165,9 +165,9 @@ export function anexo(parcial: Partial<Anexo> = {}): Anexo {
 }
 
 export const MEMBROS: Membro[] = [
-  { id: CHEFIA, nome: "Chefia Teste", avatar_versao: null, papel_na_area: null, chefia: true },
-  { id: EU, nome: "Coordenadora Atend.", avatar_versao: null, papel_na_area: "coordenador", chefia: false },
-  { id: ESTAGIARIA, nome: "Estagiária Atend.", avatar_versao: null, papel_na_area: "estagiario", chefia: false },
+  { id: CHEFIA, nome: "Chefia Teste", avatar_versao: null, papel_na_area: null, chefia: true, pode_revisar: true },
+  { id: EU, nome: "Coordenadora Atend.", avatar_versao: null, papel_na_area: "coordenador", chefia: false, pode_revisar: true },
+  { id: ESTAGIARIA, nome: "Estagiária Atend.", avatar_versao: null, papel_na_area: "estagiario", chefia: false, pode_revisar: false },
 ];
 
 export const ok = <T,>(dados: T): Resultado<T> => ({ ok: true, dados });

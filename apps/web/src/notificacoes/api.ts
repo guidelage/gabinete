@@ -20,6 +20,8 @@ export const TIPOS_NOTIFICACAO = [
   "mencao_conversa",
   "conversa_atribuida",
   "automacao",
+  "revisao",
+  "devolucao",
 ] as const;
 export type TipoNotificacao = (typeof TIPOS_NOTIFICACAO)[number];
 export const ehTipoDeMensagem = (t: TipoNotificacao): t is "mensagem" | "mencao_mural" =>
@@ -57,6 +59,8 @@ export interface Notificacao {
   /** O evento mais recente: é ele que ordena a lista (uma notificação fundida volta ao topo). */
   atualizada_em: string;
   lida: boolean;
+  /** Só na devolução: o motivo, lido ao vivo do histórico do card (a notificação não guarda texto). */
+  motivo?: string | null | undefined;
   /** O título de HOJE do card, lido sob a RLS de quem lê. Nulo nos tipos de mensagem. */
   tarefa_titulo: string | null;
 }
@@ -94,6 +98,7 @@ export function ehNotificacao(v: unknown): v is Notificacao {
     (v.conversa_id === undefined || ehTextoOuNulo(v.conversa_id)) &&
     (v.fluxo_id === undefined || ehTextoOuNulo(v.fluxo_id)) &&
     (v.fluxo_nome === undefined || ehTextoOuNulo(v.fluxo_nome)) &&
+    (v.motivo === undefined || ehTextoOuNulo(v.motivo)) &&
     (v.tipo === "automacao"
       ? v.mensagem_id === null && typeof v.fluxo_id === "string"
       : v.tipo === "mencao_conversa" || v.tipo === "conversa_atribuida"

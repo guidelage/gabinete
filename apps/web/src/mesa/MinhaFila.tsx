@@ -79,13 +79,15 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
   const [areas, setAreas] = useState<Area[]>([]);
   const [aberto, setAberto] = useState<string | null>(null);
   const [atividade, setAtividade] = useState<FaixaDeAtividade | null>(null);
+  /** A outra fila: os cards em revisão que aguardam a pessoa (revisora definida ou coordenação da área). */
+  const [paraRevisar, setParaRevisar] = useState(false);
   const pedido = useRef(0); // só a última resposta vale (trocar o filtro com um pedido no ar)
 
   const carregar = useCallback(
-    async (continuar: string | null, faixa: FaixaDeAtividade | null) => {
+    async (continuar: string | null, faixa: FaixaDeAtividade | null, revisao: boolean) => {
       const meu = ++pedido.current;
       setCarregando(true);
-      const r = await cliente.minhaFila(continuar, faixa);
+      const r = await cliente.minhaFila(continuar, faixa, revisao);
       if (meu !== pedido.current) return;
       setCarregando(false);
       if (!r.ok) {
@@ -100,8 +102,8 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
   );
 
   useEffect(() => {
-    void carregar(null, atividade);
-  }, [carregar, atividade]);
+    void carregar(null, atividade, paraRevisar);
+  }, [carregar, atividade, paraRevisar]);
 
   useEffect(() => {
     void cliente.areas().then((r) => {
@@ -114,6 +116,13 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
     setItens(null); // zera a lista e o cursor: o filtro recarrega do começo
     setCursor(null);
     setAtividade(nova);
+  }
+
+  function mudarFila(revisao: boolean) {
+    if (revisao === paraRevisar) return;
+    setItens(null);
+    setCursor(null);
+    setParaRevisar(revisao);
   }
 
   const nomeArea = (c: CardLista) => areas.find((a) => a.id === c.area_id)?.nome ?? c.area_codigo;
@@ -146,7 +155,24 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
           </>
         }
         acoes={
-          <div className="ml-auto flex w-full min-w-0 items-center gap-2 sm:w-auto">
+          <div className="ml-auto flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
+            <div role="group" aria-label="Qual fila" className="flex gap-1">
+              {[
+                { revisao: false, rotulo: "Meus cards" },
+                { revisao: true, rotulo: "Para revisar" },
+              ].map((o) => (
+                <Button
+                  key={o.rotulo}
+                  variante={paraRevisar === o.revisao ? "secundaria" : "fantasma"}
+                  tamanho="compacto"
+                  aria-pressed={paraRevisar === o.revisao}
+                  className={cn(paraRevisar === o.revisao && "bg-selecao")}
+                  onClick={() => mudarFila(o.revisao)}
+                >
+                  {o.rotulo}
+                </Button>
+              ))}
+            </div>
             <Label htmlFor={idAtividade} className="m-0 text-sm text-texto-fraco">
               Atividade
             </Label>
@@ -170,7 +196,7 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
 
       <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:gap-4">
         {/* Pulso: chips acima da lista em tela estreita; painel de 17rem à direita a partir de 1280px. Só dado real. */}
-        {itens !== null && itens.length > 0 && (
+        {itens !== null && itens.length > 0 && !paraRevisar && (
           <aside
             aria-label="Pulso da fila"
             className="flex flex-wrap gap-2 xl:order-2 xl:w-[17rem] xl:shrink-0 xl:flex-col xl:rounded-painel xl:border xl:border-borda-cartao xl:bg-cartao xl:p-3"
@@ -239,7 +265,11 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
           )}
           {itens !== null && itens.length === 0 && !falha && (
             <Alert>
-              {atividade ? VAZIO_DA_ATIVIDADE[atividade] : "Nenhum card aberto com você como responsável."}
+              {atividade
+                ? VAZIO_DA_ATIVIDADE[atividade]
+                : paraRevisar
+                  ? "Nada aguardando a sua revisão."
+                  : "Nenhum card aberto com você como responsável."}
               {atividade && (
                 <>
                   {" "}
@@ -301,6 +331,12 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
                               )}
                               <span aria-hidden="true">·</span>
                               <span>{ROTULO_STATUS[c.status]}</span>
+                              {paraRevisar && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>{c.responsavel_nome ? `Responsável: ${c.responsavel_nome}` : "Sem responsável"}</span>
+                                </>
+                              )}
                               {c.tem_descricao && <span className="sr-only">Tem descrição</span>}
                             </span>
                           </span>
@@ -371,7 +407,7 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
             );
           })}
           {cursor && (
-            <Button className="mt-2" variante="fantasma" disabled={carregando} onClick={() => void carregar(cursor, atividade)}>
+            <Button className="mt-2" variante="fantasma" disabled={carregando} onClick={() => void carregar(cursor, atividade, paraRevisar)}>
               Carregar mais
             </Button>
           )}
@@ -386,7 +422,7 @@ export function MinhaFila({ cliente, usuarioId, usuarioNome, usuarioHandle }: Mi
           usuarioNome={usuarioNome}
           usuarioHandle={usuarioHandle}
           aoFechar={() => setAberto(null)}
-          aoMudar={() => void carregar(null, atividade)}
+          aoMudar={() => void carregar(null, atividade, paraRevisar)}
         />
       )}
     </section>

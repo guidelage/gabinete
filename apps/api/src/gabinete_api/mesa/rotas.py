@@ -66,6 +66,8 @@ _COLUNAS_LISTA = sql.SQL(
        t.confidencialidade, t.versao, t.ordem, t.criado_por, t.criado_em, t.atualizado_em, t.concluido_em,
        t.cancelado_motivo,
        r.nome AS responsavel_nome, r.avatar_versao AS responsavel_avatar_versao,
+       t.revisor_id, rv.nome AS revisor_nome, rv.avatar_versao AS revisor_avatar_versao,
+       CASE WHEN t.status = 'em_revisao' THEN mesa.revisores_efetivos(t.id) ELSE '[]'::jsonb END AS revisores_efetivos,
        (SELECT count(*)::integer FROM mesa.checklist_item i WHERE i.tarefa_id = t.id) AS checklist_total,
        (SELECT count(*)::integer FROM mesa.checklist_item i WHERE i.tarefa_id = t.id AND i.feito) AS checklist_feitos,
        (SELECT count(*)::integer FROM mesa.checklist k WHERE k.tarefa_id = t.id) AS checklists_total,
@@ -99,9 +101,13 @@ _COLUNAS = sql.SQL(
          core.data_local(t.sla_iniciado_em), greatest(t.sla_vence_em, t.sla_primeira_acao_vence_em)
        ) AS sla_calendario_confirmado"""
 ).format(_COLUNAS_LISTA)
-# `r`: a pessoa responsável, como a tela a vê (nome de exibição ou institucional e a versão da foto; core.pessoa, 0017).
+# `r` e `rv`: a pessoa responsável e a revisora, como a tela as vê (nome e versão da foto; core.pessoa, 0017).
+# `rv` é LATERAL com LIMIT 1 de propósito: um segundo JOIN comum na view multiplica a estimativa de linhas, o custo
+# do detalhe passa do limite do JIT e abrir um card leva segundos.
 _DE = sql.SQL(
     "FROM mesa.tarefa t JOIN core.area a ON a.id = t.area_id LEFT JOIN core.pessoa r ON r.id = t.responsavel_id"
+    " LEFT JOIN LATERAL (SELECT p.nome, p.avatar_versao FROM core.pessoa p WHERE p.id = t.revisor_id LIMIT 1) rv"
+    " ON true"
 )
 
 # Código fixo por regra do banco. Restrição nomeada (CHECK da tabela) ou começo da mensagem dos gatilhos da Mesa.
@@ -122,6 +128,7 @@ _POR_RESTRICAO = {
     "tarefa_ordem_nao_negativa": "ordem_invalida",
     "tarefa_tipo_da_area": "tipo_de_outra_area",
     "tarefa_tipo_encerrado": "card_encerrado_sem_troca_de_tipo",
+    "tarefa_revisor_elegivel": "revisor_nao_elegivel",
     "comentario_texto_check": "comentario_invalido",
     "comentario_texto_tamanho": "comentario_invalido",
     "comentario_texto_nao_branco": "comentario_invalido",
@@ -269,6 +276,9 @@ def _card_completo(ctx: Contexto, card_id: UUID) -> dict[str, Any] | None:
             (card_id,),
         )
         card["historico"] = [_card(linha) for linha in cur.fetchall()]
+        # No detalhe vale para qualquer status: a tela diz quem será avisado antes de enviar para revisão.
+        cur.execute("SELECT mesa.revisores_efetivos(%s) AS revisores", (card_id,))
+        card["revisores_efetivos"] = cur.fetchall()[0]["revisores"]
     card["checklists"] = _checklists_do_card(ctx, card_id)
     return card
 
@@ -380,7 +390,8 @@ def areas(ctx: Ctx) -> list[dict[str, Any]]:
 @router.get("/areas/{area_id}/membros")
 def membros_elegiveis(area_id: UUID, ctx: Ctx) -> list[dict[str, Any]]:
     """Quem pode ser responsável por um card desta área: a MESMA regra do banco (mesa.pode_ser_responsavel, migration
-    0007), membro ativo da área ou chefia. Só id, nome e o papel na área: nada de e-mail.
+    0007), membro ativo da área ou chefia. Só id, nome e o papel na área: nada de e-mail. `pode_revisar` marca quem
+    pode ser escolhido como revisor (mesa.pode_revisar, migration 0060).
 
     Vê a lista quem pode atribuir (escreve na área) e o deputado. Área inexistente ou sem acesso: o mesmo 404.
     """
@@ -396,7 +407,8 @@ def membros_elegiveis(area_id: UUID, ctx: Ctx) -> list[dict[str, Any]]:
             """SELECT u.id, u.nome, u.avatar_versao, u.handle,
                       (SELECT m.papel_na_area FROM core.membro_area m
                         WHERE m.usuario_id = u.id AND m.area_id = %(area)s AND m.ativo) AS papel_na_area,
-                      app.usuario_tem_papel(u.id, 'chefia') AS chefia
+                      app.usuario_tem_papel(u.id, 'chefia') AS chefia,
+                      mesa.pode_revisar(u.id, %(area)s) AS pode_revisar
                  FROM core.pessoa u
                 WHERE mesa.pode_ser_responsavel(u.id, %(area)s)
                 ORDER BY u.nome, u.id""",
@@ -591,11 +603,21 @@ def resumo_da_area(
 
 @router.get("/minha-fila")
 def minha_fila(
-    ctx: Ctx, atividade: FaixaDeAtividade = None, limite: Limite = LIMITE_PADRAO, cursor: Cursor = None
+    ctx: Ctx,
+    atividade: FaixaDeAtividade = None,
+    limite: Limite = LIMITE_PADRAO,
+    cursor: Cursor = None,
+    para_revisar: bool = False,
 ) -> dict[str, Any]:
-    """Cards abertos em que a pessoa da sessão é a responsável OU recebeu convite explícito (enquanto o card é
+    """Com `para_revisar`, a outra fila: os cards em revisão que aguardam a pessoa (revisora definida ou, sem revisor,
+    coordenação da área; mesa.aguarda_minha_revisao, migration 0060).
+
+    Sem ele, os cards abertos em que a pessoa da sessão é a responsável OU recebeu convite explícito (enquanto o card é
     `interno`; ADR 0013). O filtro de atividade é o mesmo do quadro (a regra mora em `_filtros_do_quadro`)."""
     filtros, params = _filtros_do_quadro(None, None, None, None, None, None, atividade)
+    if para_revisar:
+        filtros.append(sql.SQL("t.status = 'em_revisao' AND mesa.aguarda_minha_revisao(t.area_id, t.revisor_id)"))
+        return _listar(ctx, filtros, params, limite, cursor)
     filtros.append(
         sql.SQL(
             "(t.responsavel_id = app.usuario_atual()"

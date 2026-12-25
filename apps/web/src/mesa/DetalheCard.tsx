@@ -28,6 +28,7 @@ import { MarcarPessoas, convidarMarcadas, marcarPessoa, membroComoMencionavel } 
 import { EtiquetasCard } from "./EtiquetasCard";
 import { LinksCard } from "./LinksCard";
 import { PrazosCard } from "./PrazosCard";
+import { avisoDeRevisao, CampoRevisor, nomesDosRevisores } from "./CampoRevisor";
 import { CamposPrazoExterno } from "./CamposPrazoExterno";
 import { SeguirCard } from "./SeguirCard";
 import {
@@ -68,6 +69,7 @@ interface Rascunho {
   titulo: string;
   descricao: string;
   responsavel_id: string;
+  revisor_id: string;
   prioridade: Prioridade;
   prazo_interno: string;
   tipo_demanda_id: string;
@@ -82,6 +84,7 @@ function rascunhoDe(card: Card): Rascunho {
     titulo: card.titulo,
     descricao: card.descricao,
     responsavel_id: card.responsavel_id ?? "",
+    revisor_id: card.revisor_id ?? "",
     prioridade: card.prioridade,
     prazo_interno: card.prazo_interno ?? "",
     tipo_demanda_id: card.tipo_demanda_id ?? "",
@@ -98,6 +101,7 @@ function alteracoes(card: Card, r: Rascunho): Record<string, unknown> {
   if (r.titulo.trim() !== card.titulo) mudou.titulo = r.titulo.trim();
   if (r.descricao !== card.descricao) mudou.descricao = r.descricao;
   if ((r.responsavel_id || null) !== card.responsavel_id) mudou.responsavel_id = r.responsavel_id || null;
+  if ((r.revisor_id || null) !== (card.revisor_id ?? null)) mudou.revisor_id = r.revisor_id || null;
   if (r.prioridade !== card.prioridade) mudou.prioridade = r.prioridade;
   if ((r.prazo_interno || null) !== card.prazo_interno) mudou.prazo_interno = r.prazo_interno || null;
   if (r.confidencialidade !== card.confidencialidade) mudou.confidencialidade = r.confidencialidade;
@@ -262,6 +266,10 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
   /** O responsável do card: o nome vem no próprio card (a pessoa pode já não estar na lista de membros). */
   const nomeDoResponsavel = (c: Card) =>
     c.responsavel_id === null ? "Sem responsável" : c.responsavel_id === usuarioId ? "Você" : (c.responsavel_nome ?? nome(c.responsavel_id));
+
+  /** Quem de fato revisa (o banco resolve); nunca o revisor gravado que já não pode aprovar. */
+  const quemRevisa = (c: Card) =>
+    c.revisores_efetivos?.length ? nomesDosRevisores(c.revisores_efetivos, usuarioId) : "Sem revisor disponível";
 
   // Segue o movimento que veio do arrastar e soltar, uma vez só, quando o card carrega.
   useEffect(() => {
@@ -643,6 +651,11 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                 <p className="m-0 mb-3">
                   <Badge variante={card.status === "concluido" ? "sucesso" : "neutro"}>{ROTULO_STATUS[card.status]}</Badge>
                 </p>
+                {card.status === "em_revisao" && (
+                  <p data-revisor="" className="m-0 mb-3 text-sm text-texto-fraco">
+                    Aguarda revisão de: <span className="font-semibold text-texto">{quemRevisa(card)}</span>
+                  </p>
+                )}
                 {card.status === "cancelado" && card.cancelado_motivo && (
                   <p className="m-0 mb-3 text-sm">Motivo do cancelamento: {card.cancelado_motivo}</p>
                 )}
@@ -670,6 +683,11 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                             >
                               {ROTULO_ACAO[principal]}
                             </Button>
+                          )}
+                          {permitidas.includes("em_revisao") && (
+                            <p data-aviso-de-revisao="" className="m-0 mt-2 text-xs text-texto-fraco">
+                              {avisoDeRevisao(card.revisores_efetivos ?? [], usuarioId)}
+                            </p>
                           )}
                           {emRevisao && (
                             <div className="flex flex-col gap-2">
@@ -857,6 +875,15 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                         aoMudar={(v) => setRascunho({ ...rascunho, responsavel_id: v })}
                       />
                     </Campo>
+                    <Campo id="ed-revisor" rotulo="Revisor" dica="Quem é avisado quando o card entra em revisão.">
+                      <CampoRevisor
+                        id="ed-revisor"
+                        valor={rascunho.revisor_id}
+                        membros={membros}
+                        atual={card.revisor_id ? { id: card.revisor_id, nome: card.revisor_nome ?? nome(card.revisor_id) } : undefined}
+                        aoMudar={(v) => setRascunho({ ...rascunho, revisor_id: v })}
+                      />
+                    </Campo>
                     <Campo id="ed-prioridade" rotulo="Prioridade">
                       <Seletor
                         id="ed-prioridade"
@@ -915,6 +942,8 @@ export function DetalheCard({ cliente, cardId, areas, usuarioId, usuarioNome, us
                     <dd className="m-0">{nomeDoTipo ?? "Sem tipo"}</dd>
                     <dt className="text-texto-fraco">Responsável</dt>
                     <dd className="m-0">{nomeDoResponsavel(card)}</dd>
+                    <dt className="text-texto-fraco">Revisor</dt>
+                    <dd className="m-0">{quemRevisa(card)}</dd>
                     <dt className="text-texto-fraco">Prioridade</dt>
                     <dd className="m-0">
                       <span

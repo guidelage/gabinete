@@ -43,6 +43,9 @@ _SEM_CACHE = {"Cache-Control": "no-store"}
 # nunca guarda texto. Os tipos `mensagem` e `mencao_mural` (equipe, migration 0033) não têm card: `tarefa_id` e
 # `tarefa_titulo` vêm nulos e `mensagem_id` aponta a mensagem (o texto nunca vem aqui). O tipo `convite_agenda`
 # (0041) também não tem card: `compromisso_id` aponta o compromisso (o título nunca vem aqui; a tela abre a Agenda).
+# `revisao` e `devolucao` (0060) são avisos de card; só `devolucao` traz `motivo`, lido AO VIVO do histórico do card
+# (RLS de quem lê): a notificação continua sem guardar texto. O corte em `atualizada_em` mantém em cada aviso o
+# motivo da devolução que o gerou, mesmo depois de outra saída da revisão.
 # O tipo `escala_atualizada` (0042) aponta a regra por `escala_id` (nunca o tipo, o dia nem a observação; a tela abre
 # a Escala). Os tipos `mencao_conversa` e `conversa_atribuida` (0044) apontam a conversa do Disk30 por `conversa_id`
 # (nunca o texto da nota, o nome nem o telefone do cidadão; a tela abre a conversa). O tipo `automacao` (0045) aponta o
@@ -54,6 +57,12 @@ _NOTIFICACAO = sql.SQL(
               a.avatar_versao AS autor_avatar_versao, n.comentario_id, n.criada_em, n.atualizada_em,
               n.relogio, n.mensagem_id, n.compromisso_id, n.escala_regra_id AS escala_id, n.conversa_id,
               n.fluxo_id, af.nome AS fluxo_nome,
+              CASE WHEN n.tipo = 'devolucao' THEN (
+                SELECT e.motivo FROM mesa.evento_tarefa e
+                 WHERE e.tarefa_id = n.tarefa_id AND e.de = 'em_revisao'
+                   AND e.para IN ('backlog', 'a_fazer', 'em_andamento')
+                   AND e.quando <= n.atualizada_em
+                 ORDER BY e.quando DESC, e.id DESC LIMIT 1) END AS motivo,
               (n.lida_em IS NOT NULL) AS lida, t.titulo AS tarefa_titulo
          FROM mesa.notificacao n
          LEFT JOIN mesa.tarefa t ON t.id = n.tarefa_id

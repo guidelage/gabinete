@@ -59,14 +59,17 @@ function Bloco({ titulo, children }: { titulo: string; children: ReactNode }) {
 
 /**
  * "Novo protocolo" do Disk30: um formulário contínuo em quatro blocos (denunciante, local e órgão, demanda e execução
- * no Flow30). Ao salvar, cria o protocolo e o card único do Flow30 numa chamada só e mostra o código de consulta.
+ * no Flow30). Ao salvar, cria o protocolo (e o card único do Flow30, se a pessoa escolher uma área) numa chamada só
+ * e mostra o código de consulta.
  */
 export function NovoProtocolo({ cliente, areasDestino, aoFechar, aoCriar, clienteCrm, pessoaInicial = null }: NovoProtocoloProps) {
   const [vinculada, setVinculada] = useState<PessoaParaProtocolo | null>(pessoaInicial);
   const [nome, setNome] = useState(pessoaInicial?.nome ?? "");
   const [telefone, setTelefone] = useState(pessoaInicial?.contato.telefone ?? "");
   const [email, setEmail] = useState(pessoaInicial?.contato.email ?? "");
-  const [municipio, setMunicipio] = useState(pessoaInicial?.municipio_ibge ?? "3304557"); // Rio de Janeiro como padrão editável
+  // Sem município presumido: só o que a pessoa informar ou o que já está no cadastro dela (o mapa de Território
+  // conta isto).
+  const [municipio, setMunicipio] = useState(pessoaInicial?.municipio_ibge ?? "");
   const [bairro, setBairro] = useState(pessoaInicial?.bairro ?? "");
   const [sugestoes, setSugestoes] = useState<SugestaoPessoa[]>([]);
   const [textoSugestao, setTextoSugestao] = useState("");
@@ -130,6 +133,7 @@ export function NovoProtocolo({ cliente, areasDestino, aoFechar, aoCriar, client
     setNome("");
     setTelefone("");
     setEmail("");
+    setMunicipio("");
     setBairro("");
     setTextoSugestao("");
   }
@@ -167,12 +171,6 @@ export function NovoProtocolo({ cliente, areasDestino, aoFechar, aoCriar, client
   useEffect(() => {
     if (orgaoId && !orgaosDoMunicipio.some((o) => o.id === orgaoId)) setOrgaoId("");
   }, [orgaoId, orgaosDoMunicipio]);
-
-  // A área principal começa na primeira disponível (o usuário troca).
-  useEffect(() => {
-    const primeira = areasDestino[0];
-    if (!flow.areaId && primeira) setFlow((f) => ({ ...f, areaId: primeira.id }));
-  }, [areasDestino, flow.areaId]);
 
   async function salvar() {
     setErro(null);
@@ -487,7 +485,20 @@ export function NovoProtocolo({ cliente, areasDestino, aoFechar, aoCriar, client
 
           {areasDestino.length > 0 && (
             <Bloco titulo="Execução no Flow30">
-              <FormularioFlow cliente={cliente} areas={areasDestino} valor={flow} aoMudar={setFlow} idBase="disk-flow" />
+              <FormularioFlow
+                cliente={cliente}
+                areas={areasDestino}
+                valor={flow}
+                aoMudar={setFlow}
+                idBase="disk-flow"
+                semArea="Registrar sem criar card"
+              />
+              {!flow.areaId && (
+                <p role="status" className="m-0 text-xs text-texto-fraco">
+                  O protocolo fica no Disk30 e dá para encaminhar depois, no detalhe.
+                  {flow.envolvidos.length > 0 && " As pessoas marcadas com @ só são avisadas quando houver card."}
+                </p>
+              )}
             </Bloco>
           )}
         </div>

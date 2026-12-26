@@ -489,19 +489,22 @@ function SeletorDeContatos({ cliente, grupo, aoFechar, aoAdicionou }: { cliente:
           e.preventDefault();
           void buscar();
         }}
-        className="mb-3 flex gap-2"
+        className="mb-1.5 flex gap-2"
       >
         <label htmlFor={`${id}-q`} className="sr-only">
           Buscar contatos por nome, telefone ou e-mail
         </label>
         <div className="relative flex-1">
           <Search aria-hidden="true" focusable="false" size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-texto-fraco" />
-          <Input id={`${id}-q`} type="search" value={q} maxLength={200} placeholder="Nome, telefone ou e-mail" onChange={(e) => setQ(e.target.value)} className="pl-9" />
+          <Input id={`${id}-q`} type="search" value={q} maxLength={200} placeholder="Nome, telefone ou e-mail" aria-describedby={`${id}-q-dica`} onChange={(e) => setQ(e.target.value)} className="pl-9" />
         </div>
         <Button type="submit" variante="secundaria">
           Buscar
         </Button>
       </form>
+      <p id={`${id}-q-dica`} className="mt-0 mb-3 text-xs text-texto-fraco">
+        A busca é cifrada: use a palavra inteira do nome, o telefone completo com DDD ou o e-mail completo.
+      </p>
       {achados === null ? (
         <Carregando>
           <Esqueleto className="h-24 w-full" />

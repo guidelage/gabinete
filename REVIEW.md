@@ -121,7 +121,7 @@ Casos concretos que quebram sem erro de tipo:
   (`atendimento/publico.py`, `webhooks/`) devolvendo dado de outra pessoa.
 - **Nitpick puramente cosmético:** nome de variável, ordem de import, formatação, comprimento de linha, docstring, comentário,
   português ou inglês, texto de interface, cor, token, espaçamento, animação. `ruff`, `mypy` e o CI já cobrem o que é
-  mecânico.
+  mecânico. **Exceção:** texto que promete o que o código não faz (seção 6) é bug, não cosmético.
 - **`except A, B:` sem parênteses** é sintaxe válida do Python 3.14 (PEP 758) e é o estilo do repositório.
 - **`downgrade()` com `NotImplementedError`** é a política das migrations; não peça para implementá-lo.
 - **Senhas `dev-*`** em `conftest.py`, CI e compose são públicas de propósito, só valem em dev e teste.
@@ -144,3 +144,19 @@ Casos concretos que quebram sem erro de tipo:
 - **Fora do escopo ou teste vazio:** refatoração oportunista que o PR não pediu (renomear, mover, "limpar" código alheio ao
   assunto), e teste que faz mock da própria regra que deveria validar (o mock devolve o resultado esperado e o teste só confere
   o mock).
+
+## 6. O que já escapou (PRs #109 a #114)
+
+- **Função SQL reescrita a partir de texto velho:** migration nova com `CREATE OR REPLACE` parte da definição **vigente no
+  banco** (`pg_get_functiondef`), não do último `.sql` que tem o `CREATE` (a 0039 reescreveu funções sem deixar texto).
+  Reporte predicado, permissão ou correção que o corpo novo perdeu.
+- **Recalcular sem perder aviso:** trigger ou recalculador não passa por `NULL` intermediário, não dispensa alerta não lido
+  quando o valor não mudou e deixa reemitir na ida e volta (`A → B → A`). Chave de deduplicação distingue a segunda
+  ocorrência legítima (card novo depois do cancelado). Outbox e worker conferem o estado atual antes de enviar.
+- **Dia e hora na tela:** "Hoje", "Ontem", agrupamento, hora e contagem de dias em `America/Sao_Paulo`
+  (`apps/web/src/lib/datas.ts`), nunca `getDate()`/`getHours()` de um instante nem `Date.UTC` sobre componentes locais.
+- **Permissão e estado na tela:** botão ou ação de fila que escreve confere `podeEscrever`; estado terminal (cancelado,
+  respondido, aprovado) esconde a ação que não cabe mais.
+- **Tela honesta:** o que o texto promete (avisar, salvar, filtrar, quem revisa) é o que o payload envia e a API grava.
+- **Testes:** `assert`/`expect` apagado, esperado trocado para casar com o código, `skip` ou exclusão nova sem cobertura
+  equivalente é `important`.

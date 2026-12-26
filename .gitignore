@@ -21,6 +21,9 @@ data/
 node_modules/
 apps/web/dist/
 
+# Diff gerado pelo portão do /pre-pr para o subagente revisor-pr
+.pre-pr/
+
 # E2E (Playwright): relatórios, sessões salvas e o env descartável da stack (node_modules já está acima)
 e2e/test-results/
 e2e/playwright-report/

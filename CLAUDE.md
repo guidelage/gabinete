@@ -43,3 +43,5 @@
 
 \- Toda alteração entra por PR curto e atômico (um assunto só), aberto com `.github/pull_request_template.md` preenchido, e só depois de `ruff`, `mypy` e `pytest` passarem. Correção de bug cita o PR de origem em `Fixes bug introduced in #N`; o `REVIEW.md` na raiz guia o `/code-review`.
 
+- **Revisão antes e depois do PR:** `/pre-pr` (`.claude/skills/pre-pr/SKILL.md`) **sempre** antes de abrir um PR (portão determinístico, conferência em 375px e o subagente somente leitura `revisor-pr`, com no máximo 2 rodadas de correção). `/code-review <N>` em sessão limpa é a segunda barreira dos PRs que o portão marca como **risco ALTO** (migrations, RLS e privilégios, autenticação e cifra, notificações e worker). A conferência visual `e2e/conferir-visual.mjs` não é a suíte E2E: pode abrir o compose local, só para ler as telas.
+

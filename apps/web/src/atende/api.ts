@@ -778,6 +778,7 @@ const ERROS_ATENDE: Record<string, string> = {
   contato_invalido: "Confira os dados informados (telefone com DDD, e-mail válido e CEP com 8 números).",
   busca_invalida: "Digite um nome, telefone, e-mail ou protocolo (AAAA-NNNNNN).",
   orgao_invalido: "Escolha um órgão da lista.",
+  contato_vazio: "O protocolo precisa de ao menos um dado de contato: substitua em vez de apagar.",
   contato_mascarado: "Digite o telefone ou o e-mail por inteiro: valor parcial não é salvo.",
   protocolo_ja_vinculado: "Este protocolo já está ligado a um cadastro do CRM30.",
   protocolo_invalido: "Informe o protocolo completo no formato AAAA-NNNNNN (ex.: 2026-000001).",

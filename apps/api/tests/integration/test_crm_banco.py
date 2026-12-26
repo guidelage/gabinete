@@ -405,6 +405,26 @@ def _ids_no_csv(texto: str) -> list[str]:
     return [ln.split(";")[0].strip('"') for ln in texto.splitlines()[1:]]
 
 
+@pytest.mark.parametrize("campo", ["telefone", "nome", "email"])
+def test_apagar_o_unico_dado_de_contato_e_recusado_com_codigo_proprio(cli: TestClient, campo: str) -> None:
+    h = _h(COORD_ATEND)
+    d = _protocolo(cli)
+    rota = f"/atendimento/demandas/{d['id']}/contato"
+    valor = {"telefone": _tel(), "nome": "Unico Dado", "email": f"u{uuid.uuid4().hex[:8]}@exemplo.invalid"}[campo]
+    antes = cli.patch(rota, json={campo: valor}, headers=h).json()["contato"]
+    for vazio in (None, "  "):
+        r = cli.patch(rota, json={campo: vazio}, headers=h)
+        assert r.status_code == 422 and r.json()["detail"] == "contato_vazio", r.text
+    assert cli.get(f"/atendimento/demandas/{d['id']}", headers=h).json()["contato"] == antes
+    # substituir continua valendo
+    assert (
+        cli.patch(
+            rota, json={campo: None, "nome" if campo != "nome" else "email": "troca@exemplo.invalid"}, headers=h
+        ).status_code
+        == 200
+    )
+
+
 def test_contato_do_protocolo_se_inclui_e_se_corrige_sem_perder_o_endereco(cli: TestClient) -> None:
     h = _h(COORD_ATEND)
     d = _protocolo(cli, endereco={"logradouro": "Rua do PR 116"})

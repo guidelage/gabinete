@@ -903,7 +903,12 @@ def editar_contato(
         valor: str | None = getattr(corpo, campo) if campo in enviados else getattr(atual, campo, None)
         return valor
 
-    _salvar_contato(ctx, provedor, demanda_id, atual, nome=novo("nome"), telefone=novo("telefone"), email=novo("email"))
+    nome, telefone, email = novo("nome"), novo("telefone"), novo("email")
+    endereco = (atual.logradouro, atual.complemento, atual.cep) if atual else ()
+    if not any((nome, telefone, email, *endereco)):
+        # O banco exige ao menos um dado (`contato_algum_campo`): aqui a pessoa fica sabendo o porquê.
+        raise HTTPException(status_code=422, detail="contato_vazio")
+    _salvar_contato(ctx, provedor, demanda_id, atual, nome=nome, telefone=telefone, email=email)
     _andamento_de_triagem(ctx, demanda_id)
     return _carregar_detalhe(ctx.conn, demanda_id, acesso=acesso, provedor=provedor)
 

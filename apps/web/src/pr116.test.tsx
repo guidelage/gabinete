@@ -153,6 +153,16 @@ describe("DetalheProtocolo depois da abertura", () => {
     expect(aviso()).toBe(false);
   });
 
+  it("apagar o último dado de contato orienta a substituir", async () => {
+    const c = atende();
+    c.editarContato = vi.fn(async () => ({ ok: false as const, status: 422, codigo: "contato_vazio" })) as never;
+    await detalhe(c);
+    await clicar(botao("Incluir contato"));
+    await digitar(campo("Nome"), "Iolanda");
+    await clicar(botao("Salvar contato"));
+    expect(document.body.textContent).toContain("O protocolo precisa de ao menos um dado de contato: substitua em vez de apagar");
+  });
+
   it("vincula uma pessoa do CRM30 só depois da confirmação", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const c = atende();

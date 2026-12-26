@@ -37,7 +37,7 @@ export function NovoContato({ cliente, aoFechar, aoCriar, aoAbrirExistente }: No
   const [email, setEmail] = useState("");
   const [endereco, setEndereco] = useState("");
   const [categoria, setCategoria] = useState<Categoria>("cidadao");
-  const [municipio, setMunicipio] = useState("3304557");
+  const [municipio, setMunicipio] = useState("");
   const [bairro, setBairro] = useState("");
   const [origem, setOrigem] = useState<CanalTodos>("presencial");
   const [etiquetas, setEtiquetas] = useState("");

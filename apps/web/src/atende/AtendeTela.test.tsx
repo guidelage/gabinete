@@ -231,6 +231,8 @@ function clienteAtendeFalso(
     ),
     consultar: vi.fn(async () => ok({ itens: [RESUMO_EX] })),
     vincularFlow: vi.fn(async () => ok({ ...DETALHE_EX, status_publico: "encaminhada" as const, card_vinculado: CARD_EX })),
+    editarContato: vi.fn(async () => ok(DETALHE_EX)),
+    vincularPessoa: vi.fn(async () => ok(DETALHE_EX)),
     orgaos: vi.fn(async () =>
       ok([
         { id: "00000000-0000-4000-8000-0000000000e1", sigla: "HEGV", nome: "Hospital Estadual Getúlio Vargas", categoria: "hospital", esfera: "estadual", municipio_ibge: "3304557" },

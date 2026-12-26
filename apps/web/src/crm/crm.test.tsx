@@ -17,12 +17,11 @@ import { crmDoHash, hashDoDossie, rotaDoHash } from "../rota";
 import {
   SEGMENTOS,
   corpoBuscaCrm,
+  corpoExportacaoCrm,
   criarClienteCrm,
   ehPessoaCrm,
   ehResumoCrm,
   mensagemErroCrm,
-  queryCrm,
-  urlExportarCrm,
   type ClienteCrm,
   type Dossie,
   type GrupoCrm,
@@ -120,6 +119,7 @@ function cliente(p: Parcial = {}): ClienteCrm & { [K in keyof ClienteCrm]: Retur
     adicionarAoGrupo: vi.fn(async () => ok({ adicionados: 1, pedidos: 1 })),
     removerDoGrupo: vi.fn(async () => ok(null)),
     importarCsvGeral: vi.fn(async () => ok(IMPORTACAO)),
+    exportarCsv: vi.fn(async () => falha(500, "sem_download")),
     ...p,
   } as never;
 }
@@ -142,15 +142,24 @@ describe("contrato do cliente do CRM30", () => {
     expect(mensagemErroCrm("contato_duplicado", 409)).toContain("Já existe");
   });
 
-  it("filtros viram query só quando em uso; a exportação nunca leva o texto da busca e o contato é opt-in", () => {
-    expect(queryCrm({})).toBe("");
-    expect(queryCrm({ q: " maria ", segmento: "recorrentes", ordem: "protocolos", pagina: 2 })).toBe(
-      "?q=maria&segmento=recorrentes&ordem=protocolos&pagina=2",
-    );
-    const sem = urlExportarCrm({ q: "maria", situacao: "ativo" }, false);
-    expect(sem).toBe("/crm/exportar.csv?situacao=ativo&incluir_contato=false");
-    expect(sem).not.toContain("maria");
-    expect(urlExportarCrm({}, true)).toBe("/crm/exportar.csv?incluir_contato=true");
+  it("o corpo da exportação é o recorte da lista, sem paginação, e o contato é opt-in", () => {
+    expect(corpoExportacaoCrm({}, false)).toEqual({ incluir_contato: false });
+    expect(
+      corpoExportacaoCrm(
+        { q: " maria ", situacao: "ativo", municipio: "3304557", categoria: "lideranca", etiqueta: "Saúde", grupo_id: "g1", ordem: "protocolos", pagina: 2, por_pagina: 20 },
+        true,
+      ),
+    ).toEqual({ q: "maria", situacao: "ativo", municipio: "3304557", categoria: "lideranca", etiqueta: "Saúde", grupo_id: "g1", incluir_contato: true });
+  });
+
+  it("a exportação vai por POST: a busca não entra na URL", async () => {
+    const buscar = vi.fn(async (_url: string, _init?: RequestInit) => new Response("a;b", { headers: { "content-disposition": 'attachment; filename="crm.csv"' } }));
+    const r = await criarClienteCrm(buscar as never).exportarCsv({ q: "maria" }, false);
+    expect(r.ok && r.nome).toBe("crm.csv");
+    const [url, init] = buscar.mock.calls[0]!;
+    expect(url).toBe("/crm/exportar.csv");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(init?.body as string)).toEqual({ q: "maria", incluir_contato: false });
   });
 
   it("o dossiê tem endereço próprio só com o id: #/crm/pessoa/<uuid>", () => {
@@ -225,17 +234,20 @@ describe("CrmTela — lista, KPIs e filtros", () => {
     expect(c.listar).toHaveBeenLastCalledWith(expect.objectContaining({ q: "maria" }));
   });
 
-  it("Exportar CSV: o contato começa desmarcado e a opção muda o endereço do download", async () => {
+  it("Exportar CSV leva o que a tela mostra (busca e filtro aplicados) e só inclui contato quando marcado", async () => {
+    const c = cliente();
     tela = montar();
-    await renderizar(cliente());
-    const link = [...document.querySelectorAll("a")].find((a) => a.textContent?.includes("Exportar CSV")) as HTMLAnchorElement;
+    await renderizar(c);
     const caixa = [...document.querySelectorAll("label")].find((l) => l.textContent?.includes("Incluir contato"))!.querySelector("input") as HTMLInputElement;
     expect(caixa.checked).toBe(false);
-    expect(link.getAttribute("href")).toContain("incluir_contato=false");
-    expect(link.hasAttribute("download")).toBe(true);
+    await digitar(document.querySelector("input[type='search']") as HTMLInputElement, "maria");
+    await clicar(botaoPor("Buscar"));
+    await clicar(botaoPor("Exportar CSV"));
+    expect(c.exportarCsv).toHaveBeenLastCalledWith(expect.objectContaining({ q: "maria" }), false);
     await clicar(caixa);
-    expect(link.getAttribute("href")).toContain("incluir_contato=true");
     expect(document.body.textContent).toContain("registrada na auditoria");
+    await clicar(botaoPor("Exportar CSV"));
+    expect(c.exportarCsv).toHaveBeenLastCalledWith(expect.objectContaining({ q: "maria" }), true);
   });
 
   it("403 mostra o estado de sem acesso, sem lista", async () => {

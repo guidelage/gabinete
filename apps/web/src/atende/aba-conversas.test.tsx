@@ -19,6 +19,7 @@ const lista = { itens: [], proximo_cursor: null, por_status: {}, pode_escrever: 
 const atende = {
   listar: vi.fn(async () => ok(lista)),
   pessoas: vi.fn(async () => ok([])),
+  orgaos: vi.fn(async () => ok([])),
 } as unknown as ClienteAtende;
 const conversas = {
   listar: vi.fn(async () => ok({ itens: [], total: 0, contadores: { minhas: 0, fila: 0, todas: 0, nao_lidas: 7 } })),

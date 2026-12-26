@@ -4,6 +4,7 @@
 #
 #   bash scripts/pre_pr_portao.sh           portão completo
 #   bash scripts/pre_pr_portao.sh --diff    só gera .pre-pr/ e a classificação de risco
+#   bash scripts/pre_pr_portao.sh --plano   lê caminhos da entrada e só diz o risco e os estágios (usado pelo teste)
 #   BASE=<ref> bash scripts/pre_pr_portao.sh   compara com outra base (padrão: origin/main)
 #
 # Python (ruff, mypy, pytest) roda dentro da imagem gabinete-api-dev, contra o Postgres do compose local, SEMPRE no banco
@@ -18,32 +19,51 @@ BASE="${BASE:-origin/main}"
 passo() { printf '\n== %s\n' "$*"; }
 falha() { printf 'PORTAO REPROVADO: %s\n' "$*" >&2; exit 1; }
 
-git rev-parse --verify -q "$BASE" >/dev/null || falha "base $BASE não existe (rode git fetch origin)"
-[ -z "$(git status --porcelain)" ] || falha "há mudança sem commit: o portão e o revisor leem só o que está em commit"
-
-mapfile -t MUDOU < <(git diff --name-only "$BASE...HEAD")
-[ "${#MUDOU[@]}" -gt 0 ] || falha "nada mudou em relação a $BASE"
+MODO="${1:-}"
+if [ "$MODO" = "--plano" ]; then
+  mapfile -t MUDOU
+else
+  git rev-parse --verify -q "$BASE" >/dev/null || falha "base $BASE não existe (rode git fetch origin)"
+  [ -z "$(git status --porcelain)" ] || falha "há mudança sem commit: o portão e o revisor leem só o que está em commit"
+  mapfile -t MUDOU < <(git diff --name-only "$BASE...HEAD")
+  [ "${#MUDOU[@]}" -gt 0 ] || falha "nada mudou em relação a $BASE"
+fi
 mudou() { printf '%s\n' "${MUDOU[@]}" | grep -Eq "$1"; }
 
-passo "diff para o revisor (.pre-pr/)"
-rm -rf .pre-pr && mkdir .pre-pr
-SEM_LOCK=(':(exclude,glob)**/uv.lock' ':(exclude,glob)**/pnpm-lock.yaml')
-TESTES=(':(glob)**/tests/**' ':(glob)**/*.test.*' ':(glob)**/__snapshots__/**' ':(glob)**/conftest.py' ':(glob)**/pytest.ini'
-  db/tests/matriz_privilegios.json .github .semgrep)
-git diff "$BASE...HEAD" -- . "${SEM_LOCK[@]}" > .pre-pr/diff.patch
-git diff --name-status "$BASE...HEAD" > .pre-pr/arquivos.txt
-git diff "$BASE...HEAD" -- "${TESTES[@]}" > .pre-pr/testes.patch
-wc -l .pre-pr/diff.patch .pre-pr/arquivos.txt .pre-pr/testes.patch
+if [ "$MODO" != "--plano" ]; then
+  passo "diff para o revisor (.pre-pr/)"
+  rm -rf .pre-pr && mkdir .pre-pr
+  SEM_LOCK=(':(exclude,glob)**/uv.lock' ':(exclude,glob)**/pnpm-lock.yaml')
+  TESTES=(':(glob)**/tests/**' ':(glob)**/*.test.*' ':(glob)**/__snapshots__/**' ':(glob)**/conftest.py' ':(glob)**/pytest.ini'
+      db/tests/matriz_privilegios.json .github .semgrep)
+  git diff "$BASE...HEAD" -- . "${SEM_LOCK[@]}" > .pre-pr/diff.patch
+  git diff --name-status "$BASE...HEAD" > .pre-pr/arquivos.txt
+  git diff "$BASE...HEAD" -- "${TESTES[@]}" > .pre-pr/testes.patch
+  wc -l .pre-pr/diff.patch .pre-pr/arquivos.txt .pre-pr/testes.patch
+fi
 
 passo "classificação de risco"
-ALTO='^(db/migrations/|db/tests/matriz_privilegios\.json|infra/db/|apps/api/src/gabinete_api/(auth|seguranca|webhooks|worker|canais|automacoes)/|apps/api/src/gabinete_api/.*(notificacoes|publico|config_cofre)\.py)'
+ALTO='^(db/migrations/|db/tests/matriz_privilegios\.json|infra/db/|apps/api/src/gabinete_api/(auth|seguranca|webhooks|worker|canais|automacoes|integracoes)/|apps/api/src/gabinete_api/.*(notificacoes|publico|entrada_automatica|config|config_cofre|main)\.py|apps/api/src/gabinete_api/(conversas/(integracoes|provedores)|agenda/(tokens|google_rotas))\.py)'
 if mudou "$ALTO"; then
   echo "RISCO: ALTO"
   printf '%s\n' "${MUDOU[@]}" | grep -E "$ALTO" | sed 's/^/  /'
 else
   echo "RISCO: normal"
 fi
-[ "${1:-}" = "--diff" ] && exit 0
+[ "$MODO" = "--diff" ] && exit 0
+
+SQL=0; API=0; WEB=0; PY=0
+mudou '^(db/|infra/db/)' && SQL=1
+mudou '^(apps/api/|scripts/coletor_redes/)' && API=1
+mudou '^apps/web/' && WEB=1
+mudou '\.py$|(^|/)(pyproject\.toml|uv\.lock|ruff\.toml)$' && PY=1
+# A API consome o banco por SQL cru: mudança só de banco também roda a suíte dela (e os db/tests recriam o gabinete_test).
+BANCO=0; SUITE_API=0
+[ "$API$SQL" != "00" ] && BANCO=1 SUITE_API=1
+if [ "$MODO" = "--plano" ]; then
+  echo "ESTAGIOS: banco=$BANCO api=$SUITE_API web=$WEB python=$PY"
+  exit 0
+fi
 
 docker info >/dev/null 2>&1 || falha "Docker parado"
 
@@ -66,11 +86,10 @@ docker run --rm --network none -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.di
   -v "$RAIZ:/repo:ro" -w /repo "$(imagem GITLEAKS_IMG)" \
   git --redact --no-banner --exit-code 1 --log-opts="$BASE..HEAD" . || falha "gitleaks"
 
-SQL=0; API=0; WEB=0; PY=0
-mudou '^(db/|infra/db/)' && SQL=1
-mudou '^(apps/api/|scripts/coletor_redes/)' && API=1
-mudou '^apps/web/' && WEB=1
-mudou '\.py$|(^|/)(pyproject\.toml|uv\.lock|ruff\.toml)$' && PY=1
+if mudou '^scripts/pre_pr_portao'; then
+  passo "teste do plano do portão"
+  bash scripts/pre_pr_portao_teste.sh || falha "teste do plano do portão"
+fi
 
 # Uma chamada por etapa, com o repositório inteiro montado só para leitura. $1 = diretório de trabalho; o resto é o comando.
 no_container() {
@@ -95,7 +114,7 @@ if [ "$PY$API$SQL" != "000" ]; then
   no_container . mypy --strict --config-file apps/api/pyproject.toml --cache-dir=/tmp/mypy "${ARQUIVOS_PY[@]}" || falha "mypy"
 fi
 
-if [ "$API$SQL" != "00" ]; then
+if [ "$BANCO" = 1 ]; then
   SENHA="$(grep -E '^POSTGRES_PASSWORD=' infra/.env 2>/dev/null | cut -d= -f2- | tr -d '\r')"
   [ -n "$SENHA" ] || falha "sem POSTGRES_PASSWORD em infra/.env"
   docker compose -f infra/compose.yaml ps --status running --services 2>/dev/null | grep -qx db \
@@ -110,7 +129,7 @@ if [ "$API$SQL" != "00" ]; then
   no_container db/tests pytest -q -ra -p no:cacheprovider || falha "db/tests"
 fi
 
-if [ "$API" = 1 ]; then
+if [ "$SUITE_API" = 1 ]; then
   passo "pytest da API (espere ~11 min; o normal são 9 pulados)"
   no_container apps/api pytest -q -ra -p no:cacheprovider || falha "pytest da API"
   passo "pytest do coletor de redes"

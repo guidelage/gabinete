@@ -18,7 +18,7 @@ Fora da `main`, com tudo em commit (o portão recusa árvore suja) e `git fetch 
 bash scripts/pre_pr_portao.sh
 ```
 
-No Windows, use a ferramenta Bash (Git Bash). Com API no diff ele passa de 15 min: rode em segundo plano. Reprovou:
+No Windows, use a ferramenta Bash (Git Bash). Com API ou banco no diff ele passa de 15 min: rode em segundo plano. Reprovou:
 corrija a causa, faça commit e rode de novo. A mesma etapa reprovando pela terceira vez: pare e mostre a saída. Não
 relaxe teste, regra do Semgrep nem matriz de privilégios para passar.
 

@@ -22,10 +22,13 @@ falha() { printf 'PORTAO REPROVADO: %s\n' "$*" >&2; exit 1; }
 MODO="${1:-}"
 if [ "$MODO" = "--plano" ]; then
   mapfile -t MUDOU
+  ORIGEM=""
 else
   git rev-parse --verify -q "$BASE" >/dev/null || falha "base $BASE não existe (rode git fetch origin)"
   [ -z "$(git status --porcelain)" ] || falha "há mudança sem commit: o portão e o revisor leem só o que está em commit"
-  mapfile -t MUDOU < <(git diff --name-only "$BASE...HEAD")
+  # --no-renames: arquivo movido aparece também no caminho antigo.
+  mapfile -t MUDOU < <(git diff --name-only --no-renames "$BASE...HEAD")
+  ORIGEM="$(git merge-base "$BASE" HEAD)"
   [ "${#MUDOU[@]}" -gt 0 ] || falha "nada mudou em relação a $BASE"
 fi
 mudou() { printf '%s\n' "${MUDOU[@]}" | grep -Eq "$1"; }
@@ -44,9 +47,21 @@ fi
 
 passo "classificação de risco"
 ALTO='^(db/migrations/|db/tests/matriz_privilegios\.json|infra/db/|apps/api/src/gabinete_api/(auth|seguranca|webhooks|worker|canais|automacoes|integracoes)/|apps/api/src/gabinete_api/.*(notificacoes|publico|entrada_automatica|config|config_cofre|main)\.py|apps/api/src/gabinete_api/(conversas/(integracoes|provedores)|agenda/(tokens|google_rotas))\.py)'
-if mudou "$ALTO"; then
+# Além do caminho, o conteúdo: código de produção que usa (ou usava, na base) hmac, compare_digest ou o pacote seguranca.
+SENSIVEL='compare_digest|^[[:space:]]*(import|from)[[:space:]]+hmac\b|^[[:space:]]*(from|import)[[:space:]].*\bseguranca\b'
+conteudo_sensivel() {
+  [[ "$1" == *.py && "$1" != */tests/* && "$1" != db/tests/* ]] || return 1
+  # Sem grep -q: com pipefail, sair no primeiro achado derruba quem escreve no pipe.
+  { cat "$1" 2>/dev/null || true; [ -z "$ORIGEM" ] || git show "$ORIGEM:$1" 2>/dev/null || true; } \
+    | grep -E "$SENSIVEL" >/dev/null
+}
+DE_RISCO=()
+for caminho in "${MUDOU[@]}"; do
+  if grep -Eq "$ALTO" <<<"$caminho" || conteudo_sensivel "$caminho"; then DE_RISCO+=("$caminho"); fi
+done
+if [ "${#DE_RISCO[@]}" -gt 0 ]; then
   echo "RISCO: ALTO"
-  printf '%s\n' "${MUDOU[@]}" | grep -E "$ALTO" | sed 's/^/  /'
+  printf '  %s\n' "${DE_RISCO[@]}"
 else
   echo "RISCO: normal"
 fi

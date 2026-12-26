@@ -220,3 +220,36 @@ rules:
       - pattern: $X.toISOString().slice(0, 10)
       - pattern: $X.toISOString().substring(0, 10)
       - pattern: $X.toISOString().split("T")[0]
+
+  - id: gabinete-web-hora-sem-fuso
+    message: >-
+      `toLocaleDateString`/`toLocaleTimeString` sem `timeZone` (ou `toDateString()`) usa o fuso do navegador: fora de
+      Brasília, o dia e a hora saem errados (bug corrigido nos PRs #113 e #114, REVIEW.md seção 6). Passe
+      `timeZone: "America/Sao_Paulo"` ou use `instanteBrasilia()`/`hojeBrasilia()` de `lib/datas.ts`.
+    severity: ERROR
+    languages: [javascript, typescript]
+    paths:
+      include: ["/apps/web/src/**"]
+      exclude:
+        - "*.test.ts"
+        - "*.test.tsx"
+    pattern-either:
+      - pattern: $X.toDateString()
+      - patterns:
+          - pattern-either:
+              - pattern: $X.toLocaleDateString(...)
+              - pattern: $X.toLocaleTimeString(...)
+          - pattern-not: "$X.toLocaleDateString($L, {..., timeZone: $TZ, ...})"
+          - pattern-not: "$X.toLocaleTimeString($L, {..., timeZone: $TZ, ...})"
+
+  - id: gabinete-migration-constraint-sem-not-valid
+    message: >-
+      CHECK ou FOREIGN KEY novo em migration sem NOT VALID: o Postgres varre a tabela inteira com lock forte no deploy
+      (REVIEW.md seção 1). Crie com NOT VALID e rode VALIDATE CONSTRAINT em seguida.
+    severity: ERROR
+    languages: [generic]
+    paths:
+      # Vale da 0060 em diante: as anteriores já foram aplicadas e não mudam.
+      include: ["/db/migrations/sql/*.sql"]
+      exclude: ["/db/migrations/sql/00[0-5]*.sql"]
+    pattern-regex: (?im)^[ \t]*(?:ALTER[ \t]+TABLE[ \t]+[\w."]+\s+)?ADD[ \t]+(?:CONSTRAINT[ \t]+\w+\s+)?(?:CHECK|FOREIGN[ \t]+KEY)\b(?:(?!NOT\s+VALID|,\s*ADD\b)[^;])*(?:;|,\s*ADD\b)

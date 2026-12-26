@@ -87,9 +87,11 @@ jobs:
           # gabinete-crm-so-por-funcoes: os 3 SQL diretos de rotas/crm_fora.py (a chamada da função não é achado).
           # gabinete-data-do-timestamptz-sem-fuso: os 5 cortes de rotas/data_utc.py (nenhum de data_ok.py).
           # gabinete-log-evento-fixo: as 10 chamadas de logs_ruins.py (nenhuma de logs_bons.py).
+          # gabinete-migration-constraint-sem-not-valid: os 3 casos de 0099_constraint_ruim.sql (nenhum de 0099_constraint_ok.sql).
           # gabinete-pillow-so-no-modulo-de-arquivos: os 3 imports de rotas/pillow_fora.py (nenhum de arquivos/pillow_ok.py).
           # gabinete-smtp-so-nos-canais: os 3 imports de rotas/smtp_fora.py (nenhum de canais/smtp_ok.py).
           # gabinete-web-dia-sem-toisostring-slice: os 4 cortes de dia_utc.ts (nenhum de dia_ok.ts).
+          # gabinete-web-hora-sem-fuso: os 4 casos de hora_navegador.ts (nenhum de hora_ok.ts).
           # gabinete-web-sem-blob-nem-data-url: os 5 usos de anexo_blob.ts (nenhum de anexo_ok.ts).
           esperado=$( { for _ in $(seq 3); do
               echo "gabinete-cripto-so-no-modulo apps/api/src/gabinete_api/rotas/cripto_fora.py"; done
@@ -100,6 +102,8 @@ jobs:
             for _ in $(seq 10); do
               echo "gabinete-log-evento-fixo apps/api/src/gabinete_api/logs_ruins.py"; done
             for _ in $(seq 3); do
+              echo "gabinete-migration-constraint-sem-not-valid db/migrations/sql/0099_constraint_ruim.sql"; done
+            for _ in $(seq 3); do
               echo "gabinete-pillow-so-no-modulo-de-arquivos apps/api/src/gabinete_api/rotas/pillow_fora.py"; done
             for _ in $(seq 3); do
               echo "gabinete-smtp-so-nos-canais apps/api/src/gabinete_api/rotas/smtp_fora.py"; done
@@ -107,6 +111,8 @@ jobs:
             echo "gabinete-usuario-id-so-no-contexto apps/api/src/gabinete_api/rotas/forjar.py"
             for _ in $(seq 4); do
               echo "gabinete-web-dia-sem-toisostring-slice apps/web/src/dia_utc.ts"; done
+            for _ in $(seq 4); do
+              echo "gabinete-web-hora-sem-fuso apps/web/src/hora_navegador.ts"; done
             for _ in $(seq 4); do
               echo "gabinete-web-sem-blob-nem-data-url apps/web/src/anexo_blob.ts"; done
             printf '%s' "gabinete-web-sem-blob-nem-data-url apps/web/src/anexo_blob.ts"; } )

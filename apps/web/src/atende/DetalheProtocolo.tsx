@@ -188,11 +188,6 @@ export function DetalheProtocolo({
   }, [cliente, demandaId, sincronizarEstado]);
 
   useEffect(() => {
-    const primeira = areasDestino[0];
-    if (!flow.areaId && primeira) setFlow((f) => ({ ...f, areaId: primeira.id }));
-  }, [flow.areaId, areasDestino]);
-
-  useEffect(() => {
     let vivo = true;
     void cliente.pessoas(null).then((r) => {
       if (vivo && r.ok) setPessoas(r.dados);
@@ -207,6 +202,7 @@ export function DetalheProtocolo({
     setDemanda(null);
     setErro(null);
     setAba(abaInicial);
+    setFlow(FLOW_VAZIO);
     setMaisAreas([]);
     setMaisPessoas([]);
     setErroEncaminhar(null);
@@ -306,6 +302,7 @@ export function DetalheProtocolo({
       return;
     }
     sincronizarEstado(r.dados.demanda);
+    setFlow(FLOW_VAZIO);
     setEstadoEncaminhar("sucesso");
     avisar("Card criado no Flow30", "sucesso");
     aoAtualizar();
@@ -470,6 +467,11 @@ export function DetalheProtocolo({
 
   const titulo = demanda ? `Protocolo ${demanda.protocolo}` : "Detalhes do protocolo";
   const respostaAprovada = demanda?.respostas.find((r) => r.status === "aprovada") ?? null;
+  // Card cancelado é terminal: não conta como card do protocolo, que pode ganhar outro ou seguir sem.
+  const cardAtual = demanda?.card_vinculado ?? null;
+  const cardCancelado = cardAtual?.status === "cancelado" ? cardAtual : null;
+  const cardVivo = cardCancelado ? null : cardAtual;
+  const podeEncaminhar = podeEscrever && demanda !== null && demanda.status_publico !== "arquivada";
   const respostaEmRevisao = demanda?.respostas.find((r) => r.status === "em_revisao") ?? null;
   const respostaRascunho = demanda?.respostas.find((r) => r.status === "rascunho") ?? null;
   const respostasDevolvidas = demanda?.respostas.filter((r) => r.status === "devolvida") ?? [];
@@ -483,7 +485,7 @@ export function DetalheProtocolo({
       aoFechar={aoFechar}
       rodape={
         podeEscrever && demanda && aba === "resumo" ? (
-          <div className="flex w-full items-center justify-between gap-2">
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2">
               <Button variante="fantasma" onClick={aoFechar}>
                 Fechar
@@ -686,6 +688,8 @@ export function DetalheProtocolo({
                     <Campo id="atende-triagem-mun" rotulo="Município (RJ)">
                       <Seletor
                         id="atende-triagem-mun"
+                        buscavel
+                        buscaPlaceholder="Buscar município…"
                         value={municipio}
                         aoMudar={(escolha) => setMunicipio(escolha)}
                       >
@@ -741,32 +745,71 @@ export function DetalheProtocolo({
                   <Badge variante="neutro">1 protocolo · 1 card</Badge>
                 </div>
 
-                {demanda.card_vinculado ? (
+                {cardCancelado && (
+                  <div className="space-y-2">
+                    <Alert variante="neutro">
+                      <strong>O card foi cancelado no Flow30</strong> ({cardCancelado.area_nome}). O histórico fica na
+                      Tramitação.{" "}
+                      {podeEncaminhar &&
+                        "Encaminhe para um novo card ou siga sem card: responda na aba Resposta ou arquive."}
+                    </Alert>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {podeEncaminhar && (
+                        <>
+                          <Button variante="secundaria" tamanho="compacto" onClick={() => setAba("resposta")}>
+                            Responder sem card
+                          </Button>
+                          <Button
+                            variante="fantasma"
+                            tamanho="compacto"
+                            onClick={() => {
+                              setStatusTriagem("arquivada");
+                              setConfirmandoArquivo(true);
+                            }}
+                          >
+                            Arquivar sem card
+                          </Button>
+                        </>
+                      )}
+                      {cardCancelado.pode_abrir && (
+                        <a
+                          href={`#/mesa/card/${cardCancelado.id}`}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-link underline-offset-2 hover:underline"
+                        >
+                          Ver o card cancelado
+                          <ExternalLink aria-hidden="true" focusable="false" size={12} />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {cardVivo ? (
                   <>
                     <div className="space-y-2 rounded-campo border border-borda-cartao bg-trilho p-3 text-sm">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="inline-flex flex-wrap items-center gap-2">
                           <Badge variante="destaque">
-                            {ROTULO_STATUS[demanda.card_vinculado.status as keyof typeof ROTULO_STATUS] ?? demanda.card_vinculado.status}
+                            {ROTULO_STATUS[cardVivo.status as keyof typeof ROTULO_STATUS] ?? cardVivo.status}
                           </Badge>
                           <span
                             className={cn(
                               "inline-flex items-center gap-1 rounded-pilula border px-2 py-0.5 text-xs font-semibold",
-                              CLASSE_PRIORIDADE[demanda.card_vinculado.prioridade],
+                              CLASSE_PRIORIDADE[cardVivo.prioridade],
                             )}
                           >
-                            <span aria-hidden="true" className={cn("size-1.5 rounded-full", PONTO_PRIORIDADE[demanda.card_vinculado.prioridade])} />
-                            {ROTULO_PRIORIDADE[demanda.card_vinculado.prioridade]}
+                            <span aria-hidden="true" className={cn("size-1.5 rounded-full", PONTO_PRIORIDADE[cardVivo.prioridade])} />
+                            {ROTULO_PRIORIDADE[cardVivo.prioridade]}
                           </span>
-                          {demanda.card_vinculado.prazo_conclusao && (
+                          {cardVivo.prazo_conclusao && (
                             <span className="text-xs tabular-nums text-texto-fraco">
-                              Prazo {dataCurta(demanda.card_vinculado.prazo_conclusao)}
+                              Prazo {dataCurta(cardVivo.prazo_conclusao)}
                             </span>
                           )}
                         </span>
-                        {demanda.card_vinculado.pode_abrir ? (
+                        {cardVivo.pode_abrir ? (
                           <a
-                            href={`#/mesa/card/${demanda.card_vinculado.id}`}
+                            href={`#/mesa/card/${cardVivo.id}`}
                             className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-link underline-offset-2 hover:underline"
                           >
                             Abrir no Flow30
@@ -779,22 +822,22 @@ export function DetalheProtocolo({
                       <dl className="m-0 grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
                         <div>
                           <dt className="etiqueta text-texto-fraco">Área principal</dt>
-                          <dd className="m-0 mt-0.5 text-texto">{demanda.card_vinculado.area_nome}</dd>
+                          <dd className="m-0 mt-0.5 text-texto">{cardVivo.area_nome}</dd>
                         </div>
                         <div>
                           <dt className="etiqueta text-texto-fraco">Responsável</dt>
-                          <dd className="m-0 mt-0.5 text-texto">{demanda.card_vinculado.responsavel_nome ?? "Ainda sem responsável"}</dd>
+                          <dd className="m-0 mt-0.5 text-texto">{cardVivo.responsavel_nome ?? "Ainda sem responsável"}</dd>
                         </div>
                         <div>
                           <dt className="etiqueta text-texto-fraco">Mais áreas</dt>
                           <dd className="m-0 mt-0.5 text-texto">
-                            {demanda.card_vinculado.areas_apoio.map((a) => a.nome).join(", ") || "—"}
+                            {cardVivo.areas_apoio.map((a) => a.nome).join(", ") || "—"}
                           </dd>
                         </div>
                         <div className="sm:col-span-3">
                           <dt className="etiqueta text-texto-fraco">Pessoas envolvidas</dt>
                           <dd className="m-0 mt-0.5 text-texto">
-                            {demanda.card_vinculado.envolvidos.map((e) => e.nome).join(", ") || "—"}
+                            {cardVivo.envolvidos.map((e) => e.nome).join(", ") || "—"}
                           </dd>
                         </div>
                       </dl>
@@ -808,8 +851,8 @@ export function DetalheProtocolo({
                           rotulo="Incluir áreas"
                           areas={areasDestino.filter(
                             (a) =>
-                              a.id !== demanda.card_vinculado?.area_id &&
-                              !demanda.card_vinculado?.areas_apoio.some((x) => x.id === a.id),
+                              a.id !== cardVivo.area_id &&
+                              !cardVivo.areas_apoio.some((x) => x.id === a.id),
                           )}
                           marcadas={maisAreas}
                           aoMudar={setMaisAreas}
@@ -822,7 +865,7 @@ export function DetalheProtocolo({
                             valor={textoMarcar}
                             aoMudar={setTextoMarcar}
                             pessoas={mencionaveis.filter(
-                              (p) => !demanda.card_vinculado?.envolvidos.some((e) => e.id === p.id),
+                              (p) => !cardVivo.envolvidos.some((e) => e.id === p.id),
                             )}
                             aoMarcar={marcarPessoa}
                             placeholder="Digite @ e o nome ou o @handle"
@@ -835,7 +878,7 @@ export function DetalheProtocolo({
                           pessoas={pessoas}
                           escolhidas={maisPessoas}
                           aoMudar={setMaisPessoas}
-                          excluir={demanda.card_vinculado.envolvidos.map((e) => e.id)}
+                          excluir={cardVivo.envolvidos.map((e) => e.id)}
                         />
                         <div className="flex justify-end">
                           <LoadingButton
@@ -850,23 +893,34 @@ export function DetalheProtocolo({
                       </div>
                     )}
                   </>
-                ) : podeEscrever && demanda.status_publico !== "arquivada" ? (
+                ) : podeEncaminhar ? (
                   <div className="space-y-3">
-                    <p className="m-0 text-xs text-texto-fraco">Este protocolo ainda não tem card. Crie o card único no Flow30:</p>
+                    <p className="m-0 text-xs text-texto-fraco">
+                      {cardCancelado
+                        ? "Crie um novo card, na mesma área ou em outra:"
+                        : "Este protocolo ainda não tem card. Crie o card único no Flow30, se precisar de execução:"}
+                    </p>
                     {erroEncaminhar && <Alert variante="perigo">{erroEncaminhar}</Alert>}
-                    <FormularioFlow cliente={cliente} areas={areasDestino} valor={flow} aoMudar={setFlow} idBase="atende-enc" />
+                    <FormularioFlow
+                      cliente={cliente}
+                      areas={areasDestino}
+                      valor={flow}
+                      aoMudar={setFlow}
+                      idBase="atende-enc"
+                      semArea="Escolha a área"
+                    />
                     <div className="flex justify-end">
                       <LoadingButton
                         estado={estadoEncaminhar}
                         variante="primaria"
-                        rotulo="Criar card no Flow30"
+                        rotulo={cardCancelado ? "Criar novo card no Flow30" : "Criar card no Flow30"}
                         rotuloEnviando="Criando…"
                         rotuloSucesso="Criado"
                         onClick={() => void encaminharParaFlow()}
                       />
                     </div>
                   </div>
-                ) : (
+                ) : cardCancelado ? null : (
                   <p className="m-0 text-xs text-texto-fraco">Sem card no Flow30.</p>
                 )}
               </section>

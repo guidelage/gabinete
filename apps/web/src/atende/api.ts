@@ -259,10 +259,14 @@ export interface EncaminhamentoResposta {
   demanda: DemandaDetalhe;
 }
 
+/** Filas do retorno ao cidadão: card concluído sem resposta aprovada, ou aprovada ainda sem entrega. */
+export type FiltroRetorno = "pronta" | "entregar";
+
 export interface PaginaDemandas {
   itens: DemandaResumo[];
   proximo_cursor: string | null;
   por_status: Record<string, number>;
+  por_retorno?: Record<FiltroRetorno, number>;
   pode_escrever: boolean;
   pode_aprovar?: boolean;
   areas_destino?: AreaDestino[];
@@ -588,6 +592,7 @@ function ehPaginaDemandas(v: unknown): v is PaginaDemandas {
     ehLista(v.itens, ehDemandaResumo) &&
     ehStrOuNull(v.proximo_cursor) &&
     ehObj(v.por_status) &&
+    (v.por_retorno === undefined || ehObj(v.por_retorno)) &&
     typeof v.pode_escrever === "boolean" &&
     (v.areas_destino === undefined || ehLista(v.areas_destino, ehAreaDestino))
   );
@@ -670,6 +675,7 @@ export function criarClienteAtende(buscar: Buscar = fetch) {
     listar: (opcoes: {
       status_publico?: StatusPublico | null;
       canal?: CanalTodos | null;
+      retorno?: FiltroRetorno | null;
       /** Filtros de território (códigos e ids, nunca texto de pessoa). */
       municipio_ibge?: string | null;
       regiao?: RegiaoId | null;
@@ -681,6 +687,7 @@ export function criarClienteAtende(buscar: Buscar = fetch) {
       const q = new URLSearchParams();
       if (opcoes.status_publico) q.set("status_publico", opcoes.status_publico);
       if (opcoes.canal) q.set("canal", opcoes.canal);
+      if (opcoes.retorno) q.set("retorno", opcoes.retorno);
       if (opcoes.municipio_ibge) q.set("municipio_ibge", opcoes.municipio_ibge);
       if (opcoes.regiao) q.set("regiao", opcoes.regiao);
       if (opcoes.orgao_rj_id) q.set("orgao_rj_id", opcoes.orgao_rj_id);

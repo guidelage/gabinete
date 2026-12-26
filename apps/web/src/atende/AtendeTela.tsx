@@ -22,6 +22,7 @@ import {
   type CanalAbertura,
   type ClienteAtende,
   type DemandaResumo,
+  type FiltroRetorno,
   type StatusPublico,
 } from "./api";
 import type { ClienteCrm, PessoaParaProtocolo } from "../crm/api";
@@ -34,6 +35,14 @@ import { ConversasTela } from "./ConversasTela";
 import type { criarClientePerfil } from "../perfil/api";
 
 type FiltroStatus = "todas" | StatusPublico;
+
+const ATALHOS_RETORNO: readonly { valor: FiltroRetorno; rotulo: string }[] = [
+  { valor: "pronta", rotulo: "Pronta para responder" },
+  { valor: "entregar", rotulo: "Aprovada · falta entregar" },
+];
+
+const DICA_BUSCA =
+  "A busca é cifrada: use a palavra inteira do nome, o telefone completo com DDD, o e-mail completo ou o protocolo.";
 type AbaDisk = "conversas" | "fila" | "canais";
 
 const ABAS_DISK: readonly OpcaoSegmento<AbaDisk>[] = [
@@ -109,6 +118,8 @@ export function AtendeTela({
   // Filtros da fila (só em memória)
   const [statusFiltro, setStatusFiltro] = useState<FiltroStatus>("todas");
   const [canalFiltro, setCanalFiltro] = useState<CanalAbertura | "">("");
+  const [retornoFiltro, setRetornoFiltro] = useState<FiltroRetorno | null>(null);
+  const [porRetorno, setPorRetorno] = useState<Partial<Record<FiltroRetorno, number>>>({});
   const [incluirContato, setIncluirContato] = useState(false);
 
   // Busca única (POST: o texto nunca vai para a URL)
@@ -162,6 +173,7 @@ export function AtendeTela({
       const r = await cliente.listar({
         status_publico: statusFiltro === "todas" ? null : statusFiltro,
         canal: canalFiltro || null,
+        retorno: retornoFiltro,
         cursor: continuar,
       });
       if (meu !== pedido.current) return;
@@ -174,10 +186,11 @@ export function AtendeTela({
       setItens((atual) => (continuar && atual ? [...atual, ...r.dados.itens] : r.dados.itens));
       setCursor(r.dados.proximo_cursor);
       setPorStatus(r.dados.por_status);
+      setPorRetorno(r.dados.por_retorno ?? {});
       setPodeEscrever(r.dados.pode_escrever);
       if (r.dados.areas_destino) setAreasDestino(r.dados.areas_destino);
     },
-    [cliente, statusFiltro, canalFiltro],
+    [cliente, statusFiltro, canalFiltro, retornoFiltro],
   );
 
   useEffect(() => {
@@ -285,6 +298,7 @@ export function AtendeTela({
                 type="button"
                 onClick={() => {
                   limparBusca();
+                  setRetornoFiltro(null);
                   setStatusFiltro(statusFiltro === k.id ? "todas" : k.id);
                 }}
                 className={cn(
@@ -316,6 +330,7 @@ export function AtendeTela({
             <input
               type="search"
               aria-label="Buscar por nome, telefone, e-mail ou protocolo"
+              aria-describedby="disk-busca-dica"
               placeholder="Buscar por nome, telefone, e-mail ou protocolo..."
               value={busca}
               maxLength={200}
@@ -337,15 +352,47 @@ export function AtendeTela({
               {buscando ? "Buscando…" : "Buscar"}
             </Button>
           </form>
+          <p id="disk-busca-dica" className="mx-0 mt-0 px-4 text-xs text-texto-fraco">
+            {DICA_BUSCA}
+          </p>
           {erroBusca && <Alert variante="perigo">{erroBusca}</Alert>}
+
+          <div role="group" aria-label="Retorno ao cidadão" className="flex flex-wrap items-center gap-2">
+            {ATALHOS_RETORNO.map((a) => {
+              const ativo = retornoFiltro === a.valor;
+              return (
+                <button
+                  key={a.valor}
+                  type="button"
+                  aria-pressed={ativo}
+                  onClick={() => {
+                    limparBusca();
+                    setStatusFiltro("todas");
+                    setRetornoFiltro(ativo ? null : a.valor);
+                  }}
+                  className={cn(
+                    "inline-flex h-9 cursor-pointer items-center gap-2 rounded-pilula border px-3 text-xs font-semibold transicao active:scale-[0.97] motion-reduce:active:scale-100",
+                    ativo
+                      ? "border-texto bg-selecao text-texto"
+                      : "border-borda-cartao bg-cartao text-texto-fraco [@media(any-hover:hover)]:hover:text-texto",
+                  )}
+                >
+                  {a.rotulo}
+                  <span className="font-mono text-[0.6875rem] text-texto tabular-nums">{porRetorno[a.valor] ?? 0}</span>
+                </button>
+              );
+            })}
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <SegmentedControl
               rotulo="Filtrar por status"
+              className="h-9 p-[3px] [&_[role=tab]]:h-7"
               opcoes={opcoesSegmento}
               valor={statusFiltro}
               aoMudar={(novo) => {
                 limparBusca();
+                setRetornoFiltro(null);
                 setStatusFiltro(novo);
               }}
             />
@@ -370,12 +417,17 @@ export function AtendeTela({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <ButtonLink
               href={urlExportarAtendimento(
-                { status_publico: statusFiltro === "todas" ? null : statusFiltro, canal: canalFiltro || null },
+                {
+                  status_publico: statusFiltro === "todas" ? null : statusFiltro,
+                  canal: canalFiltro || null,
+                  retorno: retornoFiltro,
+                },
                 incluirContato,
               )}
               download
               variante="secundaria"
               tamanho="compacto"
+              className="h-9"
             >
               <Download aria-hidden="true" focusable="false" size={14} />
               Exportar CSV
@@ -472,7 +524,11 @@ export function AtendeTela({
               <ul className="m-0 list-none p-0">
                 {lista.map((d) => {
                   const local = [d.bairro, nomeMunicipioRj(d.municipio_ibge)].filter(Boolean).join(" · ");
-                  const podeResponder = d.card?.status === "concluido" && d.status_publico !== "respondida";
+                  const podeResponder =
+                    d.card?.status === "concluido" && d.status_publico !== "respondida" && d.status_publico !== "arquivada";
+                  // Só nesta fila a tela sabe que falta entregar (o resumo não traz a entrega).
+                  const podeEntregar = resultados === null && retornoFiltro === "entregar";
+                  const acao = podeResponder ? "Responder" : podeEntregar ? "Entregar" : "Abrir";
                   const quem = d.contato?.nome ?? "Sem identificação";
                   const contatoLinha = [d.contato?.telefone, d.contato?.email].filter(Boolean).join(" · ");
                   const ilegivel = d.cifra_invalida === true;
@@ -559,10 +615,10 @@ export function AtendeTela({
                         <Button
                           variante={podeResponder ? "primaria" : "secundaria"}
                           tamanho="compacto"
-                          onClick={() => setAberto({ id: d.id, aba: podeResponder ? "resposta" : "resumo" })}
-                          aria-label={`${podeResponder ? "Responder" : "Abrir"} protocolo ${d.protocolo}`}
+                          onClick={() => setAberto({ id: d.id, aba: acao === "Abrir" ? "resumo" : "resposta" })}
+                          aria-label={`${acao} protocolo ${d.protocolo}`}
                         >
-                          {podeResponder ? "Responder" : "Abrir"}
+                          {acao}
                           <ChevronRight aria-hidden="true" focusable="false" size={14} />
                         </Button>
                       </div>

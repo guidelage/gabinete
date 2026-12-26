@@ -10,6 +10,17 @@ from psycopg import sql
 
 DIAS_PERMITIDOS = {"7": 7, "30": 30, "90": 90}
 
+# Retorno ao cidadão. "pronta": o card concluiu (terminal, e só um card vivo por protocolo, então o andamento basta,
+# sem ler `mesa.tarefa`) e ainda não há resposta aprovada, que é o que leva o protocolo a "respondida".
+# "entregar": aprovada e ainda sem registro de entrega. `{a}` é o alias de `atendimento.demanda`.
+CONDICAO_RETORNO = {
+    "pronta": (
+        "{a}.status_publico IN ('recebida', 'em_analise', 'encaminhada') AND EXISTS ("
+        "SELECT 1 FROM atendimento.andamento f WHERE f.demanda_id = {a}.id AND f.tipo = 'flow_concluido')"
+    ),
+    "entregar": "{a}.status_publico = 'respondida' AND {a}.resposta_entregue_em IS NULL",
+}
+
 
 def clausulas_demanda(
     *,
@@ -19,6 +30,7 @@ def clausulas_demanda(
     dias: str = "todos",
     municipio_ibge: str | None = None,
     regiao: str | None = None,
+    retorno: str | None = None,
     alias: str = "d",
 ) -> tuple[list[sql.Composable], list[Any]]:
     """Cláusulas (já parametrizadas) sobre `atendimento.demanda <alias>`. `dias` fora de 7|30|90|todos é do chamador
@@ -26,6 +38,8 @@ def clausulas_demanda(
     col = sql.Identifier(alias)
     clausulas: list[sql.Composable] = []
     params: list[Any] = []
+    if retorno is not None:
+        clausulas.append(sql.SQL(CONDICAO_RETORNO[retorno]).format(a=col))
     if status_publico is not None:
         clausulas.append(sql.SQL("{a}.status_publico = %s").format(a=col))
         params.append(status_publico)

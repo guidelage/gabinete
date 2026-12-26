@@ -3,13 +3,7 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ProvedorAvisos } from "../components/ui/toast";
-import {
-  clicar,
-  esperar,
-  montar,
-  ok,
-  opcoesDe,
-} from "../mesa/teste-apoio";
+import { clicar, esperar, montar, ok, opcoesDe, escolherValor } from "../mesa/teste-apoio";
 import { protocoloDoHash, rotaDoHash } from "../rota";
 import { PALETAS } from "../tema";
 import { AtendeTela } from "./AtendeTela";
@@ -417,6 +411,7 @@ describe("AtendeTela — fila, triagem, LGPD e motion", () => {
     await digitar(modal.querySelector("#disk-relato") as HTMLTextAreaElement, "Solicitação de iluminação pública.");
 
     // Órgão: combobox com busca pelo nome ou sigla.
+    await escolherValor(modal.querySelector("#disk-municipio") as HTMLButtonElement, "3304557");
     await clicar(modal.querySelector("#disk-orgao"));
     const rotulosOrgao = [...document.querySelectorAll("[role='option']")].map((o) => o.textContent ?? "");
     expect(rotulosOrgao.some((r) => r.includes("CEDAE"))).toBe(true); // vale para o estado todo
@@ -424,6 +419,7 @@ describe("AtendeTela — fila, triagem, LGPD e motion", () => {
     const opcaoOrgao = [...document.querySelectorAll("[role='option']")].find((o) => o.textContent?.includes("HEGV"));
     await clicar(opcaoOrgao);
 
+    await escolherValor(modal.querySelector("#disk-flow-area") as HTMLButtonElement, AREA_FISC_ID);
     // Execução: mais uma área (Comunicação) e prioridade urgente.
     const chipArea = [...modal.querySelectorAll("[aria-pressed]")].find((b) => b.textContent === "Comunicação");
     await clicar(chipArea);
@@ -524,6 +520,7 @@ describe("AtendeTela — fila, triagem, LGPD e motion", () => {
     const gaveta = document.querySelector("dialog[open]")!;
     // Sem card ainda: formulário de execução, sem título nem resumo para digitar.
     expect(gaveta.querySelector("#atende-enc-desc, #atende-enc-titulo")).toBeNull();
+    await escolherValor(gaveta.querySelector("#atende-enc-area") as HTMLButtonElement, AREA_FISC_ID);
     await clicar([...gaveta.querySelectorAll("[role='radio']")].find((b) => b.textContent?.includes("Alta")));
     await clicar([...gaveta.querySelectorAll("button")].find((b) => b.textContent?.includes("Criar card no Flow30")));
     await assentar();
@@ -844,6 +841,7 @@ describe("Disk30 — exportação e entrega da resposta (PR #58)", () => {
     const relato = modal.querySelector("#disk-relato") as HTMLTextAreaElement;
     expect(relato.getAttribute("role")).toBe("combobox");
 
+    await escolherValor(modal.querySelector("#disk-flow-area") as HTMLButtonElement, AREA_FISC_ID);
     await digitar(relato, "Ver com @chef");
     const opcoes = () => [...document.querySelectorAll("[role='listbox'] [role='option']")].map((o) => o.textContent ?? "");
     expect(opcoes()).toHaveLength(1);

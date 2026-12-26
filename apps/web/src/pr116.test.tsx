@@ -140,6 +140,19 @@ describe("DetalheProtocolo depois da abertura", () => {
     expect(c.editarContato).toHaveBeenCalledWith("d1", { nome: "Iolanda" });
   });
 
+  it("sem vínculo, o formulário avisa que salvar liga o protocolo ao CRM30; vinculado, não avisa", async () => {
+    const aviso = () => document.body.textContent?.includes("Salvar liga este protocolo ao CRM30") === true;
+    await detalhe(atende(), {} as ClienteCrm);
+    expect(aviso()).toBe(false);
+    await clicar(botao("Incluir contato"));
+    expect(aviso()).toBe(true);
+    tela!.desmontar();
+    document.body.innerHTML = "";
+    await detalhe(atende({ ...DEMANDA, pessoa_id: "p1" }), {} as ClienteCrm);
+    await clicar(botao("Incluir contato"));
+    expect(aviso()).toBe(false);
+  });
+
   it("vincula uma pessoa do CRM30 só depois da confirmação", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const c = atende();

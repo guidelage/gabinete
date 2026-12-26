@@ -692,6 +692,13 @@ export function DetalheProtocolo({
                 )}
                 {podeEscrever && demanda.cifra_invalida !== true && (
                   <div className="mt-3">
+                    {editandoContato && !demanda.pessoa_id && (
+                      <p role="note" className="m-0 mb-3 text-xs text-texto-fraco">
+                        Salvar liga este protocolo ao CRM30 (ao cadastro de mesmo telefone ou e-mail, ou a um novo), e o
+                        vínculo não se desfaz pela tela.
+                        {clienteCrm ? " Se a pessoa já está na base, use antes “Vincular pessoa do CRM30”." : ""}
+                      </p>
+                    )}
                     {editandoContato ? (
                       <FormularioContato
                         atual={{

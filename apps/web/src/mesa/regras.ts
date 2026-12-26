@@ -11,7 +11,7 @@ import type {
   Status,
 } from "./api";
 import { STATUS } from "./api";
-import { hojeBrasilia } from "../lib/datas";
+import { dataBr, hojeBrasilia, instanteBrasilia, lerData } from "../lib/datas";
 
 export const ROTULO_STATUS: Record<Status, string> = {
   backlog: "Backlog",
@@ -314,19 +314,18 @@ export const ROTULO_ATIVIDADE: Record<FaixaDeAtividade, string> = {
   parado_30d: "Parados há mais de 30 dias",
 };
 
-/** "2027-03-01" -> "01/03/2027". Só a data, sem fuso (o prazo interno é uma data). */
+/** "2027-03-01" -> "01/03/2027" (data sem hora não muda). Instante com hora -> o dia dele em Brasília. */
 export function dataCurta(iso: string | null): string {
   if (!iso) return "";
-  const [a, m, d] = iso.slice(0, 10).split("-");
-  return a && m && d ? `${d}/${m}/${a}` : "";
+  const dia = lerData(iso);
+  if (dia) return dataBr(dia);
+  return iso.includes("T") ? (instanteBrasilia(iso)?.data ?? "") : "";
 }
 
-/** "2026-11-29T21:03:00+00:00" -> "29/11/2026 21:03" no fuso do navegador. */
+/** "2026-11-29T21:03:00+00:00" -> "29/11/2026 18:03", sempre em America/Sao_Paulo. */
 export function dataHora(iso: string): string {
-  const data = new Date(iso);
-  if (Number.isNaN(data.getTime())) return "";
-  const dois = (n: number) => String(n).padStart(2, "0");
-  return `${dois(data.getDate())}/${dois(data.getMonth() + 1)}/${data.getFullYear()} ${dois(data.getHours())}:${dois(data.getMinutes())}`;
+  const i = instanteBrasilia(iso);
+  return i ? `${i.data} ${i.hora}` : "";
 }
 
 const MENSAGEM: Record<string, string> = {

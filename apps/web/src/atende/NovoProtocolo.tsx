@@ -308,6 +308,9 @@ export function NovoProtocolo({ cliente, areasDestino, aoFechar, aoCriar, client
                   <ContactRound aria-hidden="true" focusable="false" size={15} className="shrink-0 text-texto-fraco" />
                   <span className="tabular-nums">Vinculado ao CRM30 · {textoProtocolosAnteriores(vinculada.total_protocolos)}</span>
                 </p>
+                <p className="order-last m-0 w-full text-xs text-texto-fraco">
+                  O contato do cadastro é copiado para o protocolo.
+                </p>
                 <Button variante="fantasma" tamanho="compacto" onClick={desvincular}>
                   <Unlink aria-hidden="true" focusable="false" size={13} />
                   Desvincular

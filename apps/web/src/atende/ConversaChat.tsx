@@ -35,7 +35,7 @@ import { primeiroNomeDe, rascunhoDaLeitura, temMencao } from "./rascunho-ia";
 const LIMITE_ARQUIVO = 16 * 1024 * 1024;
 const TIPOS_ACEITOS = "image/png,image/jpeg,image/webp,application/pdf,audio/ogg,audio/mpeg,audio/wav,audio/mp4,audio/webm";
 
-const hora = (iso: string): string => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+const hora = (iso: string): string => new Date(iso).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
 
 function IconeEntrega({ m }: { m: MensagemConversa }) {
   if (m.status_entrega === "lida" || m.status_entrega === "entregue") return <CheckCheck aria-hidden="true" focusable="false" size={13} />;

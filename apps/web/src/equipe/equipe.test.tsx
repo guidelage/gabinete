@@ -42,7 +42,7 @@ const EU = "00000000-0000-4000-8000-000000000003";
 const ANA = "00000000-0000-4000-8000-000000000004";
 const BIA = "00000000-0000-4000-8000-000000000005";
 const AREA_ATEND = "a0000000-0000-4000-8000-000000000001";
-const AGORA = new Date(2026, 11, 8, 15, 0, 0);
+const AGORA = new Date("2026-12-08T15:00:00-03:00");
 const SEGREDO = "Segredo do denunciante";
 
 const membro = (parcial: Partial<Membro> = {}): Membro => ({
@@ -50,7 +50,7 @@ const membro = (parcial: Partial<Membro> = {}): Membro => ({
   nome: "Coordenadora Atend.",
   handle: "coordenadora.atend",
   avatar_versao: null,
-  ultimo_acesso_em: new Date(2026, 11, 8, 14, 55).toISOString(),
+  ultimo_acesso_em: new Date("2026-12-08T14:55:00-03:00").toISOString(),
   online: true,
   ativo_hoje: true,
   entregas_semana: 3,
@@ -70,7 +70,7 @@ const heatmap = (total = 9): Heatmap => ({
 const RESUMO: ResumoEquipe = {
   membros: [
     membro(),
-    membro({ id: ANA, nome: "Assessor Fiscalização", handle: "assessor.fisc", online: false, ativo_hoje: true, ultimo_acesso_em: new Date(2026, 11, 8, 9, 5).toISOString(), entregas_semana: 1, areas: [{ codigo: "fiscalizacao", nome: "Fiscalização" }] }),
+    membro({ id: ANA, nome: "Assessor Fiscalização", handle: "assessor.fisc", online: false, ativo_hoje: true, ultimo_acesso_em: new Date("2026-12-08T09:05:00-03:00").toISOString(), entregas_semana: 1, areas: [{ codigo: "fiscalizacao", nome: "Fiscalização" }] }),
     membro({ id: BIA, nome: "Estagiária Atend.", handle: null, online: false, ativo_hoje: false, ultimo_acesso_em: null, entregas_semana: 0, atividade_7d: [0, 0, 0, 0, 0, 0, 0] }),
   ],
   online: 1,
@@ -164,8 +164,8 @@ describe("validadores do cliente da Equipe", () => {
 describe("presença escrita", () => {
   it("online, ativo hoje, último acesso e sem acesso", () => {
     expect(rotuloDePresenca({ online: true, ultimo_acesso_em: null }, AGORA)).toBe("Online agora");
-    expect(rotuloDePresenca({ online: false, ultimo_acesso_em: new Date(2026, 11, 8, 9, 5).toISOString() }, AGORA)).toBe("Ativo hoje às 09:05");
-    expect(rotuloDePresenca({ online: false, ultimo_acesso_em: new Date(2026, 11, 5, 18, 30).toISOString() }, AGORA)).toBe("Último acesso em 05/12 às 18:30");
+    expect(rotuloDePresenca({ online: false, ultimo_acesso_em: new Date("2026-12-08T09:05:00-03:00").toISOString() }, AGORA)).toBe("Ativo hoje às 09:05");
+    expect(rotuloDePresenca({ online: false, ultimo_acesso_em: new Date("2026-12-05T18:30:00-03:00").toISOString() }, AGORA)).toBe("Último acesso em 05/12 às 18:30");
     expect(rotuloDePresenca({ online: false, ultimo_acesso_em: null }, AGORA)).toBe("Sem acesso registrado");
   });
 });

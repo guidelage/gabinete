@@ -77,6 +77,23 @@ function indiceStatus(st: StatusPublico): number {
   return idx >= 0 ? idx : 0;
 }
 
+/** O status já avançou (ou há resposta aprovada): a API não deixa voltar ao início. */
+function naoVolta(atual: StatusPublico, comRespostaAprovada: boolean): boolean {
+  return comRespostaAprovada || atual === "encaminhada" || atual === "respondida";
+}
+
+/** A triagem só avança: quando não volta, resta manter ou arquivar (a API recusa o resto). */
+function opcoesDeStatus(atual: StatusPublico, comRespostaAprovada: boolean): readonly StatusPublico[] {
+  if (atual === "arquivada") return [atual];
+  return naoVolta(atual, comRespostaAprovada) ? [atual, "arquivada"] : STATUS_TRIAGEM;
+}
+
+function dicaDoStatus(atual: StatusPublico, comRespostaAprovada: boolean): string {
+  if (atual === "arquivada") return "Protocolo arquivado: a triagem não muda mais o status.";
+  if (naoVolta(atual, comRespostaAprovada)) return "O status já avançou e não volta. Se for o caso, arquive.";
+  return "Marcar como Respondida exige aprovação na aba Resposta.";
+}
+
 function tituloSugeridoEncaminhamento(d: DemandaDetalhe): string {
   const tema = d.tema?.trim();
   return tema ? `Protocolo ${d.protocolo} — ${tema}` : `Protocolo ${d.protocolo} — Demanda de atendimento`;
@@ -113,11 +130,12 @@ export function DetalheProtocolo({
   const [copiado, setCopiado] = useState<string | null>(null);
 
   // Estado do formulário de triagem
-  const [statusTriagem, setStatusTriagem] = useState<StatusTriagem>("recebida");
+  const [statusTriagem, setStatusTriagem] = useState<StatusPublico>("recebida");
   const [municipio, setMunicipio] = useState("");
   const [bairro, setBairro] = useState("");
   const [tema, setTema] = useState("");
   const [estadoSalvar, setEstadoSalvar] = useState<EstadoAcao>("ocioso");
+  const [confirmandoArquivo, setConfirmandoArquivo] = useState(false);
 
   // Execução no Flow30: criar o card (se ainda não existe) ou incluir apoio e pessoas (se já existe)
   const [flow, setFlow] = useState<EstadoFlow>(FLOW_VAZIO);
@@ -152,8 +170,7 @@ export function DetalheProtocolo({
 
   const sincronizarEstado = useCallback((d: DemandaDetalhe) => {
     setDemanda(d);
-    const st = d.status_publico;
-    setStatusTriagem(st === "em_analise" || st === "arquivada" ? st : "recebida");
+    setStatusTriagem(d.status_publico);
     setMunicipio(d.municipio_ibge ?? "");
     setBairro(d.bairro ?? "");
     setTema(d.tema ?? "");
@@ -198,6 +215,7 @@ export function DetalheProtocolo({
     setErroResposta(null);
     setAbrindoDevolucao(false);
     setMotivoDevolucao("");
+    setConfirmandoArquivo(false);
 
     void cliente.detalhar(demandaId).then((r) => {
       if (!vivo) return;
@@ -241,12 +259,19 @@ export function DetalheProtocolo({
     }
   }
 
-  async function salvarTriagem() {
+  async function salvarTriagem(arquivamentoConfirmado = false) {
     if (!demanda) return;
+    // Arquivar não tem volta pela triagem: só vai depois da confirmação.
+    if (statusTriagem === "arquivada" && demanda.status_publico !== "arquivada" && !arquivamentoConfirmado) {
+      setConfirmandoArquivo(true);
+      return;
+    }
+    setConfirmandoArquivo(false);
     setErro(null);
     setEstadoSalvar("enviando");
     const r = await cliente.triar(demanda.id, {
-      status_publico: statusTriagem,
+      // Só vai quando a pessoa escolhe outro: salvar bairro ou tema nunca mexe no status.
+      ...(statusTriagem !== demanda.status_publico ? { status_publico: statusTriagem as StatusTriagem } : {}),
       municipio_ibge: municipio || null,
       bairro: bairro.trim() || null,
       tema: tema.trim() || null,
@@ -643,14 +668,15 @@ export function DetalheProtocolo({
                     <Campo
                       id="atende-triagem-status"
                       rotulo="Status de triagem"
-                      dica="Marcar como Respondida exige aprovação na aba Resposta."
+                      dica={dicaDoStatus(demanda.status_publico, respostaAprovada !== null)}
                     >
                       <Seletor
                         id="atende-triagem-status"
                         value={statusTriagem}
-                        aoMudar={(escolha) => setStatusTriagem(escolha as StatusTriagem)}
+                        aoMudar={(escolha) => setStatusTriagem(escolha as StatusPublico)}
+                        disabled={demanda.status_publico === "arquivada"}
                       >
-                        {STATUS_TRIAGEM.map((st) => (
+                        {opcoesDeStatus(demanda.status_publico, respostaAprovada !== null).map((st) => (
                           <option key={st} value={st}>
                             {ROTULO_STATUS_ATENDE[st]}
                           </option>
@@ -1178,6 +1204,25 @@ export function DetalheProtocolo({
             </div>
           )}
         </div>
+      )}
+      {demanda && confirmandoArquivo && (
+        <Dialog
+          aberto
+          aoFechar={() => setConfirmandoArquivo(false)}
+          titulo="Arquivar o protocolo?"
+          rodape={
+            <div className="flex justify-end gap-2">
+              <Button onClick={() => setConfirmandoArquivo(false)}>Cancelar</Button>
+              <Button variante="perigo" onClick={() => void salvarTriagem(true)}>
+                Arquivar protocolo
+              </Button>
+            </div>
+          }
+        >
+          <p className="m-0 text-sm text-texto">
+            O protocolo {demanda.protocolo} passa a Arquivada. O arquivamento não pode ser desfeito pela triagem.
+          </p>
+        </Dialog>
       )}
     </Dialog>
   );

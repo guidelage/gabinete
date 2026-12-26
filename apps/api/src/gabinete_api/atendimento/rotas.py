@@ -42,6 +42,7 @@ from gabinete_api.atendimento.esquemas import (
     CardResumo,
     CardVinculado,
     ConsultaEntrada,
+    ContatoEntrada,
     ContatoVisivel,
     DemandaCriada,
     DemandaDetalhe,
@@ -67,7 +68,7 @@ from gabinete_api.atendimento.esquemas import (
     StatusPublico,
     VinculoFlowEntrada,
 )
-from gabinete_api.atendimento.filtros import clausulas_demanda
+from gabinete_api.atendimento.filtros import clausulas_demanda, sql_aguardando_dias
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.automacoes import motor
 from gabinete_api.crm import servico as crm
@@ -191,13 +192,18 @@ def _resumo_relato(texto: str, limite: int = 160) -> str:
 _SELECT_RESUMO = """SELECT d.id, d.protocolo, d.canal, d.municipio_ibge, d.bairro, d.tema, d.relato,
                   d.status_publico, d.criada_em, d.atualizada_em,
                   CASE WHEN d.status_publico IN ('respondida', 'arquivada') THEN NULL
-                       ELSE greatest(0, current_date - d.criada_em::date) END AS aguardando_dias,
+                       ELSE __ESPERA__ END AS aguardando_dias,
                   o.id AS orgao_id, o.sigla AS orgao_sigla, o.nome AS orgao_nome,
                   c.id AS card_id, c.status AS card_status, c.prioridade AS card_prioridade,
                   c.area_nome AS card_area_nome, c.responsavel_nome AS card_responsavel_nome
              FROM atendimento.demanda d
              LEFT JOIN core.orgao_rj o ON o.id = d.orgao_rj_id
-             LEFT JOIN LATERAL atendimento.cards_vinculados(d.id) c ON true"""
+             LEFT JOIN LATERAL atendimento.cards_vinculados(d.id) c ON true""".replace(
+    "__ESPERA__", sql_aguardando_dias()
+)
+
+# Ordem do status público. A triagem só avança (ou arquiva); voltar de um estado adiante é recusado.
+_ORDEM_STATUS = {"recebida": 0, "em_analise": 0, "encaminhada": 1, "respondida": 2, "arquivada": 3}
 
 
 def _orgao_resumo(row: dict[str, Any]) -> OrgaoResumo | None:
@@ -362,13 +368,13 @@ def _carregar_detalhe(
             """SELECT d.id, d.protocolo, d.canal, d.municipio_ibge, d.bairro, d.tema, d.relato, d.pauta_id,
                       d.status_publico, d.criada_em, d.atualizada_em,
                       CASE WHEN d.status_publico IN ('respondida', 'arquivada') THEN NULL
-                           ELSE greatest(0, current_date - d.criada_em::date) END AS aguardando_dias,
+                           ELSE __ESPERA__ END AS aguardando_dias,
                       o.id AS orgao_id, o.sigla AS orgao_sigla, o.nome AS orgao_nome,
                       d.resposta_entregue_em, d.resposta_entregue_canal, pe.nome AS resposta_entregue_por_nome
                  FROM atendimento.demanda d
                  LEFT JOIN core.orgao_rj o ON o.id = d.orgao_rj_id
                  LEFT JOIN core.pessoa pe ON pe.id = d.resposta_entregue_por
-                WHERE d.id = %s""",
+                WHERE d.id = %s""".replace("__ESPERA__", sql_aguardando_dias()),
             (demanda_id,),
         ).fetchone()
         if linha is None:
@@ -542,8 +548,11 @@ def criar_demanda(
     mesma transação: se qualquer passo falha, nada fica gravado."""
     acesso = _exigir_escrita(ctx.conn)
     response.headers["Cache-Control"] = "no-store"
-    contato = corpo.contato
+    contato: ContatoEntrada | ContatoClaro | None = corpo.contato
     endereco = corpo.endereco
+    if contato is None and corpo.pessoa_id is not None:
+        # Cidadão já na base: o servidor copia o contato do cadastro. O cliente pode só ter a versão mascarada.
+        contato = crm.contato_para_protocolo(ctx.conn, _provedor_chaves(request), corpo.pessoa_id)
     tem_contato = contato is not None or (
         endereco is not None and any((endereco.cep, endereco.logradouro, endereco.complemento))
     )
@@ -625,11 +634,11 @@ def criar_demanda(
         demanda_id,
         pessoa_id=corpo.pessoa_id,
         clara=PessoaClara(
-            nome=contato.nome if contato else None,
-            telefone=contato.telefone if contato else None,
-            email=contato.email if contato else None,
+            nome=corpo.contato.nome,
+            telefone=corpo.contato.telefone,
+            email=corpo.contato.email,
         )
-        if contato
+        if corpo.contato
         else None,
         canal=corpo.canal,
         municipio_ibge=corpo.municipio_ibge,
@@ -729,16 +738,31 @@ def triar_demanda(
 ) -> DemandaDetalhe:
     response.headers["Cache-Control"] = "no-store"
     acesso = _exigir_escrita(ctx.conn)
-    enviados = corpo.model_fields_set
+    enviados = set(corpo.model_fields_set)
+    if corpo.status_publico is None:
+        enviados.discard("status_publico")  # ausente ou nulo: o status fica como está
     if not enviados:
         raise HTTPException(status_code=422, detail="nada_a_alterar")
 
     atual = ctx.conn.execute(
-        "SELECT status_publico FROM atendimento.demanda WHERE id = %s",
+        """SELECT d.status_publico,
+                  EXISTS (SELECT 1 FROM atendimento.resposta r WHERE r.demanda_id = d.id AND r.status = 'aprovada')
+             FROM atendimento.demanda d
+            WHERE d.id = %s
+              FOR UPDATE OF d""",
         (demanda_id,),
     ).fetchone()
     if atual is None:
         raise HTTPException(status_code=404, detail="não encontrado")
+    status_atual, tem_aprovada = str(atual[0]), bool(atual[1])
+    novo = corpo.status_publico
+    mudou = novo is not None and novo != status_atual
+    if (
+        novo is not None
+        and mudou
+        and (_ORDEM_STATUS[novo] < _ORDEM_STATUS[status_atual] or (_ORDEM_STATUS[novo] == 0 and tem_aprovada))
+    ):
+        raise HTTPException(status_code=409, detail="status_nao_pode_regredir")
 
     atribuicoes: list[sql.Composable] = []
     valores: list[Any] = []
@@ -764,7 +788,7 @@ def triar_demanda(
     if linha is None:
         raise HTTPException(status_code=404, detail="não encontrado")
 
-    tipo_andamento = "arquivada" if corpo.status_publico == "arquivada" else "triagem"
+    tipo_andamento = "arquivada" if mudou and novo == "arquivada" else "triagem"
     ctx.conn.execute(
         """INSERT INTO atendimento.andamento (demanda_id, tipo, ator_id)
            VALUES (%s, %s, %s)""",

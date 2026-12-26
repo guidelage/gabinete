@@ -238,16 +238,16 @@ function notif(id: string, atualizada: string, lida = false): Notificacao {
 
 describe("Sininho agrupado (SN-01)", () => {
   it("grupoDaData: hoje, ontem e anteriores pelo dia do calendário", () => {
-    const agora = new Date(2026, 11, 4, 9, 0);
-    expect(grupoDaData(new Date(2026, 11, 4, 0, 5).toISOString(), agora)).toBe("hoje");
-    expect(grupoDaData(new Date(2026, 11, 3, 23, 59).toISOString(), agora)).toBe("ontem");
-    expect(grupoDaData(new Date(2026, 11, 2, 12, 0).toISOString(), agora)).toBe("anteriores");
+    const agora = new Date("2026-12-04T09:00:00-03:00");
+    expect(grupoDaData(new Date("2026-12-04T00:05:00-03:00").toISOString(), agora)).toBe("hoje");
+    expect(grupoDaData(new Date("2026-12-03T23:59:00-03:00").toISOString(), agora)).toBe("ontem");
+    expect(grupoDaData(new Date("2026-12-02T12:00:00-03:00").toISOString(), agora)).toBe("anteriores");
   });
 
   it("separa por dia, marca a não lida com filete e ponto de acento e nunca mostra texto de comentário", async () => {
     const agora = new Date();
-    const ontem = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - 1, 12, 0);
-    const antes = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - 5, 12, 0);
+    const ontem = new Date(agora.getTime() - 86_400_000); // sem horário de verão: é a véspera em Brasília
+    const antes = new Date(agora.getTime() - 5 * 86_400_000);
     const itens = [notif("n1", agora.toISOString()), notif("n2", ontem.toISOString(), true), notif("n3", antes.toISOString(), true)];
     const cliente = {
       contagem: vi.fn(async () => ok({ nao_lidas: 1 })),

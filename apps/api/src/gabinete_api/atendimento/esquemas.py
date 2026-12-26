@@ -89,6 +89,27 @@ class ContatoEntrada(BaseModel):
         return self
 
 
+class ContatoEdicao(BaseModel):
+    """Parcial: campo ausente não muda; `null` ou vazio limpa. Quem vê mascarado só envia o que digitar de novo."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    nome: str | None = Field(default=None, max_length=200)
+    telefone: str | None = Field(default=None, max_length=40)
+    email: str | None = Field(default=None, max_length=254)
+
+    @field_validator("nome", "telefone", "email", mode="before")
+    @classmethod
+    def _limpar(cls, v: object) -> str | None:
+        return _limpar_opcional(v, 254)
+
+
+class VinculoPessoaEntrada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pessoa_id: UUID
+
+
 class EnderecoEntrada(BaseModel):
     """Endereço do denunciante (cifrado no envelope do contato). Bairro e município ficam na demanda."""
 

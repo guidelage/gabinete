@@ -18,7 +18,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
@@ -32,6 +32,7 @@ from gabinete_api.crm.esquemas import (
     Dossie,
     Etiquetas,
     EtiquetaTotal,
+    Exportacao,
     GrupoDaPessoa,
     Municipio,
     PaginaPessoas,
@@ -40,9 +41,7 @@ from gabinete_api.crm.esquemas import (
     PessoaNova,
     ProtocoloDaPessoa,
     Resumo,
-    Segmento,
     SegmentosResumo,
-    Situacao,
     SugestaoItem,
     Sugestoes,
 )
@@ -336,6 +335,7 @@ def editar(
     enviados = corpo.model_fields_set
     if not enviados:
         raise HTTPException(status_code=422, detail="corpo_vazio")
+    servico.recusar_mascara(corpo.telefone, corpo.email)
     if "nome" in enviados and corpo.nome is None:
         raise HTTPException(status_code=422, detail="nome_obrigatorio")
     linha = _ler(ctx, pessoa_id, "editar")
@@ -382,7 +382,8 @@ def editar(
             (
                 *cifrada.como_parametros(),
                 meta["categoria"],
-                meta["situacao"],
+                # Sem envio, `None` mantém o gravado: `linha` traz a situação CALCULADA, que não se grava.
+                corpo.situacao if "situacao" in enviados else None,
                 meta["municipio_ibge"],
                 meta["bairro"],
                 meta["origem_principal"],
@@ -396,23 +397,17 @@ def editar(
 
 
 # --- exportação ------------------------------------------------------------------------------------------------------
-@router.get("/exportar.csv")
-def exportar(
-    ctx: Ctx,
-    request: Request,
-    incluir_contato: bool = False,
-    categoria: Categoria | None = None,
-    situacao: Situacao | None = None,
-    segmento: Segmento | None = None,
-    municipio: Annotated[Municipio | None, Query()] = None,
-    etiqueta: Annotated[str | None, Query(min_length=2, max_length=40)] = None,
-) -> Response:
-    """CSV (UTF-8 com BOM, anti-injeção, `no-store`). Só filtros que não são dado pessoal: a busca textual não entra na
-    URL. `incluir_contato=true` exige ver contato inteiro (403 para quem o vê mascarado) e vai à auditoria."""
+@router.post("/exportar.csv")
+def exportar(corpo: Exportacao, ctx: Ctx, request: Request) -> Response:
+    """CSV (UTF-8 com BOM, anti-injeção, `no-store`) do recorte que a tela mostra. É POST porque a busca textual é dado
+    pessoal e não entra em URL. `incluir_contato` exige ver contato inteiro (403 para quem o vê mascarado) e vai à
+    auditoria."""
     a = servico.exigir_leitura(ctx.conn)
+    incluir_contato = corpo.incluir_contato
     if incluir_contato and not a.contato_completo:
         raise HTTPException(status_code=403, detail="sem permissão para exportar contato")
     provedor = servico.provedor_chaves(request)
+    busca = _busca(request, corpo.q)
     servico.sincronizar(ctx.conn)
     for _ in range(servico.LOTES_MAXIMOS_NA_EXPORTACAO):  # hidrata as cascas pendentes, em partes
         ids = [
@@ -421,11 +416,29 @@ def exportar(
         ]
         if not ids or not servico.hidratar(ctx.conn, provedor, ids):
             break
-    linhas = servico.linhas_do_banco(
-        ctx.conn,
-        "SELECT * FROM crm.exportar_pessoas(NULL, NULL, NULL, %s, %s, %s, %s, %s, %s)",
-        (categoria, situacao, segmento, municipio, etiqueta, incluir_contato),
+    filtros = (
+        busca.telefone_hmac if busca else None,
+        busca.email_hmac if busca else None,
+        list(busca.termos) if busca and busca.termos else None,
+        corpo.categoria,
+        corpo.situacao,
     )
+    try:
+        if corpo.grupo_id is not None:
+            # Como na lista, o segmento fica de fora dentro de um grupo.
+            linhas = servico.linhas_do_banco(
+                ctx.conn,
+                "SELECT * FROM crm.exportar_pessoas_grupo(%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (corpo.grupo_id, *filtros, corpo.municipio, corpo.etiqueta, incluir_contato),
+            )
+        else:
+            linhas = servico.linhas_do_banco(
+                ctx.conn,
+                "SELECT * FROM crm.exportar_pessoas(%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (*filtros, corpo.segmento, corpo.municipio, corpo.etiqueta, incluir_contato),
+            )
+    except psycopg.errors.NoDataFound:
+        raise HTTPException(status_code=404, detail="não encontrado") from None
     cabecalho = ["Nome", "Categoria", "Situação", "Município (IBGE)", "Bairro", "Origem", "Etiquetas", "Protocolos",
                  "Última interação", "Cadastrado em"]  # fmt: skip
     if incluir_contato:

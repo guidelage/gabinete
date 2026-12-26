@@ -142,7 +142,7 @@ def test_crm_sugestoes_e_exportacao_tambem_nao_quebram(cli: TestClient) -> None:
     assert r.status_code == 200, r.text
     assert [i["cifra_invalida"] for i in r.json()["itens"] if i["id"] == ruim["id"]] in ([True], [])
 
-    r = cli.get("/crm/exportar.csv", headers=_h(CHEFIA))
+    r = cli.post("/crm/exportar.csv", json={}, headers=_h(CHEFIA))
     assert r.status_code == 200 and "[dados ilegíveis]" in r.text
 
 

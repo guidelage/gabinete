@@ -69,6 +69,12 @@ def exigir_escrita(conn: psycopg.Connection) -> AcessoCrm:
     return a
 
 
+def recusar_mascara(telefone: str | None, email: str | None) -> None:
+    """Valor mascarado (`*`) nunca vira dado: quem só vê a máscara não a grava por cima do contato real."""
+    if "*" in (telefone or "") or "*" in (email or ""):
+        raise HTTPException(status_code=422, detail="contato_mascarado")
+
+
 def provedor_chaves(request: Request) -> ProvedorDeChaves:
     provedor = getattr(request.app.state, "chaves", None)
     if provedor is None:

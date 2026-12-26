@@ -137,7 +137,7 @@ def test_patch_e_nada_em_claro_no_banco_nem_na_auditoria(cli: TestClient) -> Non
     h = _h(CHEFIA)
     r = cli.patch(
         f"/crm/pessoas/{pid}",
-        json={"bairro": "Tijuca", "situacao": "aguardando_retorno", "observacao": "SENTINELA-OBS"},
+        json={"bairro": "Tijuca", "situacao": "arquivado", "observacao": "SENTINELA-OBS"},
         headers=h,
     )
     assert r.status_code == 200, r.text
@@ -207,15 +207,15 @@ def test_disk30_com_contato_vira_pessoa_e_hidrata(cli: TestClient) -> None:
 def test_exportar_csv(cli: TestClient) -> None:
     p = _nova(cli, nome=f"=cmd Planilha{uuid.uuid4().hex[:6]}")
     h = _h(CHEFIA)
-    r = cli.get("/crm/exportar.csv", params={"incluir_contato": "true"}, headers=h)
+    r = cli.post("/crm/exportar.csv", json={"incluir_contato": True}, headers=h)
     assert r.status_code == 200
     assert r.headers["cache-control"] == "no-store" and "text/csv" in r.headers["content-type"]
     assert r.content.startswith(b"\xef\xbb\xbf")
     linhas = r.content.decode("utf-8-sig").splitlines()
     assert not any(c.startswith(("=", "+", "-", "@")) for ln in linhas[1:] for c in ln.split(",") if c.strip('"'))
-    sem = cli.get("/crm/exportar.csv", params={"incluir_contato": "false"}, headers=h)
+    sem = cli.post("/crm/exportar.csv", json={"incluir_contato": False}, headers=h)
     assert p["_corpo"]["email"] not in sem.text and p["_corpo"]["email"] in r.text
-    assert cli.get("/crm/exportar.csv", params={"incluir_contato": "true"}, headers=_h(ESTAGIARIA)).status_code == 403
+    assert cli.post("/crm/exportar.csv", json={"incluir_contato": True}, headers=_h(ESTAGIARIA)).status_code == 403
 
 
 def test_cargos_e_organograma(cli: TestClient) -> None:
@@ -344,7 +344,7 @@ def test_articulacao_com_protocolo_sem_vinculo_nao_recebe_403(cli: TestClient) -
         ("buscar", "POST", "/crm/pessoas/buscar", {"q": tel}),
         ("sugerir", "POST", "/crm/pessoas/sugerir", {"q": "Margarida"}),
         ("etiquetas", "GET", "/crm/etiquetas", None),
-        ("exportar", "GET", "/crm/exportar.csv", None),
+        ("exportar", "POST", "/crm/exportar.csv", {}),
     )
     for rota, metodo, caminho, corpo in chamadas:
         with _su() as su:
@@ -387,3 +387,172 @@ def test_articulacao_usa_o_disk30_com_contato_mascarado_para_o_estagiario(cli: T
     assert mascarado.status_code == 200
     assert mascarado.json()["contato"]["mascarado"] is True
     assert cli.get(f"/atendimento/demandas/{did}", headers=_h(com)).status_code in (403, 404)
+
+
+# --- PR #116: contato e vínculo depois da abertura, CSV fiel à tela e "aguardando retorno" calculado ------------------
+def _protocolo(cli: TestClient, **extra: object) -> dict:  # type: ignore[type-arg]
+    corpo = {"canal": "presencial", "relato": "Pedido do PR 116.", **extra}
+    r = cli.post("/atendimento/demandas", json=corpo, headers=_h(COORD_ATEND))
+    assert r.status_code == 201, r.text
+    return r.json()  # type: ignore[no-any-return]
+
+
+def _ids_no_csv(texto: str) -> list[str]:
+    return [ln.split(";")[0].strip('"') for ln in texto.splitlines()[1:]]
+
+
+def test_contato_do_protocolo_se_inclui_e_se_corrige_sem_perder_o_endereco(cli: TestClient) -> None:
+    h = _h(COORD_ATEND)
+    d = _protocolo(cli, endereco={"logradouro": "Rua do PR 116"})
+    assert d["contato"] is None or d["contato"]["nome"] is None
+    rota = f"/atendimento/demandas/{d['id']}/contato"
+    antigo, novo = _tel(), _tel()
+    r = cli.patch(rota, json={"nome": "Iolanda Correcao", "telefone": antigo}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.headers["cache-control"] == "no-store"
+    assert r.json()["contato"]["nome"] == "Iolanda Correcao"
+    assert r.json()["endereco"]["logradouro"] == "Rua do PR 116"
+    pid = r.json()["pessoa_id"]
+    assert pid is not None  # contato novo liga o protocolo ao CRM30
+    cli.get(f"/crm/pessoas/{pid}", headers=_h(CHEFIA))
+
+    r = cli.patch(rota, json={"telefone": novo}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["contato"]["nome"] == "Iolanda Correcao"  # campo ausente não muda
+    assert r.json()["contato"]["telefone"].endswith(novo[-4:])
+    assert r.json()["endereco"]["logradouro"] == "Rua do PR 116"
+    assert r.json()["pessoa_id"] == pid
+
+    def achados(q: str) -> list[str]:
+        res = cli.post("/atendimento/demandas/consultar", json={"q": q}, headers=h)
+        return [i["id"] for i in res.json()["itens"]]
+
+    assert d["id"] in achados(novo) and d["id"] not in achados(antigo)
+    # o cadastro do CRM30 guarda a sua cópia
+    cadastro = cli.get(f"/crm/pessoas/{pid}", headers=_h(CHEFIA)).json()["pessoa"]
+    assert cadastro["contato"]["telefone"].endswith(antigo[-4:])
+    with _su() as su:
+        ev = su.execute(
+            "SELECT count(*), count(*) FILTER (WHERE detalhe::text ILIKE %s) FROM auditoria.evento"
+            " WHERE recurso_id = %s::text AND acao = 'contato.atualizar'",
+            ("%Iolanda%", d["id"]),
+        ).fetchone()
+    assert ev == (2, 0)  # já havia o envelope do endereço: as duas chamadas atualizam
+
+
+def test_contato_mascarado_nunca_e_gravado(cli: TestClient) -> None:
+    tel, email = _tel(), f"m{uuid.uuid4().hex[:8]}@exemplo.invalid"
+    d = _protocolo(cli, contato={"nome": "Marta Mascara", "telefone": tel, "email": email})
+    h = _h(ESTAGIARIA)
+    visto = cli.get(f"/atendimento/demandas/{d['id']}", headers=h).json()["contato"]
+    assert visto["mascarado"] is True
+    rota = f"/atendimento/demandas/{d['id']}/contato"
+    for corpo in ({"telefone": visto["telefone"]}, {"email": visto["email"]}):
+        r = cli.patch(rota, json=corpo, headers=h)
+        assert r.status_code == 422 and r.json()["detail"] == "contato_mascarado", r.text
+        assert cli.patch(f"/crm/pessoas/{d['pessoa_id']}", json=corpo, headers=_h(CHEFIA)).status_code == 422
+    assert cli.patch(rota, json={"nome": "Marta Corrigida"}, headers=h).status_code == 200
+    inteiro = cli.get(f"/atendimento/demandas/{d['id']}", headers=_h(CHEFIA)).json()["contato"]
+    assert inteiro["nome"] == "Marta Corrigida" and inteiro["email"] == email
+    assert inteiro["telefone"].endswith(tel[-4:])
+    assert cli.patch(rota, json={}, headers=h).status_code == 422
+    assert cli.patch(rota, json={"nome": "X"}, headers=_h(DEPUTADO)).status_code == 403
+    assert cli.patch(rota, json={"nome": "X"}, headers=_h(ASSESSOR_FISC)).status_code == 404
+
+
+def test_vincular_pessoa_depois_da_abertura(cli: TestClient) -> None:
+    p = _nova(cli)
+    h = _h(COORD_ATEND)
+    d = _protocolo(cli, endereco={"logradouro": "Travessa do Vinculo"})
+    rota = f"/atendimento/demandas/{d['id']}/pessoa"
+    assert cli.post(rota, json={"pessoa_id": p["id"]}, headers=_h(ASSESSOR_FISC)).status_code == 404
+    assert cli.post(rota, json={"pessoa_id": p["id"]}, headers=_h(DEPUTADO)).status_code == 403
+    assert cli.post(rota, json={"pessoa_id": str(uuid.uuid4())}, headers=h).status_code == 422
+    r = cli.post(rota, json={"pessoa_id": p["id"]}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["pessoa_id"] == p["id"] and r.json()["total_protocolos_cidadao"] == 1
+    assert r.json()["contato"]["email"] == p["_corpo"]["email"]
+    assert r.json()["endereco"]["logradouro"] == "Travessa do Vinculo"
+    de_novo = cli.post(rota, json={"pessoa_id": p["id"]}, headers=h)
+    assert de_novo.status_code == 409 and de_novo.json()["detail"] == "protocolo_ja_vinculado"
+
+
+def test_orgao_do_protocolo_so_aceita_ativo(cli: TestClient) -> None:
+    h = _h(COORD_ATEND)
+    d = _protocolo(cli)
+    orgao = cli.get("/atendimento/orgaos-rj", headers=h).json()[0]
+    r = cli.patch(f"/atendimento/demandas/{d['id']}", json={"orgao_rj_id": orgao["id"]}, headers=h)
+    assert r.status_code == 200 and r.json()["orgao_rj"]["id"] == orgao["id"]
+    lista = cli.get("/atendimento/demandas", params={"orgao_rj_id": orgao["id"]}, headers=h).json()
+    assert d["id"] in [i["id"] for i in lista["itens"]]
+    ruim = cli.patch(f"/atendimento/demandas/{d['id']}", json={"orgao_rj_id": str(uuid.uuid4())}, headers=h)
+    assert ruim.status_code == 422 and ruim.json()["detail"] == "orgao_invalido"
+
+
+def test_csv_respeita_busca_e_grupo(cli: TestClient) -> None:
+    h = _h(CHEFIA)
+    a, b, fora = _nova(cli), _nova(cli), _nova(cli)
+    g = cli.post("/crm/grupos", json={"nome": f"Grupo {uuid.uuid4().hex[:8]}"}, headers=h).json()
+    cli.post(f"/crm/grupos/{g['id']}/membros", json={"pessoa_ids": [a["id"], b["id"]]}, headers=h)
+
+    def csv(**corpo: object) -> list[str]:
+        r = cli.post("/crm/exportar.csv", json=corpo, headers=h)
+        assert r.status_code == 200, r.text
+        return sorted(_ids_no_csv(r.text))
+
+    assert csv(grupo_id=g["id"]) == sorted([a["nome"], b["nome"]])
+    assert csv(q=fora["_corpo"]["email"]) == [fora["nome"]]
+    assert csv(grupo_id=g["id"], q=b["_corpo"]["telefone"]) == [b["nome"]]
+    assert csv(grupo_id=g["id"], q=fora["_corpo"]["email"]) == []
+    sumido = cli.post("/crm/exportar.csv", json={"grupo_id": str(uuid.uuid4())}, headers=h)
+    assert sumido.status_code == 404
+    negado = cli.post("/crm/exportar.csv", json={"grupo_id": g["id"], "incluir_contato": True}, headers=_h(ESTAGIARIA))
+    assert negado.status_code == 403
+    sem = cli.post("/crm/exportar.csv", json={"grupo_id": g["id"]}, headers=_h(ESTAGIARIA))
+    assert sem.status_code == 200 and a["_corpo"]["email"] not in sem.text
+    com = cli.post("/crm/exportar.csv", json={"grupo_id": g["id"], "incluir_contato": True}, headers=h)
+    assert a["_corpo"]["email"] in com.text
+
+
+def test_aguardando_retorno_vem_dos_protocolos(cli: TestClient) -> None:
+    h = _h(CHEFIA)
+    p = _nova(cli)
+    pid, email = p["id"], p["_corpo"]["email"]
+
+    def linha(**filtro: object) -> list[tuple[str, str]]:
+        r = cli.post("/crm/pessoas/buscar", json={"q": email, **filtro}, headers=h)
+        assert r.status_code == 200, r.text
+        return [(i["id"], i["situacao"]) for i in r.json()["itens"]]
+
+    def cartao() -> str:
+        """O cartão de cidadão encaminhado pelo chat (`equipe.referencias_previas`), como a sessão da chefia."""
+        assert URL
+        with psycopg.connect(URL) as c:
+            c.execute("SELECT set_config('app.usuario_id', %s, true)", (str(CHEFIA),))
+            achado = c.execute(
+                "SELECT o_status FROM equipe.referencias_previas(ARRAY['cidadao'], %s::uuid[])", ([pid],)
+            ).fetchone()
+        assert achado is not None
+        return str(achado[0])
+
+    assert linha() == [(pid, "ativo")]
+    _protocolo(cli, pessoa_id=pid)
+    assert linha() == [(pid, "aguardando_retorno")]
+    assert linha(situacao="aguardando_retorno") == [(pid, "aguardando_retorno")]
+    assert linha(segmento="aguardando_retorno") == [(pid, "aguardando_retorno")]
+    assert linha(situacao="ativo") == []
+    assert cli.get(f"/crm/pessoas/{pid}", headers=h).json()["pessoa"]["situacao"] == "aguardando_retorno"
+    assert "aguardando_retorno" in cli.post("/crm/exportar.csv", json={"q": email}, headers=h).text
+    assert cartao() == "aguardando_retorno"
+
+    # editar outro campo não grava o valor calculado; marcar à mão não existe mais
+    assert cli.patch(f"/crm/pessoas/{pid}", json={"bairro": "Centro"}, headers=h).status_code == 200
+    assert cli.patch(f"/crm/pessoas/{pid}", json={"situacao": "aguardando_retorno"}, headers=h).status_code == 422
+    with _su() as su:
+        gravado = su.execute("SELECT situacao FROM crm.pessoa WHERE id = %s", (pid,)).fetchone()
+    assert gravado == ("ativo",)
+
+    # arquivado prevalece sobre o protocolo em aberto
+    assert cli.patch(f"/crm/pessoas/{pid}", json={"situacao": "arquivado"}, headers=h).json()["situacao"] == "arquivado"
+    assert linha(segmento="aguardando_retorno") == []
+    assert cartao() == "arquivado"

@@ -3,6 +3,8 @@
 #   bash scripts/pre_pr_portao_teste.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# O portão exporta isto para o Docker; aqui o git do Windows precisa entender o /tmp do repositório descartável.
+unset MSYS_NO_PATHCONV
 erros=0
 
 # $1 = trecho esperado na saída; o resto são os caminhos alterados.

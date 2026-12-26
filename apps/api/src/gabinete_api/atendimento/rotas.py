@@ -828,9 +828,7 @@ def triar_demanda(
 
 def _travar_demanda(conn: psycopg.Connection, demanda_id: UUID) -> UUID | None:
     """Trava o protocolo (visível sob RLS) até o fim da transação e devolve a pessoa do CRM30 ligada a ele."""
-    linha = conn.execute(
-        "SELECT pessoa_id FROM atendimento.demanda WHERE id = %s FOR UPDATE", (demanda_id,)
-    ).fetchone()
+    linha = conn.execute("SELECT pessoa_id FROM atendimento.demanda WHERE id = %s FOR UPDATE", (demanda_id,)).fetchone()
     if linha is None:
         raise HTTPException(status_code=404, detail="não encontrado")
     pessoa_id: UUID | None = linha[0]
@@ -905,9 +903,7 @@ def editar_contato(
         valor: str | None = getattr(corpo, campo) if campo in enviados else getattr(atual, campo, None)
         return valor
 
-    _salvar_contato(
-        ctx, provedor, demanda_id, atual, nome=novo("nome"), telefone=novo("telefone"), email=novo("email")
-    )
+    _salvar_contato(ctx, provedor, demanda_id, atual, nome=novo("nome"), telefone=novo("telefone"), email=novo("email"))
     _andamento_de_triagem(ctx, demanda_id)
     return _carregar_detalhe(ctx.conn, demanda_id, acesso=acesso, provedor=provedor)
 
@@ -920,8 +916,8 @@ def vincular_pessoa(
     response: Response,
     ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
 ) -> DemandaDetalhe:
-    """Liga um protocolo sem cadastro a uma pessoa do CRM30. Sem nome, telefone nem e-mail no protocolo, o servidor copia
-    os do cadastro (a tela pode só ter a versão mascarada)."""
+    """Liga um protocolo sem cadastro a uma pessoa do CRM30. Sem nome, telefone nem e-mail no protocolo, o servidor
+    copia os do cadastro (a tela pode só ter a versão mascarada)."""
     response.headers["Cache-Control"] = "no-store"
     acesso = _exigir_escrita(ctx.conn)
     provedor = _provedor_chaves(request)

@@ -31,13 +31,11 @@ from gabinete_api.crm.esquemas import (
     Busca,
     BuscaSugestao,
     CardDaPessoa,
-    Categoria,
     Dossie,
     Etiquetas,
     EtiquetaTotal,
     Exportacao,
     GrupoDaPessoa,
-    Municipio,
     PaginaPessoas,
     PessoaCompleta,
     PessoaEdicao,
@@ -417,12 +415,10 @@ async def _formulario_exportacao(request: Request) -> Exportacao:
 
 
 @router.post("/exportar.csv")
-def exportar(
-    corpo: Annotated[Exportacao, Depends(_formulario_exportacao)], ctx: Ctx, request: Request
-) -> Response:
-    """CSV (UTF-8 com BOM, anti-injeção, `no-store`) do recorte que a tela mostra. É POST de formulário porque a busca textual é dado
-    pessoal e não entra em URL, e o navegador baixa o anexo sem `blob:` (ADR 0006). `incluir_contato` exige ver contato inteiro (403 para quem o vê mascarado) e vai à
-    auditoria."""
+def exportar(corpo: Annotated[Exportacao, Depends(_formulario_exportacao)], ctx: Ctx, request: Request) -> Response:
+    """CSV (UTF-8 com BOM, anti-injeção, `no-store`) do recorte que a tela mostra. É POST de formulário porque a busca
+    textual é dado pessoal e não entra em URL, e o navegador baixa o anexo sem `blob:` (ADR 0006). `incluir_contato`
+    exige ver contato inteiro (403 para quem o vê mascarado) e vai à auditoria."""
     a = servico.exigir_leitura(ctx.conn)
     incluir_contato = corpo.incluir_contato
     if incluir_contato and not a.contato_completo:

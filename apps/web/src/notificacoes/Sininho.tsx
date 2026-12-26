@@ -9,6 +9,7 @@ import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { useAvisos } from "../components/ui/toast";
 import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
+import { diasAtrasEmBrasilia } from "../lib/datas";
 import type { Falha } from "../mesa/api";
 import { CLASSE_SITUACAO_SLA, dataHora, mensagemDeErro } from "../mesa/regras";
 import { hashDaConversa, hashDaConversaDisk, hashDoCard, hashDoMural } from "../rota";
@@ -41,11 +42,9 @@ const GRUPOS: { id: Grupo; titulo: string }[] = [
   { id: "anteriores", titulo: "Anteriores" },
 ];
 
-/** Hoje, ontem ou antes: pelo dia do calendário no fuso do navegador (a ordem do servidor já é a mais nova primeiro). */
+/** Hoje, ontem ou antes: pelo dia civil de Brasília (a ordem do servidor já é a mais nova primeiro). */
 export function grupoDaData(iso: string, agora = new Date()): Grupo {
-  const d = new Date(iso);
-  const dia = (x: Date) => Date.UTC(x.getFullYear(), x.getMonth(), x.getDate());
-  const diferenca = Math.round((dia(agora) - dia(d)) / 86_400_000);
+  const diferenca = diasAtrasEmBrasilia(new Date(iso), agora);
   return diferenca <= 0 ? "hoje" : diferenca === 1 ? "ontem" : "anteriores";
 }
 

@@ -210,6 +210,50 @@ def test_vinculo_recusa_perfil_sem_acesso_e_pessoa_inexistente(cli: TestClient) 
     assert r.status_code == 422 and r.json()["detail"] == "pessoa_invalida"
 
 
+def _casca(cli: TestClient) -> dict[str, str]:
+    """Pessoa ainda não hidratada: o contato só existe no protocolo de origem, no envelope do Disk30."""
+    p = _pessoa(cli)
+    _abrir(cli, pessoa_id=p["id"])
+    with _su() as su:
+        su.execute(
+            "UPDATE crm.pessoa SET cifra_pendente = true, nome_cifrado = NULL, telefone_cifrado = NULL,"
+            " email_cifrado = NULL, endereco_cifrado = NULL, observacao_cifrada = NULL, dek_cifrada = NULL,"
+            " chave_versao = NULL WHERE id = %s",
+            (p["id"],),
+        )
+    return p
+
+
+def _protocolos_de(pessoa_id: str) -> int:
+    with _su() as su:
+        linha = su.execute("SELECT count(*) FROM atendimento.demanda WHERE pessoa_id = %s", (pessoa_id,)).fetchone()
+    assert linha is not None
+    return int(linha[0])
+
+
+def test_vinculo_com_casca_legivel_copia_o_contato(cli: TestClient) -> None:
+    p = _casca(cli)
+    assert _abrir(cli, pessoa_id=p["id"])["contato"]["email"] == p["email"]
+
+
+def test_vinculo_com_casca_ilegivel_recusa_e_nao_grava_protocolo(cli: TestClient) -> None:
+    p = _casca(cli)
+    antes = _protocolos_de(p["id"])
+    # Outra chave privada: o contato do protocolo de origem não abre.
+    assert URL
+    outra = TestClient(
+        criar_app(Settings(database_url=SecretStr(URL)), chaves=_provedor()), base_url="https://testserver"
+    )
+    r = outra.post(
+        "/atendimento/demandas",
+        json={"canal": "presencial", "relato": "Exemplo.", "pessoa_id": p["id"]},
+        headers=_h(COORD_ATEND),
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == "contato_ilegivel"
+    assert _protocolos_de(p["id"]) == antes
+
+
 @pytest.mark.parametrize(
     ("criada", "agora", "dias"),
     [

@@ -224,7 +224,9 @@ def contato_para_protocolo(
         raise HTTPException(status_code=422, detail="pessoa_invalida")
     hidratadas = hidratar(conn, provedor, linhas)
     clara = clara_da_linha(provedor, linhas[0], hidratadas)
-    if clara.cifra_invalida:
+    # Casca que não hidratou não é "pessoa sem contato": o contato existe no protocolo de origem e não abriu.
+    nao_abriu = linhas[0]["o_cifra_pendente"] and pessoa_id not in hidratadas
+    if clara.cifra_invalida or nao_abriu:
         raise HTTPException(status_code=409, detail="contato_ilegivel")
     if not (clara.nome or clara.telefone or clara.email):
         return None

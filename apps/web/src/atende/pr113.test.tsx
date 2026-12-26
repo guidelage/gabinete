@@ -7,6 +7,8 @@ import { clicar, digitar, montar, ok } from "../mesa/teste-apoio";
 import { dataCurta, dataHora, tempoRelativo } from "../mesa/regras";
 import type { ClienteAtende, DemandaDetalhe, StatusPublico } from "./api";
 import { mensagemErroAtende } from "./api";
+import { chaveDoDia, horaCompleta, horaCurta, horaOuDia, rotuloDePresenca, rotuloDoDia } from "../equipe/tempo";
+import { grupoDaData } from "../notificacoes/Sininho";
 import { DetalheProtocolo } from "./DetalheProtocolo";
 import { NovoProtocolo } from "./NovoProtocolo";
 
@@ -39,8 +41,8 @@ const DETALHE: DemandaDetalhe = {
   pode_aprovar: false,
 };
 
-async function triagem(status: StatusPublico) {
-  const demanda = { ...DETALHE, status_publico: status };
+async function triagem(status: StatusPublico, extra: Partial<DemandaDetalhe> = {}) {
+  const demanda = { ...DETALHE, status_publico: status, ...extra };
   const cliente = {
     pessoas: vi.fn(async () => ok([])),
     detalhar: vi.fn(async () => ok(demanda)),
@@ -80,7 +82,31 @@ describe("triagem não rebaixa o status", () => {
     expect(opcoes).toEqual(["Encaminhada", "Arquivada"]);
     await clicar([...document.querySelectorAll("[role='option']")].find((o) => o.textContent?.includes("Arquivada")));
     await clicar(botao("Salvar triagem"));
+    expect(triar).not.toHaveBeenCalled(); // antes, a confirmação
+    expect(document.body.textContent).toContain("não pode ser desfeito pela triagem");
+    await clicar(botao("Arquivar protocolo"));
+    expect(triar).toHaveBeenCalledTimes(1);
     expect(triar.mock.calls[0]![1]).toMatchObject({ status_publico: "arquivada" });
+    expect(botao("Arquivar protocolo")).toBeUndefined();
+  });
+
+  it("cancelar a confirmação não envia nada e mantém a escolha na tela", async () => {
+    const triar = await triagem("recebida");
+    await digitar(seletor(), "arquivada");
+    await clicar(botao("Salvar triagem"));
+    await clicar(botao("Cancelar"));
+    expect(triar).not.toHaveBeenCalled();
+    expect(botao("Arquivar protocolo")).toBeUndefined();
+    expect(seletor().value).toBe("arquivada");
+  });
+
+  it.each(["recebida", "em_analise"] as const)("com resposta aprovada, %s só mantém ou arquiva", async (status) => {
+    await triagem(status, {
+      respostas: [{ id: "r1", versao: 1, status: "aprovada", texto: "Exemplo." } as DemandaDetalhe["respostas"][number]],
+    });
+    await clicar(seletor());
+    const opcoes = [...document.querySelectorAll("[role='option']")].map((o) => o.textContent?.trim());
+    expect(opcoes).toEqual([status === "recebida" ? "Recebida" : "Em análise", "Arquivada"]);
   });
 
   it("recebida segue podendo ir para em análise", async () => {
@@ -120,6 +146,46 @@ describe("datas em America/Sao_Paulo com o ambiente em UTC", () => {
     expect(dataCurta(null)).toBe("");
     expect(dataCurta("ontem")).toBe("");
     expect(dataHora("ontem")).toBe("");
+  });
+});
+
+describe("dias de Brasília no Sininho e na Equipe, com o ambiente em UTC", () => {
+  const antes = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = "UTC";
+  });
+  afterAll(() => {
+    if (antes === undefined) delete process.env.TZ;
+    else process.env.TZ = antes;
+  });
+
+  const NOITE = "2026-12-25T22:30:00-03:00"; // em UTC já é 26/12
+  const MANHA = new Date("2026-12-26T09:00:00-03:00");
+
+  it("Sininho: a notificação da véspera fica em Ontem", () => {
+    expect(grupoDaData(NOITE, MANHA)).toBe("ontem");
+    expect(grupoDaData("2026-12-26T00:10:00-03:00", MANHA)).toBe("hoje");
+    expect(grupoDaData("2026-12-24T23:50:00-03:00", MANHA)).toBe("anteriores");
+  });
+
+  it("conversa: divisor, chave do dia e hora", () => {
+    expect(rotuloDoDia(NOITE, MANHA)).toBe("Ontem");
+    expect(chaveDoDia(NOITE)).toBe("2026-12-25");
+    expect(horaCurta(NOITE)).toBe("22:30");
+    expect(horaCompleta(NOITE)).toBe("25/12 22:30");
+  });
+
+  it("presença e último acesso", () => {
+    const m = { online: false, ultimo_acesso_em: NOITE };
+    expect(rotuloDePresenca(m, MANHA)).toBe("Último acesso em 25/12 às 22:30");
+    expect(rotuloDePresenca(m, new Date("2026-12-25T23:30:00-03:00"))).toBe("Ativo hoje às 22:30");
+    expect(horaOuDia(NOITE, MANHA)).toBe("25/12");
+    expect(horaOuDia(NOITE, new Date("2026-12-25T23:30:00-03:00"))).toBe("22:30");
+  });
+
+  it("lixo sai vazio", () => {
+    expect([chaveDoDia("x"), horaCurta("x"), horaCompleta("x"), rotuloDoDia("x"), horaOuDia("x")]).toEqual(["", "", "", "", ""]);
+    expect(grupoDaData("x", MANHA)).toBe("anteriores");
   });
 });
 

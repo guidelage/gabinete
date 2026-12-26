@@ -125,3 +125,10 @@ export function instanteBrasilia(iso: string): { data: string; hora: string } | 
   const p = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((x) => x.type === tipo)?.value ?? "";
   return { data: `${p("day")}/${p("month")}/${p("year")}`, hora: `${p("hour")}:${p("minute")}` };
 }
+
+/** Quantos dias civis de Brasília separam `quando` de `agora` (0: hoje; 1: ontem). Instante inválido -> NaN. */
+export function diasAtrasEmBrasilia(quando: Date, agora: Date = new Date()): number {
+  const de = lerData(hojeBrasilia(quando));
+  const ate = lerData(hojeBrasilia(agora));
+  return de && ate ? diasEntre(de, ate) : Number.NaN;
+}

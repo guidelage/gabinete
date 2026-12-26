@@ -77,15 +77,20 @@ function indiceStatus(st: StatusPublico): number {
   return idx >= 0 ? idx : 0;
 }
 
-/** A triagem só avança: depois de encaminhada ou respondida resta arquivar (a API recusa o resto). */
-function opcoesDeStatus(atual: StatusPublico): readonly StatusPublico[] {
-  if (atual === "encaminhada" || atual === "respondida") return [atual, "arquivada"];
-  return atual === "arquivada" ? [atual] : STATUS_TRIAGEM;
+/** O status já avançou (ou há resposta aprovada): a API não deixa voltar ao início. */
+function naoVolta(atual: StatusPublico, comRespostaAprovada: boolean): boolean {
+  return comRespostaAprovada || atual === "encaminhada" || atual === "respondida";
 }
 
-function dicaDoStatus(atual: StatusPublico): string {
+/** A triagem só avança: quando não volta, resta manter ou arquivar (a API recusa o resto). */
+function opcoesDeStatus(atual: StatusPublico, comRespostaAprovada: boolean): readonly StatusPublico[] {
+  if (atual === "arquivada") return [atual];
+  return naoVolta(atual, comRespostaAprovada) ? [atual, "arquivada"] : STATUS_TRIAGEM;
+}
+
+function dicaDoStatus(atual: StatusPublico, comRespostaAprovada: boolean): string {
   if (atual === "arquivada") return "Protocolo arquivado: a triagem não muda mais o status.";
-  if (atual === "encaminhada" || atual === "respondida") return "O status já avançou e não volta. Se for o caso, arquive.";
+  if (naoVolta(atual, comRespostaAprovada)) return "O status já avançou e não volta. Se for o caso, arquive.";
   return "Marcar como Respondida exige aprovação na aba Resposta.";
 }
 
@@ -130,6 +135,7 @@ export function DetalheProtocolo({
   const [bairro, setBairro] = useState("");
   const [tema, setTema] = useState("");
   const [estadoSalvar, setEstadoSalvar] = useState<EstadoAcao>("ocioso");
+  const [confirmandoArquivo, setConfirmandoArquivo] = useState(false);
 
   // Execução no Flow30: criar o card (se ainda não existe) ou incluir apoio e pessoas (se já existe)
   const [flow, setFlow] = useState<EstadoFlow>(FLOW_VAZIO);
@@ -209,6 +215,7 @@ export function DetalheProtocolo({
     setErroResposta(null);
     setAbrindoDevolucao(false);
     setMotivoDevolucao("");
+    setConfirmandoArquivo(false);
 
     void cliente.detalhar(demandaId).then((r) => {
       if (!vivo) return;
@@ -252,8 +259,14 @@ export function DetalheProtocolo({
     }
   }
 
-  async function salvarTriagem() {
+  async function salvarTriagem(arquivamentoConfirmado = false) {
     if (!demanda) return;
+    // Arquivar não tem volta pela triagem: só vai depois da confirmação.
+    if (statusTriagem === "arquivada" && demanda.status_publico !== "arquivada" && !arquivamentoConfirmado) {
+      setConfirmandoArquivo(true);
+      return;
+    }
+    setConfirmandoArquivo(false);
     setErro(null);
     setEstadoSalvar("enviando");
     const r = await cliente.triar(demanda.id, {
@@ -655,7 +668,7 @@ export function DetalheProtocolo({
                     <Campo
                       id="atende-triagem-status"
                       rotulo="Status de triagem"
-                      dica={dicaDoStatus(demanda.status_publico)}
+                      dica={dicaDoStatus(demanda.status_publico, respostaAprovada !== null)}
                     >
                       <Seletor
                         id="atende-triagem-status"
@@ -663,7 +676,7 @@ export function DetalheProtocolo({
                         aoMudar={(escolha) => setStatusTriagem(escolha as StatusPublico)}
                         disabled={demanda.status_publico === "arquivada"}
                       >
-                        {opcoesDeStatus(demanda.status_publico).map((st) => (
+                        {opcoesDeStatus(demanda.status_publico, respostaAprovada !== null).map((st) => (
                           <option key={st} value={st}>
                             {ROTULO_STATUS_ATENDE[st]}
                           </option>
@@ -1191,6 +1204,25 @@ export function DetalheProtocolo({
             </div>
           )}
         </div>
+      )}
+      {demanda && confirmandoArquivo && (
+        <Dialog
+          aberto
+          aoFechar={() => setConfirmandoArquivo(false)}
+          titulo="Arquivar o protocolo?"
+          rodape={
+            <div className="flex justify-end gap-2">
+              <Button onClick={() => setConfirmandoArquivo(false)}>Cancelar</Button>
+              <Button variante="perigo" onClick={() => void salvarTriagem(true)}>
+                Arquivar protocolo
+              </Button>
+            </div>
+          }
+        >
+          <p className="m-0 text-sm text-texto">
+            O protocolo {demanda.protocolo} passa a Arquivada. O arquivamento não pode ser desfeito pela triagem.
+          </p>
+        </Dialog>
       )}
     </Dialog>
   );

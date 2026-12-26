@@ -20,7 +20,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-const HOJE = new Date(2026, 11, 9, 10, 0, 0); // quarta, 9 de dezembro de 2026
+const HOJE = new Date("2026-12-09T10:00:00-03:00"); // quarta, 9 de dezembro de 2026
 const ANA = "00000000-0000-4000-8000-000000000004";
 const BIA = "00000000-0000-4000-8000-000000000005";
 
@@ -77,8 +77,8 @@ const membro = (id: string, nome: string, extra: Record<string, unknown> = {}) =
 
 const RESUMO: ResumoEquipe = {
   membros: [
-    membro(ANA, "Assessor Fiscalização", { online: true, ativo_hoje: true, ultimo_acesso_em: new Date(2026, 11, 9, 9, 59).toISOString() }),
-    membro(BIA, "Estagiária Atend.", { ativo_hoje: true, ultimo_acesso_em: new Date(2026, 11, 9, 8, 15).toISOString() }),
+    membro(ANA, "Assessor Fiscalização", { online: true, ativo_hoje: true, ultimo_acesso_em: new Date("2026-12-09T09:59:00-03:00").toISOString() }),
+    membro(BIA, "Estagiária Atend.", { ativo_hoje: true, ultimo_acesso_em: new Date("2026-12-09T08:15:00-03:00").toISOString() }),
     membro("00000000-0000-4000-8000-000000000009", "Quem não veio", {}),
   ],
   online: 1,

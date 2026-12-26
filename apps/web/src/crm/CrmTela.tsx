@@ -371,6 +371,7 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
                   <input
                     type="search"
                     aria-label="Buscar por nome, telefone ou e-mail"
+                    aria-describedby="crm-busca-dica"
                     placeholder="Buscar por nome, telefone ou e-mail..."
                     value={busca}
                     maxLength={200}
@@ -392,6 +393,9 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
                     Buscar
                   </Button>
                 </form>
+                <p id="crm-busca-dica" className="mx-0 mt-0 px-4 text-xs text-texto-fraco">
+                  A busca é cifrada: use a palavra inteira do nome, o telefone completo com DDD ou o e-mail completo.
+                </p>
                 {erroBusca && <Alert variante="perigo">{erroBusca}</Alert>}
 
                 <div className="flex flex-wrap items-center justify-between gap-2">

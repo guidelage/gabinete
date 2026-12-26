@@ -164,13 +164,15 @@ export interface FormularioFlowProps {
   valor: EstadoFlow;
   aoMudar: (v: EstadoFlow) => void;
   idBase: string;
+  /** O que o seletor mostra sem área: o card é opcional e nenhuma área vem pré-escolhida. */
+  semArea: string;
 }
 
 /**
  * Execução no Flow30 (vínculo 1:1): área principal, responsável opcional, mais áreas, mais pessoas, prioridade e
  * prazo. A lista de pessoas vem do Disk30 (só id e nome) e o responsável precisa ser da área escolhida.
  */
-export function FormularioFlow({ cliente, areas, valor, aoMudar, idBase }: FormularioFlowProps) {
+export function FormularioFlow({ cliente, areas, valor, aoMudar, idBase, semArea }: FormularioFlowProps) {
   const [pessoas, setPessoas] = useState<PessoaEncaminhamento[]>([]);
 
   useEffect(() => {
@@ -201,6 +203,7 @@ export function FormularioFlow({ cliente, areas, valor, aoMudar, idBase }: Formu
               })
             }
           >
+            <option value="">{semArea}</option>
             {areas.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.nome}
@@ -208,6 +211,7 @@ export function FormularioFlow({ cliente, areas, valor, aoMudar, idBase }: Formu
             ))}
           </Seletor>
         </Campo>
+        {valor.areaId && (
         <Campo id={`${idBase}-resp`} rotulo="Pessoa responsável (opcional)">
           <Seletor
             id={`${idBase}-resp`}
@@ -222,7 +226,10 @@ export function FormularioFlow({ cliente, areas, valor, aoMudar, idBase }: Formu
             ))}
           </Seletor>
         </Campo>
+        )}
       </div>
+      {valor.areaId && (
+      <>
       <div className="space-y-1.5">
         <span className="etiqueta text-texto-fraco">Mais áreas envolvidas</span>
         <EscolhaAreas
@@ -253,6 +260,8 @@ export function FormularioFlow({ cliente, areas, valor, aoMudar, idBase }: Formu
           </Campo>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

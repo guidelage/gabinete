@@ -53,6 +53,7 @@ from gabinete_api.atendimento.esquemas import (
     EncaminharEntrada,
     EnderecoVisivel,
     EntregaRespostaEntrada,
+    FiltroRetorno,
     JanelaDias,
     NotaInternaEntrada,
     OrgaoResumo,
@@ -68,7 +69,7 @@ from gabinete_api.atendimento.esquemas import (
     StatusPublico,
     VinculoFlowEntrada,
 )
-from gabinete_api.atendimento.filtros import clausulas_demanda, sql_aguardando_dias
+from gabinete_api.atendimento.filtros import CONDICAO_RETORNO, clausulas_demanda, sql_aguardando_dias
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.automacoes import motor
 from gabinete_api.crm import servico as crm
@@ -198,7 +199,7 @@ _SELECT_RESUMO = """SELECT d.id, d.protocolo, d.canal, d.municipio_ibge, d.bairr
                   c.area_nome AS card_area_nome, c.responsavel_nome AS card_responsavel_nome
              FROM atendimento.demanda d
              LEFT JOIN core.orgao_rj o ON o.id = d.orgao_rj_id
-             LEFT JOIN LATERAL atendimento.cards_vinculados(d.id) c ON true""".replace(
+             LEFT JOIN LATERAL (SELECT * FROM atendimento.cards_vinculados(d.id) LIMIT 1) c ON true""".replace(
     "__ESPERA__", sql_aguardando_dias()
 )
 
@@ -476,6 +477,7 @@ def listar_demandas(
     regiao: RegiaoGoverno | None = None,
     orgao_rj_id: UUID | None = None,
     dias: JanelaDias = "todos",
+    retorno: FiltroRetorno | None = None,
     cursor: str | None = None,
     limite: int = Query(default=30, ge=1, le=100),
 ) -> PaginaDemandas:
@@ -488,6 +490,12 @@ def listar_demandas(
         "SELECT status_publico, count(*)::int FROM atendimento.demanda GROUP BY status_publico"
     ).fetchall():
         por_status[str(st)] = int(qtd)
+    contagens = sql.SQL(", ").join(
+        sql.SQL("count(*) FILTER (WHERE {c})::int").format(c=sql.SQL(c).format(a=sql.Identifier("d")))
+        for c in CONDICAO_RETORNO.values()
+    )
+    linha_retorno = ctx.conn.execute(sql.SQL("SELECT {c} FROM atendimento.demanda d").format(c=contagens)).fetchone()
+    por_retorno = dict(zip(CONDICAO_RETORNO, linha_retorno or (0, 0), strict=True))
 
     if canal is not None and canal not in ("formulario", "whatsapp_business", "presencial", "telefone", "email"):
         raise HTTPException(status_code=422, detail="canal_invalido")
@@ -498,6 +506,7 @@ def listar_demandas(
         dias=dias,
         municipio_ibge=municipio_ibge,
         regiao=regiao,
+        retorno=retorno,
     )
     if protocolo is not None:
         prot = protocolo.strip()
@@ -531,6 +540,7 @@ def listar_demandas(
         itens=_resumos(ctx.conn, provedor, acesso, pagina),
         proximo_cursor=proximo,
         por_status=por_status,
+        por_retorno=por_retorno,
         pode_escrever=acesso.pode_escrever,
         pode_aprovar=acesso.pode_aprovar,
         areas_destino=[AreaDestino(id=a["id"], codigo=a["codigo"], nome=a["nome"]) for a in areas],
@@ -703,7 +713,8 @@ def _encaminhar_sql(
 
 def _disparar_protocolo_urgente(conn: psycopg.Connection, demanda_id: UUID, area_id: UUID, card_id: UUID) -> None:
     """PR #64: gatilho `novo_protocolo_urgente`. O evento leva só área, prioridade, tema, o card e o protocolo:
-    nunca nome, contato nem o relato. Falha de automação não desfaz o encaminhamento (o motor nunca levanta)."""
+    nunca nome, contato nem o relato. Falha de automação não desfaz o encaminhamento (o motor nunca levanta).
+    A chave leva o card: o mesmo card não repete, e um card novo depois do cancelado dispara de novo."""
     dados = conn.execute(
         "SELECT a.codigo, d.protocolo, d.tema FROM core.area a, atendimento.demanda d WHERE a.id = %s AND d.id = %s",
         (area_id, demanda_id),
@@ -713,7 +724,8 @@ def _disparar_protocolo_urgente(conn: psycopg.Connection, demanda_id: UUID, area
     evento: dict[str, Any] = {"area": dados[0], "prioridade": "urgente", "tarefa_id": card_id}
     if dados[2]:
         evento["tema"] = str(dados[2])
-    motor.executar_fluxos_para_evento(conn, "novo_protocolo_urgente", evento, f"protocolo:{demanda_id}", dados[1])
+    chave = f"protocolo:{demanda_id}:card:{card_id}"
+    motor.executar_fluxos_para_evento(conn, "novo_protocolo_urgente", evento, chave, dados[1])
 
 
 @router.get("/demandas/{demanda_id}", response_model=DemandaDetalhe)

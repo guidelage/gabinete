@@ -286,7 +286,14 @@ describe("compositor", () => {
     const perfilSem = { perfilCompleto: vi.fn(async () => ok({ assinatura_mensagem: null })) } as never;
     await abrirConversa(clienteConversas(), { clientePerfil: perfilSem });
     const caixa = [...document.querySelectorAll("input[type=checkbox]")].find((c) => c.parentElement?.textContent?.includes("Assinar")) as HTMLInputElement;
-    expect(caixa.disabled).toBe(true);
+    // PR #114: desativado por aria, para o teclado chegar nele e o leitor de tela ouvir o motivo.
+    expect(caixa.disabled).toBe(false);
+    expect(caixa.getAttribute("aria-disabled")).toBe("true");
+    caixa.focus();
+    expect(document.activeElement).toBe(caixa);
+    expect(document.getElementById(caixa.getAttribute("aria-describedby") ?? "")?.textContent).toContain("Cadastre sua assinatura");
+    await clicar(caixa);
+    expect(caixa.checked).toBe(false);
   });
 
   it("nota interna exige @ e avisa quantas pessoas foram marcadas (só o aviso, nunca o texto)", async () => {

@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from psycopg import sql
 from psycopg.rows import dict_row
 
-from gabinete_api.atendimento.esquemas import CanalTodos, JanelaDias, RegiaoGoverno, StatusPublico
+from gabinete_api.atendimento.esquemas import CanalTodos, FiltroRetorno, JanelaDias, RegiaoGoverno, StatusPublico
 from gabinete_api.atendimento.filtros import clausulas_demanda, sql_aguardando_dias
 from gabinete_api.atendimento.rotas import _contato_para_acesso, _exigir_leitura, _provedor_opcional
 from gabinete_api.atendimento.territorio import montar_territorio
@@ -134,6 +134,7 @@ def exportar_atendimento(
     regiao: RegiaoGoverno | None = None,
     orgao_rj_id: UUID | None = None,
     dias: JanelaDias = "todos",
+    retorno: FiltroRetorno | None = None,
     incluir_contato: bool = False,
 ) -> Response:
     """Protocolos do Disk30 com os filtros ativos da fila. Contato e endereço só com `incluir_contato=true`."""
@@ -142,7 +143,7 @@ def exportar_atendimento(
         raise HTTPException(status_code=403, detail="exportar_contato_negado")
     clausulas, params = clausulas_demanda(
         status_publico=status_publico, canal=canal, orgao_rj_id=orgao_rj_id, dias=dias, municipio_ibge=municipio_ibge,
-        regiao=regiao,
+        regiao=regiao, retorno=retorno,
     )  # fmt: skip
     onde = sql.SQL("WHERE ") + sql.SQL(" AND ").join(clausulas) if clausulas else sql.SQL("")
     teto = LIMITE_COM_CONTATO if incluir_contato else LIMITE_LINHAS

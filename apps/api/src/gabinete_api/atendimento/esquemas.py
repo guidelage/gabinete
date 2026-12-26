@@ -19,6 +19,8 @@ CanalTodos = Literal["formulario", "whatsapp_business", "presencial", "telefone"
 StatusPublico = Literal["recebida", "em_analise", "encaminhada", "respondida", "arquivada"]
 # Transições permitidas na triagem direta: `respondida` exige aprovação via portão em_revisao.
 StatusTriagem = Literal["recebida", "em_analise", "arquivada"]
+# Filas do retorno ao cidadão: card concluído sem resposta aprovada, ou resposta aprovada ainda não entregue.
+FiltroRetorno = Literal["pronta", "entregar"]
 
 TipoAndamento = Literal[
     "criada",
@@ -463,6 +465,7 @@ class PaginaDemandas(BaseModel):
     itens: list[DemandaResumo]
     proximo_cursor: str | None
     por_status: dict[str, int]
+    por_retorno: dict[str, int]
     pode_escrever: bool
     pode_aprovar: bool = False
     areas_destino: list[AreaDestino] = Field(default_factory=list)

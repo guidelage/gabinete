@@ -139,6 +139,13 @@ export function ConversaChat({ detalhe, cliente, pessoas, usuarioId, assinatura,
     setTexto(r.conteudo);
     setIndiceResposta(0);
   }
+  const assinarBloqueado = assinatura === null || arquivo !== null;
+  const dicaAssinar =
+    assinatura === null
+      ? "Cadastre sua assinatura em Meu Perfil"
+      : arquivo !== null
+        ? "A assinatura vale só para mensagens de texto"
+        : "Assina a resposta com o texto do seu perfil";
   const fim = useRef<HTMLDivElement>(null);
   const entrada = useRef<HTMLInputElement>(null);
   const ultimaMensagem = detalhe.mensagens.at(-1)?.id ?? null;
@@ -464,17 +471,24 @@ export function ConversaChat({ detalhe, cliente, pessoas, usuarioId, assinatura,
                 </Button>
               </Dica>
               {modo === "responder" && (
-                <Dica content={assinatura === null ? "Cadastre sua assinatura em Meu Perfil" : arquivo !== null ? "A assinatura vale só para mensagens de texto" : "Assina a resposta com o texto do seu perfil"}>
-                  <label className={cn("inline-flex cursor-pointer items-center gap-1.5 text-sm", (assinatura === null || arquivo !== null) && "cursor-not-allowed opacity-60")}>
+                <>
+                <span id={`${base}-assinar`} className="sr-only">
+                  {dicaAssinar}
+                </span>
+                <Dica content={dicaAssinar}>
+                  <label className={cn("inline-flex cursor-pointer items-center gap-1.5 text-sm", assinarBloqueado && "cursor-not-allowed opacity-60")}>
                     <input
                       type="checkbox"
                       checked={assinar}
-                      disabled={assinatura === null || arquivo !== null}
-                      onChange={(e) => setAssinar(e.target.checked)}
+                      // Desativado por aria, não por `disabled`: o teclado chega nele e o motivo é lido.
+                      aria-disabled={assinarBloqueado || undefined}
+                      aria-describedby={`${base}-assinar`}
+                      onChange={(e) => !assinarBloqueado && setAssinar(e.target.checked)}
                     />
                     Assinar
                   </label>
                 </Dica>
+                </>
               )}
               <Dica content="Preenche o campo com um rascunho, sem enviar">
                 <Button variante="secundaria" tamanho="compacto" onClick={() => void rascunho()}>

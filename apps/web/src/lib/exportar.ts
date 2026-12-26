@@ -35,6 +35,7 @@ export interface FiltrosDisk30 {
   regiao?: string | null;
   orgao_rj_id?: string | null;
   dias?: string | null;
+  retorno?: string | null;
 }
 
 /** Disk30: os mesmos filtros da fila e, só quando marcado, `incluir_contato=true` (o padrão do servidor é falso). */
@@ -46,6 +47,7 @@ export function urlExportarAtendimento(filtros: FiltrosDisk30, incluirContato: b
     regiao: filtros.regiao,
     orgao_rj_id: filtros.orgao_rj_id,
     dias: filtros.dias,
+    retorno: filtros.retorno,
     incluir_contato: incluirContato ? "true" : "false",
   });
 }

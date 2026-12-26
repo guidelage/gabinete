@@ -44,7 +44,14 @@ Um diff lido pela metade não foi revisado.
      no corpo que o front envia e no que a API grava?
    - **Contratos:** campo, status, função ou tipo que mudou e tem consumidor não ajustado.
    - **Desempenho:** `JOIN` ou view que infla a estimativa (liga o JIT), N+1, listagem sem limite.
-5. Antes de reportar, **tente derrubar o próprio achado**: leia a guarda, o trigger, a constraint ou o teste que o
+5. **Não pare nos primeiros achados.** Se o diff tem migration, percorra estes itens um a um, inclusive com outros bugs já
+   na mão:
+   - cada `CHECK`/`FOREIGN KEY` novo tem `NOT VALID` e `VALIDATE`?
+   - cada consulta ou view nova que filtra ou ordena tabela que cresce tem índice (parcial, se o filtro é fixo)?
+   - para cada tipo de aviso ou e-mail: se o estado mudar entre enfileirar e enviar (aprovado, devolvido, cancelado,
+     reatribuído), o pendente é descartado? Siga até a função que prepara o envio, mesmo que o diff não a toque.
+   - o texto ou dado de cada aviso é o do momento do evento, ou é lido depois de uma coluna que o próximo evento sobrescreve?
+6. Antes de reportar, **tente derrubar o próprio achado**: leia a guarda, o trigger, a constraint ou o teste que o
    impediria. Se impedir, descarte. Se você não consegue escrever o cenário com valores concretos, não é `BUG_OBJETIVO`.
 
 ## Categorias

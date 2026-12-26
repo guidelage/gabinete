@@ -24,7 +24,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 
 from gabinete_api.atendimento.esquemas import CanalTodos, JanelaDias, RegiaoGoverno, StatusPublico
-from gabinete_api.atendimento.filtros import clausulas_demanda
+from gabinete_api.atendimento.filtros import clausulas_demanda, sql_aguardando_dias
 from gabinete_api.atendimento.rotas import _contato_para_acesso, _exigir_leitura, _provedor_opcional
 from gabinete_api.atendimento.territorio import montar_territorio
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
@@ -150,12 +150,12 @@ def exportar_atendimento(
         """SELECT d.id, d.protocolo, d.canal, d.status_publico, d.tema, m.nome AS municipio, m.regiao, d.bairro,
                   o.sigla AS orgao, d.criada_em, d.atualizada_em,
                   CASE WHEN d.status_publico IN ('respondida', 'arquivada') THEN NULL
-                       ELSE greatest(0, current_date - d.criada_em::date) END AS aguardando_dias,
+                       ELSE __ESPERA__ END AS aguardando_dias,
                   d.resposta_entregue_em, d.resposta_entregue_canal
              FROM atendimento.demanda d
              LEFT JOIN core.municipio_rj m ON m.ibge = d.municipio_ibge
              LEFT JOIN core.orgao_rj o ON o.id = d.orgao_rj_id
-             {onde} ORDER BY d.criada_em DESC, d.id DESC LIMIT %s"""
+             {onde} ORDER BY d.criada_em DESC, d.id DESC LIMIT %s""".replace("__ESPERA__", sql_aguardando_dias())
     ).format(onde=onde)
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         linhas = cur.execute(consulta, [*params, teto + 1]).fetchall()

@@ -51,3 +51,10 @@ def clausulas_demanda(
 
 def onde(clausulas: list[sql.Composable]) -> sql.Composable:
     return sql.SQL("WHERE ") + sql.SQL(" AND ").join(clausulas) if clausulas else sql.SQL("")
+
+
+def sql_aguardando_dias(criada: str = "d.criada_em", agora: str = "now()") -> str:
+    """Dias de espera em datas civis de Brasília (o banco roda em UTC: depois das 21h o dia dele já virou).
+    `criada` e `agora` são expressões SQL fixas do código, nunca texto do usuário."""
+    dia = "(({}) AT TIME ZONE 'America/Sao_Paulo')::date"
+    return f"greatest(0, {dia.format(agora)} - {dia.format(criada)})"

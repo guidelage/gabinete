@@ -106,3 +106,22 @@ export function hojeNoGabinete(): Dia {
   const [a = 0, m = 1, d = 1] = hojeBrasilia().split("-").map(Number);
   return { a, m: m - 1, d };
 }
+
+const INSTANTE_BRASILIA = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** Um instante (ISO com fuso) em Brasília, qualquer que seja o fuso do navegador. Inválido -> null. */
+export function instanteBrasilia(iso: string): { data: string; hora: string } | null {
+  const instante = new Date(iso);
+  if (Number.isNaN(instante.getTime())) return null;
+  const partes = INSTANTE_BRASILIA.formatToParts(instante);
+  const p = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((x) => x.type === tipo)?.value ?? "";
+  return { data: `${p("day")}/${p("month")}/${p("year")}`, hora: `${p("hour")}:${p("minute")}` };
+}

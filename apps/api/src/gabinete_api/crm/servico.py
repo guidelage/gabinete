@@ -209,6 +209,28 @@ def linhas_do_banco(conn: psycopg.Connection, comando: str, params: tuple[Any, .
         return cur.fetchall()
 
 
+# --- contato copiado para o protocolo (Disk30) -----------------------------------------------------------------------
+def contato_para_protocolo(
+    conn: psycopg.Connection, provedor: ProvedorDeChaves, pessoa_id: UUID
+) -> ContatoClaro | None:
+    """Contato do cadastro, para o protocolo guardar a sua cópia. Exige leitura do CRM30 (404) e passa por
+    `crm.ver_pessoa`, que confere o papel e audita. `None`: a pessoa não tem nome, telefone nem e-mail."""
+    exigir_leitura(conn)
+    try:
+        linhas = linhas_do_banco(conn, "SELECT * FROM crm.ver_pessoa(%s, 'ver')", (pessoa_id,))
+    except psycopg.errors.NoDataFound:
+        raise HTTPException(status_code=422, detail="pessoa_invalida") from None
+    if not linhas:
+        raise HTTPException(status_code=422, detail="pessoa_invalida")
+    hidratadas = hidratar(conn, provedor, linhas)
+    clara = clara_da_linha(provedor, linhas[0], hidratadas)
+    if clara.cifra_invalida:
+        raise HTTPException(status_code=409, detail="contato_ilegivel")
+    if not (clara.nome or clara.telefone or clara.email):
+        return None
+    return ContatoClaro(nome=clara.nome, telefone=clara.telefone, email=clara.email)
+
+
 # --- vínculo na abertura do protocolo (Disk30) -----------------------------------------------------------------------
 def vincular_na_abertura(
     conn: psycopg.Connection,

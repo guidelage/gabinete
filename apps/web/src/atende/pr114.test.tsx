@@ -85,6 +85,18 @@ describe("abertura sem atrito", () => {
     expect(criar.mock.calls[0]![0]).toMatchObject({ flow: null, municipio_ibge: null });
   });
 
+  it("sem card, avisa que a marcação com @ não é salva; com área, volta o texto do Sininho", async () => {
+    await abrirNovo();
+    const tela1 = () => document.body.textContent ?? "";
+    expect(tela1()).toContain("Marcações com @ no relato não são salvas sem card");
+    expect(tela1()).toContain("inclua as pessoas ao encaminhar");
+    expect(tela1()).not.toContain("quando houver card");
+    expect(tela1()).not.toContain("recebe aviso no Sininho");
+    await digitar(el("disk-flow-area"), AREA.id);
+    expect(tela1()).not.toContain("não são salvas sem card");
+    expect(tela1()).toContain("recebe aviso no Sininho");
+  });
+
   it("escolher a área volta a pedir o card", async () => {
     const criar = await abrirNovo();
     await digitar(el("disk-flow-area"), AREA.id);
@@ -148,6 +160,21 @@ describe("card cancelado não prende o protocolo", () => {
     await clicar(botao("Criar novo card no Flow30"));
     expect(cliente.encaminhar).toHaveBeenCalledWith(DETALHE.id, expect.objectContaining({ area_id: AREA.id }));
     expect(document.body.textContent).not.toContain("O card foi cancelado no Flow30");
+  });
+
+  it.each([
+    ["respondida", { status_publico: "respondida" as const }],
+    [
+      "resposta aprovada",
+      { respostas: [{ id: "r1", versao: 1, status: "aprovada", texto: "x" } as DemandaDetalhe["respostas"][number]] },
+    ],
+  ])("com %s, não oferece responder sem card", async (_nome, extra) => {
+    await detalhe(extra);
+    expect(document.body.textContent).toContain("O card foi cancelado no Flow30");
+    expect(botao("Responder sem card")).toBeUndefined();
+    expect(document.body.textContent).not.toContain("responda na aba Resposta");
+    expect(botao("Arquivar sem card")).toBeDefined();
+    expect(botao("Criar novo card no Flow30")).toBeDefined();
   });
 
   it("segue sem card: responder", async () => {
@@ -214,6 +241,19 @@ describe("filas de retorno ao cidadão", () => {
     await clicar(pronta());
     await clicar([...document.querySelectorAll("[role='tab']")].find((t) => t.textContent?.startsWith("Encaminhadas")));
     expect(ultimo()).toMatchObject({ retorno: null, status_publico: "encaminhada" });
+  });
+
+  it("quem só lê não vê o botão Entregar", async () => {
+    const listar = vi.fn(async () => ok({ ...PAGINA, pode_escrever: false, itens: [LINHA] }));
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={{ listar } as unknown as ClienteAtende} protocoloDoLink={null} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await clicar(botao("Aprovada · falta entregar"));
+    expect(botao("Entregar")).toBeUndefined();
+    expect(botao("Abrir")).toBeDefined();
   });
 
   it("o cliente e o CSV levam o filtro na query", async () => {

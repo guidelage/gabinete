@@ -467,6 +467,7 @@ export function DetalheProtocolo({
 
   const titulo = demanda ? `Protocolo ${demanda.protocolo}` : "Detalhes do protocolo";
   const respostaAprovada = demanda?.respostas.find((r) => r.status === "aprovada") ?? null;
+  const jaRespondido = demanda?.status_publico === "respondida" || respostaAprovada !== null;
   // Card cancelado é terminal: não conta como card do protocolo, que pode ganhar outro ou seguir sem.
   const cardAtual = demanda?.card_vinculado ?? null;
   const cardCancelado = cardAtual?.status === "cancelado" ? cardAtual : null;
@@ -751,14 +752,18 @@ export function DetalheProtocolo({
                       <strong>O card foi cancelado no Flow30</strong> ({cardCancelado.area_nome}). O histórico fica na
                       Tramitação.{" "}
                       {podeEncaminhar &&
-                        "Encaminhe para um novo card ou siga sem card: responda na aba Resposta ou arquive."}
+                        (jaRespondido
+                          ? "Encaminhe para um novo card ou arquive sem card."
+                          : "Encaminhe para um novo card ou siga sem card: responda na aba Resposta ou arquive.")}
                     </Alert>
                     <div className="flex flex-wrap items-center gap-2">
                       {podeEncaminhar && (
                         <>
-                          <Button variante="secundaria" tamanho="compacto" onClick={() => setAba("resposta")}>
-                            Responder sem card
-                          </Button>
+                          {!jaRespondido && (
+                            <Button variante="secundaria" tamanho="compacto" onClick={() => setAba("resposta")}>
+                              Responder sem card
+                            </Button>
+                          )}
                           <Button
                             variante="fantasma"
                             tamanho="compacto"

@@ -479,6 +479,7 @@ export function NovoProtocolo({ cliente, areasDestino, aoFechar, aoCriar, client
                 pessoas={mencionaveis}
                 aoMarcar={marcar}
                 placeholder="O que a pessoa pede ou relata"
+                {...(flow.areaId ? {} : { dica: "Sem card, o @ fica só no texto do relato e ninguém é avisado." })}
               />
             </Campo>
           </Bloco>
@@ -495,8 +496,8 @@ export function NovoProtocolo({ cliente, areasDestino, aoFechar, aoCriar, client
               />
               {!flow.areaId && (
                 <p role="status" className="m-0 text-xs text-texto-fraco">
-                  O protocolo fica no Disk30 e dá para encaminhar depois, no detalhe.
-                  {flow.envolvidos.length > 0 && " As pessoas marcadas com @ só são avisadas quando houver card."}
+                  O protocolo fica no Disk30 e dá para encaminhar depois, no detalhe. Marcações com @ no relato não
+                  são salvas sem card: inclua as pessoas ao encaminhar para uma área.
                 </p>
               )}
             </Bloco>

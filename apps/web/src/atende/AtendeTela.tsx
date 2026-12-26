@@ -527,7 +527,7 @@ export function AtendeTela({
                   const podeResponder =
                     d.card?.status === "concluido" && d.status_publico !== "respondida" && d.status_publico !== "arquivada";
                   // Só nesta fila a tela sabe que falta entregar (o resumo não traz a entrega).
-                  const podeEntregar = resultados === null && retornoFiltro === "entregar";
+                  const podeEntregar = podeEscrever && resultados === null && retornoFiltro === "entregar";
                   const acao = podeResponder ? "Responder" : podeEntregar ? "Entregar" : "Abrir";
                   const quem = d.contato?.nome ?? "Sem identificação";
                   const contatoLinha = [d.contato?.telefone, d.contato?.email].filter(Boolean).join(" · ");

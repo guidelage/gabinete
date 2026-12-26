@@ -713,7 +713,8 @@ def _encaminhar_sql(
 
 def _disparar_protocolo_urgente(conn: psycopg.Connection, demanda_id: UUID, area_id: UUID, card_id: UUID) -> None:
     """PR #64: gatilho `novo_protocolo_urgente`. O evento leva só área, prioridade, tema, o card e o protocolo:
-    nunca nome, contato nem o relato. Falha de automação não desfaz o encaminhamento (o motor nunca levanta)."""
+    nunca nome, contato nem o relato. Falha de automação não desfaz o encaminhamento (o motor nunca levanta).
+    A chave leva o card: o mesmo card não repete, e um card novo depois do cancelado dispara de novo."""
     dados = conn.execute(
         "SELECT a.codigo, d.protocolo, d.tema FROM core.area a, atendimento.demanda d WHERE a.id = %s AND d.id = %s",
         (area_id, demanda_id),
@@ -723,7 +724,8 @@ def _disparar_protocolo_urgente(conn: psycopg.Connection, demanda_id: UUID, area
     evento: dict[str, Any] = {"area": dados[0], "prioridade": "urgente", "tarefa_id": card_id}
     if dados[2]:
         evento["tema"] = str(dados[2])
-    motor.executar_fluxos_para_evento(conn, "novo_protocolo_urgente", evento, f"protocolo:{demanda_id}", dados[1])
+    chave = f"protocolo:{demanda_id}:card:{card_id}"
+    motor.executar_fluxos_para_evento(conn, "novo_protocolo_urgente", evento, chave, dados[1])
 
 
 @router.get("/demandas/{demanda_id}", response_model=DemandaDetalhe)

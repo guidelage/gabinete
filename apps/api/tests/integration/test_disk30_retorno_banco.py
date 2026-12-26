@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg import conninfo
 from pydantic import SecretStr
 
+from gabinete_api.atendimento.rotas import _disparar_protocolo_urgente
 from gabinete_api.config import Settings
 from gabinete_api.main import criar_app
 
@@ -143,3 +147,63 @@ def test_card_cancelado_permite_seguir_sem_card_ate_arquivar() -> None:
     )
     assert r.status_code == 200, r.text
     assert r.json()["card_vinculado"]["status"] == "cancelado"
+
+
+def test_reencaminhar_como_urgente_dispara_a_automacao_para_o_card_novo() -> None:
+    """A chave do evento leva o card: o mesmo card não dispara duas vezes; o card novo, depois do cancelado, dispara."""
+    disk = Disk()
+    grafo = {
+        "nos": [
+            {"id": "g", "tipo": "gatilho", "x": 0, "y": 0, "config": {}},
+            {
+                "id": "a1",
+                "tipo": "acao",
+                "x": 300,
+                "y": 0,
+                "config": {"acao": "notificar", "usuarios": [str(COORD_ATEND)], "area": None},
+            },
+        ],
+        "arestas": [{"de": "g", "para": "a1"}],
+    }
+    r = disk.client.post(
+        "/automacoes/fluxos",
+        headers=disk.chefia,
+        json={"nome": "T114 urgente", "gatilho_tipo": "novo_protocolo_urgente", "grafo": grafo},
+    )
+    assert r.status_code == 201, r.text
+    fluxo = r.json()["id"]
+    try:
+        assert disk.client.patch(f"/automacoes/fluxos/{fluxo}", headers=disk.chefia, json={"ativo": True}).is_success
+        demanda_id = disk.abrir()["id"]
+
+        def urgente(codigo: str) -> str:
+            corpo = {"area_id": disk.area(codigo), "titulo": "Urgente", "prioridade": "urgente"}
+            r = disk.client.post(f"/atendimento/demandas/{demanda_id}/encaminhar", headers=disk.coord, json=corpo)
+            assert r.status_code == 201, r.text
+            return str(r.json()["card_id"])
+
+        def chaves() -> list[str]:
+            assert PG
+            with psycopg.connect(conninfo.make_conninfo(PG, dbname="gabinete_test")) as su:
+                linhas = su.execute(
+                    "SELECT chave_evento FROM core.automacao_execucao WHERE fluxo_id = %s AND status = 'ok'"
+                    " ORDER BY executado_em",
+                    (fluxo,),
+                ).fetchall()
+            return [str(linha[0]) for linha in linhas]
+
+        antigo = urgente("fiscalizacao")
+        assert chaves() == [f"protocolo:{demanda_id}:card:{antigo}"]
+        disk.mover(antigo, "cancelado", cancelado_motivo="Área errada")
+        novo = urgente("comunicacao")
+        esperadas = [f"protocolo:{demanda_id}:card:{antigo}", f"protocolo:{demanda_id}:card:{novo}"]
+        assert chaves() == esperadas
+
+        # O mesmo card, avisado de novo, não repete.
+        assert URL
+        with psycopg.connect(URL) as conn:
+            conn.execute("SELECT set_config('app.usuario_id', %s, true)", (str(COORD_ATEND),))
+            _disparar_protocolo_urgente(conn, UUID(demanda_id), UUID(disk.area("comunicacao")), UUID(novo))
+        assert chaves() == esperadas
+    finally:
+        assert disk.client.delete(f"/automacoes/fluxos/{fluxo}", headers=disk.chefia).status_code == 204

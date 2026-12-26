@@ -207,15 +207,18 @@ def test_disk30_com_contato_vira_pessoa_e_hidrata(cli: TestClient) -> None:
 def test_exportar_csv(cli: TestClient) -> None:
     p = _nova(cli, nome=f"=cmd Planilha{uuid.uuid4().hex[:6]}")
     h = _h(CHEFIA)
-    r = cli.post("/crm/exportar.csv", json={"incluir_contato": True}, headers=h)
+    r = cli.post("/crm/exportar.csv", data={"incluir_contato": "true"}, headers=h)
     assert r.status_code == 200
     assert r.headers["cache-control"] == "no-store" and "text/csv" in r.headers["content-type"]
     assert r.content.startswith(b"\xef\xbb\xbf")
     linhas = r.content.decode("utf-8-sig").splitlines()
     assert not any(c.startswith(("=", "+", "-", "@")) for ln in linhas[1:] for c in ln.split(",") if c.strip('"'))
-    sem = cli.post("/crm/exportar.csv", json={"incluir_contato": False}, headers=h)
+    sem = cli.post("/crm/exportar.csv", data={"incluir_contato": "false"}, headers=h)
     assert p["_corpo"]["email"] not in sem.text and p["_corpo"]["email"] in r.text
-    assert cli.post("/crm/exportar.csv", json={"incluir_contato": True}, headers=_h(ESTAGIARIA)).status_code == 403
+    assert cli.post("/crm/exportar.csv", data={"incluir_contato": "true"}, headers=_h(ESTAGIARIA)).status_code == 403
+    # só formulário: outro formato é 415, campo desconhecido é 422
+    assert cli.post("/crm/exportar.csv", json={"q": "maria"}, headers=h).status_code == 415
+    assert cli.post("/crm/exportar.csv", data={"outro": "x"}, headers=h).status_code == 422
 
 
 def test_cargos_e_organograma(cli: TestClient) -> None:
@@ -349,7 +352,8 @@ def test_articulacao_com_protocolo_sem_vinculo_nao_recebe_403(cli: TestClient) -
     for rota, metodo, caminho, corpo in chamadas:
         with _su() as su:
             su.execute("UPDATE atendimento.demanda SET pessoa_id = NULL WHERE id = %s", (demanda_id,))
-        resp = cli.request(metodo, caminho, json=corpo, headers=_h(coord))
+        # a exportação é formulário; aqui ela vai sem corpo
+        resp = cli.request(metodo, caminho, json=None if rota == "exportar" else corpo, headers=_h(coord))
         assert resp.status_code == 200, rota
     # o dossiê (hidratação preguiçosa e protocolos) também funciona
     with _su() as su:
@@ -496,7 +500,7 @@ def test_csv_respeita_busca_e_grupo(cli: TestClient) -> None:
     cli.post(f"/crm/grupos/{g['id']}/membros", json={"pessoa_ids": [a["id"], b["id"]]}, headers=h)
 
     def csv(**corpo: object) -> list[str]:
-        r = cli.post("/crm/exportar.csv", json=corpo, headers=h)
+        r = cli.post("/crm/exportar.csv", data=corpo, headers=h)
         assert r.status_code == 200, r.text
         return sorted(_ids_no_csv(r.text))
 
@@ -504,13 +508,14 @@ def test_csv_respeita_busca_e_grupo(cli: TestClient) -> None:
     assert csv(q=fora["_corpo"]["email"]) == [fora["nome"]]
     assert csv(grupo_id=g["id"], q=b["_corpo"]["telefone"]) == [b["nome"]]
     assert csv(grupo_id=g["id"], q=fora["_corpo"]["email"]) == []
-    sumido = cli.post("/crm/exportar.csv", json={"grupo_id": str(uuid.uuid4())}, headers=h)
+    sumido = cli.post("/crm/exportar.csv", data={"grupo_id": str(uuid.uuid4())}, headers=h)
     assert sumido.status_code == 404
-    negado = cli.post("/crm/exportar.csv", json={"grupo_id": g["id"], "incluir_contato": True}, headers=_h(ESTAGIARIA))
+    pedido = {"grupo_id": g["id"], "incluir_contato": "true"}
+    negado = cli.post("/crm/exportar.csv", data=pedido, headers=_h(ESTAGIARIA))
     assert negado.status_code == 403
-    sem = cli.post("/crm/exportar.csv", json={"grupo_id": g["id"]}, headers=_h(ESTAGIARIA))
+    sem = cli.post("/crm/exportar.csv", data={"grupo_id": g["id"]}, headers=_h(ESTAGIARIA))
     assert sem.status_code == 200 and a["_corpo"]["email"] not in sem.text
-    com = cli.post("/crm/exportar.csv", json={"grupo_id": g["id"], "incluir_contato": True}, headers=h)
+    com = cli.post("/crm/exportar.csv", data=pedido, headers=h)
     assert a["_corpo"]["email"] in com.text
 
 
@@ -542,7 +547,7 @@ def test_aguardando_retorno_vem_dos_protocolos(cli: TestClient) -> None:
     assert linha(segmento="aguardando_retorno") == [(pid, "aguardando_retorno")]
     assert linha(situacao="ativo") == []
     assert cli.get(f"/crm/pessoas/{pid}", headers=h).json()["pessoa"]["situacao"] == "aguardando_retorno"
-    assert "aguardando_retorno" in cli.post("/crm/exportar.csv", json={"q": email}, headers=h).text
+    assert "aguardando_retorno" in cli.post("/crm/exportar.csv", data={"q": email}, headers=h).text
     assert cartao() == "aguardando_retorno"
 
     # editar outro campo não grava o valor calculado; marcar à mão não existe mais

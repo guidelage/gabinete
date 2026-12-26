@@ -197,11 +197,9 @@ describe("filtros", () => {
 
   it("o CRM30 filtra por município, categoria e etiqueta; dentro de um grupo os segmentos saem", async () => {
     const listar = vi.fn(async (_f: Record<string, unknown>) => ok({ itens: [], total: 0, pagina: 1, por_pagina: 20 }));
-    const exportarCsv = vi.fn(async (_f: Record<string, unknown>, _i: boolean) => ({ ok: false as const, status: 500, codigo: "x" }));
     const crm = {
       resumo: vi.fn(async () => ({ ok: false, status: 500, codigo: "x" })),
       listar,
-      exportarCsv,
       etiquetas: vi.fn(async () => ok({ itens: [{ id: "e1", nome: "Saúde", total: 1 }] })),
       grupos: vi.fn(async () => ok({ itens: [{ id: "g1", nome: "Hospitais", arquivado: false }], pode_escrever: true })),
     } as unknown as ClienteCrm;
@@ -216,8 +214,9 @@ describe("filtros", () => {
     expect(abas()).not.toContain("Recorrentes");
     const esperado = { municipio: "3303302", categoria: "lideranca", etiqueta: "Saúde", grupo_id: "g1", segmento: "" };
     expect(listar.mock.calls.at(-1)![0]).toMatchObject(esperado);
-    await clicar(botao("Exportar CSV"));
-    expect(exportarCsv.mock.calls.at(-1)![0]).toMatchObject(esperado);
+    const campos = new FormData(document.querySelector("form[action='/crm/exportar.csv']") as HTMLFormElement);
+    const { segmento: _s, ...recorte } = esperado; // dentro do grupo o segmento nem vai
+    expect(Object.fromEntries(campos)).toEqual({ ...recorte, incluir_contato: "false" });
   });
 
   it("novo contato não presume município", async () => {

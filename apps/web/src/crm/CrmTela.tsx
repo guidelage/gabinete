@@ -22,6 +22,7 @@ import {
   ROTULO_ORDEM,
   ROTULO_SITUACAO,
   SEGMENTOS,
+  corpoExportacaoCrm,
   mensagemErroCrm,
   rotuloOrigem,
   type Categoria,
@@ -134,7 +135,6 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
   const [categoria, setCategoria] = useState<Categoria | "">("");
   const [etiqueta, setEtiqueta] = useState("");
   const [etiquetasDaBase, setEtiquetasDaBase] = useState<string[]>([]);
-  const [exportando, setExportando] = useState(false);
   const [gruposDaBase, setGruposDaBase] = useState<GrupoCrm[]>([]);
   const [numeroDaPagina, setNumeroDaPagina] = useState(1);
   const [incluirContato, setIncluirContato] = useState(false);
@@ -188,19 +188,6 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
       vivo = false;
     };
   }, [cliente, aba]);
-
-  async function exportar() {
-    setExportando(true);
-    const r = await cliente.exportarCsv(filtros, incluirContato);
-    setExportando(false);
-    if (!r.ok) return avisar(mensagemErroCrm(r.codigo, r.status), "erro");
-    const url = URL.createObjectURL(r.arquivo);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = r.nome;
-    link.click();
-    URL.revokeObjectURL(url);
-  }
 
   const filtrosAtivos = [municipio, categoria, etiqueta, grupoId].filter(Boolean).length;
   function limparFiltros() {
@@ -310,10 +297,16 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {aba === "todos" && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <Button variante="secundaria" tamanho="compacto" className="h-9" disabled={exportando} onClick={() => void exportar()}>
-                <Download aria-hidden="true" focusable="false" size={14} />
-                {exportando ? "Exportando…" : "Exportar CSV"}
-              </Button>
+              {/* Aba nova: um erro da API não derruba a tela; no sucesso o navegador só baixa o anexo. */}
+              <form method="post" action="/crm/exportar.csv" target="_blank" className="m-0">
+                {Object.entries(corpoExportacaoCrm(filtros, incluirContato)).map(([nome, valor]) => (
+                  <input key={nome} type="hidden" name={nome} value={String(valor)} />
+                ))}
+                <Button type="submit" variante="secundaria" tamanho="compacto" className="h-9">
+                  <Download aria-hidden="true" focusable="false" size={14} />
+                  Exportar CSV
+                </Button>
+              </form>
               <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-texto">
                 <input
                   type="checkbox"

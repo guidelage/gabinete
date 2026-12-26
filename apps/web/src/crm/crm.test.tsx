@@ -119,7 +119,6 @@ function cliente(p: Parcial = {}): ClienteCrm & { [K in keyof ClienteCrm]: Retur
     adicionarAoGrupo: vi.fn(async () => ok({ adicionados: 1, pedidos: 1 })),
     removerDoGrupo: vi.fn(async () => ok(null)),
     importarCsvGeral: vi.fn(async () => ok(IMPORTACAO)),
-    exportarCsv: vi.fn(async () => falha(500, "sem_download")),
     ...p,
   } as never;
 }
@@ -150,16 +149,6 @@ describe("contrato do cliente do CRM30", () => {
         true,
       ),
     ).toEqual({ q: "maria", situacao: "ativo", municipio: "3304557", categoria: "lideranca", etiqueta: "Saúde", grupo_id: "g1", incluir_contato: true });
-  });
-
-  it("a exportação vai por POST: a busca não entra na URL", async () => {
-    const buscar = vi.fn(async (_url: string, _init?: RequestInit) => new Response("a;b", { headers: { "content-disposition": 'attachment; filename="crm.csv"' } }));
-    const r = await criarClienteCrm(buscar as never).exportarCsv({ q: "maria" }, false);
-    expect(r.ok && r.nome).toBe("crm.csv");
-    const [url, init] = buscar.mock.calls[0]!;
-    expect(url).toBe("/crm/exportar.csv");
-    expect(init?.method).toBe("POST");
-    expect(JSON.parse(init?.body as string)).toEqual({ q: "maria", incluir_contato: false });
   });
 
   it("o dossiê tem endereço próprio só com o id: #/crm/pessoa/<uuid>", () => {
@@ -234,20 +223,22 @@ describe("CrmTela — lista, KPIs e filtros", () => {
     expect(c.listar).toHaveBeenLastCalledWith(expect.objectContaining({ q: "maria" }));
   });
 
-  it("Exportar CSV leva o que a tela mostra (busca e filtro aplicados) e só inclui contato quando marcado", async () => {
+  it("Exportar CSV é um formulário POST com o que a tela mostra e só inclui contato quando marcado", async () => {
     const c = cliente();
     tela = montar();
     await renderizar(c);
+    const formulario = () => document.querySelector("form[action='/crm/exportar.csv']") as HTMLFormElement;
+    const campos = () => Object.fromEntries(new FormData(formulario()));
     const caixa = [...document.querySelectorAll("label")].find((l) => l.textContent?.includes("Incluir contato"))!.querySelector("input") as HTMLInputElement;
     expect(caixa.checked).toBe(false);
+    expect(formulario().getAttribute("method")).toBe("post");
+    expect(botaoPor("Exportar CSV")!.getAttribute("type")).toBe("submit");
     await digitar(document.querySelector("input[type='search']") as HTMLInputElement, "maria");
     await clicar(botaoPor("Buscar"));
-    await clicar(botaoPor("Exportar CSV"));
-    expect(c.exportarCsv).toHaveBeenLastCalledWith(expect.objectContaining({ q: "maria" }), false);
+    expect(campos()).toEqual({ q: "maria", incluir_contato: "false" });
     await clicar(caixa);
     expect(document.body.textContent).toContain("registrada na auditoria");
-    await clicar(botaoPor("Exportar CSV"));
-    expect(c.exportarCsv).toHaveBeenLastCalledWith(expect.objectContaining({ q: "maria" }), true);
+    expect(campos()).toEqual({ q: "maria", incluir_contato: "true" });
   });
 
   it("403 mostra o estado de sem acesso, sem lista", async () => {

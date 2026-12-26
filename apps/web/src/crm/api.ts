@@ -347,35 +347,13 @@ export function corpoBuscaCrm(f: FiltrosCrm): Record<string, string | number> {
   >;
 }
 
-/** Corpo da exportação: o mesmo recorte da lista, sem paginação. Dentro de um grupo o segmento fica de fora. */
+/**
+ * Campos do `<form method="post">` da exportação: o mesmo recorte da lista, sem paginação. É formulário porque a busca
+ * textual é dado pessoal (não entra em URL) e o navegador baixa o anexo sozinho, sem a tela montar o arquivo.
+ */
 export function corpoExportacaoCrm(f: FiltrosCrm, incluirContato: boolean): Record<string, string | boolean> {
   const { pagina: _p, por_pagina: _pp, ordem: _o, ...recorte } = corpoBuscaCrm(f);
   return { ...(recorte as Record<string, string>), incluir_contato: incluirContato };
-}
-
-/**
- * Exportação CSV por POST: a busca textual é dado pessoal e não entra em URL. O arquivo volta em memória e é entregue
- * por um `<a download>` de `blob:`, revogado em seguida.
- */
-async function exportarCsv(
-  buscar: Buscar,
-  filtros: FiltrosCrm,
-  incluirContato: boolean,
-): Promise<{ ok: true; arquivo: Blob; nome: string } | Falha> {
-  try {
-    const r = await buscar("/crm/exportar.csv", {
-      method: "POST",
-      credentials: "same-origin",
-      cache: "no-store",
-      headers: { Accept: "text/csv", "Content-Type": "application/json" },
-      body: JSON.stringify(corpoExportacaoCrm(filtros, incluirContato)),
-    });
-    if (!r.ok) return { ok: false, status: r.status, codigo: `http_${r.status}` };
-    const nome = /filename="?([^";]+)"?/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? "crm30-cidadaos.csv";
-    return { ok: true, arquivo: await r.blob(), nome };
-  } catch {
-    return { ok: false, status: 0, codigo: "sem_conexao" };
-  }
 }
 
 /** Falha do cadastro; no 409 de duplicidade traz o id da pessoa que já está na base (para abrir o dossiê dela). */
@@ -466,7 +444,6 @@ export function criarClienteCrm(buscar: Buscar = fetch) {
     },
     removerDoGrupo: (id: string, pessoaId: string) => pedir(buscar, `/crm/grupos/${seg(id)}/membros/${seg(pessoaId)}`, ehNulo, { metodo: "DELETE" }),
     etiquetas: () => pedir(buscar, "/crm/etiquetas", ehEtiquetas),
-    exportarCsv: (filtros: FiltrosCrm, incluirContato: boolean) => exportarCsv(buscar, filtros, incluirContato),
   };
 }
 

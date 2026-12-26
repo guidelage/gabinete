@@ -14,12 +14,15 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Annotated, Any
+from urllib.parse import parse_qsl
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.crm import servico
@@ -397,10 +400,28 @@ def editar(
 
 
 # --- exportação ------------------------------------------------------------------------------------------------------
+async def _formulario_exportacao(request: Request) -> Exportacao:
+    """Lê o `<form method="post">` da tela. Só `x-www-form-urlencoded`, pela biblioteca padrão."""
+    cru = await request.body()
+    tipo = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if cru and tipo != "application/x-www-form-urlencoded":
+        raise HTTPException(status_code=415, detail="formato_invalido")
+    try:
+        campos = dict(parse_qsl(cru.decode("utf-8"), max_num_fields=len(Exportacao.model_fields), errors="strict"))
+    except ValueError:
+        raise HTTPException(status_code=422, detail="formulario_invalido") from None
+    try:
+        return Exportacao.model_validate(campos)
+    except ValidationError as erro:
+        raise RequestValidationError(erro.errors(include_url=False, include_context=False)) from None
+
+
 @router.post("/exportar.csv")
-def exportar(corpo: Exportacao, ctx: Ctx, request: Request) -> Response:
-    """CSV (UTF-8 com BOM, anti-injeção, `no-store`) do recorte que a tela mostra. É POST porque a busca textual é dado
-    pessoal e não entra em URL. `incluir_contato` exige ver contato inteiro (403 para quem o vê mascarado) e vai à
+def exportar(
+    corpo: Annotated[Exportacao, Depends(_formulario_exportacao)], ctx: Ctx, request: Request
+) -> Response:
+    """CSV (UTF-8 com BOM, anti-injeção, `no-store`) do recorte que a tela mostra. É POST de formulário porque a busca textual é dado
+    pessoal e não entra em URL, e o navegador baixa o anexo sem `blob:` (ADR 0006). `incluir_contato` exige ver contato inteiro (403 para quem o vê mascarado) e vai à
     auditoria."""
     a = servico.exigir_leitura(ctx.conn)
     incluir_contato = corpo.incluir_contato

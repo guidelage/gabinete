@@ -50,7 +50,7 @@ Não descreva o que você fez, por que fez, nem o que acha seguro: o valor do re
 | Veredito | Ação |
 |---|---|
 | Qualquer `DECISAO_PRODUTO` | **Pare agora**, antes de corrigir qualquer coisa. Apresente cada decisão com as opções e espere. |
-| `BUG_OBJETIVO` (1ª rodada) | Para cada um: teste que **falha antes** (veja falhar) e passa depois; corrija a causa; commit; etapa 1 inteira; etapa 3 de novo, anexando ao pedido a lista de achados da 1ª rodada. |
+| `BUG_OBJETIVO` (1ª rodada) | Para cada um: teste que **falha antes** (veja falhar) e passa depois; corrija a causa; commit; etapa 1 inteira; etapa 2 de novo, se a correção tocou `apps/web/src`; etapa 3 de novo, anexando ao pedido a lista de achados da 1ª rodada. |
 | `BUG_OBJETIVO` (2ª rodada) | **Pare e escale**: achados, o que foi tentado e por que não fechou. Não há 3ª rodada. |
 | `LIMPO` | Etapa 5. |
 

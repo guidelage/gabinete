@@ -51,8 +51,11 @@ docker info >/dev/null 2>&1 || falha "Docker parado"
 imagem() { grep -E "^  $1:" .github/workflows/seguranca.yml | awk '{print $2}'; }
 
 passo "Semgrep (regras próprias)"
-docker run --rm --network none -e HOME=/tmp -v "$RAIZ:/src:ro" -w /src "$(imagem SEMGREP_IMG)" \
-  semgrep scan --metrics=off --disable-version-check --error --quiet --config .semgrep/gabinete.yml \
+# Sobre uma cópia do HEAD dentro do container: no bind mount do Windows a varredura leva minutos; assim leva segundos. O
+# git init mantém o conjunto do CI (só arquivo versionado).
+git archive HEAD | docker run -i --rm --network none -e HOME=/tmp "$(imagem SEMGREP_IMG)" sh -c \
+  'mkdir /tmp/src && tar -x -C /tmp/src && cd /tmp/src && git init -q && git add -Af . \
+   && semgrep scan --metrics=off --disable-version-check --error --quiet --config .semgrep/gabinete.yml .' \
   || falha "Semgrep"
 if mudou '^\.semgrep/'; then
   echo "AVISO: .semgrep mudou. A lista exata de achados dos fixtures (seguranca.yml) só é conferida no CI."

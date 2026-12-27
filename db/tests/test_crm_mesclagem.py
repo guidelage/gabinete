@@ -63,8 +63,20 @@ def _mesclar(
     r: dict[str, int] = um(
         db,
         _MESCLAR,
-        (origem, destino, vo, vd, BLOB2, BLOB2 if tel else None, BLOB2 if email else None, DEK, tel, email,
-         termos or ANA, campos or []),
+        (
+            origem,
+            destino,
+            vo,
+            vd,
+            BLOB2,
+            BLOB2 if tel else None,
+            BLOB2 if email else None,
+            DEK,
+            tel,
+            email,
+            termos or ANA,
+            campos or [],
+        ),
     )
     return r
 
@@ -113,7 +125,9 @@ def _pessoa_da_demanda(db: psycopg.Connection, did: str) -> str:
 
 def _grupo(db: psycopg.Connection, *pessoas: str) -> str:
     como(db, "app_api", COORD_ATEND)
-    gid = str(um(db, "SELECT crm.grupo_salvar(NULL, %s, NULL, 'manual', NULL, NULL, NULL)", (f"G {uuid.uuid4().hex[:8]}",)))
+    gid = str(
+        um(db, "SELECT crm.grupo_salvar(NULL, %s, NULL, 'manual', NULL, NULL, NULL)", (f"G {uuid.uuid4().hex[:8]}",))
+    )
     um(db, "SELECT crm.grupo_membros_adicionar(%s, %s::uuid[], NULL)", (gid, list(pessoas)))
     return gid
 
@@ -316,7 +330,9 @@ def test_cadastro_pendente_e_recusado_sem_perder_os_indices(db: psycopg.Connecti
     um(db, "SELECT crm.sincronizar(%s)", (did,))
     casca = _pessoa_da_demanda(db, did)
     origem, destino = (casca, hidratada) if lado == "origem" else (hidratada, casca)
-    _recusa_mesclagem(db, origem, destino, CV, "crm_contato_ilegivel", versoes=(_versao(db, origem), _versao(db, destino)))
+    _recusa_mesclagem(
+        db, origem, destino, CV, "crm_contato_ilegivel", versoes=(_versao(db, origem), _versao(db, destino))
+    )
     como(db, "app_migrator")
     assert consulta(db, "SELECT telefone_hmac, email_hmac FROM crm.pessoa WHERE id = %s", (casca,)) == [(TEL_B, MAIL_B)]
 
@@ -324,7 +340,9 @@ def test_cadastro_pendente_e_recusado_sem_perder_os_indices(db: psycopg.Connecti
 def test_recusa_quando_a_uniao_passa_de_20_etiquetas(db: psycopg.Connection) -> None:
     destino, _ = _pessoa(db, tel=TEL_A, etiquetas=[f"Etiqueta {n:02d}" for n in range(11)])
     origem, _ = _pessoa(db, tel=TEL_B, etiquetas=[f"Outra {n:02d}" for n in range(10)])
-    _recusa_mesclagem(db, origem, destino, CV, "crm_etiquetas_limite", versoes=(_versao(db, origem), _versao(db, destino)))
+    _recusa_mesclagem(
+        db, origem, destino, CV, "crm_etiquetas_limite", versoes=(_versao(db, origem), _versao(db, destino))
+    )
 
 
 def test_recusa_cadastro_inexistente(db: psycopg.Connection) -> None:
@@ -399,7 +417,8 @@ def test_vigente_e_previa_do_encaminhado_seguem_o_ponteiro(db: psycopg.Connectio
     assert str(um(db, "SELECT crm.vigente(%s)", (origem,))) == destino
     assert str(um(db, "SELECT crm.vigente(%s)", (destino,))) == destino
     previa = consulta(
-        db, "SELECT o_disponivel, o_subtitulo, o_status FROM equipe.referencias_previas(ARRAY['cidadao'], %s::uuid[])",
+        db,
+        "SELECT o_disponivel, o_subtitulo, o_status FROM equipe.referencias_previas(ARRAY['cidadao'], %s::uuid[])",
         ([origem],),
     )
     assert previa == [(True, "cidadao", "aguardando_retorno")]
@@ -414,7 +433,10 @@ def test_contagens_e_territorio_ignoram_o_arquivado(db: psycopg.Connection) -> N
     _mesclar(db, origem, destino, tel=TEL_A)
     como(db, "app_api", CHEFIA)
     assert um(db, "SELECT o_base_total FROM crm.resumo()") == antes_base - 1
-    assert um(db, "SELECT o_leads FROM territorio.presenca_por_municipio() WHERE o_municipio_ibge = '3304557'") == antes_leads - 1
+    assert (
+        um(db, "SELECT o_leads FROM territorio.presenca_por_municipio() WHERE o_municipio_ibge = '3304557'")
+        == antes_leads - 1
+    )
     assert um(db, "SELECT o_contatos FROM cockpit.estoque_crm(current_date)") == antes_contatos - 1
 
 

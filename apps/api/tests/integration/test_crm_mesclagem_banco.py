@@ -1,0 +1,336 @@
+"""CRM30 (PR #119): detecção e mesclagem de cadastros duplicados contra o PostgreSQL 18 real."""
+
+from __future__ import annotations
+
+import threading
+import uuid
+from typing import Any
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from psycopg import conninfo
+from pydantic import SecretStr
+
+from gabinete_api.config import Settings
+from gabinete_api.main import criar_app
+from tests.integration.test_crm_banco import (  # auxiliares reaproveitados
+    ASSESSOR_FISC,
+    CHEFIA,
+    COORD_ATEND,
+    DEPUTADO,
+    ESTAGIARIA,
+    EXIGIR_BANCO,
+    PG,
+    URL,
+    _h,
+    _membro_de,
+    _nova,
+    _provedor,
+    _su,
+    _tel,
+)
+
+pytestmark = pytest.mark.skipif(not (URL and PG) and not EXIGIR_BANCO, reason="banco de teste não configurado")
+
+
+@pytest.fixture(scope="module")
+def cli() -> TestClient:
+    assert URL
+    return TestClient(
+        criar_app(Settings(database_url=SecretStr(URL)), chaves=_provedor()), base_url="https://testserver"
+    )
+
+
+def _par(cli: TestClient, **do_absorvido: object) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Dois cadastros com o mesmo nome e contatos diferentes: (principal, absorvido)."""
+    nome = f"Zelinda Duplicada{uuid.uuid4().hex[:8]}"
+    principal = _nova(cli, nome=nome, etiquetas=["Saúde"], observacao="Ligar de manhã")
+    absorvido = _nova(cli, nome=nome, etiquetas=["Escola"], **do_absorvido)
+    return principal, absorvido
+
+
+def _protocolo(cli: TestClient, pessoa_id: str) -> str:
+    corpo = {"canal": "telefone", "relato": "Relato fictício.", "pessoa_id": pessoa_id}
+    r = cli.post("/atendimento/demandas", json=corpo, headers=_h(COORD_ATEND))
+    assert r.status_code == 201, r.text
+    return str(r.json()["id"])
+
+
+def _previa(cli: TestClient, principal: str, absorvido: str, ator: uuid.UUID = CHEFIA) -> Any:
+    return cli.get(f"/crm/pessoas/{principal}/mesclagem/{absorvido}", headers=_h(ator))
+
+
+def _corpo(previa: dict[str, Any], **campos: str) -> dict[str, Any]:
+    return {
+        "origem_id": previa["absorvido"]["pessoa"]["id"],
+        "versao_principal": previa["principal"]["versao"],
+        "versao_absorvido": previa["absorvido"]["versao"],
+        "campos": campos,
+    }
+
+
+def _mesclar(cli: TestClient, principal: str, corpo: dict[str, Any], ator: uuid.UUID = CHEFIA) -> Any:
+    return cli.post(f"/crm/pessoas/{principal}/mesclagem", json=corpo, headers=_h(ator))
+
+
+def _dossie(cli: TestClient, pessoa_id: str, ator: uuid.UUID = CHEFIA) -> dict[str, Any]:
+    r = cli.get(f"/crm/pessoas/{pessoa_id}", headers=_h(ator))
+    assert r.status_code == 200, r.text
+    return r.json()  # type: ignore[no-any-return]
+
+
+def _buscar(cli: TestClient, q: str) -> list[str]:
+    r = cli.post("/crm/pessoas/buscar", json={"q": q}, headers=_h(CHEFIA))
+    assert r.status_code == 200, r.text
+    return [i["id"] for i in r.json()["itens"]]
+
+
+def _linha(pessoa_id: str) -> tuple[Any, ...]:
+    with _su() as su:
+        r = su.execute(
+            "SELECT telefone_hmac, email_hmac, mesclada_em_id, nome_cifrado FROM crm.pessoa WHERE id = %s",
+            (pessoa_id,),
+        ).fetchone()
+    assert r is not None
+    return r
+
+
+def test_previa_e_mesclagem_consolidam_o_cadastro(cli: TestClient) -> None:
+    principal, absorvido = _par(cli, bairro="Tijuca")
+    p, a = principal["id"], absorvido["id"]
+    _protocolo(cli, p)
+    _protocolo(cli, a)
+
+    r = _previa(cli, p, a)
+    assert r.status_code == 200, r.text
+    assert r.headers["cache-control"] == "no-store"
+    previa = r.json()
+    assert previa["principal"]["pessoa"]["id"] == p and previa["absorvido"]["pessoa"]["id"] == a
+    assert previa["etiquetas"] == ["Escola", "Saúde"] and previa["protocolos"] == 2
+    assert previa["absorvido"]["pessoa"]["contato"]["telefone"].startswith("+55")
+
+    r = _mesclar(cli, p, _corpo(previa, telefone="absorvido"))
+    assert r.status_code == 200, r.text
+    assert r.json()["pessoa_id"] == p and r.json()["protocolos"] == 1
+
+    d = _dossie(cli, p)
+    assert d["pessoa"]["total_protocolos"] == 2 and d["pessoa"]["situacao"] == "aguardando_retorno"
+    assert [e["nome"] for e in d["pessoa"]["etiquetas"]] == ["Escola", "Saúde"]
+    # campo a campo: telefone do absorvido (recifrado no envelope do principal), lacuna preenchida, resto do principal
+    assert d["pessoa"]["contato"]["telefone"] == previa["absorvido"]["pessoa"]["contato"]["telefone"]
+    assert d["pessoa"]["contato"]["email"] == principal["_corpo"]["email"]
+    assert d["pessoa"]["bairro"] == "Tijuca" and d["pessoa"]["observacao"] == "Ligar de manhã"
+    assert d["pessoa"]["cifra_invalida"] is False
+    # o link antigo abre o principal
+    assert _dossie(cli, a)["pessoa"]["id"] == p
+    # telefones e e-mails dos dois continuam achando o principal
+    for q in (principal["_corpo"]["telefone"], absorvido["_corpo"]["telefone"], absorvido["_corpo"]["email"]):
+        assert _buscar(cli, q) == [p], q
+    # cadastro novo com o contato antigo é duplicidade do principal
+    dup = cli.post("/crm/pessoas", json={"nome": "Outra", "email": absorvido["_corpo"]["email"]}, headers=_h(CHEFIA))
+    assert dup.status_code == 409 and dup.json()["pessoa_id"] == p
+
+
+def test_observacoes_podem_ser_juntadas(cli: TestClient) -> None:
+    principal, absorvido = _par(cli, observacao="Prefere WhatsApp")
+    previa = _previa(cli, principal["id"], absorvido["id"]).json()
+    assert _mesclar(cli, principal["id"], _corpo(previa, observacao="ambas")).status_code == 200
+    assert _dossie(cli, principal["id"])["pessoa"]["observacao"] == "Ligar de manhã\n\nPrefere WhatsApp"
+
+
+def test_observacoes_longas_demais_nao_se_juntam(cli: TestClient) -> None:
+    principal, absorvido = _par(cli, observacao="x" * 1999)
+    previa = _previa(cli, principal["id"], absorvido["id"]).json()
+    r = _mesclar(cli, principal["id"], _corpo(previa, observacao="ambas"))
+    assert r.status_code == 422 and r.json()["detail"] == "observacao_longa"
+    assert _linha(absorvido["id"])[2] is None
+    assert _mesclar(cli, principal["id"], _corpo(previa, nome="ambas")).status_code == 422
+
+
+@pytest.mark.parametrize("ator", [ESTAGIARIA, DEPUTADO])
+def test_quem_ve_mascarado_ou_so_le_nao_mescla(cli: TestClient, ator: uuid.UUID) -> None:
+    principal, absorvido = _par(cli)
+    previa = _previa(cli, principal["id"], absorvido["id"]).json()
+    assert _previa(cli, principal["id"], absorvido["id"], ator).status_code == 403
+    assert _mesclar(cli, principal["id"], _corpo(previa), ator).status_code == 403
+    d = _dossie(cli, principal["id"], ator)
+    assert d["pode_mesclar"] is False and d["homonimos"] == []
+    assert _linha(absorvido["id"])[2] is None
+
+
+def test_fora_do_crm_recebe_404(cli: TestClient) -> None:
+    principal, absorvido = _par(cli)
+    previa = _previa(cli, principal["id"], absorvido["id"]).json()
+    assert _previa(cli, principal["id"], absorvido["id"], ASSESSOR_FISC).status_code == 404
+    assert _mesclar(cli, principal["id"], _corpo(previa), ASSESSOR_FISC).status_code == 404
+
+
+def test_assessoria_da_articulacao_mescla(cli: TestClient) -> None:
+    ator = _membro_de("articulacao", "assessor")
+    principal, absorvido = _par(cli)
+    previa = _previa(cli, principal["id"], absorvido["id"], ator)
+    assert previa.status_code == 200, previa.text
+    assert _mesclar(cli, principal["id"], _corpo(previa.json()), ator).status_code == 200
+
+
+def test_auto_mesclagem_repeticao_e_inexistente(cli: TestClient) -> None:
+    principal, absorvido = _par(cli)
+    p, a = principal["id"], absorvido["id"]
+    assert _previa(cli, p, p).status_code == 422
+    previa = _previa(cli, p, a).json()
+    proprio = {**_corpo(previa), "origem_id": p}
+    r = _mesclar(cli, p, proprio)
+    assert r.status_code == 422 and r.json()["detail"] == "mesma_pessoa"
+    assert _mesclar(cli, p, _corpo(previa)).status_code == 200
+    r = _mesclar(cli, p, _corpo(previa))  # clique duplo
+    assert r.status_code == 409 and r.json()["detail"] == "ja_mesclado"
+    r = _previa(cli, p, a)
+    assert r.status_code == 409 and r.json()["detail"] == "ja_mesclado"
+    assert _previa(cli, p, str(uuid.uuid4())).status_code == 404
+
+
+def test_cadastro_editado_depois_da_previa_e_recusado(cli: TestClient) -> None:
+    principal, absorvido = _par(cli)
+    p, a = principal["id"], absorvido["id"]
+    previa = _previa(cli, p, a).json()
+    assert cli.patch(f"/crm/pessoas/{a}", json={"bairro": "Mudou"}, headers=_h(CHEFIA)).status_code == 200
+    r = _mesclar(cli, p, _corpo(previa))
+    assert r.status_code == 409 and r.json()["detail"] == "cadastro_alterado"
+    assert _linha(a)[2] is None
+
+
+@pytest.mark.parametrize("lado", [0, 1])
+def test_cadastro_ilegivel_e_recusado_sem_apagar_indices(cli: TestClient, lado: int) -> None:
+    par = _par(cli)
+    principal, absorvido = par
+    ruim = par[lado]["id"]
+    previa = _previa(cli, principal["id"], absorvido["id"]).json()
+    with _su() as su:
+        su.execute("SET session_replication_role = 'replica'")
+        su.execute(
+            "UPDATE crm.pessoa SET nome_cifrado = set_byte(nome_cifrado, octet_length(nome_cifrado) - 1,"
+            " get_byte(nome_cifrado, octet_length(nome_cifrado) - 1) # 1) WHERE id = %s",
+            (ruim,),
+        )
+    antes = _linha(ruim)
+    for r in (_previa(cli, principal["id"], absorvido["id"]), _mesclar(cli, principal["id"], _corpo(previa))):
+        assert r.status_code == 409 and r.json()["detail"] == "contato_ilegivel", r.text
+    assert _linha(ruim) == antes and antes[0] is not None and antes[1] is not None
+
+
+def test_casca_que_nao_abre_e_recusada_sem_apagar_indices(cli: TestClient) -> None:
+    principal = _nova(cli)
+    corpo = {
+        "canal": "telefone",
+        "relato": "Sem vínculo.",
+        "contato": {"nome": f"Casca Fechada{uuid.uuid4().hex[:6]}", "telefone": _tel()},
+    }
+    r = cli.post("/atendimento/demandas", json=corpo, headers=_h(COORD_ATEND))
+    assert r.status_code == 201, r.text
+    did = r.json()["id"]
+    with _su() as su:
+        su.execute("SET session_replication_role = 'replica'")
+        su.execute("UPDATE atendimento.demanda SET pessoa_id = NULL WHERE id = %s", (did,))
+        su.execute(
+            "UPDATE atendimento.contato SET nome_cifrado = set_byte(nome_cifrado, octet_length(nome_cifrado) - 1,"
+            " get_byte(nome_cifrado, octet_length(nome_cifrado) - 1) # 1) WHERE demanda_id = %s",
+            (did,),
+        )
+        su.execute("SET session_replication_role = 'origin'")
+        # o telefone é novo, então a sincronização cria uma casca para este protocolo
+        su.execute(
+            "DELETE FROM crm.pessoa p WHERE p.telefone_hmac IN (SELECT telefone_idx FROM atendimento.contato"
+            " WHERE demanda_id = %s) AND NOT EXISTS (SELECT 1 FROM atendimento.demanda d WHERE d.pessoa_id = p.id)",
+            (did,),
+        )
+    with psycopg.connect(URL or "") as c:
+        c.execute("SELECT set_config('app.usuario_id', %s, true)", (str(CHEFIA),))
+        c.execute("SELECT crm.sincronizar(%s)", (did,))
+    with _su() as su:
+        casca = su.execute(
+            "SELECT p.id FROM crm.pessoa p JOIN atendimento.demanda d ON d.pessoa_id = p.id"
+            " WHERE d.id = %s AND p.cifra_pendente",
+            (did,),
+        ).fetchone()
+    assert casca is not None
+    antes = _linha(str(casca[0]))
+    r = _previa(cli, principal["id"], str(casca[0]))
+    assert r.status_code == 409 and r.json()["detail"] == "contato_ilegivel", r.text
+    assert _linha(str(casca[0])) == antes and antes[0] is not None
+
+
+def test_dossie_avisa_cadastro_com_o_mesmo_nome(cli: TestClient) -> None:
+    principal, absorvido = _par(cli)
+    d = _dossie(cli, principal["id"])
+    assert d["pode_mesclar"] is True
+    assert [h["id"] for h in d["homonimos"]] == [absorvido["id"]]
+    assert d["homonimos"][0]["nome"] == absorvido["nome"]
+    previa = _previa(cli, principal["id"], absorvido["id"]).json()
+    assert _mesclar(cli, principal["id"], _corpo(previa)).status_code == 200
+    assert _dossie(cli, principal["id"])["homonimos"] == []
+
+
+def test_edicao_depois_da_mesclagem_respeita_o_contato_antigo(cli: TestClient) -> None:
+    principal, absorvido = _par(cli)
+    p, antigo = principal["id"], absorvido["_corpo"]["telefone"]
+    previa = _previa(cli, p, absorvido["id"]).json()
+    assert _mesclar(cli, p, _corpo(previa)).status_code == 200
+    outra = _nova(cli)
+    r = cli.patch(f"/crm/pessoas/{outra['id']}", json={"telefone": antigo}, headers=_h(CHEFIA))
+    assert r.status_code == 409 and r.json()["detail"] == "duplicado"
+    r = cli.patch(f"/crm/pessoas/{p}", json={"telefone": antigo}, headers=_h(CHEFIA))
+    assert r.status_code == 200, r.text
+    assert _buscar(cli, antigo) == [p]
+
+
+def test_protocolo_gravado_durante_a_mesclagem_cai_no_principal(cli: TestClient) -> None:
+    """Duas conexões de verdade: quem vincula enquanto a mesclagem segura a trava espera e é reapontado."""
+    principal, absorvido = _par(cli)
+    r = cli.post("/atendimento/demandas", json={"canal": "telefone", "relato": "Anônimo."}, headers=_h(COORD_ATEND))
+    assert r.status_code == 201, r.text
+    did = r.json()["id"]
+    assert PG
+    dsn = conninfo.make_conninfo(PG, dbname="gabinete_test")
+    erros: list[BaseException] = []
+
+    def vincular() -> None:
+        try:
+            with psycopg.connect(dsn, autocommit=True) as c:
+                c.execute("SET lock_timeout = '20s'")
+                c.execute("UPDATE atendimento.demanda SET pessoa_id = %s WHERE id = %s", (absorvido["id"], did))
+        except BaseException as erro:  # a falha volta para o teste
+            erros.append(erro)
+
+    with psycopg.connect(dsn) as trava:
+        trava.execute("SELECT 1 FROM crm.pessoa WHERE id = %s FOR UPDATE", (absorvido["id"],))
+        trava.execute(
+            "UPDATE crm.pessoa SET mesclada_em_id = %s, mesclada_em = now(), mesclada_por = %s, telefone_hmac = NULL,"
+            " email_hmac = NULL WHERE id = %s",
+            (principal["id"], CHEFIA, absorvido["id"]),
+        )
+        t = threading.Thread(target=vincular)
+        t.start()
+        t.join(1.0)
+        assert t.is_alive(), "o vínculo não esperou a trava da mesclagem"
+        trava.commit()
+    t.join(30)
+    assert not t.is_alive() and not erros, erros
+    with _su() as su:
+        ligada = su.execute("SELECT pessoa_id::text FROM atendimento.demanda WHERE id = %s", (did,)).fetchone()
+    assert ligada is not None and ligada[0] == principal["id"]
+
+
+def test_auditoria_sem_dado_pessoal(cli: TestClient) -> None:
+    principal, absorvido = _par(cli)
+    previa = _previa(cli, principal["id"], absorvido["id"]).json()
+    assert _mesclar(cli, principal["id"], _corpo(previa, telefone="absorvido")).status_code == 200
+    with _su() as su:
+        detalhe = su.execute(
+            "SELECT detalhe::text FROM auditoria.evento WHERE acao = 'crm.mesclar' AND recurso_id = %s",
+            (principal["id"],),
+        ).fetchone()
+    assert detalhe is not None
+    assert absorvido["id"] in detalhe[0] and "telefone" in detalhe[0]
+    for sensivel in ("Zelinda", "@", absorvido["_corpo"]["telefone"][-4:] + '"'):
+        assert sensivel not in detalhe[0]

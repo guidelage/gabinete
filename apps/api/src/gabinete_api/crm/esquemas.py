@@ -211,6 +211,48 @@ class Dossie(BaseModel):
     cards: list[CardDaPessoa]
     grupos: list[GrupoDaPessoa] = []
     pode_escrever: bool
+    #: Mesclar exige escrever E ver o contato inteiro; sem isso não há aviso de duplicata.
+    pode_mesclar: bool = False
+    #: Outros cadastros com o mesmo nome completo (possíveis duplicatas).
+    homonimos: list[SugestaoItem] = []
+
+
+# --- mesclagem de cadastros ------------------------------------------------------------------------------------------
+CampoMesclavel = Literal["nome", "telefone", "email", "endereco", "observacao", "categoria", "municipio_ibge", "bairro"]
+#: De que lado vem o valor final. "ambas" só vale para a observação.
+Lado = Literal["principal", "absorvido", "ambas"]
+
+
+class Mesclagem(_Entrada):
+    """Corpo de `POST /crm/pessoas/{principal}/mesclagem`. A tela manda só o LADO de cada campo: o valor é lido,
+    decifrado e recifrado no servidor. As versões são as da prévia; cadastro alterado depois é recusado."""
+
+    origem_id: UUID
+    versao_principal: datetime
+    versao_absorvido: datetime
+    campos: dict[CampoMesclavel, Lado] = Field(default_factory=dict)
+
+
+class LadoDaMesclagem(BaseModel):
+    pessoa: PessoaCompleta
+    versao: datetime
+    conversas: int
+    grupos: list[GrupoDaPessoa]
+
+
+class PreviaMesclagem(BaseModel):
+    principal: LadoDaMesclagem
+    absorvido: LadoDaMesclagem
+    etiquetas: list[str]  # a união dos dois
+    protocolos: int  # a soma dos dois
+
+
+class MesclagemFeita(BaseModel):
+    pessoa_id: UUID
+    protocolos: int
+    conversas: int
+    grupos: int
+    etiquetas: int
 
 
 class AmostraPessoa(BaseModel):

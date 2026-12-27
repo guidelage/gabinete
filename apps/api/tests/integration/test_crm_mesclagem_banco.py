@@ -148,6 +148,37 @@ def test_observacoes_longas_demais_nao_se_juntam(cli: TestClient) -> None:
     assert _mesclar(cli, principal["id"], _corpo(previa, nome="ambas")).status_code == 422
 
 
+@pytest.mark.parametrize(
+    ("do_principal", "do_absorvido", "escolha", "esperado"),
+    [
+        # o bairro do absorvido é de outro município: não preenche a lacuna
+        (("3303302", None), ("3304557", "Tijuca"), {}, ("3303302", None)),
+        # município do absorvido escolhido: o bairro do principal não acompanha, mesmo pedido
+        (("3303302", "Icaraí"), ("3304557", None), {"municipio_ibge": "absorvido"}, ("3304557", None)),
+        (("3303302", "Icaraí"), ("3304557", "Tijuca"), {"municipio_ibge": "absorvido"}, ("3304557", "Tijuca")),
+        (("3304557", "Tijuca"), ("3303302", "Icaraí"), {"bairro": "absorvido"}, ("3304557", "Tijuca")),
+        # município igual ou não informado de um lado: a lacuna é preenchida
+        (("3304557", None), ("3304557", "Tijuca"), {}, ("3304557", "Tijuca")),
+        ((None, None), ("3304557", "Tijuca"), {}, ("3304557", "Tijuca")),
+    ],
+)
+def test_bairro_acompanha_o_municipio(
+    cli: TestClient,
+    do_principal: tuple[str | None, str | None],
+    do_absorvido: tuple[str | None, str | None],
+    escolha: dict[str, str],
+    esperado: tuple[str | None, str | None],
+) -> None:
+    nome = f"Zelinda Bairro{uuid.uuid4().hex[:8]}"
+    principal = _nova(cli, nome=nome, municipio_ibge=do_principal[0], bairro=do_principal[1])
+    absorvido = _nova(cli, nome=nome, municipio_ibge=do_absorvido[0], bairro=do_absorvido[1])
+    previa = _previa(cli, principal["id"], absorvido["id"]).json()
+    r = _mesclar(cli, principal["id"], _corpo(previa, **escolha))
+    assert r.status_code == 200, r.text
+    pessoa = _dossie(cli, principal["id"])["pessoa"]
+    assert (pessoa["municipio_ibge"], pessoa["bairro"]) == esperado
+
+
 @pytest.mark.parametrize("ator", [ESTAGIARIA, DEPUTADO])
 def test_quem_ve_mascarado_ou_so_le_nao_mescla(cli: TestClient, ator: uuid.UUID) -> None:
     principal, absorvido = _par(cli)

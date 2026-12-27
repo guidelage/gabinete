@@ -89,7 +89,8 @@ completo igual (`crm.homonimos`, índice cego; consulta auditada) ou por busca.
 - **Telefone e e-mail antigos continuam levando ao principal** (`crm.indice_antigo`), senão o próximo protocolo recriaria a
   duplicata. Link antigo do dossiê (inclusive o enviado no chat, que é imutável) abre o principal.
 - **Campo a campo:** a API lê, escolhe e recifra sob o id do principal (o AAD amarra a cifra ao cadastro). Se um dos dois
-  não abre, a resposta é `409 contato_ilegivel` e nada muda.
+  não abre, a resposta é `409 contato_ilegivel` e nada muda. O bairro segue o município escolhido:
+  o de outro município é descartado, em vez de compor um endereço que não existia em nenhum dos dois.
 - **Uma transação só** (`crm.mesclar_pessoas`): trava os dois registros em ordem de id, recusa auto-mesclagem, cadastro já
   mesclado, versão desatualizada e mais de 20 etiquetas, e grava `crm.mesclar` na auditoria sem dado pessoal. Um gatilho
   impede que protocolo ou conversa criados durante a mesclagem fiquem presos no cadastro absorvido.

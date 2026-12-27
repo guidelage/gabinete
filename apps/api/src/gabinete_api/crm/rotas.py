@@ -401,6 +401,14 @@ def _escolher(corpo: Mesclagem, campo: str, principal: str | None, absorvido: st
     return absorvido if lado == "absorvido" else principal
 
 
+def _bairro_no_municipio(linha: dict[str, Any], municipio: str | None) -> str | None:
+    """Bairro pertence a um município: o de outro município que não o que fica não entra no cadastro."""
+    if linha["o_municipio_ibge"] and municipio and linha["o_municipio_ibge"] != municipio:
+        return None
+    bairro: str | None = linha["o_bairro"]
+    return bairro
+
+
 @router.post("/pessoas/{pessoa_id}/mesclagem", response_model=MesclagemFeita)
 def mesclar(pessoa_id: UUID, corpo: Mesclagem, ctx: Ctx, request: Request, response: Response) -> MesclagemFeita:
     """Mescla `origem_id` em `pessoa_id`. A API escolhe e recifra os campos; o banco trava os dois registros, reaponta
@@ -420,7 +428,13 @@ def mesclar(pessoa_id: UUID, corpo: Mesclagem, ctx: Ctx, request: Request, respo
             principal, absorvido = getattr(clara_p, campo), getattr(clara_a, campo)
         else:
             principal, absorvido = linha_p[f"o_{campo}"], linha_a[f"o_{campo}"]
-        finais[campo] = _escolher(corpo, campo, principal, absorvido)
+        lados = (principal, absorvido)
+        if campo == "bairro":  # o município vem antes na ordem dos campos: já está decidido
+            lados = (
+                _bairro_no_municipio(linha_p, finais["municipio_ibge"]),
+                _bairro_no_municipio(linha_a, finais["municipio_ibge"]),
+            )
+        finais[campo] = _escolher(corpo, campo, *lados)
         if finais[campo] != principal:
             do_absorvido.append(campo)
     try:

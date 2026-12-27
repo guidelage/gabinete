@@ -227,6 +227,21 @@ describe("comparação e escolha", () => {
     expect(texto()).toContain("2000");
   });
 
+  it("o bairro acompanha o município escolhido", async () => {
+    const previa: PreviaMesclagem = {
+      ...PREVIA,
+      principal: lado(pessoa({ municipio_ibge: "3303302", bairro: null }), "v1"),
+      absorvido: lado({ ...OUTRA, municipio_ibge: "3304557", bairro: "Tijuca" }, "v2"),
+    };
+    await comparar(cliente({ previaMesclagem: vi.fn(async () => ok(previa)) }));
+    const bairro = () => dialogoMesclar()!.querySelector("[data-campo='bairro']")!.textContent!;
+    // Niterói fica: "Tijuca" é do Rio e não entra.
+    expect(bairro()).not.toContain("Tijuca");
+    expect(bairro()).toContain("em branco");
+    await clicar(radio("municipio_ibge", "absorvido"));
+    expect(bairro()).toContain("Tijuca");
+  });
+
   it("falha na comparação avisa e deixa tentar de novo", async () => {
     let vez = 0;
     const c = cliente({ previaMesclagem: vi.fn(async () => (vez++ === 0 ? falha(500, "x") : ok(PREVIA))) });
@@ -271,6 +286,22 @@ describe("confirmação", () => {
     expect(radio("telefone", "principal")?.checked).toBe(true);
     await confirmar();
     expect(c.mesclar).toHaveBeenCalledWith(ID_OUTRA, expect.objectContaining({ origem_id: ID_MARIA, versao_principal: PREVIA.absorvido.versao }));
+  });
+
+  it("recarregar a comparação mantém quem permanece e as escolhas", async () => {
+    let vez = 0;
+    const c = cliente({
+      mesclar: vi.fn(async () => (vez++ === 0 ? falha(409, "cadastro_alterado") : ok({ pessoa_id: ID_OUTRA, protocolos: 0, conversas: 0, grupos: 0, etiquetas: 0 }))),
+    });
+    await comparar(c);
+    await clicar(botao("Inverter", dialogoMesclar()));
+    await clicar(radio("telefone", "absorvido"));
+    await confirmar();
+    await clicar(botao("Recarregar a comparação", dialogoMesclar()));
+    expect(coluna("permanece")).toContain("+5521911112222");
+    expect(radio("telefone", "absorvido")?.checked).toBe(true);
+    await confirmar();
+    expect(c.mesclar).toHaveBeenLastCalledWith(ID_OUTRA, expect.objectContaining({ origem_id: ID_MARIA, campos: expect.objectContaining({ telefone: "absorvido" }) }));
   });
 
   it("409 contato_ilegivel: diz o que houve e nada fecha", async () => {

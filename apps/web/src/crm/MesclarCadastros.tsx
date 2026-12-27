@@ -49,9 +49,19 @@ const CAMPOS: { campo: CampoMesclavel; rotulo: string }[] = [
   { campo: "bairro", rotulo: "Bairro" },
 ];
 
-function valorDe(p: PessoaDossie, campo: CampoMesclavel): string | null {
+/** O valor de um lado que ainda pode entrar no cadastro. Bairro de outro município que não o que fica não entra. */
+function valorDe(p: PessoaDossie, campo: CampoMesclavel, municipio: string | null): string | null {
   if (campo === "telefone" || campo === "email") return p.contato[campo] || null;
+  if (campo === "bairro" && p.municipio_ibge && municipio && p.municipio_ibge !== municipio) return null;
   return p[campo] || null;
+}
+
+/** O município que o cadastro vai ter: o escolhido quando os dois informam, senão o que houver. */
+function municipioFinal(previa: PreviaMesclagem, escolha: LadoDoCampo | undefined): string | null {
+  const a = previa.principal.pessoa.municipio_ibge || null;
+  const b = previa.absorvido.pessoa.municipio_ibge || null;
+  if (a && b) return escolha === "absorvido" ? b : a;
+  return a ?? b;
 }
 
 function exibir(campo: CampoMesclavel, valor: string): string {
@@ -74,7 +84,10 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
   const [achados, setAchados] = useState<SugestaoPessoa[] | null>(null);
   const [buscando, setBuscando] = useState(false);
   const [erroBusca, setErroBusca] = useState<string | null>(null);
-  const [previa, setPrevia] = useState<PreviaMesclagem | null>(null);
+  // A prévia vem sempre com o cadastro do dossiê como principal; "Inverter" vale só na tela e sobrevive a recarregar.
+  const [recebida, setRecebida] = useState<PreviaMesclagem | null>(null);
+  const [invertido, setInvertido] = useState(false);
+  const previa = recebida && invertido ? { ...recebida, principal: recebida.absorvido, absorvido: recebida.principal } : recebida;
   const [erroPrevia, setErroPrevia] = useState<string | null>(null);
   const [escolhas, setEscolhas] = useState<Partial<Record<CampoMesclavel, LadoDoCampo>>>({});
   const [confirmando, setConfirmando] = useState(false);
@@ -85,14 +98,13 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
   const comparar = useCallback(
     async (outro: string) => {
       const vez = ++pedido.current;
-      setPrevia(null);
+      setRecebida(null);
       setErroPrevia(null);
-      setEscolhas({});
       setConfirmando(false);
       setRecusa(null);
       const r = await cliente.previaMesclagem(pessoaId, outro);
       if (vez !== pedido.current) return;
-      if (r.ok) setPrevia(r.dados);
+      if (r.ok) setRecebida(r.dados);
       else setErroPrevia(mensagemErroCrm(r.codigo, r.status));
     },
     [cliente, pessoaId],
@@ -124,24 +136,27 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
   function trocarOutro() {
     pedido.current += 1;
     setOutroId(null);
-    setPrevia(null);
+    setRecebida(null);
+    setInvertido(false);
+    setEscolhas({});
     setErroPrevia(null);
     setRecusa(null);
     setConfirmando(false);
   }
 
   function inverter() {
-    setPrevia((p) => (p ? { ...p, principal: p.absorvido, absorvido: p.principal } : p));
+    setInvertido((v) => !v);
     // A escolha valia para o sentido anterior.
     setEscolhas({});
     setConfirmando(false);
     setRecusa(null);
   }
 
+  const municipio = previa ? municipioFinal(previa, escolhas.municipio_ibge) : null;
   const divergentes = previa
     ? CAMPOS.filter(({ campo }) => {
-        const a = valorDe(previa.principal.pessoa, campo);
-        const b = valorDe(previa.absorvido.pessoa, campo);
+        const a = valorDe(previa.principal.pessoa, campo, municipio);
+        const b = valorDe(previa.absorvido.pessoa, campo, municipio);
         return a !== null && b !== null && a !== b;
       })
     : [];
@@ -331,9 +346,17 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
                 </h3>
                 <div className="flex flex-col gap-3">
                   {CAMPOS.map(({ campo, rotulo }) => {
-                    const a = valorDe(previa.principal.pessoa, campo);
-                    const b = valorDe(previa.absorvido.pessoa, campo);
-                    if (a === null && b === null) return null;
+                    const a = valorDe(previa.principal.pessoa, campo, municipio);
+                    const b = valorDe(previa.absorvido.pessoa, campo, municipio);
+                    if (a === null && b === null) {
+                      if (campo !== "bairro" || (!previa.principal.pessoa.bairro && !previa.absorvido.pessoa.bairro)) return null;
+                      return (
+                        <div key={campo} data-campo={campo}>
+                          <p className="m-0 text-xs text-texto-fraco">{rotulo}</p>
+                          <p className="m-0 text-sm text-texto">Fica em branco: o bairro informado é de outro município.</p>
+                        </div>
+                      );
+                    }
                     if (a !== null && b !== null && a !== b) {
                       const juntas = a.length + 2 + b.length;
                       const escolhido = escolhas[campo] ?? "principal";

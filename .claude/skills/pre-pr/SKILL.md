@@ -24,11 +24,14 @@ relaxe teste, regra do Semgrep nem matriz de privilégios para passar.
 
 ## 2. Visual, só quando `apps/web/src` mudou
 
-Passe as rotas que o diff afeta:
+Passe as rotas que o diff afeta, pelo nome (no Git Bash, `"#/mesa"` viraria caminho do Windows):
 
 ```bash
-node e2e/conferir-visual.mjs "#/mesa" "#/disk"
+node e2e/conferir-visual.mjs mesa disk
 ```
+
+- O script reprova quando a tela pedida não é a que renderizou. Rota nova: acrescente o título e o marcador dela em
+  `TELAS`, no próprio script.
 
 - O compose local serve o bundle da **imagem**. Antes, reconstrua:
   `docker compose -f infra/compose.yaml --env-file infra/.env up -d --build --no-deps api`.

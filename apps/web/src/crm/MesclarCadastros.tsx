@@ -264,7 +264,7 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
                     <span id={`${idBase}-${s.id}`} className="block text-sm font-semibold break-words text-texto">
                       {s.cifra_invalida ? <AvisoCifra /> : (s.nome ?? "Sem nome")}
                     </span>
-                    <span className="block text-xs break-all text-texto-fraco tabular-nums">
+                    <span className="block text-xs break-words text-texto-fraco tabular-nums">
                       {[s.contato.telefone ?? s.contato.email ?? "Sem contato", s.bairro, nomeMunicipioRj(s.municipio_ibge)]
                         .filter(Boolean)
                         .join(" · ")}
@@ -301,7 +301,6 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
               {recusa && (
                 <Alert
                   variante="perigo"
-                  className="mb-0"
                   {...(recusa.codigo === "cadastro_alterado"
                     ? {
                         acoes: (
@@ -330,7 +329,7 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
                 <h3 id={`${idBase}-final`} className="etiqueta m-0 mb-2 text-texto-fraco">
                   Como o cadastro vai ficar
                 </h3>
-                <div className="space-y-3">
+                <div className="flex flex-col gap-3">
                   {CAMPOS.map(({ campo, rotulo }) => {
                     const a = valorDe(previa.principal.pessoa, campo);
                     const b = valorDe(previa.absorvido.pessoa, campo);

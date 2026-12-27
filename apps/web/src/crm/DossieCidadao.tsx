@@ -243,7 +243,7 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
             </Alert>
           )}
           {homonimos.length > 0 && (
-            <Alert className="mb-0 border-l-4 border-l-destaque">
+            <Alert className="border-l-4 border-l-destaque">
               <p className="m-0 font-semibold">
                 {homonimos.length === 1 ? "Há outro cadastro com o mesmo nome." : `Há ${homonimos.length} outros cadastros com o mesmo nome.`}{" "}
                 Pode ser a mesma pessoa.
@@ -251,7 +251,7 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
               <ul className="m-0 mt-2 list-none space-y-2 p-0">
                 {homonimos.map((h) => (
                   <li key={h.id} className="flex flex-wrap items-center justify-between gap-2">
-                    <span id={`${idBase}-h-${h.id}`} className="min-w-0 break-all text-texto-fraco tabular-nums">
+                    <span id={`${idBase}-h-${h.id}`} className="min-w-0 break-words text-texto-fraco tabular-nums">
                       {[h.contato.telefone ?? h.contato.email ?? "Sem contato", h.bairro, nomeMunicipioRj(h.municipio_ibge)].filter(Boolean).join(" · ")}
                       {" · "}
                       {h.total_protocolos} {h.total_protocolos === 1 ? "protocolo" : "protocolos"}

@@ -61,6 +61,11 @@ export function DialogoDemanda({ aberto, aoFechar, titulo, areas, areaInicial, t
   // Enquanto a pessoa não mexe no título, ele segue o sugerido; pergunta que fica de fora não entra por ele.
   const nome = digitado ?? (omissao?.pergunta_omitida === true ? "Consulta30" : tituloInicial);
   const curto = nome.trim().length < 3;
+  // O título sugerido com a pergunta já foi trocado acima; o que a pessoa digitou fica, com aviso.
+  const avisarDoTitulo = omissao?.pergunta_omitida === true && digitado !== null;
+  const descricaoDoTitulo = [descritoPor(`${id}-titulo`, curto ? "x" : undefined), avisarDoTitulo ? `${id}-titulo-aviso` : undefined]
+    .filter(Boolean)
+    .join(" ");
   const nomeDaArea = areas.find((a) => a.codigo === area)?.nome ?? area;
 
   useEffect(() => {
@@ -106,9 +111,17 @@ export function DialogoDemanda({ aberto, aoFechar, titulo, areas, areaInicial, t
             value={nome}
             maxLength={160}
             aria-invalid={curto}
-            aria-describedby={descritoPor(`${id}-titulo`, curto ? "x" : undefined)}
+            aria-describedby={descricaoDoTitulo || undefined}
             onChange={(e) => setDigitado(e.target.value)}
           />
+          {avisarDoTitulo && (
+            <Alert variante="atencao" className="mt-2 mb-0">
+              <p id={`${id}-titulo-aviso`} data-aviso-titulo className="m-0">
+                Você editou o título e a pergunta fica de fora deste card. Se o título repetir a pergunta inteira, o card vai como
+                “Consulta30”; confira se não sobrou dado dela.
+              </p>
+            </Alert>
+          )}
         </Campo>
         <Campo id={`${id}-area`} rotulo="Área responsável">
           <Seletor id={`${id}-area`} value={area} aoMudar={(escolha) => setArea(escolha)}>

@@ -113,16 +113,24 @@ def linhas_da_resposta(escopos: list[dict[str, Any]]) -> list[Linha]:
     return linhas
 
 
+_LISTA_PARCIAL = (
+    "Flow30: a lista de cards deste registro é parcial (pode estar vazia) e o total não foi informado; não conte nem "
+    "conclua quantos existem."
+)
+
+
 def linhas_do_contexto(escopos: list[dict[str, Any]], so_pertinentes: bool = False) -> list[Linha]:
     """As linhas que vão ao modelo. Com `so_pertinentes` (modos IA e Web), só as dos escopos que casaram com a pergunta.
     Em qualquer modo, o total de cards (`resumo`) só vai quando a pergunta fala deles: ele soma outras áreas, e uma
-    paráfrase que o tenha lido não entra em card."""
+    paráfrase que o tenha lido não entra em card. No lugar dele vai um aviso sem número, para o modelo não tomar a lista
+    por completa."""
     return [
-        (texto, e["restritas"].get(i))
+        (_LISTA_PARCIAL, None)
+        if i == e.get("resumo") and not e.get("mencionado", True)
+        else (texto, e["restritas"].get(i))
         for e in escopos
         if e["acesso"] and (not so_pertinentes or e.get("pertinente", True))
         for i, texto in enumerate(e["linhas"])
-        if not (i == e.get("resumo") and not e.get("mencionado", True))
     ]
 
 

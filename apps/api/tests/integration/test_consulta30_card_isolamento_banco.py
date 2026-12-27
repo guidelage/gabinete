@@ -7,6 +7,7 @@ que vem depois de um dado desses na mesma conversa. Nenhum teste toca a internet
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Iterator
 from typing import Any
@@ -83,7 +84,7 @@ def _provedor() -> ProvedorLocal:
 _CHAVES = _provedor() if (URL and PG) else None
 
 
-def _app(resposta_da_ia: str | None = None) -> TestClient:
+def _app(resposta_da_ia: str | None = None, pedidos: list[str] | None = None) -> TestClient:
     """Sem `resposta_da_ia`, Modo Local; com ela, um modelo falso que sempre responde isso."""
     assert URL and _CHAVES
     extra: dict[str, Any] = {}
@@ -95,11 +96,13 @@ def _app(resposta_da_ia: str | None = None) -> TestClient:
         }
     app = criar_app(Settings(database_url=SecretStr(URL), **extra), chaves=_CHAVES)
     if resposta_da_ia is not None:
-        app.state.ia_consulta_http = httpx2.Client(
-            transport=httpx2.MockTransport(
-                lambda req: httpx2.Response(200, json={"choices": [{"message": {"content": resposta_da_ia}}]})
-            )
-        )
+
+        def _modelo(req: httpx2.Request) -> httpx2.Response:
+            if pedidos is not None:
+                pedidos.append(str(json.loads(req.content)["messages"][-1]["content"]))
+            return httpx2.Response(200, json={"choices": [{"message": {"content": resposta_da_ia}}]})
+
+        app.state.ia_consulta_http = httpx2.Client(transport=httpx2.MockTransport(_modelo))
     return TestClient(app, base_url="https://testserver")
 
 
@@ -132,13 +135,13 @@ def _card(titulo: str, area: str, compartilhado_com: str | None = None) -> str:
     return str(linha[0])
 
 
-def _compromisso(titulo: str, escopo: str) -> None:
+def _compromisso(titulo: str, escopo: str, dias: int = 1) -> None:
     with _su() as su:
         su.execute("SET session_replication_role = 'replica'")
         su.execute(
             "INSERT INTO equipe.compromisso (titulo, categoria, escopo, inicio_em, fim_em, criado_por)"
-            " VALUES (%s, 'reuniao', %s, now() + interval '1 day', now() + interval '25 hours', %s)",
-            (titulo, escopo, CHEFIA),
+            " VALUES (%s, 'reuniao', %s, now() + make_interval(days => %s), now() + make_interval(days => %s, hours => 1), %s)",
+            (titulo, escopo, dias, dias, CHEFIA),
         )
 
 
@@ -466,3 +469,113 @@ def test_base_do_gabinete_com_ia_so_manda_o_total_quando_a_pergunta_fala_de_card
     assert _previa(c, conv, "fiscalizacao", total).json()["omitidos"] == ["cards_outra_area"]
     _, descricao = _da_mensagem(c, conv, total, "fiscalizacao")
     assert "Há um card sobre o tema." not in descricao and "Resposta omitida" in descricao
+
+
+# --- /code-review 120 ----------------------------------------------------------------------------------------------
+PARCIAL = "lista de cards deste registro é parcial"
+
+
+def test_total_omitido_vira_aviso_de_lista_parcial_e_o_contexto_nunca_vai_vazio() -> None:
+    _card("T80 zebrazul saneamento", "fiscalizacao")
+    pedidos: list[str] = []
+    c = _app("Certo.", pedidos)
+    for pergunta in ("o que temos sobre zebrazul?", "o que temos sobre xyzsemnada?"):  # com e sem card listado
+        _perguntar(c, _conversa(c), pergunta, ["flow30"])
+        assert PARCIAL in pedidos[-1] and "card(s) em aberto" not in pedidos[-1]
+        assert "<dados></dados>" not in pedidos[-1]
+    assert "T80 zebrazul saneamento" in pedidos[0]
+    _perguntar(c, _conversa(c), "o que está em atraso?", ["flow30"])
+    assert PARCIAL not in pedidos[-1] and "card(s) em aberto" in pedidos[-1]
+
+
+def _cards_de_duas_areas() -> None:
+    _card("T80 zebrazul relatorio", "fiscalizacao")
+    _card("T80 zebrazul contrato", "fiscalizacao")
+    _card("T80 quimera oficio", "legislativo")
+
+
+def test_so_o_total_recortado_no_modo_local_nao_trava_os_turnos_seguintes() -> None:
+    _cards_de_duas_areas()
+    c = _app()
+    conv = _conversa(c)
+    r1 = _perguntar(c, conv, "o que temos sobre zebrazul?", ["flow30"])
+    r2 = _perguntar(c, conv, "e sobre o relatorio zebrazul?", ["flow30"])
+    assert "card(s) em aberto" in r1["mensagem"]["conteudo"]
+    for r in (r1, r2):
+        _, descricao = _da_mensagem(c, conv, r, "fiscalizacao")
+        assert "T80 zebrazul relatorio" in descricao and "card(s) em aberto" not in descricao
+        assert "vieram depois" not in descricao
+        assert _previa(c, conv, "fiscalizacao", r).json()["omitidos"] == ["cards_outra_area"]
+    _, inteira = _da_conversa(c, conv, "fiscalizacao")
+    assert "card(s) em aberto" not in inteira and "vieram depois" not in inteira
+    assert _previa(c, conv, "fiscalizacao").json()["omitidos"] == ["cards_outra_area"]
+
+
+@pytest.mark.parametrize(
+    ("pergunta", "escopos"),
+    [("quantos contatos temos?", ["crm30"]), ("o que temos sobre quimera?", ["flow30"])],
+    ids=["crm30", "card_de_outra_area"],
+)
+def test_dado_de_verdade_continua_travando_os_turnos_seguintes(pergunta: str, escopos: list[str]) -> None:
+    _cards_de_duas_areas()
+    c = _app()
+    conv = _conversa(c)
+    _perguntar(c, conv, "o que temos sobre zebrazul?", ["flow30"])
+    _perguntar(c, conv, pergunta, escopos)
+    depois = _perguntar(c, conv, "e o relatorio zebrazul, como fica?", ["flow30"])
+    _, descricao = _da_mensagem(c, conv, depois, "fiscalizacao")
+    assert "vieram depois" in descricao and "T80 zebrazul" not in descricao
+
+
+def test_turno_com_ia_depois_de_total_recortado_nao_vai_para_o_card() -> None:
+    """A IA recebe as respostas anteriores e pode repetir o total na paráfrase."""
+    _cards_de_duas_areas()
+    local = _app()
+    conv = _conversa(local)
+    _perguntar(local, conv, "o que temos sobre zebrazul?", ["flow30"])
+    c = _app("São 3 cards em aberto.")
+    r = _perguntar(c, conv, "resuma o que falamos sobre zebrazul", ["flow30"])
+    assert r["mensagem"]["modo"] == "byok"
+    _, descricao = _da_mensagem(c, conv, r, "fiscalizacao")
+    assert "São 3 cards" not in descricao and "vieram depois" in descricao
+
+
+def test_pergunta_omitida_nao_volta_pelo_titulo_nem_com_sufixo() -> None:
+    c = _app()
+    conv = _conversa(c)
+    _perguntar(c, conv, "quantos contatos temos?", ["crm30"])
+    r = _perguntar(c, conv, "confirma aqueles 340 contatos?", ["flow30"])
+    for enviado in (
+        "Consulta30: confirma aqueles 340 contatos? - urgente",
+        "URGENTE -- Confirma   aqueles 340 contatos!!!",
+        "Consulta30: confirma aqueles 340",
+    ):
+        titulo, descricao = _da_mensagem(c, conv, r, "fiscalizacao", titulo=enviado)
+        assert titulo == "Consulta30", enviado
+        assert "340" not in descricao
+    titulo, _ = _da_mensagem(c, conv, r, "fiscalizacao", titulo="Revisão semanal")
+    assert titulo == "Revisão semanal"
+
+
+def test_titulo_com_o_corte_da_sugestao_automatica_tambem_e_neutralizado() -> None:
+    longa = "confirma aqueles 340 contatos da base " + "e os demais registros do mesmo lote " * 5
+    c = _app()
+    conv = _conversa(c)
+    _perguntar(c, conv, "quantos contatos temos?", ["crm30"])
+    r = _perguntar(c, conv, longa, ["flow30"])
+    cortada = f"Consulta30: {longa}"[:160].removeprefix("Consulta30: ")  # o que a tela sugere
+    titulo, _ = _da_mensagem(c, conv, r, "fiscalizacao", titulo=f"{cortada} - urgente"[:160])
+    assert titulo == "Consulta30"
+
+
+def test_compromisso_pessoal_homonimo_nao_apaga_o_link_do_que_a_area_ve() -> None:
+    _compromisso("T80 Reunião", "pessoal", dias=3)  # vem primeiro na busca
+    _compromisso("T80 Reunião", "equipe", dias=1)
+    c = _app()
+    conv = _conversa(c)
+    r = _perguntar(c, conv, "T80 reunião", ["agenda"])
+    # Só as homônimas: a base pode trazer outros compromissos e a escala, também em #/agenda.
+    homonimas = [f["href"] for f in r["mensagem"]["fontes"] if f["rotulo"] == "T80 Reunião"]
+    assert homonimas == ["#/agenda"]
+    _, descricao = _da_mensagem(c, conv, r, "legislativo")
+    assert "- T80 Reunião: #/agenda" in descricao

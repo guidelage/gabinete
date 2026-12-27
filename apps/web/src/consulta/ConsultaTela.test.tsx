@@ -708,6 +708,42 @@ describe("Consulta30 · o que não vai para o card", () => {
     expect(c.virarDemandaDaMensagem).toHaveBeenCalledWith("novo", "a1", { area: "legislativo", titulo: "Consulta30", prioridade: "media" });
   });
 
+  const avisoDoTitulo = () => dialogo().querySelector("[data-aviso-titulo]");
+  const omitidaEm = (area: string) =>
+    cliente({
+      previaDaDemanda: vi.fn(async (_id: string, p: { area: string }) =>
+        ok(previa(p.area === area ? { omitidos: ["conversa_com_restrito"], pergunta_omitida: true, sem_resposta: true } : {})),
+      ),
+    });
+
+  it("trocar para uma área que omite a pergunta descarta o título sugerido, sem aviso de edição", async () => {
+    await pedirDaResposta(omitidaEm("fiscalizacao"));
+    expect(titulo().value).toBe("Consulta30: demandas paradas de esgoto");
+    await digitar(dialogo().querySelector("button[data-seletor]"), "fiscalizacao");
+    expect(titulo().value).toBe("Consulta30");
+    expect(avisoDoTitulo()).toBeNull();
+  });
+
+  it("título já editado é mantido e sinalizado quando a área nova deixa a pergunta de fora", async () => {
+    await pedirDaResposta(omitidaEm("fiscalizacao"));
+    await digitar(titulo(), "Consulta30: demandas paradas de esgoto - urgente");
+    expect(avisoDoTitulo()).toBeNull();
+    await digitar(dialogo().querySelector("button[data-seletor]"), "fiscalizacao");
+    expect(titulo().value).toBe("Consulta30: demandas paradas de esgoto - urgente");
+    expect(avisoDoTitulo()?.closest("[role='alert']")).not.toBeNull();
+    expect(avisoDoTitulo()?.textContent).toContain("Se o título repetir a pergunta inteira, o card vai como “Consulta30”");
+    expect(titulo().getAttribute("aria-describedby")).toContain(avisoDoTitulo()!.id);
+  });
+
+  it("título editado enquanto a prévia carrega é sinalizado quando ela chega", async () => {
+    let responder: (r: unknown) => void = () => undefined;
+    await pedirDaResposta(cliente({ previaDaDemanda: vi.fn(() => new Promise((ok_) => (responder = ok_))) }));
+    await digitar(titulo(), "Consulta30: demandas paradas de esgoto!");
+    expect(avisoDoTitulo()).toBeNull();
+    await act(async () => responder(ok(previa({ omitidos: ["conversa_com_restrito"], pergunta_omitida: true, sem_resposta: true }))));
+    expect(avisoDoTitulo()).not.toBeNull();
+  });
+
   it("não deixa confirmar antes de saber o que fica de fora", async () => {
     await pedirDaResposta(cliente({ previaDaDemanda: vi.fn(() => new Promise(() => undefined)) }));
     expect(botao(dialogo(), "Criar demanda")?.disabled).toBe(true);

@@ -24,7 +24,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from gabinete_api.auth.contexto import Contexto
-from gabinete_api.consulta.visibilidade import ESCOPOS_RESERVADOS, Restricao
+from gabinete_api.consulta.visibilidade import ESCOPOS_RESERVADOS, TOTAL_DE_CARDS, Restricao
 
 Escopo = Literal["flow30", "disk30", "crm30", "agenda", "redes", "territorio"]
 ESCOPOS: tuple[Escopo, ...] = ("flow30", "disk30", "crm30", "agenda", "redes", "territorio")
@@ -110,7 +110,11 @@ LIMITE = 8
 TIPOS_DE_RESUMO = frozenset({"conversas", "crm", "redes", "territorio", "escala"})
 # Palavras que mostram que a pergunta é SOBRE o módulo (sem acento, como `dobrar` devolve).
 _ASSUNTO_DO_ESCOPO: dict[str, re.Pattern[str]] = {
-    "flow30": re.compile(r"\b(flow30|flow|cards?|demandas?|tarefas?|kanban|prazos?|atrasad|vencid|urgent|parad)"),
+    # inclui as palavras que a busca do Flow30 usa como foco (atraso, parados, sem movimento...)
+    "flow30": re.compile(
+        r"\b(flow30|flow|cards?|demandas?|tarefas?|kanban|prazos?|atras|vencid|urgent|parad|sem movimento|estagn"
+        r"|em aberto|pendenc)"
+    ),
     "disk30": re.compile(r"\b(disk30|disk|protocolos?|atendimentos?|conversas? do disk|fila|relatos?|denuncias?)"),
     "crm30": re.compile(r"\b(crm30|crm|cidadaos?|liderancas?|contatos?|base unificada|eleitor)"),
     "agenda": re.compile(r"\b(agenda|compromissos?|reunio|reuniao|escalas?|plantao|mural|avisos?|evento)"),
@@ -237,7 +241,7 @@ def buscar_flow30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
     _anotar(
         saida,
         f"Flow30: {abertos} card(s) em aberto que você pode ver ({foco}: {len(cards)} listado(s)).",
-        ["cards_outra_area", sorted(veem_tudo)],
+        [TOTAL_DE_CARDS, sorted(veem_tudo)],
     )
     for c in cards:
         _anotar(
@@ -467,14 +471,21 @@ def fontes_relevantes(resultado: list[dict[str, Any]], so_pertinentes: bool) -> 
     "Cockpit de redes", "Território do RJ") só entra quando a pergunta fala daquele módulo; com `so_pertinentes` (modos
     IA e Web), só entram os escopos que casaram com a pergunta, e nada do gabinete casando, a lista volta vazia."""
     fontes: list[dict[str, Any]] = []
-    vistas: set[str] = set()
+    vistas: dict[str, dict[str, Any]] = {}
     for e in resultado:
         if so_pertinentes and not e.get("pertinente", False):
             continue
         for fonte in e["fontes"]:
             if fonte["tipo"] in TIPOS_DE_RESUMO and not e.get("mencionado", False):
                 continue
-            if fonte["href"] + fonte["rotulo"] not in vistas:
-                vistas.add(fonte["href"] + fonte["rotulo"])
-                fontes.append({**fonte, "escopo": e["escopo"]})
+            chave = fonte["href"] + fonte["rotulo"]
+            ja = vistas.get(chave)
+            if ja is None:
+                vistas[chave] = {**fonte, "escopo": e["escopo"]}
+                fontes.append(vistas[chave])
+            elif "r" in ja:  # homônimos com o mesmo link: vale quem pode ver qualquer um deles
+                if "r" in fonte:
+                    ja["r"] = [ja["r"][0], sorted({*ja["r"][1], *fonte["r"][1]})]
+                else:
+                    del ja["r"]
     return fontes[:59]

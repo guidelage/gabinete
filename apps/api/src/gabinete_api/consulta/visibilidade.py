@@ -29,6 +29,9 @@ MOTIVOS = (
     "resposta_antiga",
 )
 ESCOPOS_RESERVADOS = ("disk30", "crm30", "territorio")
+# O total de cards do Flow30 é um número, sem nome de registro: fica fora do card como os cards de outra área, mas
+# recortado sozinho no Modo Local não trava os turnos seguintes. Para a tela, o motivo é `cards_outra_area`.
+TOTAL_DE_CARDS = "total_de_cards"
 
 Restricao = list[Any]  # [motivo: str, áreas: list[str]]
 _TIPO = "visibilidade"

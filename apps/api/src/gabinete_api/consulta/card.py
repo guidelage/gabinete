@@ -2,11 +2,13 @@
 """O card (`interno`, backlog) que nasce de uma resposta ou de uma conversa da Consulta30.
 
 O card é visível à área toda: só leva o que a área de destino já veria (`visibilidade`). Depois que a conversa carregou um
-dado assim, as perguntas e respostas seguintes ficam de fora por inteiro, porque podem repeti-lo com outras palavras.
+dado assim, as perguntas e respostas seguintes ficam de fora por inteiro, porque podem repeti-lo com outras palavras. A
+exceção é o total de cards do Flow30 recortado sozinho no Modo Local, que só alcança os turnos com IA (ela lê o histórico).
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 
@@ -15,10 +17,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from gabinete_api.auth.contexto import Contexto
 from gabinete_api.consulta import visibilidade
+from gabinete_api.consulta.busca import dobrar
 from gabinete_api.equipe.erros import erros_do_banco
 
 PADRAO_AREA = r"^[a-z]{3,20}$"
 TITULO_NEUTRO = "Consulta30"
+_PREFIXO_DO_TITULO = "Consulta30: "  # a sugestão da tela: prefixo + pergunta, cortada em 160
 # O texto do card fala da regra, não de quem pode ler: Mobilização e Articulação leem CRM30 e Disk30, e mesmo assim
 # esses dados não entram em card de área nenhuma.
 _REGRA = (
@@ -64,12 +68,14 @@ def _links_web(fontes_web: Any) -> list[str]:
 def turnos_para(mensagens: list[dict[str, Any]], destino: str) -> list[Turno]:
     """`mensagens` na ordem da conversa, com `id`, `papel`, `conteudo`, `modo`, `fontes_json` e `fontes_web_json`."""
     turnos: list[Turno] = []
-    pergunta, carregou_restrito = "", False
+    pergunta, carregou_restrito, viu_o_total = "", False, False
     for m in mensagens:
         if m["papel"] == "usuario":
             pergunta = str(m["conteudo"])
             continue
-        if carregou_restrito:
+        parafrase = str(m["modo"]) == "byok"
+        # A IA recebe as respostas anteriores: depois de um total recortado, a paráfrase dela pode repeti-lo.
+        if carregou_restrito or (viu_o_total and parafrase):
             turnos.append(Turno(m["id"], pergunta, True, None, {"conversa_com_restrito"}))
             continue
         texto, motivos = visibilidade.resposta_para(str(m["conteudo"]), m["fontes_json"], destino)
@@ -77,12 +83,13 @@ def turnos_para(mensagens: list[dict[str, Any]], destino: str) -> list[Turno]:
         turnos.append(
             Turno(m["id"], pergunta, False, texto, motivos, links, _links_web(m["fontes_web_json"]), str(m["modo"]))
         )
-        carregou_restrito = bool(motivos)
+        carregou_restrito = bool(motivos if parafrase else motivos - {visibilidade.TOTAL_DE_CARDS})
+        viu_o_total = viu_o_total or visibilidade.TOTAL_DE_CARDS in motivos
     return turnos
 
 
 def motivos_de(turnos: list[Turno]) -> list[str]:
-    achados = {m for t in turnos for m in t.motivos}
+    achados = {"cards_outra_area" if m == visibilidade.TOTAL_DE_CARDS else m for t in turnos for m in t.motivos}
     return [m for m in visibilidade.MOTIVOS if m in achados]
 
 
@@ -96,13 +103,33 @@ def _resposta(turno: Turno) -> str:
     return f"{turno.texto}\n{_TRECHOS_OMITIDOS}" if turno.motivos else turno.texto
 
 
+def _palavras(texto: str) -> list[str]:
+    """Sem acento, caixa, pontuação nem espaço repetido."""
+    return re.findall(r"[^\W_]+", dobrar(texto))
+
+
+def _repete_a_pergunta(pergunta: str, titulo: str) -> bool:
+    """O título traz a pergunta: inteira, no corte que a tela sugere, ou é um pedaço do começo da sugestão."""
+    padrao = _PREFIXO_DO_TITULO + pergunta
+    # o `slice(0, 160)` da tela conta unidades UTF-16; o campo ainda apaga quebras de linha (ignoradas aqui)
+    cortada = padrao.encode("utf-16-le")[:320].decode("utf-16-le", "ignore")[len(_PREFIXO_DO_TITULO) :]
+    da_pergunta, do_titulo = _palavras(cortada), _palavras(titulo)
+    junto = "".join(do_titulo)
+    if "".join(_palavras(padrao)).startswith(junto):
+        return True
+    alvo = "".join(da_pergunta)
+    if len(alvo) >= 8:
+        return alvo in junto
+    # pergunta muito curta: só como palavras inteiras, para não casar dentro de outra
+    return bool(alvo) and f" {' '.join(da_pergunta)} " in f" {' '.join(do_titulo)} "
+
+
 def _titulo_da_mensagem(turno: Turno, titulo: str | None) -> str:
-    """O diálogo preenche o título com a pergunta: se ela ficou de fora do card, não volta pelo título. Espaços não
-    contam, porque o campo de texto apaga as quebras de linha e o título pode chegar cortado."""
-    padrao = f"Consulta30: {turno.pergunta}"
+    """O diálogo preenche o título com a pergunta: se ela ficou de fora do card, não volta pelo título, nem com um
+    sufixo acrescentado ou por quem chama a API direto."""
     if not turno.pergunta_omitida:
-        return titulo or padrao
-    if titulo is None or "".join(padrao.split()).startswith("".join(titulo.split())):
+        return titulo or _PREFIXO_DO_TITULO + turno.pergunta
+    if titulo is None or _repete_a_pergunta(turno.pergunta, titulo):
         return TITULO_NEUTRO
     return titulo
 

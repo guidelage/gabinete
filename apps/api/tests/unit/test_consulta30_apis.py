@@ -195,3 +195,33 @@ def test_fontes_deixam_lugar_para_o_item_oculto_na_coluna_de_60() -> None:
     muitas = [{"tipo": "card", "rotulo": f"Card {i}", "href": f"#/mesa/card/{i}"} for i in range(70)]
     resultado = [{"escopo": "flow30", "fontes": muitas, "mencionado": True, "pertinente": True}]
     assert len(busca.fontes_relevantes(resultado, so_pertinentes=False)) == 59
+
+
+@pytest.mark.parametrize(
+    "pergunta",
+    [
+        "o que está em atraso?",
+        "quantas pendências temos em aberto?",
+        "o que ficou sem movimento?",
+        "alguma coisa estagnada?",
+        "o que está vencido ou parado?",
+    ],
+)
+def test_pergunta_que_usa_o_foco_da_busca_fala_do_flow30(pergunta: str) -> None:
+    assert busca.mencionou(pergunta, "flow30")
+
+
+def test_fontes_homonimas_somam_quem_pode_ver() -> None:
+    def _f(r: Any) -> dict[str, object]:
+        base: dict[str, object] = {"tipo": "mural", "rotulo": "Aviso", "href": "#/mural"}
+        return base if r is None else {**base, "r": r}
+
+    def _juntar(*fontes: dict[str, object]) -> list[dict[str, object]]:
+        resultado = [{"escopo": "agenda", "fontes": list(fontes), "mencionado": True, "pertinente": True}]
+        return busca.fontes_relevantes(resultado, so_pertinentes=False)
+
+    fiscal, legis = ["mural_restrito", ["fiscalizacao"]], ["mural_restrito", ["legislativo"]]
+    assert "r" not in _juntar(_f(fiscal), _f(None))[0]
+    assert "r" not in _juntar(_f(None), _f(fiscal))[0]
+    assert _juntar(_f(fiscal), _f(legis))[0]["r"] == ["mural_restrito", ["fiscalizacao", "legislativo"]]
+    assert len(_juntar(_f(fiscal), _f(legis))) == 1

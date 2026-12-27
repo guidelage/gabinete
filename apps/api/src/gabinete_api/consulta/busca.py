@@ -477,4 +477,4 @@ def fontes_relevantes(resultado: list[dict[str, Any]], so_pertinentes: bool) -> 
             if fonte["href"] + fonte["rotulo"] not in vistas:
                 vistas.add(fonte["href"] + fonte["rotulo"])
                 fontes.append({**fonte, "escopo": e["escopo"]})
-    return fontes[:60]
+    return fontes[:59]

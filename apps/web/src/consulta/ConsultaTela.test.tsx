@@ -662,7 +662,7 @@ describe("Consulta30 · o que não vai para o card", () => {
     await clicar(botao(document.body, "Virar demanda no Flow30"));
   }
 
-  it("avisa antes de confirmar o que a área escolhida não vê e refaz a conta ao trocar a área", async () => {
+  it("avisa antes de confirmar o que fica fora do card e refaz a conta ao trocar a área", async () => {
     const c = cliente({
       previaDaDemanda: vi.fn(async (_id: string, p: { area: string }) =>
         ok(previa(p.area === "legislativo" ? { omitidos: ["crm30", "compromisso_pessoal", "mural_restrito", "cards_outra_area"] } : {})),
@@ -671,7 +671,10 @@ describe("Consulta30 · o que não vai para o card", () => {
     await pedirDaResposta(c);
     expect(c.previaDaDemanda).toHaveBeenCalledWith("novo", { area: "legislativo", mensagem_id: "a1" });
     expect(aviso()?.closest("[role='alert']")).not.toBeNull();
-    expect(aviso()?.textContent).toContain("Parte deste conteúdo fica de fora: a área Legislativo não vê");
+    expect(aviso()?.textContent).toContain("Por regra de segurança do card, parte deste conteúdo fica de fora do card de Legislativo");
+    expect(aviso()?.textContent).toContain("escolha em Fontes só os escopos do assunto");
+    // fica de fora pela regra do card, não por a área não ter acesso (Mobilização e Articulação leem CRM30 e Disk30)
+    expect(aviso()?.textContent).not.toContain("não vê");
     expect([...aviso()!.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
       "dados do CRM30",
       "compromissos pessoais",
@@ -696,9 +699,10 @@ describe("Consulta30 · o que não vai para o card", () => {
       previaDaDemanda: vi.fn(async () => ok(previa({ omitidos: ["conversa_com_restrito"], pergunta_omitida: true, sem_resposta: true }))),
     });
     await pedirDaResposta(c);
-    expect(aviso()?.textContent).toContain("O card vai sem a resposta: a área Legislativo não vê");
+    expect(aviso()?.textContent).toContain("Por regra de segurança do card, o card de Legislativo vai sem a resposta");
+    expect(aviso()?.textContent).not.toContain("não vê");
     expect(aviso()?.textContent).toContain("perguntas e respostas feitas depois de um dado restrito");
-    expect(aviso()?.textContent).toContain("pergunte numa conversa nova");
+    expect(aviso()?.textContent).toContain("comece uma conversa nova e escolha em Fontes só os escopos do assunto");
     expect(titulo().value).toBe("Consulta30");
     await clicar(botao(dialogo(), "Criar demanda"));
     expect(c.virarDemandaDaMensagem).toHaveBeenCalledWith("novo", "a1", { area: "legislativo", titulo: "Consulta30", prioridade: "media" });
@@ -707,12 +711,13 @@ describe("Consulta30 · o que não vai para o card", () => {
   it("não deixa confirmar antes de saber o que fica de fora", async () => {
     await pedirDaResposta(cliente({ previaDaDemanda: vi.fn(() => new Promise(() => undefined)) }));
     expect(botao(dialogo(), "Criar demanda")?.disabled).toBe(true);
-    expect(dialogo().textContent).toContain("Conferindo o que a área vê");
+    expect(dialogo().textContent).toContain("Conferindo o que fica de fora");
   });
 
   it("se a conferência falhar, diz isso e deixa criar (o servidor omite de qualquer forma)", async () => {
     await pedirDaResposta(cliente({ previaDaDemanda: vi.fn(async () => falha(503, "http_503")) }));
     expect(aviso()?.textContent).toContain("Não foi possível conferir");
+    expect(aviso()?.textContent).toContain("A regra de segurança do card vale do mesmo jeito");
     expect(botao(dialogo(), "Criar demanda")?.disabled).toBe(false);
   });
 

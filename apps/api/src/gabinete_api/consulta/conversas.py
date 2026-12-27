@@ -505,7 +505,7 @@ def _registrar_resposta(ctx: Contexto, conversa_id: UUID, r: dict[str, Any]) -> 
             conversa_id,
             r["texto"],
             r["modo"],
-            json.dumps([*r["fontes"][:59], r["marca"]]),  # a coluna aceita 60 itens
+            json.dumps([*r["fontes"], r["marca"]]),  # a coluna aceita 60 itens: `fontes_relevantes` devolve até 59
             r["modo_pesquisa"],
             json.dumps(r["fontes_web"]),
         ),

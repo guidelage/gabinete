@@ -12,7 +12,7 @@ import pytest
 from gabinete_api.apis_publicas import fontes as f
 from gabinete_api.apis_publicas.rotas import cnj_valido
 from gabinete_api.automacoes import grafo as g
-from gabinete_api.consulta import ia
+from gabinete_api.consulta import busca, ia
 
 A1 = {"id": "a1", "tipo": "acao", "x": 300, "y": 0, "config": {"acao": "notificar", "usuarios": [], "area": "chefia"}}
 GATILHO = {"id": "g", "tipo": "gatilho", "x": 0, "y": 0, "config": {}}
@@ -189,3 +189,9 @@ def test_condicao_numerica_e_texto() -> None:
     assert g.condicao_passa(
         {"campo": "tema", "op": "contem", "valor": "saú"}, "novo_protocolo_urgente", {"tema": "Saúde"}
     )
+
+
+def test_fontes_deixam_lugar_para_o_item_oculto_na_coluna_de_60() -> None:
+    muitas = [{"tipo": "card", "rotulo": f"Card {i}", "href": f"#/mesa/card/{i}"} for i in range(70)]
+    resultado = [{"escopo": "flow30", "fontes": muitas, "mencionado": True, "pertinente": True}]
+    assert len(busca.fontes_relevantes(resultado, so_pertinentes=False)) == 59

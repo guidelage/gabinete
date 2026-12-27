@@ -19,9 +19,12 @@ from gabinete_api.equipe.erros import erros_do_banco
 
 PADRAO_AREA = r"^[a-z]{3,20}$"
 TITULO_NEUTRO = "Consulta30"
-_OMITIDA = "Resposta omitida: tem dados que a área do card não vê. Abra a conversa na Consulta30 para consultá-los."
-_TRECHOS_OMITIDOS = "[Trechos omitidos: a área do card não os vê.]"
-_TURNO_OMITIDO = "Pergunta e resposta omitidas: vieram depois de um dado que a área do card não vê."
+# O texto do card fala da regra, não de quem pode ler: Mobilização e Articulação leem CRM30 e Disk30, e mesmo assim
+# esses dados não entram em card de área nenhuma.
+_REGRA = "Disk30, CRM30, Território, compromissos pessoais, mural de outra área e cards de outras áreas ficam fora de card"
+_OMITIDA = f"Resposta omitida por regra de segurança do card: {_REGRA}."
+_TRECHOS_OMITIDOS = f"[Trechos omitidos por regra de segurança do card: {_REGRA}.]"
+_TURNO_OMITIDO = "Pergunta e resposta omitidas por regra de segurança do card: vieram depois de um dado que não vai para card."
 
 
 class VirarDemanda(BaseModel):

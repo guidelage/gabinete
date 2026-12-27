@@ -206,11 +206,13 @@ def test_panorama_geral_local_nao_leva_totais_reservados_e_mantem_o_resto() -> N
     # quem perguntou continua vendo tudo na conversa
     for linha in ("CRM30:", "Território:", "Disk30 Conversas:"):
         assert linha in r["mensagem"]["conteudo"]
-    for _, descricao in (_da_mensagem(c, conv, r, "legislativo"), _da_conversa(c, conv, "legislativo")):
-        for trecho in RESERVADO:
-            assert trecho not in descricao
-        assert "Redes e Radar:" in descricao and "omitid" in descricao
-        assert f"Pergunta: {PANORAMA}" in descricao
+    # a regra vale para qualquer destino, inclusive para a área que lê CRM30 e Disk30 (Mobilização)
+    for area in ("legislativo", "atendimento"):
+        for _, descricao in (_da_mensagem(c, conv, r, area), _da_conversa(c, conv, area)):
+            for trecho in RESERVADO:
+                assert trecho not in descricao
+            assert "Redes e Radar:" in descricao and f"Pergunta: {PANORAMA}" in descricao
+            assert "omitidos por regra de segurança do card" in descricao and "não vê" not in descricao
 
 
 def test_panorama_geral_com_ia_nao_leva_a_parafrase_dos_totais() -> None:
@@ -220,6 +222,7 @@ def test_panorama_geral_com_ia_nao_leva_a_parafrase_dos_totais() -> None:
     assert r["mensagem"]["modo"] == "byok" and "340" in r["mensagem"]["conteudo"]
     for _, descricao in (_da_mensagem(c, conv, r, "legislativo"), _da_conversa(c, conv, "legislativo")):
         assert "340" not in descricao and "Niterói" not in descricao and "Resposta omitida" in descricao
+        assert "regra de segurança do card" in descricao and "não vê" not in descricao
     assert _previa(c, conv, "legislativo", r).json()["sem_resposta"] is True  # paráfrase não se recorta
 
 
@@ -264,7 +267,8 @@ def test_acompanhamento_depois_de_dado_reservado_nao_vai_para_o_card(ia: str | N
     for enviado in (None, f"Consulta30: {segunda}"):  # sem título e com o título que o diálogo preenche
         titulo, descricao = _da_mensagem(c, conv, r, "legislativo", titulo=enviado)
         assert titulo == "Consulta30"
-        assert "340" not in descricao and "card legis" not in descricao and "omitid" in descricao
+        assert "340" not in descricao and "card legis" not in descricao
+        assert "omitidas por regra de segurança do card" in descricao and "não vê" not in descricao
 
     _, inteira = _da_conversa(c, conv, "legislativo")
     assert "1. Pergunta: quantos contatos temos no CRM?" in inteira
@@ -362,6 +366,48 @@ def test_a_marca_de_visibilidade_nao_aparece_nas_respostas_da_api() -> None:
     completa = c.get(f"/consulta/conversas/{conv}", headers=_h(CHEFIA)).json()
     fontes = [*r["mensagem"]["fontes"], *(f for m in completa["mensagens"] for f in m["fontes"])]
     assert fontes and all(set(f) == {"tipo", "rotulo", "href", "escopo"} for f in fontes)
+
+
+def test_o_item_oculto_fica_no_banco_e_nunca_sai_pela_api_nem_infla_contadores() -> None:
+    _card("T80 zebrazul card fiscal", "fiscalizacao")
+    c = _app()
+    conv = _conversa(c)
+    enviadas = [_perguntar(c, conv, "zebrazul", ["tudo"]), _perguntar(c, conv, "xyzsemnada", ["agenda"])]
+
+    def _gravadas() -> list[list[dict[str, Any]]]:
+        with _su() as su:
+            linhas = su.execute(
+                "SELECT fontes_json FROM core.consulta_mensagem WHERE conversa_id = %s AND papel = 'assistente'"
+                " ORDER BY criado_em, id",
+                (conv,),
+            ).fetchall()
+        return [list(linha[0]) for linha in linhas]
+
+    gravadas = _gravadas()
+    # o item está mesmo no banco, um por resposta: sem isto o resto do teste não provaria nada
+    assert [sum(f["tipo"] == "visibilidade" for f in g) for g in gravadas] == [1, 1]
+
+    def _confere(resposta: httpx2.Response, respostas: list[dict[str, Any]], no_banco: list[list[dict[str, Any]]]) -> None:
+        assert "visibilidade" not in resposta.text and "restri" not in resposta.text
+        assert [len(m["fontes"]) for m in respostas] == [len(g) - 1 for g in no_banco]
+
+    aberta = c.get(f"/consulta/conversas/{conv}", headers=_h(CHEFIA))
+    respostas = [m for m in aberta.json()["mensagens"] if m["papel"] == "assistente"]
+    _confere(aberta, respostas, gravadas)
+    assert respostas[0]["fontes"] and respostas[1]["fontes"] == []  # sem fonte, a tela não mostra a pílula
+    # o que a tela contou na hora do envio é o que conta ao reabrir
+    assert [e["mensagem"]["fontes"] for e in enviadas] == [m["fontes"] for m in respostas]
+    lista = c.get("/consulta/conversas", headers=_h(CHEFIA))
+    assert lista.json()["itens"][0]["total_mensagens"] == 4 and "visibilidade" not in lista.text
+
+    primeira = aberta.json()["mensagens"][0]["id"]
+    editada = c.patch(
+        f"/consulta/conversas/{conv}/mensagens/{primeira}",
+        json={"conteudo": "zebrazul outra vez"},
+        headers=_h(CHEFIA),
+    )
+    assert editada.status_code == 200, editada.text
+    _confere(editada, [m for m in editada.json()["mensagens"] if m["papel"] == "assistente"], _gravadas())
 
 
 # --- U8: rotas legadas -----------------------------------------------------------------------------------------------

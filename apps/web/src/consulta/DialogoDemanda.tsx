@@ -129,13 +129,13 @@ export function DialogoDemanda({ aberto, aoFechar, titulo, areas, areaInicial, t
       </form>
       {conferindo && (
         <p role="status" className="m-0 text-sm text-texto-fraco">
-          Conferindo o que a área vê…
+          Conferindo o que fica de fora…
         </p>
       )}
       {previa !== undefined && !conferindo && omissao === null && (
         <Alert variante="atencao" className="mb-0">
           <p data-aviso-omissao className="m-0">
-            Não foi possível conferir o que fica de fora. O card leva só o que a área {nomeDaArea} já vê.
+            Não foi possível conferir o que fica de fora. A regra de segurança do card vale do mesmo jeito ao criar.
           </p>
         </Alert>
       )}
@@ -143,14 +143,17 @@ export function DialogoDemanda({ aberto, aoFechar, titulo, areas, areaInicial, t
         <Alert variante="atencao" className="mb-0">
           <div data-aviso-omissao>
             <p className="m-0 font-bold">
-              {omissao.sem_resposta ? "O card vai sem a resposta" : "Parte deste conteúdo fica de fora"}: a área {nomeDaArea} não vê
+              Por regra de segurança do card,{" "}
+              {omissao.sem_resposta ? `o card de ${nomeDaArea} vai sem a resposta` : `parte deste conteúdo fica de fora do card de ${nomeDaArea}`}:
             </p>
             <ul className="m-0 mt-1 list-disc pl-5">
               {omissao.omitidos.map((motivo) => (
                 <li key={motivo}>{O_QUE_FICA_DE_FORA[motivo] ?? motivo}</li>
               ))}
             </ul>
-            {omissao.omitidos.includes("conversa_com_restrito") && <p className="m-0 mt-1">Para levar o resto, pergunte numa conversa nova.</p>}
+            <p className="m-0 mt-1">
+              Para um card focado, comece uma conversa nova e escolha em Fontes só os escopos do assunto, sem Disk30, CRM30 nem Território.
+            </p>
           </div>
         </Alert>
       )}

@@ -387,7 +387,9 @@ def test_o_item_oculto_fica_no_banco_e_nunca_sai_pela_api_nem_infla_contadores()
     # o item está mesmo no banco, um por resposta: sem isto o resto do teste não provaria nada
     assert [sum(f["tipo"] == "visibilidade" for f in g) for g in gravadas] == [1, 1]
 
-    def _confere(resposta: httpx2.Response, respostas: list[dict[str, Any]], no_banco: list[list[dict[str, Any]]]) -> None:
+    def _confere(
+        resposta: httpx2.Response, respostas: list[dict[str, Any]], no_banco: list[list[dict[str, Any]]]
+    ) -> None:
         assert "visibilidade" not in resposta.text and "restri" not in resposta.text
         assert [len(m["fontes"]) for m in respostas] == [len(g) - 1 for g in no_banco]
 

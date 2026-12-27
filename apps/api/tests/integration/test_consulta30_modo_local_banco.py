@@ -397,3 +397,56 @@ def test_pncp_devolve_o_recorte_consultado_com_o_dia_de_sao_paulo() -> None:
     }
     assert (dados["itens"], dados["analisados"], dados["total_no_periodo"]) == ([], 1, 1234)
     assert pedidos[0].url.params["dataFinal"] == hoje.strftime("%Y%m%d")
+
+
+# --- pre-pr do #121, rodada 1 ----------------------------------------------------------------------------------------
+def test_em_aberto_continua_filtrando_o_assunto_da_pergunta() -> None:
+    _card("T81 t81sanea antigo", atualizado="2001-01-01 12:00-03")
+    _card("T81 t81sanea encerrado", status="concluido")
+    _card("T81 outro assunto")
+    resposta = _texto(_app(), "Quais demandas em aberto sobre t81sanea?", ["flow30"])
+    assert "T81 t81sanea antigo" in resposta, resposta
+    assert "T81 outro assunto" not in resposta and "T81 t81sanea encerrado" not in resposta, resposta
+
+
+def test_vencem_hoje_e_abertas_nao_listam_o_que_nao_foi_perguntado() -> None:
+    hoje = datetime.now(FUSO).date()
+    _card("T81 vence hoje", prazo_interno=hoje.isoformat())
+    _card("T81 sla hoje", sla_vence=hoje.isoformat())
+    _card("T81 vence depois", prazo_interno="2099-01-01")
+    _card("T81 ja encerrado", status="concluido", prazo_interno=hoje.isoformat())
+    c = _app()
+    vencem = _texto(c, "Quais demandas vencem hoje?", ["flow30"])
+    assert "T81 vence hoje" in vencem and "T81 sla hoje" in vencem, vencem
+    assert "T81 vence depois" not in vencem and "T81 ja encerrado" not in vencem, vencem
+    abertas = _texto(c, "Quais demandas estão abertas?", ["flow30"])
+    assert "T81 ja encerrado" not in abertas, abertas
+
+
+def test_agenda_de_ontem_nao_traz_o_futuro() -> None:
+    meio_dia = datetime.combine(datetime.now(FUSO).date(), time(12, 0), FUSO)
+    _compromisso("T81 de ontem", meio_dia - timedelta(days=1))
+    _compromisso("T81 de amanhã", meio_dia + timedelta(days=1))
+    resposta = _texto(_app(), "O que houve na agenda ontem?", ["agenda"])
+    assert "T81 de ontem" in resposta and "T81 de amanhã" not in resposta, resposta
+
+
+def test_aguardando_resposta_lista_so_os_abertos() -> None:
+    _protocolo("T81-ESPERA", criada="2001-01-01 12:00-03", tema="t81espera")
+    _protocolo("T81-FEITO", "respondida", criada="2000-01-01 12:00-03", tema="t81espera")
+    c = _app()
+    for pergunta in (
+        "Quais atendimentos estão aguardando resposta?",
+        "protocolos sobre t81espera aguardando resposta",
+        "protocolos vencidos sobre t81espera",
+    ):
+        resposta = _texto(c, pergunta, ["disk30"])
+        assert "T81-ESPERA" in resposta and "T81-FEITO" not in resposta, (pergunta, resposta)
+
+
+def test_protocolo_por_assunto_respeita_o_periodo_pedido() -> None:
+    _protocolo("T81-NOVO", tema="t81periodo")
+    _protocolo("T81-VELHO", criada="2001-01-01 12:00-03", tema="t81periodo")
+    resposta = _texto(_app(), "protocolos sobre t81periodo desta semana", ["disk30"])
+    assert "T81-NOVO" in resposta and "T81-VELHO" not in resposta, resposta
+    assert "registrados na semana de" in resposta, resposta

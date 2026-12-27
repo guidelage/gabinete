@@ -283,3 +283,49 @@ def test_pncp_diz_quantos_registros_analisou_e_quantos_casaram() -> None:
     assert saida["total_no_periodo"] == 1234
     nada = f.normalizar_pncp(dado, "merenda")
     assert (nada["analisados"], nada["correspondencias"], nada["itens"]) == (27, 0, [])
+
+
+# --- pre-pr do #121, rodada 1 --------------------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "pergunta",
+    [
+        "Quais demandas vencem hoje?",
+        "o que vence esta semana?",
+        "quais os vencimentos do mês?",
+        "Quais demandas estão abertas?",
+        "tem card aberto?",
+        "como está o SLA?",
+        "o que ficou sem movimento?",
+    ],
+)
+def test_palavra_de_foco_que_nao_vira_termo_tem_foco_no_flow30(pergunta: str) -> None:
+    termos = busca.termos_da(pergunta)
+    assert termos == []
+    assert [g.foco for g in busca._grupos_do_flow30(pergunta, termos)] != ["recentes"]
+
+
+@pytest.mark.parametrize("pergunta", ["demandas da Praça da Independência", "o que temos do conselho independente?"])
+def test_foco_em_aberto_nao_casa_no_meio_da_palavra(pergunta: str) -> None:
+    (grupo,) = busca._grupos_do_flow30(pergunta, busca.termos_da(pergunta))
+    assert grupo.foco.startswith("que citam ")
+
+
+@pytest.mark.parametrize(
+    ("pergunta", "de", "ate"),
+    [
+        ("o que houve ontem?", date(2027, 1, 4), date(2027, 1, 4)),
+        ("agenda deste mês", date(2027, 1, 1), date(2027, 1, 31)),
+        ("agenda do mês que vem", date(2027, 2, 1), date(2027, 2, 28)),
+        ("agenda do próximo mês", date(2027, 2, 1), date(2027, 2, 28)),
+        ("o que houve no mês passado?", date(2026, 12, 1), date(2026, 12, 31)),
+    ],
+)
+def test_periodo_de_ontem_e_de_mes(pergunta: str, de: date, ate: date) -> None:
+    periodo = busca.periodo_da(pergunta, _AGORA)
+    assert periodo is not None and (periodo.de, periodo.ate) == (de, ate)
+
+
+def test_expressoes_de_foco_saem_inteiras_e_a_palavra_solta_continua_sendo_assunto() -> None:
+    assert busca.termos_da("Quais atendimentos estão aguardando resposta?") == []
+    assert busca.termos_da("o que temos do movimento estudantil?") == ["movimento", "estudantil"]
+    assert busca.termos_da("e a assessoria legal?") == ["assessoria", "legal"]

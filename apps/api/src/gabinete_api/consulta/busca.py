@@ -46,15 +46,15 @@ _PALAVRAS_QUE_NAO_FILTRAM = (
     " existe existem tenho temos gabinete"
     # o pedido
     " resuma resumo resumir liste lista listar mostre mostrar quero preciso precisa precisam ver saber diga fale fala"
-    " falam cita citam trata tratam pode posso atua atuam esta estao estou sao ser foi houve panorama geral resposta"
+    " falam cita citam trata tratam pode posso atua atuam esta estao estou sao ser foi houve ficou ficaram fica ficam panorama geral resposta"
     " responder"
     # o tempo (o período é lido por `periodo_da`)
     " hoje amanha ontem semana mes dia dias agora proximo proxima proximos proximas passada passado vem desta deste"
     " dessa desse nesta neste nessa nesse este essa esse atual"
     # o foco
-    " atraso atrasos atrasado atrasada atrasados atrasadas vencido vencida vencidos vencidas vence vencem prazo prazos"
-    " legal sla parado parada parados paradas estagnado estagnada movimento urgente urgentes pendente pendentes"
-    " pendencia pendencias aberto aberta abertos abertas"
+    " atraso atrasos atrasado atrasada atrasados atrasadas vencido vencida vencidos vencidas vence vencem vencendo"
+    " vencimento vencimentos prazo prazos sla parado parada parados paradas estagnado estagnada urgente urgentes"
+    " pendente pendentes pendencia pendencias aberto aberta abertos abertas"
     # o módulo
     " flow30 flow kanban card cards demanda demandas tarefa tarefas disk30 disk protocolo protocolos atendimento"
     " atendimentos conversa conversas fila crm30 crm contato contatos lideranca liderancas cidadao cidadaos agenda"
@@ -62,6 +62,12 @@ _PALAVRAS_QUE_NAO_FILTRAM = (
     " pautas territorio regiao municipio municipios bairro bairros consulta30 base30 modulo"
 )
 _PARADAS = frozenset(_PALAVRAS_QUE_NAO_FILTRAM.split())
+_AGUARDA_RESPOSTA = r"(?:aguard|esper)\w*(?: a| de| por)? resposta"
+# Saem inteiras: soltas, "movimento", "legal" e "aguardando" são assunto.
+_EXPRESSOES_DE_FOCO = re.compile(rf"\b(?:sem movimento|prazo legal|a vencer|{_AGUARDA_RESPOSTA})\b")
+# Toda palavra de foco fora dos termos precisa casar aqui ou nos focos do Flow30, senão a pergunta vira "recentes".
+_EM_ABERTO = r"\babert[oa]s?\b|\bpendent|\bpendenc"
+_A_VENCER = re.compile(r"\bvenc(?:e|em|endo|imentos?)\b|\ba vencer\b")
 FUSO = ZoneInfo("America/Sao_Paulo")
 _ABERTOS = ("backlog", "a_fazer", "em_andamento", "aguardando_terceiro", "em_revisao")
 LIMITE = 8
@@ -94,7 +100,7 @@ def dobrar(texto: str) -> str:
 
 def termos_da(pergunta: str) -> list[str]:
     """Palavras úteis da pergunta (3+ letras, sem as de ligação), no máximo 6."""
-    achados = re.findall(r"[\w-]{3,}", pergunta.lower())
+    achados = re.findall(r"[\w-]{3,}", _EXPRESSOES_DE_FOCO.sub(" ", pergunta.lower()))
     vistos: list[str] = []
     for t in achados:
         if dobrar(t) not in _PARADAS and t not in vistos:
@@ -123,7 +129,10 @@ class Periodo(NamedTuple):
         return datetime.combine(self.ate + timedelta(days=1), time.min, FUSO)
 
 
-_PERIODO = re.compile(r"\b(hoje|amanha|semana que vem|proxima semana|semana passada|semana)\b")
+_PERIODO = re.compile(
+    r"\b(hoje|ontem|amanha|semana que vem|proxima semana|semana passada|semana|mes que vem|proximo mes|mes passado|mes)\b"
+)
+_DIAS = {"ontem": (-1, "ontem"), "hoje": (0, "hoje"), "amanha": (1, "amanhã")}
 
 
 def periodo_da(pergunta: str, agora: datetime | None = None) -> Periodo | None:
@@ -134,9 +143,18 @@ def periodo_da(pergunta: str, agora: datetime | None = None) -> Periodo | None:
         return None
     dito = ditos[-1]
     hoje = (agora or datetime.now(FUSO)).astimezone(FUSO).date()
-    if dito in ("hoje", "amanha"):
-        dia = hoje if dito == "hoje" else hoje + timedelta(days=1)
-        return Periodo(f"{'hoje' if dito == 'hoje' else 'amanhã'} ({dia:%d/%m})", dia, dia)
+    if dito in _DIAS:
+        passos, nome = _DIAS[dito]
+        dia = hoje + timedelta(days=passos)
+        return Periodo(f"{nome} ({dia:%d/%m})", dia, dia)
+    if "mes" in dito.split():
+        primeiro = hoje.replace(day=1)
+        if dito in ("mes que vem", "proximo mes"):
+            primeiro = (primeiro + timedelta(days=32)).replace(day=1)
+        elif dito == "mes passado":
+            primeiro = (primeiro - timedelta(days=1)).replace(day=1)
+        ultimo = (primeiro + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+        return Periodo(f"no mês de {primeiro:%m/%Y}", primeiro, ultimo)
     segunda = hoje - timedelta(days=hoje.weekday())
     if dito in ("semana que vem", "proxima semana"):
         segunda += timedelta(days=7)
@@ -195,6 +213,16 @@ _AREA_VE_CARD = (
 
 
 _ATRASADO = "mesa.situacao_prazo(t) = 'atrasado'"  # prazo interno, prazo legal ou SLA, no dia de America/Sao_Paulo
+# O dia do relógio de SLA que está correndo (pausado não vence).
+_DIA_DO_SLA = (
+    "CASE WHEN mesa.sla_situacao(t) <> 'pausado' THEN CASE mesa.sla_relogio(t) WHEN 'primeira_acao'"
+    " THEN t.sla_primeira_acao_vence_em ELSE t.sla_vence_em END END"
+)
+_VENCE_ENTRE = (
+    "t.status = ANY(%s) AND EXISTS (SELECT 1 FROM unnest(ARRAY[t.prazo_interno, t.prazo_externo, "  # noqa: S608
+    + _DIA_DO_SLA
+    + "]) AS v(dia) WHERE v.dia BETWEEN %s AND %s)"
+)
 # Desde quando está vencido: a data mais antiga entre o prazo interno, o legal e o relógio de SLA estourado.
 _VENCEU_EM = (
     "least(t.prazo_interno, t.prazo_externo, CASE WHEN mesa.sla_situacao(t) = 'estourado' THEN CASE mesa.sla_relogio(t)"
@@ -217,29 +245,58 @@ class _Grupo(NamedTuple):
 
 def _grupos_do_flow30(pergunta: str, termos: list[str]) -> list[_Grupo]:
     p = dobrar(pergunta)
-    atrasados = re.search(r"atras|vencid|prazo", p)
+    a_vencer = _A_VENCER.search(p)
+    atrasados = re.search(r"atras|vencid", p) or (not a_vencer and re.search(r"prazo|\bsla\b", p))
     parados = re.search(r"parad|sem movimento|estagn", p)
     grupos: list[_Grupo] = []
     if atrasados:
-        grupos.append(_Grupo("com prazo vencido", [_ATRASADO], [], f"{_VENCEU_EM}, t.atualizado_em, t.id"))
+        ordem = f"{_VENCEU_EM}, t.atualizado_em, t.id"
+        grupos.append(_Grupo("com prazo vencido", [_ATRASADO], [], ordem, "prazo vencido"))
+    if a_vencer:
+        periodo = periodo_da(pergunta)
+        de, ate = (periodo.de, periodo.ate) if periodo else (datetime.now(FUSO).date(), date.max)
+        foco = f"que vencem {periodo.rotulo}" if periodo else "a vencer"
+        ordem = f"least(t.prazo_interno, t.prazo_externo, {_DIA_DO_SLA}), t.atualizado_em, t.id"
+        grupos.append(_Grupo(foco, [_VENCE_ENTRE], [list(_ABERTOS), de, ate], ordem, "a vencer"))
     if parados:
-        # com os dois focos, o card parado que também venceu fica só no primeiro grupo
-        fora = ["mesa.situacao_prazo(t) IS DISTINCT FROM 'atrasado'"] if atrasados else []
         foco = "parados há mais de 7 dias" + (" sem prazo vencido" if atrasados else "")
-        grupos.append(_Grupo(foco, [_PARADO, *fora], [], "t.atualizado_em, t.id"))
-    if len(grupos) == 2:
-        return [grupos[0]._replace(marca="prazo vencido"), grupos[1]._replace(marca="parado")]
+        grupos.append(_Grupo(foco, [_PARADO], [], "t.atualizado_em, t.id", "parado"))
     if grupos:
-        return grupos
+        # com mais de um foco, o card fica só no primeiro grupo que o pega
+        unicos = [
+            g._replace(
+                filtros=[*g.filtros, *(f"NOT coalesce({c}, false)" for antes in grupos[:i] for c in antes.filtros)],
+                params=[*g.params, *(x for antes in grupos[:i] for x in antes.params)],
+            )
+            for i, g in enumerate(grupos)
+        ]
+        return unicos if len(unicos) > 1 else [unicos[0]._replace(marca="")]
     if re.search(r"urgent", p):
         return [_Grupo("urgentes em aberto", ["t.prioridade = 'urgente'", "t.status = ANY(%s)"], [list(_ABERTOS)])]
-    if re.search(r"em aberto|pendent|pendenc", p):
-        return [_Grupo("em aberto", ["t.status = ANY(%s)"], [list(_ABERTOS)])]
+    nomes: list[str] = []
+    filtros: list[str] = []
+    valores: list[Any] = []
+    if re.search(_EM_ABERTO, p):
+        nomes.append("em aberto")
+        filtros.append("t.status = ANY(%s)")
+        valores.append(list(_ABERTOS))
     if termos:
         pad = _padroes(termos)
-        filtro = "(t.titulo ILIKE ANY(%s) OR t.descricao ILIKE ANY(%s))"
-        return [_Grupo("que citam " + ", ".join(termos), [filtro], [pad, pad])]
-    return [_Grupo("recentes", [], [])]
+        nomes.append("que citam " + ", ".join(termos))
+        filtros.append("(t.titulo ILIKE ANY(%s) OR t.descricao ILIKE ANY(%s))")
+        valores += [pad, pad]
+    return [_Grupo(" ".join(nomes) or "recentes", filtros, valores)]
+
+
+def _repartir(listas: list[list[dict[str, Any]]]) -> list[list[dict[str, Any]]]:
+    """Divide as `LIMITE` vagas uma a uma entre os grupos: nenhum some porque o outro é grande."""
+    cotas = [0] * len(listas)
+    for _ in range(LIMITE):
+        com_sobra = [i for i, lista in enumerate(listas) if cotas[i] < len(lista)]
+        if not com_sobra:
+            break
+        cotas[min(com_sobra, key=lambda i: cotas[i])] += 1
+    return [lista[:cota] for lista, cota in zip(listas, cotas, strict=True)]
 
 
 def buscar_flow30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, Any]:
@@ -274,10 +331,7 @@ def buscar_flow30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
             (list(_ABERTOS),),
         )
         veem_os_abertos = {r["codigo"] for r in cur.fetchall()}
-    if len(achados) == 2:  # metade das vagas para cada grupo; o que um não usa fica para o outro
-        primeiro, segundo = achados
-        vagas = min(len(primeiro), max(LIMITE // 2, LIMITE - len(segundo)))
-        achados = [primeiro[:vagas], segundo[: LIMITE - vagas]]
+    achados = _repartir(achados)
     cards = [(g, c) for g, lista in zip(grupos, achados, strict=True) for c in lista]
     saida["contagens"] = por_status
     saida["casou"] = grupos[0].foco != "recentes" and bool(cards)
@@ -307,8 +361,9 @@ def buscar_flow30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
 
 # Os status que o `CHECK` de `atendimento.demanda` encerra: os demais estão em aberto.
 _PROTOCOLO_ABERTO = "d.status_publico NOT IN ('respondida', 'arquivada')"
-_QUER_OS_ABERTOS = re.compile(r"abert[oa]|pendent|pendenc|sem resposta|precisam? de resposta|atras")
-_QUER_OS_QUE_ESPERAM = re.compile(r"atras|vencid|sem resposta|precisam? de resposta|aguardando resposta")
+_ESPERAM = rf"atras|vencid|sem resposta|precisam? de resposta|{_AGUARDA_RESPOSTA}"
+_QUER_OS_QUE_ESPERAM = re.compile(_ESPERAM)
+_QUER_OS_ABERTOS = re.compile(f"{_ESPERAM}|{_EM_ABERTO}")  # quem espera resposta está em aberto
 
 
 def buscar_disk30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, Any]:
@@ -323,6 +378,11 @@ def buscar_disk30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
         pad = _padroes(termos)
         filtros.append("(d.protocolo ILIKE ANY(%s) OR d.tema ILIKE ANY(%s) OR d.bairro ILIKE ANY(%s))")
         params += [pad, pad, pad]
+    # "quem espera resposta hoje" é a fila de agora; nas outras buscas por assunto o período filtra o registro
+    registrados = periodo if termos and not _QUER_OS_QUE_ESPERAM.search(p) else None
+    if registrados:
+        filtros.append("d.criada_em >= %s AND d.criada_em < %s")
+        params += [registrados.inicio, registrados.fim]
     if not termos or _QUER_OS_ABERTOS.search(p):
         filtros.append(_PROTOCOLO_ABERTO)
     ordem = "d.criada_em" if _QUER_OS_QUE_ESPERAM.search(p) else "d.criada_em DESC"
@@ -359,7 +419,8 @@ def buscar_disk30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
             resumo += f"; {numeros.get('no_periodo', 0)} registrado(s) {periodo.rotulo}"
         saida["linhas"].append(resumo + ".")
     elif protocolos:
-        saida["linhas"].append(f"Protocolos que batem com a pergunta: {_contagem(len(protocolos), total)}.")
+        quando = f", registrados {registrados.rotulo}" if registrados else ""
+        saida["linhas"].append(f"Protocolos que batem com a pergunta{quando}: {_contagem(len(protocolos), total)}.")
     for d in protocolos:
         local = f" · {d['bairro']}" if d["bairro"] else ""
         saida["linhas"].append(
@@ -367,7 +428,8 @@ def buscar_disk30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
         )
         saida["fontes"].append(_fonte("protocolo", f"Protocolo {d['protocolo']}", f"#/disk/protocolo/{d['id']}"))
     if termos and not protocolos:
-        saida["linhas"].append("Nenhum protocolo bate com a pergunta.")
+        quando = f" entre os registrados {registrados.rotulo}" if registrados else ""
+        saida["linhas"].append(f"Nenhum protocolo bate com a pergunta{quando}.")
     return saida
 
 

@@ -2,11 +2,14 @@
 --
 -- 1. O cadastro absorvido não é apagado: fica arquivado com o ponteiro `mesclada_em_id` (sempre um salto só), fora de
 --    listas, contagens e buscas. Os dados dele seguem cifrados no envelope original.
--- 2. Telefone e e-mail que não ficam no principal viram `crm.indice_antigo`: protocolo, conversa, cadastro e busca
---    continuam chegando ao principal, e o mesmo contato não recria a duplicata.
+-- 2. Telefone ou e-mail que não fica no principal só vira `crm.indice_antigo` quando quem mescla pede (padrão: não):
+--    aí protocolo, conversa, cadastro e busca por ele continuam chegando ao principal. Sem o pedido o contato fica
+--    livre, que é o certo para um número digitado errado.
 -- 3. crm.mesclar_pessoas() faz tudo numa transação: trava os dois registros em ordem de id, confere que nada mudou desde
 --    a prévia, reaponta os vínculos e audita só ids, contagens e nomes de campo.
--- 4. Funções existentes mudam por troca pontual sobre a definição VIGENTE; a migration aborta se o trecho não estiver lá.
+-- 4. `crm.mesclagem` guarda, para reversão manual (ADR 0016), as duas linhas como estavam (cifra e HMAC, nada decifrado)
+--    e os ids de tudo que mudou de dono.
+-- 5. Funções existentes mudam por troca pontual sobre a definição VIGENTE; a migration aborta se o trecho não estiver lá.
 
 ALTER TABLE crm.pessoa
   ADD COLUMN mesclada_em_id uuid,
@@ -39,6 +42,23 @@ CREATE INDEX indice_antigo_pessoa_idx ON crm.indice_antigo (pessoa_id);
 ALTER TABLE crm.indice_antigo ENABLE ROW LEVEL SECURITY;
 ALTER TABLE crm.indice_antigo FORCE ROW LEVEL SECURITY;
 CREATE POLICY indice_antigo_dono ON crm.indice_antigo TO app_migrator USING (true) WITH CHECK (true);
+
+-- Ninguém lê pela aplicação: é o insumo de quem reverte à mão. `origem_antes`/`destino_antes` são to_jsonb da linha.
+CREATE TABLE crm.mesclagem (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  origem_id     uuid NOT NULL REFERENCES crm.pessoa (id) ON DELETE CASCADE,
+  destino_id    uuid NOT NULL REFERENCES crm.pessoa (id) ON DELETE CASCADE,
+  feita_por     uuid NOT NULL REFERENCES core.usuario (id),
+  feita_em      timestamptz NOT NULL DEFAULT now(),
+  origem_antes  jsonb NOT NULL,
+  destino_antes jsonb NOT NULL,
+  movidos       jsonb NOT NULL
+);
+CREATE INDEX mesclagem_origem_idx ON crm.mesclagem (origem_id);
+CREATE INDEX mesclagem_destino_idx ON crm.mesclagem (destino_id);
+ALTER TABLE crm.mesclagem ENABLE ROW LEVEL SECURITY;
+ALTER TABLE crm.mesclagem FORCE ROW LEVEL SECURITY;
+CREATE POLICY mesclagem_dono ON crm.mesclagem TO app_migrator USING (true) WITH CHECK (true);
 
 -- --- auxiliares (sem GRANT: só as funções do dono chamam) ---------------------------------------------------------
 
@@ -97,6 +117,32 @@ CREATE TRIGGER trg_conversa_vinculo_vigente BEFORE INSERT OR UPDATE OF pessoa_id
   FOR EACH ROW EXECUTE FUNCTION crm._vinculo_vigente();
 CREATE TRIGGER trg_grupo_membro_vinculo_vigente BEFORE INSERT OR UPDATE OF pessoa_id ON crm.grupo_membro
   FOR EACH ROW EXECUTE FUNCTION crm._vinculo_vigente();
+
+-- Edição e mesclagem do mesmo cadastro: a edição trava a linha antes de ler. Quem ficou esperando uma mesclagem (ou
+-- outra gravação) é recusado em vez de regravar por cima com o que ia calcular antes dela.
+CREATE FUNCTION crm.travar_para_edicao(p_id uuid) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  v_antes timestamptz;
+  v_depois timestamptz;
+  v_mesclada uuid;
+BEGIN
+  PERFORM crm._exigir_escrita();
+  SELECT p.atualizado_em INTO v_antes FROM crm.pessoa p WHERE p.id = p_id;
+  SELECT p.atualizado_em, p.mesclada_em_id INTO v_depois, v_mesclada FROM crm.pessoa p WHERE p.id = p_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Pessoa não encontrada' USING ERRCODE = 'no_data_found';
+  END IF;
+  IF v_mesclada IS NOT NULL THEN
+    RAISE EXCEPTION 'Cadastro já mesclado' USING ERRCODE = 'check_violation', CONSTRAINT = 'crm_ja_mesclado';
+  END IF;
+  IF v_depois IS DISTINCT FROM v_antes THEN
+    RAISE EXCEPTION 'Cadastro alterado durante a edição'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'crm_mesclar_conflito';
+  END IF;
+END
+$fn$;
 
 -- --- mesclagem ----------------------------------------------------------------------------------------------------
 
@@ -182,7 +228,9 @@ CREATE FUNCTION crm.mesclar_pessoas(
   p_nome_cifrado bytea, p_telefone_cifrado bytea, p_email_cifrado bytea, p_endereco_cifrado bytea,
   p_observacao_cifrada bytea, p_dek_cifrada bytea, p_chave_versao smallint, p_indice_versao smallint,
   p_telefone_hmac bytea, p_email_hmac bytea, p_termos bytea[], p_categoria text, p_municipio_ibge text,
-  p_bairro text, p_campos_do_absorvido text[]
+  p_bairro text, p_campos_do_absorvido text[],
+  p_manter_telefone_antigo boolean DEFAULT false, p_manter_email_antigo boolean DEFAULT false,
+  p_campos_limpos text[] DEFAULT '{}'::text[]
 ) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $fn$
@@ -192,6 +240,20 @@ DECLARE
   v_destino crm.pessoa%ROWTYPE;
   v_termos bytea[] := coalesce(p_termos, '{}'::bytea[]);
   v_campos text[] := coalesce(p_campos_do_absorvido, '{}'::text[]);
+  v_limpos text[] := coalesce(p_campos_limpos, '{}'::text[]);
+  v_mesclagem uuid := gen_random_uuid();
+  v_protocolos_ids uuid[];
+  v_conversas_ids uuid[];
+  v_grupos_novos uuid[];
+  v_grupos_origem jsonb;
+  v_etiquetas_novas uuid[];
+  v_etiquetas_origem jsonb;
+  v_apontavam uuid[];
+  v_indices_movidos jsonb;
+  v_indices_gravados jsonb;
+  v_indices_removidos jsonb;
+  v_termos_origem bytea[];
+  v_termos_destino bytea[];
   v_protocolos integer;
   v_conversas integer;
   v_grupos integer;
@@ -206,7 +268,7 @@ BEGIN
   IF cardinality(v_termos) > 24 OR EXISTS (SELECT 1 FROM unnest(v_termos) t WHERE t IS NULL OR octet_length(t) <> 32) THEN
     RAISE EXCEPTION 'Termos inválidos' USING ERRCODE = 'check_violation', CONSTRAINT = 'crm_termos_invalidos';
   END IF;
-  IF EXISTS (SELECT 1 FROM unnest(v_campos) c
+  IF EXISTS (SELECT 1 FROM unnest(v_campos || v_limpos) c
               WHERE c IS NULL OR c NOT IN ('nome', 'telefone', 'email', 'endereco', 'observacao', 'categoria',
                                            'municipio_ibge', 'bairro')) THEN
     RAISE EXCEPTION 'Campo inválido' USING ERRCODE = 'check_violation', CONSTRAINT = 'crm_campo_invalido';
@@ -238,40 +300,62 @@ BEGIN
     RAISE EXCEPTION 'Etiquetas demais' USING ERRCODE = 'check_violation', CONSTRAINT = 'crm_etiquetas_limite';
   END IF;
 
-  UPDATE atendimento.demanda SET pessoa_id = p_destino WHERE pessoa_id = p_origem;
-  GET DIAGNOSTICS v_protocolos = ROW_COUNT;
-  UPDATE atendimento.conversa SET pessoa_id = p_destino WHERE pessoa_id = p_origem;
-  GET DIAGNOSTICS v_conversas = ROW_COUNT;
+  -- Os ids saem do próprio comando que move (RETURNING): o registro diz o que mudou de fato.
+  WITH m AS (UPDATE atendimento.demanda SET pessoa_id = p_destino WHERE pessoa_id = p_origem RETURNING id)
+  SELECT coalesce(array_agg(m.id ORDER BY m.id), '{}'::uuid[]) INTO v_protocolos_ids FROM m;
+  v_protocolos := cardinality(v_protocolos_ids);
+  WITH m AS (UPDATE atendimento.conversa SET pessoa_id = p_destino WHERE pessoa_id = p_origem RETURNING id)
+  SELECT coalesce(array_agg(m.id ORDER BY m.id), '{}'::uuid[]) INTO v_conversas_ids FROM m;
+  v_conversas := cardinality(v_conversas_ids);
 
-  INSERT INTO crm.grupo_membro (grupo_id, pessoa_id, origem_nota, adicionado_por, adicionado_em)
-  SELECT m.grupo_id, p_destino, m.origem_nota, m.adicionado_por, m.adicionado_em
-    FROM crm.grupo_membro m WHERE m.pessoa_id = p_origem
-  ON CONFLICT DO NOTHING;
-  DELETE FROM crm.grupo_membro WHERE pessoa_id = p_origem;
-  GET DIAGNOSTICS v_grupos = ROW_COUNT;
+  WITH m AS (
+    INSERT INTO crm.grupo_membro (grupo_id, pessoa_id, origem_nota, adicionado_por, adicionado_em)
+    SELECT g.grupo_id, p_destino, g.origem_nota, g.adicionado_por, g.adicionado_em
+      FROM crm.grupo_membro g WHERE g.pessoa_id = p_origem
+    ON CONFLICT DO NOTHING RETURNING grupo_id)
+  SELECT coalesce(array_agg(m.grupo_id ORDER BY m.grupo_id), '{}'::uuid[]) INTO v_grupos_novos FROM m;
+  WITH m AS (DELETE FROM crm.grupo_membro g WHERE g.pessoa_id = p_origem RETURNING g.*)
+  SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY m.grupo_id), '[]'::jsonb) INTO v_grupos_origem FROM m;
+  v_grupos := jsonb_array_length(v_grupos_origem);
 
-  INSERT INTO crm.pessoa_etiqueta (pessoa_id, etiqueta_id, criada_em)
-  SELECT p_destino, pe.etiqueta_id, pe.criada_em FROM crm.pessoa_etiqueta pe WHERE pe.pessoa_id = p_origem
-  ON CONFLICT DO NOTHING;
-  DELETE FROM crm.pessoa_etiqueta WHERE pessoa_id = p_origem;
-  GET DIAGNOSTICS v_etiquetas = ROW_COUNT;
+  WITH m AS (
+    INSERT INTO crm.pessoa_etiqueta (pessoa_id, etiqueta_id, criada_em)
+    SELECT p_destino, pe.etiqueta_id, pe.criada_em FROM crm.pessoa_etiqueta pe WHERE pe.pessoa_id = p_origem
+    ON CONFLICT DO NOTHING RETURNING etiqueta_id)
+  SELECT coalesce(array_agg(m.etiqueta_id ORDER BY m.etiqueta_id), '{}'::uuid[]) INTO v_etiquetas_novas FROM m;
+  WITH m AS (DELETE FROM crm.pessoa_etiqueta pe WHERE pe.pessoa_id = p_origem RETURNING pe.*)
+  SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY m.etiqueta_id), '[]'::jsonb) INTO v_etiquetas_origem FROM m;
+  v_etiquetas := jsonb_array_length(v_etiquetas_origem);
 
   -- O absorvido solta os índices únicos antes de o principal assumir o que foi escolhido.
   UPDATE crm.pessoa SET telefone_hmac = NULL, email_hmac = NULL, mesclada_em_id = p_destino, mesclada_em = now(),
          mesclada_por = v_ator, atualizado_em = now()
    WHERE id = p_origem;
-  UPDATE crm.pessoa SET mesclada_em_id = p_destino WHERE mesclada_em_id = p_origem;
-  UPDATE crm.indice_antigo SET pessoa_id = p_destino WHERE pessoa_id = p_origem;
-  INSERT INTO crm.indice_antigo (tipo, hmac, indice_versao, pessoa_id, origem_id)
-  SELECT v.tipo, v.hmac, v.versao, p_destino, v.de
-    FROM (VALUES ('telefone', v_origem.telefone_hmac, v_origem.indice_versao, p_origem),
-                 ('email', v_origem.email_hmac, v_origem.indice_versao, p_origem),
-                 ('telefone', v_destino.telefone_hmac, v_destino.indice_versao, p_destino),
-                 ('email', v_destino.email_hmac, v_destino.indice_versao, p_destino)) AS v (tipo, hmac, versao, de)
-   WHERE v.hmac IS NOT NULL
-  ON CONFLICT (tipo, hmac) DO UPDATE SET pessoa_id = excluded.pessoa_id;
-  DELETE FROM crm.indice_antigo k
-   WHERE (k.tipo = 'telefone' AND k.hmac = p_telefone_hmac) OR (k.tipo = 'email' AND k.hmac = p_email_hmac);
+  WITH m AS (UPDATE crm.pessoa SET mesclada_em_id = p_destino WHERE mesclada_em_id = p_origem RETURNING id)
+  SELECT coalesce(array_agg(m.id ORDER BY m.id), '{}'::uuid[]) INTO v_apontavam FROM m;
+  -- Índices antigos que o absorvido já tinha foram autorizados numa mesclagem anterior: acompanham.
+  WITH m AS (UPDATE crm.indice_antigo k SET pessoa_id = p_destino WHERE k.pessoa_id = p_origem RETURNING k.*)
+  SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY m.tipo, m.hmac), '[]'::jsonb) INTO v_indices_movidos FROM m;
+  -- Contato descartado nesta mesclagem: só com o pedido expresso, e só o que não ficou no principal.
+  WITH m AS (
+    INSERT INTO crm.indice_antigo (tipo, hmac, indice_versao, pessoa_id, origem_id)
+    SELECT v.tipo, v.hmac, v.versao, p_destino, v.de
+      FROM (VALUES ('telefone', v_origem.telefone_hmac, v_origem.indice_versao, p_origem),
+                   ('email', v_origem.email_hmac, v_origem.indice_versao, p_origem),
+                   ('telefone', v_destino.telefone_hmac, v_destino.indice_versao, p_destino),
+                   ('email', v_destino.email_hmac, v_destino.indice_versao, p_destino)) AS v (tipo, hmac, versao, de)
+     WHERE v.hmac IS NOT NULL
+       AND CASE v.tipo WHEN 'telefone' THEN coalesce(p_manter_telefone_antigo, false) AND v.hmac IS DISTINCT FROM p_telefone_hmac
+                       ELSE coalesce(p_manter_email_antigo, false) AND v.hmac IS DISTINCT FROM p_email_hmac END
+    ON CONFLICT (tipo, hmac) DO UPDATE SET pessoa_id = excluded.pessoa_id
+    RETURNING *)
+  SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY m.tipo, m.hmac), '[]'::jsonb) INTO v_indices_gravados FROM m;
+  -- O que volta a ser contato do principal deixa de ser antigo.
+  WITH m AS (
+    DELETE FROM crm.indice_antigo k
+     WHERE (k.tipo = 'telefone' AND k.hmac = p_telefone_hmac) OR (k.tipo = 'email' AND k.hmac = p_email_hmac)
+    RETURNING k.*)
+  SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY m.tipo, m.hmac), '[]'::jsonb) INTO v_indices_removidos FROM m;
 
   UPDATE crm.pessoa SET
       nome_cifrado = p_nome_cifrado, telefone_cifrado = p_telefone_cifrado, email_cifrado = p_email_cifrado,
@@ -287,13 +371,27 @@ BEGIN
       criado_em = least(v_origem.criado_em, v_destino.criado_em), atualizado_em = now()
    WHERE id = p_destino;
 
-  DELETE FROM crm.pessoa_termo_idx WHERE pessoa_id IN (p_origem, p_destino);
+  WITH m AS (DELETE FROM crm.pessoa_termo_idx t WHERE t.pessoa_id IN (p_origem, p_destino) RETURNING t.*)
+  SELECT coalesce(array_agg(m.termo_idx) FILTER (WHERE m.pessoa_id = p_origem), '{}'::bytea[]),
+         coalesce(array_agg(m.termo_idx) FILTER (WHERE m.pessoa_id = p_destino), '{}'::bytea[])
+    INTO v_termos_origem, v_termos_destino FROM m;
   INSERT INTO crm.pessoa_termo_idx (pessoa_id, termo_idx) SELECT DISTINCT p_destino, t FROM unnest(v_termos) t;
+
+  -- `v_origem` e `v_destino` foram lidos sob a trava, antes de qualquer escrita.
+  INSERT INTO crm.mesclagem (id, origem_id, destino_id, feita_por, origem_antes, destino_antes, movidos)
+  VALUES (v_mesclagem, p_origem, p_destino, v_ator, to_jsonb(v_origem), to_jsonb(v_destino), jsonb_build_object(
+    'protocolos', v_protocolos_ids, 'conversas', v_conversas_ids,
+    'grupos_adicionados', v_grupos_novos, 'grupos_da_origem', v_grupos_origem,
+    'etiquetas_adicionadas', v_etiquetas_novas, 'etiquetas_da_origem', v_etiquetas_origem,
+    'apontavam_para_origem', v_apontavam, 'indices_movidos', v_indices_movidos,
+    'indices_gravados', v_indices_gravados, 'indices_removidos', v_indices_removidos,
+    'termos_origem', v_termos_origem, 'termos_destino', v_termos_destino));
 
   v_contagens := jsonb_build_object('protocolos', v_protocolos, 'conversas', v_conversas, 'grupos', v_grupos,
                                     'etiquetas', v_etiquetas);
   PERFORM auditoria.registrar('crm.mesclar', 'crm.pessoa', p_destino::text,
-    v_contagens || jsonb_build_object('origem_id', p_origem, 'campos_do_absorvido', to_jsonb(v_campos)));
+    v_contagens || jsonb_build_object('origem_id', p_origem, 'mesclagem_id', v_mesclagem,
+                                      'campos_do_absorvido', to_jsonb(v_campos), 'campos_limpos', to_jsonb(v_limpos)));
   RETURN v_contagens;
 END
 $fn$;
@@ -304,20 +402,22 @@ REVOKE ALL ON FUNCTION
   crm._assumir_indices(uuid, bytea, bytea),
   crm._vinculo_vigente(),
   crm._exigir_mesclagem(),
+  crm.travar_para_edicao(uuid),
   crm.pode_mesclar(),
   crm.vigente(uuid),
   crm.dados_da_mesclagem(uuid),
   crm.homonimos(uuid),
   crm.mesclar_pessoas(uuid, uuid, timestamptz, timestamptz, bytea, bytea, bytea, bytea, bytea, bytea, smallint,
-                      smallint, bytea, bytea, bytea[], text, text, text, text[])
+                      smallint, bytea, bytea, bytea[], text, text, text, text[], boolean, boolean, text[])
   FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION
+  crm.travar_para_edicao(uuid),
   crm.pode_mesclar(),
   crm.vigente(uuid),
   crm.dados_da_mesclagem(uuid),
   crm.homonimos(uuid),
   crm.mesclar_pessoas(uuid, uuid, timestamptz, timestamptz, bytea, bytea, bytea, bytea, bytea, bytea, smallint,
-                      smallint, bytea, bytea, bytea[], text, text, text, text[])
+                      smallint, bytea, bytea, bytea[], text, text, text, text[], boolean, boolean, text[])
   TO app_api;
 
 -- Lista, grupo, dossiê, resumo e CSV leem a ficha: o absorvido some de todos de uma vez. Mesmas colunas.
@@ -371,19 +471,20 @@ BEGIN
     ('crm.registrar_pessoa(uuid, bytea, bytea, bytea, bytea, bytea, bytea, smallint, smallint, bytea, bytea, bytea[], text, text, text, text, text, text[])',
      $a$SELECT p.id INTO v_existente FROM crm.pessoa p WHERE p.email_hmac = p_email_hmac;$a$,
      $b$v_existente := crm._pessoa_por_indice(NULL, p_email_hmac);$b$),
-    -- busca por telefone ou e-mail antigo
+    -- busca por telefone ou e-mail antigo. UNION dentro de um ARRAY (calculado uma vez): um OR com subconsulta
+    -- correlacionada tirava os índices de telefone e e-mail do plano e varria a base.
     ('crm._listar(bytea, bytea, bytea[], text, text, text, text, text, text, integer, integer)',
      $a$f.telefone_hmac = p_telefone_hmac)$a$,
-     $b$f.telefone_hmac = p_telefone_hmac OR EXISTS (SELECT 1 FROM crm.indice_antigo k WHERE k.tipo = 'telefone' AND k.hmac = p_telefone_hmac AND k.pessoa_id = f.id))$b$),
+     $b$f.id = ANY (ARRAY(SELECT p.id FROM crm.pessoa p WHERE p.telefone_hmac = p_telefone_hmac UNION SELECT k.pessoa_id FROM crm.indice_antigo k WHERE k.tipo = 'telefone' AND k.hmac = p_telefone_hmac)))$b$),
     ('crm._listar(bytea, bytea, bytea[], text, text, text, text, text, text, integer, integer)',
      $a$f.email_hmac = p_email_hmac)$a$,
-     $b$f.email_hmac = p_email_hmac OR EXISTS (SELECT 1 FROM crm.indice_antigo k WHERE k.tipo = 'email' AND k.hmac = p_email_hmac AND k.pessoa_id = f.id))$b$),
+     $b$f.id = ANY (ARRAY(SELECT p.id FROM crm.pessoa p WHERE p.email_hmac = p_email_hmac UNION SELECT k.pessoa_id FROM crm.indice_antigo k WHERE k.tipo = 'email' AND k.hmac = p_email_hmac)))$b$),
     ('crm.listar_pessoas_grupo(uuid, bytea, bytea, bytea[], text, text, text, text, text, integer, integer)',
      $a$f.telefone_hmac = p_telefone_hmac)$a$,
-     $b$f.telefone_hmac = p_telefone_hmac OR EXISTS (SELECT 1 FROM crm.indice_antigo k WHERE k.tipo = 'telefone' AND k.hmac = p_telefone_hmac AND k.pessoa_id = f.id))$b$),
+     $b$f.id = ANY (ARRAY(SELECT p.id FROM crm.pessoa p WHERE p.telefone_hmac = p_telefone_hmac UNION SELECT k.pessoa_id FROM crm.indice_antigo k WHERE k.tipo = 'telefone' AND k.hmac = p_telefone_hmac)))$b$),
     ('crm.listar_pessoas_grupo(uuid, bytea, bytea, bytea[], text, text, text, text, text, integer, integer)',
      $a$f.email_hmac = p_email_hmac)$a$,
-     $b$f.email_hmac = p_email_hmac OR EXISTS (SELECT 1 FROM crm.indice_antigo k WHERE k.tipo = 'email' AND k.hmac = p_email_hmac AND k.pessoa_id = f.id))$b$),
+     $b$f.id = ANY (ARRAY(SELECT p.id FROM crm.pessoa p WHERE p.email_hmac = p_email_hmac UNION SELECT k.pessoa_id FROM crm.indice_antigo k WHERE k.tipo = 'email' AND k.hmac = p_email_hmac)))$b$),
     ('crm.listar_pessoas(bytea, bytea, bytea[], text, text, text, text, text, text, integer, integer)',
      $a$SELECT count(*) INTO v_total FROM crm.pessoa;$a$,
      $b$SELECT count(*) INTO v_total FROM crm.pessoa WHERE mesclada_em_id IS NULL;$b$),

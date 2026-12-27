@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Mesclagem de cadastros duplicados no Dossiê 360°: quem vê a ação, a busca, a comparação lado a lado, a escolha campo a
 // campo, a confirmação e as recusas do servidor.
+import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ProvedorAvisos } from "../components/ui/toast";
@@ -103,6 +104,7 @@ const texto = () => dialogoMesclar()?.textContent ?? "";
 const coluna = (qual: "permanece" | "absorvido") => dialogoMesclar()!.querySelector(`[data-lado='${qual}']`)!.textContent ?? "";
 const radio = (campo: string, valor: string) =>
   dialogoMesclar()!.querySelector<HTMLInputElement>(`fieldset[data-campo='${campo}'] input[value='${valor}']`);
+const guardar = (campo: "telefone" | "email") => dialogoMesclar()!.querySelector<HTMLInputElement>(`input[data-guardar='${campo}']`);
 
 /** Abre a comparação pelo caminho da busca. */
 async function comparar(c: Falso, aoAtualizar = vi.fn()) {
@@ -269,6 +271,8 @@ describe("confirmação", () => {
       versao_principal: PREVIA.principal.versao,
       versao_absorvido: PREVIA.absorvido.versao,
       campos: { telefone: "absorvido", observacao: "ambas", categoria: "principal" },
+      manter_telefone_antigo: false,
+      manter_email_antigo: false,
     });
     expect(dialogoMesclar()).toBeUndefined();
     expect(document.body.textContent).toContain("Cadastros mesclados");
@@ -324,6 +328,90 @@ describe("confirmação", () => {
   });
 });
 
+describe("contato descartado", () => {
+  const DOIS_EMAILS: PreviaMesclagem = {
+    ...PREVIA,
+    principal: lado(pessoa({ contato: { telefone: "+5521987654321", email: "certo@exemplo.invalid", mascarado: false } }), "v1"),
+  };
+
+  it("vem desmarcado, diz qual número é e o que acontece se ficar assim", async () => {
+    const c = cliente();
+    await comparar(c);
+    expect(guardar("telefone")?.checked).toBe(false);
+    const bloco = dialogoMesclar()!.querySelector("[data-campo='telefone']")!.textContent!;
+    expect(bloco).toContain("Guardar o telefone descartado (+5521911112222)");
+    expect(bloco).toContain("fica livre para outro cadastro");
+    // O e-mail só existe no absorvido: ele entra no cadastro, nada é descartado.
+    expect(guardar("email")).toBeNull();
+    await confirmar();
+    expect(c.mesclar).toHaveBeenCalledWith(ID_MARIA, expect.objectContaining({ manter_telefone_antigo: false, manter_email_antigo: false }));
+  });
+
+  it("marcado, vai no pedido; cada contato é autorizado em separado", async () => {
+    const c = cliente({ previaMesclagem: vi.fn(async () => ok(DOIS_EMAILS)) });
+    await comparar(c);
+    await clicar(guardar("email"));
+    expect(guardar("telefone")?.checked).toBe(false);
+    await confirmar();
+    expect(c.mesclar).toHaveBeenCalledWith(ID_MARIA, expect.objectContaining({ manter_telefone_antigo: false, manter_email_antigo: true }));
+  });
+
+  it("a autorização é do número mostrado: trocar o que fica desmarca", async () => {
+    const c = cliente();
+    await comparar(c);
+    await clicar(guardar("telefone"));
+    await clicar(radio("telefone", "absorvido"));
+    expect(guardar("telefone")?.checked).toBe(false);
+    expect(dialogoMesclar()!.querySelector("[data-campo='telefone']")!.textContent).toContain("descartado (+5521987654321)");
+    await confirmar();
+    expect(c.mesclar).toHaveBeenCalledWith(ID_MARIA, expect.objectContaining({ manter_telefone_antigo: false }));
+  });
+
+  it("'Inverter' também desmarca", async () => {
+    await comparar(cliente());
+    await clicar(guardar("telefone"));
+    await clicar(botao("Inverter", dialogoMesclar()));
+    expect(guardar("telefone")?.checked).toBe(false);
+  });
+});
+
+describe("envio em andamento", () => {
+  it("nada muda nem fecha até a resposta chegar", async () => {
+    let responder: (v: unknown) => void = () => {};
+    const c = cliente({ mesclar: vi.fn(() => new Promise((r) => (responder = r))) });
+    await comparar(c);
+    await confirmar();
+    const d = dialogoMesclar()!;
+    const controles = [...d.querySelectorAll<HTMLInputElement>("input")];
+    expect(controles.length).toBeGreaterThan(3);
+    expect(controles.filter((i) => !i.disabled)).toEqual([]);
+    for (const nome of ["Inverter", "Voltar", "Fechar"]) expect(botao(nome, d)?.disabled, nome).toBe(true);
+    const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    document.body.dispatchEvent(esc);
+    expect(esc.defaultPrevented).toBe(true);
+
+    await act(async () => responder(falha(409, "duplicado")));
+    expect(botao("Fechar", dialogoMesclar())?.disabled).toBe(false);
+    expect(radio("telefone", "principal")?.disabled).toBe(false);
+    expect(botao("Cancelar", dialogoMesclar())?.disabled).toBe(false);
+  });
+});
+
+describe("busca cortada", () => {
+  const AVISO = "Há mais cadastros do que os mostrados";
+
+  it.each([
+    ["com mais resultados", true],
+    ["com todos os resultados", false],
+  ])("%s", async (_nome, temMais) => {
+    await abrir(cliente({ sugerir: vi.fn(async () => ok({ itens: [SUGESTAO], tem_mais: temMais })) }));
+    await clicar(botao("Mesclar com outro cadastro"));
+    await digitar(dialogoMesclar()!.querySelector("input[type='search']"), "Maria");
+    await clicar(botao("Buscar", dialogoMesclar()));
+    expect(texto().includes(AVISO)).toBe(temMais);
+  });
+});
+
 describe("cliente da API", () => {
   const resposta = (corpo: unknown, status = 200) => new Response(JSON.stringify(corpo), { status, headers: { "Content-Type": "application/json" } });
 
@@ -334,7 +422,14 @@ describe("cliente da API", () => {
     const c = criarClienteCrm(buscar as never);
     expect((await c.previaMesclagem(ID_MARIA, ID_OUTRA)).ok).toBe(true);
     expect(buscar.mock.calls[0]![0]).toBe(`/crm/pessoas/${ID_MARIA}/mesclagem/${ID_OUTRA}`);
-    const corpo = { origem_id: ID_OUTRA, versao_principal: "v1", versao_absorvido: "v2", campos: {} };
+    const corpo = {
+      origem_id: ID_OUTRA,
+      versao_principal: "v1",
+      versao_absorvido: "v2",
+      campos: {},
+      manter_telefone_antigo: false,
+      manter_email_antigo: false,
+    };
     expect((await c.mesclar(ID_MARIA, corpo)).ok).toBe(true);
     expect(buscar.mock.calls[1]![0]).toBe(`/crm/pessoas/${ID_MARIA}/mesclagem`);
     expect(JSON.parse(String(buscar.mock.calls[1]![1]!.body))).toEqual(corpo);

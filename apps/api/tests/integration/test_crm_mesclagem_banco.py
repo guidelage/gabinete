@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 import psycopg
@@ -61,6 +63,9 @@ def _previa(cli: TestClient, principal: str, absorvido: str, ator: uuid.UUID = C
     return cli.get(f"/crm/pessoas/{principal}/mesclagem/{absorvido}", headers=_h(ator))
 
 
+_GUARDAR = {"manter_telefone_antigo": True, "manter_email_antigo": True}
+
+
 def _corpo(previa: dict[str, Any], **campos: str) -> dict[str, Any]:
     return {
         "origem_id": previa["absorvido"]["pessoa"]["id"],
@@ -110,7 +115,7 @@ def test_previa_e_mesclagem_consolidam_o_cadastro(cli: TestClient) -> None:
     assert previa["etiquetas"] == ["Escola", "Saúde"] and previa["protocolos"] == 2
     assert previa["absorvido"]["pessoa"]["contato"]["telefone"].startswith("+55")
 
-    r = _mesclar(cli, p, _corpo(previa, telefone="absorvido"))
+    r = _mesclar(cli, p, {**_corpo(previa, telefone="absorvido"), **_GUARDAR})
     assert r.status_code == 200, r.text
     assert r.json()["pessoa_id"] == p and r.json()["protocolos"] == 1
 
@@ -306,7 +311,7 @@ def test_edicao_depois_da_mesclagem_respeita_o_contato_antigo(cli: TestClient) -
     principal, absorvido = _par(cli)
     p, antigo = principal["id"], absorvido["_corpo"]["telefone"]
     previa = _previa(cli, p, absorvido["id"]).json()
-    assert _mesclar(cli, p, _corpo(previa)).status_code == 200
+    assert _mesclar(cli, p, {**_corpo(previa), "manter_telefone_antigo": True}).status_code == 200
     outra = _nova(cli)
     r = cli.patch(f"/crm/pessoas/{outra['id']}", json={"telefone": antigo}, headers=_h(CHEFIA))
     assert r.status_code == 409 and r.json()["detail"] == "duplicado"
@@ -365,3 +370,146 @@ def test_auditoria_sem_dado_pessoal(cli: TestClient) -> None:
     assert absorvido["id"] in detalhe[0] and "telefone" in detalhe[0]
     for sensivel in ("Zelinda", "@", absorvido["_corpo"]["telefone"][-4:] + '"'):
         assert sensivel not in detalhe[0]
+
+
+def test_sem_pedir_o_contato_descartado_fica_livre(cli: TestClient) -> None:
+    principal, absorvido = _par(cli)
+    p = principal["id"]
+    antigo, email = absorvido["_corpo"]["telefone"], absorvido["_corpo"]["email"]
+    previa = _previa(cli, p, absorvido["id"]).json()
+    assert _mesclar(cli, p, _corpo(previa)).status_code == 200
+    assert _buscar(cli, antigo) == []
+    r = cli.post("/crm/pessoas", json={"nome": "Dona do Número Certo", "telefone": antigo}, headers=_h(CHEFIA))
+    assert r.status_code == 201, r.text
+    assert _buscar(cli, antigo) == [r.json()["id"]]
+    # o e-mail do absorvido preencheu a lacuna do principal? aqui os dois tinham: o dele também fica livre
+    if email != principal["_corpo"]["email"]:
+        assert _dossie(cli, p)["pessoa"]["contato"]["email"] == principal["_corpo"]["email"]
+
+
+def test_registro_guarda_o_estado_anterior_sem_dado_em_claro(cli: TestClient) -> None:
+    principal, absorvido = _par(cli, bairro="Tijuca")
+    p, a = principal["id"], absorvido["id"]
+    did = _protocolo(cli, a)
+    colunas = "nome_cifrado, telefone_cifrado, email_cifrado, dek_cifrada, telefone_hmac"
+    with _su() as su:
+        antes = su.execute(f"SELECT {colunas} FROM crm.pessoa WHERE id = %s", (p,)).fetchone()  # noqa: S608
+    assert antes is not None
+    previa = _previa(cli, p, a).json()
+    assert _mesclar(cli, p, _corpo(previa, telefone="absorvido")).status_code == 200
+    with _su() as su:
+        r = su.execute(
+            "SELECT m.id::text, to_jsonb(m)::text, m.movidos -> 'protocolos', m.destino_antes"
+            " FROM crm.mesclagem m WHERE m.origem_id = %s",
+            (a,),
+        ).fetchone()
+        detalhe = su.execute(
+            "SELECT detalhe FROM auditoria.evento WHERE acao = 'crm.mesclar' AND recurso_id = %s", (p,)
+        ).fetchone()
+    assert r is not None and detalhe is not None
+    mesclagem_id, texto, protocolos, destino_antes = r
+    assert detalhe[0]["mesclagem_id"] == mesclagem_id
+    assert protocolos == [did]
+    for coluna, valor in zip(colunas.split(", "), antes, strict=True):
+        assert destino_antes[coluna] == (None if valor is None else "\\x" + bytes(valor).hex()), coluna
+    for corpo in (principal["_corpo"], absorvido["_corpo"]):
+        for chave in ("nome", "telefone", "email", "observacao"):
+            valor = corpo.get(chave)
+            if valor:
+                assert valor not in texto and valor[-8:] not in json.dumps(detalhe[0]), chave
+
+
+def _travado(
+    cli: TestClient, alvo: str, antes_de_soltar: str, parametros: tuple[Any, ...], acao: Callable[[], Any]
+) -> Any:
+    """Segura a linha de `alvo` como a mesclagem faz, roda `acao` em outra thread e só então confirma a mudança."""
+    assert PG
+    dsn = conninfo.make_conninfo(PG, dbname="gabinete_test")
+    saida: list[Any] = []
+
+    def correr() -> None:
+        try:
+            saida.append(acao())
+        except BaseException as erro:  # a falha volta para o teste
+            saida.append(erro)
+
+    with psycopg.connect(dsn) as trava:
+        trava.execute("SELECT 1 FROM crm.pessoa WHERE id = %s FOR UPDATE", (alvo,))
+        trava.execute(antes_de_soltar, parametros)
+        t = threading.Thread(target=correr)
+        t.start()
+        t.join(1.0)
+        assert t.is_alive(), "a edição não esperou a trava"
+        trava.commit()
+    t.join(30)
+    assert not t.is_alive() and saida
+    return saida[0]
+
+
+def test_editar_o_absorvido_devolve_conflito(cli: TestClient) -> None:
+    principal, absorvido = _par(cli)
+    previa = _previa(cli, principal["id"], absorvido["id"]).json()
+    assert _mesclar(cli, principal["id"], _corpo(previa)).status_code == 200
+    r = cli.patch(f"/crm/pessoas/{absorvido['id']}", json={"bairro": "Tarde demais"}, headers=_h(CHEFIA))
+    assert r.status_code == 409 and r.json()["detail"] == "ja_mesclado", r.text
+    assert cli.patch(f"/crm/pessoas/{uuid.uuid4()}", json={"bairro": "x"}, headers=_h(CHEFIA)).status_code == 404
+
+
+def test_edicao_que_corre_com_a_mesclagem_do_absorvido_recebe_409(cli: TestClient) -> None:
+    principal, absorvido = _par(cli)
+    a = absorvido["id"]
+    r = _travado(
+        cli,
+        a,
+        "UPDATE crm.pessoa SET mesclada_em_id = %s, mesclada_em = now(), mesclada_por = %s, telefone_hmac = NULL,"
+        " email_hmac = NULL, atualizado_em = now() WHERE id = %s",
+        (principal["id"], CHEFIA, a),
+        lambda: cli.patch(f"/crm/pessoas/{a}", json={"bairro": "Tarde demais"}, headers=_h(CHEFIA)),
+    )
+    assert not isinstance(r, BaseException), r
+    assert r.status_code == 409 and r.json()["detail"] == "ja_mesclado", r.text
+
+
+def test_edicao_nao_sobrescreve_o_que_mudou_enquanto_ela_esperava(cli: TestClient) -> None:
+    principal = _nova(cli)
+    p = principal["id"]
+    r = _travado(
+        cli,
+        p,
+        "UPDATE crm.pessoa SET bairro = 'Consolidado', atualizado_em = now() WHERE id = %s",
+        (p,),
+        lambda: cli.patch(f"/crm/pessoas/{p}", json={"observacao": "Nota"}, headers=_h(CHEFIA)),
+    )
+    assert not isinstance(r, BaseException), r
+    assert r.status_code == 409 and r.json()["detail"] == "cadastro_alterado", r.text
+    assert _dossie(cli, p)["pessoa"]["bairro"] == "Consolidado"
+
+
+def test_bairro_descartado_pela_troca_de_municipio_nao_e_atribuido_ao_absorvido(cli: TestClient) -> None:
+    nome = f"Zelinda Limpa{uuid.uuid4().hex[:8]}"
+    principal = _nova(cli, nome=nome, municipio_ibge="3303302", bairro="Icaraí")
+    absorvido = _nova(cli, nome=nome, municipio_ibge="3304557", bairro=None)
+    previa = _previa(cli, principal["id"], absorvido["id"]).json()
+    r = _mesclar(cli, principal["id"], _corpo(previa, municipio_ibge="absorvido"))
+    assert r.status_code == 200, r.text
+    with _su() as su:
+        detalhe = su.execute(
+            "SELECT detalhe FROM auditoria.evento WHERE acao = 'crm.mesclar' AND recurso_id = %s",
+            (principal["id"],),
+        ).fetchone()
+    assert detalhe is not None
+    assert "municipio_ibge" in detalhe[0]["campos_do_absorvido"]
+    assert "bairro" not in detalhe[0]["campos_do_absorvido"]
+    assert detalhe[0]["campos_limpos"] == ["bairro"]
+
+
+@pytest.mark.parametrize(("quantos", "mostrados", "tem_mais"), [(2, 2, False), (9, 8, True)])
+def test_sugestoes_avisam_quando_ha_mais_resultados(
+    cli: TestClient, quantos: int, mostrados: int, tem_mais: bool
+) -> None:
+    palavra = f"Quimera{uuid.uuid4().hex[:8]}"
+    for i in range(quantos):
+        _nova(cli, nome=f"{palavra} Pessoa{i}")
+    r = cli.post("/crm/pessoas/sugerir", json={"q": palavra}, headers=_h(CHEFIA))
+    assert r.status_code == 200, r.text
+    assert len(r.json()["itens"]) == mostrados and r.json()["tem_mais"] is tem_mais

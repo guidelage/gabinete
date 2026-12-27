@@ -72,6 +72,16 @@ function exibir(campo: CampoMesclavel, valor: string): string {
 
 const contar = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
+type Contato = "telefone" | "email";
+
+/** O telefone ou e-mail que sai do cadastro: o do lado não escolhido, quando os dois informam e diferem. */
+function contatoDescartado(previa: PreviaMesclagem, campo: Contato, escolha: LadoDoCampo | undefined): string | null {
+  const a = previa.principal.pessoa.contato[campo] || null;
+  const b = previa.absorvido.pessoa.contato[campo] || null;
+  if (a === null || b === null || a === b) return null;
+  return escolha === "absorvido" ? a : b;
+}
+
 /**
  * Mesclagem de dois cadastros da mesma pessoa. A tela só diz de que LADO vem cada campo: o valor é lido e recifrado no
  * servidor. Passos: achar o outro cadastro, comparar lado a lado, confirmar.
@@ -82,6 +92,7 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
   const [outroId, setOutroId] = useState<string | null>(candidatoId);
   const [busca, setBusca] = useState("");
   const [achados, setAchados] = useState<SugestaoPessoa[] | null>(null);
+  const [maisResultados, setMaisResultados] = useState(false);
   const [buscando, setBuscando] = useState(false);
   const [erroBusca, setErroBusca] = useState<string | null>(null);
   // A prévia vem sempre com o cadastro do dossiê como principal; "Inverter" vale só na tela e sobrevive a recarregar.
@@ -90,6 +101,8 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
   const previa = recebida && invertido ? { ...recebida, principal: recebida.absorvido, absorvido: recebida.principal } : recebida;
   const [erroPrevia, setErroPrevia] = useState<string | null>(null);
   const [escolhas, setEscolhas] = useState<Partial<Record<CampoMesclavel, LadoDoCampo>>>({});
+  // Guarda o VALOR autorizado, não um sim/não: se o descartado mudar, a caixa volta a ficar desmarcada.
+  const [guardar, setGuardar] = useState<Partial<Record<Contato, string>>>({});
   const [confirmando, setConfirmando] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [recusa, setRecusa] = useState<{ codigo: string; texto: string } | null>(null);
@@ -121,8 +134,10 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
     setErroBusca(null);
     const r = await cliente.sugerir(q);
     setBuscando(false);
-    if (r.ok) setAchados(r.dados.itens.filter((s) => s.id !== pessoaId));
-    else {
+    if (r.ok) {
+      setAchados(r.dados.itens.filter((s) => s.id !== pessoaId));
+      setMaisResultados(r.dados.tem_mais === true);
+    } else {
       setAchados(null);
       setErroBusca(mensagemErroCrm(r.codigo, r.status));
     }
@@ -139,6 +154,7 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
     setRecebida(null);
     setInvertido(false);
     setEscolhas({});
+    setGuardar({});
     setErroPrevia(null);
     setRecusa(null);
     setConfirmando(false);
@@ -148,6 +164,7 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
     setInvertido((v) => !v);
     // A escolha valia para o sentido anterior.
     setEscolhas({});
+    setGuardar({});
     setConfirmando(false);
     setRecusa(null);
   }
@@ -161,6 +178,12 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
       })
     : [];
 
+  const descartado = (campo: Contato) => (previa ? contatoDescartado(previa, campo, escolhas[campo]) : null);
+  const autorizado = (campo: Contato) => {
+    const valor = descartado(campo);
+    return valor !== null && guardar[campo] === valor;
+  };
+
   async function mesclar() {
     if (!previa || enviando) return;
     setEnviando(true);
@@ -170,6 +193,8 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
       versao_principal: previa.principal.versao,
       versao_absorvido: previa.absorvido.versao,
       campos: Object.fromEntries(divergentes.map(({ campo }) => [campo, escolhas[campo] ?? "principal"])),
+      manter_telefone_antigo: autorizado("telefone"),
+      manter_email_antigo: autorizado("email"),
     });
     setEnviando(false);
     if (!r.ok) {
@@ -184,10 +209,9 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
   return (
     <Dialog
       aberto
+      aoFechar={aoFechar}
       // Fechar no meio do envio perderia a resposta: a mesclagem pode ter acontecido sem a tela saber.
-      aoFechar={() => {
-        if (!enviando) aoFechar();
-      }}
+      bloqueado={enviando}
       titulo="Mesclar cadastros"
       sobretitulo="CRM30"
       tamanho="largo"
@@ -211,7 +235,7 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
           </>
         ) : (
           <>
-            <Button variante="fantasma" onClick={aoFechar}>
+            <Button variante="fantasma" disabled={enviando} onClick={aoFechar}>
               Cancelar
             </Button>
             {previa && (
@@ -294,6 +318,11 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
               ))}
             </ul>
           )}
+          {!buscando && achados !== null && maisResultados && (
+            <p role="status" className="m-0 mt-3 text-sm text-texto">
+              Há mais cadastros do que os mostrados aqui. Refine a busca com o nome completo, o telefone ou o e-mail.
+            </p>
+          )}
         </>
       ) : (
         <div className="space-y-4">
@@ -368,10 +397,10 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
                         <fieldset key={campo} data-campo={campo} className="m-0 min-w-0 border-0 p-0">
                           <legend className="mb-1 p-0 text-xs text-texto-fraco">{rotulo}: escolha o que fica</legend>
                           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            <Opcao nome={`${idBase}-${campo}`} valor="principal" marcado={escolhido === "principal"} aoMarcar={escolher} origem="Do que permanece">
+                            <Opcao nome={`${idBase}-${campo}`} valor="principal" marcado={escolhido === "principal"} aoMarcar={escolher} desabilitado={enviando} origem="Do que permanece">
                               {exibir(campo, a)}
                             </Opcao>
-                            <Opcao nome={`${idBase}-${campo}`} valor="absorvido" marcado={escolhido === "absorvido"} aoMarcar={escolher} origem="Do absorvido">
+                            <Opcao nome={`${idBase}-${campo}`} valor="absorvido" marcado={escolhido === "absorvido"} aoMarcar={escolher} desabilitado={enviando} origem="Do absorvido">
                               {exibir(campo, b)}
                             </Opcao>
                             {campo === "observacao" && (
@@ -380,7 +409,7 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
                                 valor="ambas"
                                 marcado={escolhido === "ambas"}
                                 aoMarcar={escolher}
-                                desabilitado={juntas > MAX_OBSERVACAO}
+                                desabilitado={enviando || juntas > MAX_OBSERVACAO}
                                 origem="Juntar as duas"
                               >
                                 {juntas > MAX_OBSERVACAO
@@ -389,6 +418,20 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
                               </Opcao>
                             )}
                           </div>
+                          {(campo === "telefone" || campo === "email") && (
+                            <GuardarContato
+                              campo={campo}
+                              valor={descartado(campo) as string}
+                              marcado={autorizado(campo)}
+                              desabilitado={enviando}
+                              aoMudar={(marcado) => {
+                                setGuardar(({ [campo]: _antes, ...resto }) =>
+                                  marcado ? { ...resto, [campo]: descartado(campo) as string } : resto,
+                                );
+                                setConfirmando(false);
+                              }}
+                            />
+                          )}
                         </fieldset>
                       );
                     }
@@ -405,7 +448,7 @@ export function MesclarCadastros({ cliente, pessoaId, candidatoId = null, aoFech
                 </div>
               </section>
 
-              <Resumo previa={previa} />
+              <Resumo previa={previa} descartaContato={descartado("telefone") !== null || descartado("email") !== null} />
             </>
           )}
         </div>
@@ -470,8 +513,44 @@ function Opcao({ nome, valor, marcado, aoMarcar, origem, desabilitado = false, c
   );
 }
 
+interface GuardarContatoProps {
+  campo: Contato;
+  /** O telefone ou e-mail que vai ser descartado. */
+  valor: string;
+  marcado: boolean;
+  desabilitado: boolean;
+  aoMudar: (marcado: boolean) => void;
+}
+
+function GuardarContato({ campo, valor, marcado, desabilitado, aoMudar }: GuardarContatoProps) {
+  const idDica = useId();
+  return (
+    <div className="mt-2">
+      <label className={cn("flex min-w-0 items-start gap-2 text-sm text-texto", desabilitado ? "cursor-not-allowed opacity-60" : "cursor-pointer")}>
+        <input
+          type="checkbox"
+          data-guardar={campo}
+          checked={marcado}
+          disabled={desabilitado}
+          aria-describedby={idDica}
+          onChange={(e) => aoMudar(e.target.checked)}
+          className="caixa-marca mt-0.5 shrink-0"
+        />
+        <span className="min-w-0 break-words">
+          Guardar o {campo === "telefone" ? "telefone" : "e-mail"} descartado (<span className="tabular-nums">{valor}</span>) como
+          contato antigo deste cadastro: novas mensagens nesse contato continuarão caindo aqui.
+        </span>
+      </label>
+      <p id={idDica} className="m-0 mt-1 pl-6 text-xs text-texto-fraco">
+        Desmarcado, {campo === "telefone" ? "o número" : "o e-mail"} fica livre para outro cadastro (o certo quando foi digitado
+        errado).
+      </p>
+    </div>
+  );
+}
+
 /** O que se une sozinho: nada aqui é escolha. */
-function Resumo({ previa }: { previa: PreviaMesclagem }) {
+function Resumo({ previa, descartaContato }: { previa: PreviaMesclagem; descartaContato: boolean }) {
   const { principal, absorvido } = previa;
   const grupos = [...new Set([...principal.grupos, ...absorvido.grupos].map((g) => g.nome))];
   const soUmArquivado = (principal.pessoa.situacao === "arquivado") !== (absorvido.pessoa.situacao === "arquivado");
@@ -486,7 +565,10 @@ function Resumo({ previa }: { previa: PreviaMesclagem }) {
           <li>{contar(absorvido.conversas, "conversa", "conversas")} do Disk30 passa{absorvido.conversas === 1 ? "" : "m"} para este cadastro.</li>
         )}
         {soUmArquivado && <li>O cadastro fica ativo: só um dos dois estava arquivado.</li>}
-        <li>O absorvido sai das listas; o telefone e o e-mail dele continuam levando a este cadastro.</li>
+        <li>
+          O absorvido sai das listas.
+          {descartaContato && " Telefone ou e-mail descartado só continua levando a este cadastro se você marcar para guardar."}
+        </li>
       </ul>
     </section>
   );

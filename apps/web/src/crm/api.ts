@@ -234,6 +234,9 @@ export interface PedidoDeMesclagem {
   versao_principal: string;
   versao_absorvido: string;
   campos: Partial<Record<CampoMesclavel, LadoDoCampo>>;
+  /** Telefone ou e-mail descartado continua levando ao principal. Sem pedir, fica livre para outro cadastro. */
+  manter_telefone_antigo: boolean;
+  manter_email_antigo: boolean;
 }
 
 export interface MesclagemFeita {
@@ -339,8 +342,8 @@ function ehSugestao(s: unknown): s is SugestaoPessoa {
     ehNum(s.total_protocolos)
   );
 }
-function ehSugestoes(v: unknown): v is { itens: SugestaoPessoa[] } {
-  return ehObj(v) && ehLista(v.itens, ehSugestao);
+function ehSugestoes(v: unknown): v is { itens: SugestaoPessoa[]; tem_mais?: boolean } {
+  return ehObj(v) && ehLista(v.itens, ehSugestao) && (v.tem_mais === undefined || typeof v.tem_mais === "boolean");
 }
 function ehDossie(v: unknown): v is Dossie {
   return (

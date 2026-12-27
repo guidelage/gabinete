@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime
+from typing import Any
 
 import psycopg
 import pytest
+from psycopg import sql
 
 from conftest import ASSESSOR_FISC, AUDITOR, CHEFIA, COORD_ATEND, DEPUTADO, ESTAGIARIA_ATEND
 from helpers import como, consulta, recusa, um
@@ -42,7 +44,7 @@ def _versao(db: psycopg.Connection, pid: str) -> datetime:
 
 _MESCLAR = (
     "SELECT crm.mesclar_pessoas(%s, %s, %s, %s, %s, %s, %s, NULL, NULL, %s, 1::smallint, 1::smallint,"
-    " %s, %s, %s, 'cidadao', '3304557', 'Centro', %s)"
+    " %s, %s, %s, 'cidadao', '3304557', 'Centro', %s, %s, %s, %s)"
 )
 
 
@@ -57,6 +59,8 @@ def _mesclar(
     termos: list[bytes] | None = None,
     campos: list[str] | None = None,
     versoes: tuple[datetime, datetime] | None = None,
+    manter_tel: bool = False,
+    manter_email: bool = False,
 ) -> dict[str, int]:
     vo, vd = versoes or (_versao(db, origem), _versao(db, destino))
     como(db, "app_api", usuario)
@@ -76,6 +80,9 @@ def _mesclar(
             email,
             termos or ANA,
             campos or [],
+            manter_tel,
+            manter_email,
+            [],
         ),
     )
     return r
@@ -97,7 +104,7 @@ def _recusa_mesclagem(
     e = recusa(
         db,
         _MESCLAR,
-        (origem, destino, vo, vd, BLOB2, None, None, DEK, None, None, ANA, []),
+        (origem, destino, vo, vd, BLOB2, None, None, DEK, None, None, ANA, [], False, False, []),
         erro=erro,
     )
     if constraint:
@@ -227,7 +234,8 @@ def test_arquivado_guarda_ponteiro_e_solta_os_indices(db: psycopg.Connection) ->
 
 def test_contato_antigo_leva_ao_principal(db: psycopg.Connection) -> None:
     destino, origem = _par(db)
-    _mesclar(db, origem, destino, tel=TEL_A)  # nem o telefone nem o e-mail da origem ficaram no principal
+    # nem o telefone nem o e-mail da origem ficaram no principal
+    _mesclar(db, origem, destino, tel=TEL_A, manter_tel=True, manter_email=True)
     como(db, "app_api", COORD_ATEND)
     assert [str(r[0]) for r in _listar(db, tel=TEL_B)] == [destino]
     assert [str(r[0]) for r in _listar(db, email=MAIL_B)] == [destino]
@@ -238,7 +246,7 @@ def test_contato_antigo_leva_ao_principal(db: psycopg.Connection) -> None:
 
 def test_protocolo_e_conversa_novos_com_contato_antigo_caem_no_principal(db: psycopg.Connection) -> None:
     destino, origem = _par(db)
-    _mesclar(db, origem, destino, tel=TEL_A)
+    _mesclar(db, origem, destino, tel=TEL_A, manter_tel=True)
     did = _demanda(db, tel=TEL_B)
     como(db, "app_api", COORD_ATEND)
     um(db, "SELECT crm.sincronizar(%s)", (did,))
@@ -250,7 +258,7 @@ def test_protocolo_e_conversa_novos_com_contato_antigo_caem_no_principal(db: psy
 
 def test_telefone_descartado_do_principal_tambem_vira_indice_antigo(db: psycopg.Connection) -> None:
     destino, origem = _par(db)
-    _mesclar(db, origem, destino, tel=TEL_B, campos=["telefone"])  # ficou o telefone do absorvido
+    _mesclar(db, origem, destino, tel=TEL_B, campos=["telefone"], manter_tel=True)  # ficou o do absorvido
     como(db, "app_api", COORD_ATEND)
     assert [str(r[0]) for r in _listar(db, tel=TEL_A)] == [destino]
     assert [str(r[0]) for r in _listar(db, tel=TEL_B)] == [destino]
@@ -258,7 +266,7 @@ def test_telefone_descartado_do_principal_tambem_vira_indice_antigo(db: psycopg.
 
 def test_indice_antigo_nao_vai_para_outra_pessoa(db: psycopg.Connection) -> None:
     destino, origem = _par(db)
-    _mesclar(db, origem, destino, tel=TEL_A)
+    _mesclar(db, origem, destino, tel=TEL_A, manter_tel=True)
     outra, _ = _pessoa(db, email=MAIL_A)
     como(db, "app_api", COORD_ATEND)
     recusa(
@@ -272,7 +280,7 @@ def test_indice_antigo_nao_vai_para_outra_pessoa(db: psycopg.Connection) -> None
 
 def test_principal_pode_assumir_o_proprio_indice_antigo(db: psycopg.Connection) -> None:
     destino, origem = _par(db)
-    _mesclar(db, origem, destino, tel=TEL_A)
+    _mesclar(db, origem, destino, tel=TEL_A, manter_tel=True)
     como(db, "app_api", COORD_ATEND)
     um(
         db,
@@ -287,8 +295,8 @@ def test_principal_pode_assumir_o_proprio_indice_antigo(db: psycopg.Connection) 
 def test_mesclar_de_novo_mantem_um_salto_so(db: psycopg.Connection) -> None:
     destino, origem = _par(db)
     final, _ = _pessoa(db, email=MAIL_A, termos=ANA)
-    _mesclar(db, origem, destino, tel=TEL_A)
-    _mesclar(db, destino, final, email=MAIL_A)
+    _mesclar(db, origem, destino, tel=TEL_A, manter_tel=True)
+    _mesclar(db, destino, final, email=MAIL_A, manter_tel=True)
     como(db, "app_migrator")
     for antigo in (origem, destino):
         assert str(um(db, "SELECT mesclada_em_id FROM crm.pessoa WHERE id = %s", (antigo,))) == final
@@ -478,11 +486,167 @@ def test_auditoria_registra_ids_contagens_e_campos(db: psycopg.Connection) -> No
     assert um(db, "SELECT recurso_id FROM auditoria.evento WHERE acao = 'crm.mesclar'") == destino
 
 
-def test_indice_antigo_tem_force_rls_e_ninguem_le_direto(db: psycopg.Connection) -> None:
+@pytest.mark.parametrize("tabela", ["indice_antigo", "mesclagem"])
+def test_tabelas_novas_tem_force_rls_e_ninguem_le_direto(db: psycopg.Connection, tabela: str) -> None:
     como(db, "app_migrator")
     assert um(
-        db,
-        "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = 'crm.indice_antigo'::regclass",
+        db, "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = %s::regclass", (f"crm.{tabela}",)
     )
     como(db, "app_api", CHEFIA)
-    recusa(db, "SELECT 1 FROM crm.indice_antigo", erro=IP)
+    recusa(db, sql.SQL("SELECT 1 FROM crm.{}").format(sql.Identifier(tabela)), erro=IP)
+
+
+# --- contato antigo só com autorização -------------------------------------------------------------------------------
+
+
+def test_sem_pedir_o_contato_descartado_fica_livre(db: psycopg.Connection) -> None:
+    """A função tem `false` por padrão: um número digitado errado não fica preso ao cadastro que sobrou."""
+    destino, origem = _par(db)
+    vo, vd = _versao(db, origem), _versao(db, destino)
+    como(db, "app_api", COORD_ATEND)
+    um(
+        db,
+        "SELECT crm.mesclar_pessoas(%s, %s, %s, %s, %s, %s, NULL, NULL, NULL, %s, 1::smallint, 1::smallint,"
+        " %s, NULL, %s, 'cidadao', '3304557', 'Centro', ARRAY[]::text[])",
+        (origem, destino, vo, vd, BLOB2, BLOB2, DEK, TEL_A, ANA),
+    )
+    como(db, "app_migrator")
+    assert um(db, "SELECT count(*) FROM crm.indice_antigo") == 0
+    como(db, "app_api", COORD_ATEND)
+    assert _listar(db, tel=TEL_B) == [] and _listar(db, email=MAIL_B) == []
+    pid, criada = _pessoa(db, tel=TEL_B, email=MAIL_B)
+    assert criada is True and pid not in (destino, origem)
+
+
+@pytest.mark.parametrize(("manter_tel", "manter_email"), [(True, False), (False, True)])
+def test_cada_contato_descartado_e_autorizado_em_separado(
+    db: psycopg.Connection, manter_tel: bool, manter_email: bool
+) -> None:
+    destino, origem = _par(db)
+    _mesclar(db, origem, destino, tel=TEL_A, manter_tel=manter_tel, manter_email=manter_email)
+    como(db, "app_api", COORD_ATEND)
+    assert [str(r[0]) for r in _listar(db, tel=TEL_B)] == ([destino] if manter_tel else [])
+    assert [str(r[0]) for r in _listar(db, email=MAIL_B)] == ([destino] if manter_email else [])
+
+
+# --- registro para reverter (ADR 0016) -------------------------------------------------------------------------------
+
+
+def _registro(db: psycopg.Connection, origem: str) -> dict[str, Any]:
+    como(db, "app_migrator")
+    r: dict[str, Any] = um(db, "SELECT to_jsonb(m) FROM crm.mesclagem m WHERE m.origem_id = %s", (origem,))
+    return r
+
+
+def _linha_json(db: psycopg.Connection, pid: str) -> dict[str, Any]:
+    como(db, "app_migrator")
+    r: dict[str, Any] = um(db, "SELECT to_jsonb(p) FROM crm.pessoa p WHERE p.id = %s", (pid,))
+    return r
+
+
+def test_registro_guarda_os_ids_movidos_e_o_estado_anterior(db: psycopg.Connection) -> None:
+    destino, origem = _par(db)  # destino: Saúde e Centro; origem: Centro e Escola
+    conversa = _receber(db, TEL_B)
+    _demanda_de(db, destino)
+    d_origem = _demanda_de(db, origem)
+    so_origem, ambos = _grupo(db, origem), _grupo(db, destino, origem)
+    antes, antes_origem = _linha_json(db, destino), _linha_json(db, origem)
+
+    _mesclar(db, origem, destino, tel=TEL_B, campos=["telefone"], manter_tel=True)
+
+    r = _registro(db, origem)
+    assert r["destino_id"] == destino and r["feita_por"] == COORD_ATEND
+    # o envelope cifrado e os índices de antes, dos dois lados
+    assert r["destino_antes"] == antes and r["origem_antes"] == antes_origem
+    m = r["movidos"]
+    assert m["protocolos"] == [d_origem] and m["conversas"] == [conversa]
+    assert m["grupos_adicionados"] == [so_origem]
+    assert sorted(g["grupo_id"] for g in m["grupos_da_origem"]) == sorted([so_origem, ambos])
+    como(db, "app_migrator")
+    ids = {str(n): str(i) for i, n in consulta(db, "SELECT id, nome FROM crm.etiqueta")}
+    assert m["etiquetas_adicionadas"] == [ids["Escola"]]
+    assert sorted(e["etiqueta_id"] for e in m["etiquetas_da_origem"]) == sorted([ids["Centro"], ids["Escola"]])
+    assert [i["tipo"] for i in m["indices_gravados"]] == ["telefone"]
+    assert len(m["termos_origem"]) == 3 and len(m["termos_destino"]) == 3
+    # dá para reconstruir a linha anterior byte a byte
+    assert (
+        um(
+            db,
+            "SELECT (jsonb_populate_record(NULL::crm.pessoa, destino_antes)).telefone_cifrado FROM crm.mesclagem"
+            " WHERE origem_id = %s",
+            (origem,),
+        )
+        == BLOB
+    )
+    assert _eventos(db, "crm.mesclar")[0]["mesclagem_id"] == r["id"]
+
+
+def test_registro_guarda_o_que_mudou_de_dono_na_segunda_mesclagem(db: psycopg.Connection) -> None:
+    destino, origem = _par(db)
+    final, _ = _pessoa(db, email=MAIL_A, termos=ANA)
+    _mesclar(db, origem, destino, tel=TEL_A, manter_tel=True)
+    _mesclar(db, destino, final, email=MAIL_A)
+    m = _registro(db, destino)["movidos"]
+    assert m["apontavam_para_origem"] == [origem]
+    assert [i["tipo"] for i in m["indices_movidos"]] == ["telefone"]
+
+
+# --- edição e mesclagem não se atropelam -----------------------------------------------------------------------------
+
+
+def test_travar_para_edicao_recusa_o_absorvido_e_o_inexistente(db: psycopg.Connection) -> None:
+    destino, origem = _par(db)
+    como(db, "app_api", COORD_ATEND)
+    db.execute("SELECT crm.travar_para_edicao(%s)", (destino,))
+    _mesclar(db, origem, destino, tel=TEL_A)
+    como(db, "app_api", COORD_ATEND)
+    e = recusa(db, "SELECT crm.travar_para_edicao(%s)", (origem,), erro=CV)
+    assert e.diag.constraint_name == "crm_ja_mesclado"
+    recusa(db, "SELECT crm.travar_para_edicao(%s)", (str(uuid.uuid4()),), erro=ND)
+    como(db, "app_api", AUDITOR)
+    recusa(db, "SELECT crm.travar_para_edicao(%s)", (destino,), erro=IP)
+
+
+# --- a busca por telefone e e-mail continua usando o índice cego ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("chave", "hmac", "indice"),
+    [
+        ("tel", TEL_A, "pessoa_telefone_hmac_uq"),
+        ("email", MAIL_B, "pessoa_email_hmac_uq"),
+    ],
+)
+def test_busca_por_contato_usa_o_indice(db: psycopg.Connection, chave: str, hmac: bytes, indice: str) -> None:
+    """Com `OR EXISTS` correlacionado, o índice de telefone e e-mail não servia e a busca varria a base inteira."""
+    destino, origem = _par(db)
+    _mesclar(db, origem, destino, tel=TEL_A, manter_email=True)
+    gid = _grupo(db, destino)
+    planos: list[str] = []
+    db.add_notice_handler(lambda d: planos.append(d.message_primary or ""))
+    db.execute("RESET ROLE")
+    db.execute("LOAD 'auto_explain'")
+    for parametro, valor in (
+        ("auto_explain.log_min_duration", "0"),
+        ("auto_explain.log_nested_statements", "on"),
+        ("auto_explain.log_level", "notice"),
+        ("client_min_messages", "notice"),
+        ("enable_seqscan", "off"),  # com poucas linhas o planejador varreria de qualquer forma
+    ):
+        db.execute("SELECT set_config(%s, %s, true)", (parametro, valor))
+
+    como(db, "app_api", COORD_ATEND)
+    assert [str(r[0]) for r in _listar(db, **{chave: hmac})] == [destino]
+    lista = [p for p in planos if "pessoa_ficha" in p or "crm.pessoa " in p]
+    assert any(indice in p for p in lista), lista
+
+    planos.clear()
+    como(db, "app_api", COORD_ATEND)
+    tel, email = (hmac, None) if chave == "tel" else (None, hmac)
+    achados = consulta(
+        db,
+        "SELECT o_id FROM crm.listar_pessoas_grupo(%s, %s, %s, NULL, NULL, NULL, NULL, NULL, 'recente', 50, 0)",
+        (gid, tel, email),
+    )
+    assert [str(r[0]) for r in achados] == [destino]
+    assert any(indice in p for p in planos), planos

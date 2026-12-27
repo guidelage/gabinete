@@ -192,7 +192,10 @@ def sugerir(corpo: BuscaSugestao, ctx: Ctx, request: Request, response: Response
         (busca.telefone_hmac, busca.email_hmac, list(busca.termos) if busca.termos else None, busca.campo),
     )
     hidratadas = servico.hidratar(ctx.conn, provedor, linhas)
-    return Sugestoes(itens=[_sugestao(r, servico.clara_da_linha(provedor, r, hidratadas), a) for r in linhas])
+    return Sugestoes(
+        itens=[_sugestao(r, servico.clara_da_linha(provedor, r, hidratadas), a) for r in linhas],
+        tem_mais=bool(linhas) and int(linhas[0]["o_total"]) > len(linhas),
+    )
 
 
 def _sugestao(r: dict[str, Any], clara: PessoaClara, a: servico.AcessoCrm) -> SugestaoItem:
@@ -302,6 +305,24 @@ _RECUSAS_DA_MESCLAGEM = {
     "crm_mesclar_conflito": (409, "cadastro_alterado"),
     "crm_etiquetas_limite": (409, "etiquetas_demais"),
 }
+
+
+def _recusa(erro: psycopg.errors.CheckViolation) -> HTTPException:
+    recusa = _RECUSAS_DA_MESCLAGEM.get(erro.diag.constraint_name or "")
+    if recusa is None:
+        raise erro
+    return HTTPException(status_code=recusa[0], detail=recusa[1])
+
+
+def _travar_para_edicao(ctx: Contexto, pessoa_id: UUID) -> None:
+    """Trava o cadastro antes de ler: a edição não regrava por cima de uma mesclagem (ou de outra gravação) que correu
+    junto. Vale até o fim da transação do pedido."""
+    try:
+        ctx.conn.execute("SELECT crm.travar_para_edicao(%s)", (pessoa_id,))
+    except psycopg.errors.NoDataFound:
+        raise HTTPException(status_code=404, detail="não encontrado") from None
+    except psycopg.errors.CheckViolation as erro:
+        raise _recusa(erro) from None
 
 
 def _vigente(ctx: Contexto, pessoa_id: UUID) -> UUID:
@@ -423,6 +444,7 @@ def mesclar(pessoa_id: UUID, corpo: Mesclagem, ctx: Ctx, request: Request, respo
     linha_a, clara_a = _lado(ctx, request, corpo.origem_id, "editar")
     finais: dict[str, str | None] = {}
     do_absorvido: list[str] = []
+    limpos: list[str] = []  # o principal tinha e o cadastro fica sem (bairro de outro município): não veio do absorvido
     for campo in (*_CAMPOS_CIFRADOS, *_CAMPOS_EM_CLARO):
         if campo in _CAMPOS_CIFRADOS:
             principal, absorvido = getattr(clara_p, campo), getattr(clara_a, campo)
@@ -436,7 +458,7 @@ def mesclar(pessoa_id: UUID, corpo: Mesclagem, ctx: Ctx, request: Request, respo
             )
         finais[campo] = _escolher(corpo, campo, *lados)
         if finais[campo] != principal:
-            do_absorvido.append(campo)
+            (limpos if finais[campo] is None else do_absorvido).append(campo)
     try:
         consolidada = PessoaClara(
             nome=finais["nome"],
@@ -451,7 +473,7 @@ def mesclar(pessoa_id: UUID, corpo: Mesclagem, ctx: Ctx, request: Request, respo
     try:
         linha = ctx.conn.execute(
             "SELECT crm.mesclar_pessoas(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::smallint, %s::smallint,"
-            " %s, %s, %s, %s, %s, %s, %s)",
+            " %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 corpo.origem_id,
                 pessoa_id,
@@ -460,13 +482,13 @@ def mesclar(pessoa_id: UUID, corpo: Mesclagem, ctx: Ctx, request: Request, respo
                 *cifrada.como_parametros()[1:],  # o id já foi nos dois primeiros parâmetros
                 *(finais[c] for c in _CAMPOS_EM_CLARO),
                 do_absorvido,
+                corpo.manter_telefone_antigo,
+                corpo.manter_email_antigo,
+                limpos,
             ),
         ).fetchone()
     except psycopg.errors.CheckViolation as erro:
-        recusa = _RECUSAS_DA_MESCLAGEM.get(erro.diag.constraint_name or "")
-        if recusa is None:
-            raise
-        raise HTTPException(status_code=recusa[0], detail=recusa[1]) from None
+        raise _recusa(erro) from None
     except psycopg.errors.NoDataFound:
         raise HTTPException(status_code=404, detail="não encontrado") from None
     except psycopg.errors.UniqueViolation:
@@ -536,6 +558,7 @@ def editar(
     servico.recusar_mascara(corpo.telefone, corpo.email)
     if "nome" in enviados and corpo.nome is None:
         raise HTTPException(status_code=422, detail="nome_obrigatorio")
+    _travar_para_edicao(ctx, pessoa_id)
     linha = _ler(ctx, pessoa_id, "editar")
     hidratadas = servico.hidratar(ctx.conn, provedor, [linha])
     if linha["o_cifra_pendente"] and pessoa_id not in hidratadas:

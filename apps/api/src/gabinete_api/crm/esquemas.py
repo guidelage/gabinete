@@ -175,6 +175,8 @@ class SugestaoItem(BaseModel):
 
 class Sugestoes(BaseModel):
     itens: list[SugestaoItem]
+    # Há mais cadastros casando com a busca do que os devolvidos: a tela pede para refinar.
+    tem_mais: bool = False
 
 
 class ProtocoloDaPessoa(BaseModel):
@@ -231,6 +233,9 @@ class Mesclagem(_Entrada):
     versao_principal: datetime
     versao_absorvido: datetime
     campos: dict[CampoMesclavel, Lado] = Field(default_factory=dict)
+    # Telefone ou e-mail descartado só continua levando ao principal se quem mescla pedir: número errado fica livre.
+    manter_telefone_antigo: bool = False
+    manter_email_antigo: bool = False
 
 
 class LadoDaMesclagem(BaseModel):

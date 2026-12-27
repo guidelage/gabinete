@@ -50,9 +50,7 @@ def _itens(fontes_json: Any) -> list[dict[str, Any]]:
 
 def fontes_para_tela(fontes_json: Any) -> list[dict[str, Any]]:
     """As fontes como a tela as conhece: sem a marca e sem a restrição de cada uma."""
-    return [
-        {k: f[k] for k in _CAMPOS_DA_TELA if k in f} for f in _itens(fontes_json) if f.get("tipo") != _TIPO
-    ]
+    return [{k: f[k] for k in _CAMPOS_DA_TELA if k in f} for f in _itens(fontes_json) if f.get("tipo") != _TIPO]
 
 
 def resposta_para(conteudo: str, fontes_json: Any, destino: str) -> tuple[str | None, set[str]]:
@@ -67,9 +65,7 @@ def resposta_para(conteudo: str, fontes_json: Any, destino: str) -> tuple[str | 
     if linhas is None:
         return None, motivos
     fica = [
-        texto
-        for i, texto in enumerate(conteudo.split("\n"))
-        if (r := linhas.get(str(i))) is None or destino in r[1]
+        texto for i, texto in enumerate(conteudo.split("\n")) if (r := linhas.get(str(i))) is None or destino in r[1]
     ]
     return re.sub(r"\n{3,}", "\n\n", "\n".join(fica)).strip() or None, motivos
 

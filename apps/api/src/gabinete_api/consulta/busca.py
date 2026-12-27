@@ -167,7 +167,9 @@ def _fonte(tipo: str, rotulo: str, href: str) -> dict[str, Any]:
     return {"tipo": tipo, "rotulo": rotulo[:160], "href": href}
 
 
-def _anotar(saida: dict[str, Any], linha: str, restricao: Restricao | None, fonte: dict[str, Any] | None = None) -> None:
+def _anotar(
+    saida: dict[str, Any], linha: str, restricao: Restricao | None, fonte: dict[str, Any] | None = None
+) -> None:
     if restricao is not None:
         saida["restritas"][len(saida["linhas"])] = restricao
     saida["linhas"].append(linha)

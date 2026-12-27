@@ -158,9 +158,7 @@ def _conversa(c: TestClient, usuario: UUID = CHEFIA) -> str:
     return str(r.json()["id"])
 
 
-def _perguntar(
-    c: TestClient, conversa: str, texto: str, escopos: list[str], usuario: UUID = CHEFIA
-) -> dict[str, Any]:
+def _perguntar(c: TestClient, conversa: str, texto: str, escopos: list[str], usuario: UUID = CHEFIA) -> dict[str, Any]:
     r = c.post(
         f"/consulta/conversas/{conversa}/mensagens",
         json={"conteudo": texto, "escopos": escopos},
@@ -188,7 +186,9 @@ def _da_mensagem(
 
 
 def _da_conversa(c: TestClient, conversa: str, area: str, usuario: UUID = CHEFIA) -> tuple[str, str]:
-    return _gravado(c, f"/consulta/conversas/{conversa}/virar-demanda", {"area": area, "titulo": "T80: conversa"}, usuario)
+    return _gravado(
+        c, f"/consulta/conversas/{conversa}/virar-demanda", {"area": area, "titulo": "T80: conversa"}, usuario
+    )
 
 
 def _previa(

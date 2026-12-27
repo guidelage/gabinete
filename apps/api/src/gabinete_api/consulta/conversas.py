@@ -36,14 +36,8 @@ from gabinete_api.arquivos.storage import ObjetoNaoEncontrado, StorageIndisponiv
 from gabinete_api.arquivos.tipos import LIMITE_BYTES
 from gabinete_api.atendimento.rotas import _provedor_chaves
 from gabinete_api.auth.contexto import Contexto, SessaoDeTrabalho, contexto_do_usuario, sessao_do_usuario
-from gabinete_api.consulta import arquivos_texto, busca, ia, web
-from gabinete_api.consulta.rotas import (
-    EscopoPedido,
-    VirarDemanda,
-    criar_card_da_consulta,
-    descricao_da_conversa,
-    inserir_card,
-)
+from gabinete_api.consulta import arquivos_texto, busca, card, ia, visibilidade, web
+from gabinete_api.consulta.card import VirarDemanda
 from gabinete_api.equipe.erros import erros_do_banco
 from gabinete_api.mesa.anexos import ServicoDeAnexos, _servico
 from gabinete_api.seguranca.chaves import SemPermissaoParaDecifrar
@@ -58,6 +52,7 @@ log = logging.getLogger("gabinete_api.consulta")
 
 # Cores do projeto: só TOKENS da identidade (a tela traduz para a variável CSS da paleta ativa; nunca hex).
 CorToken = Literal["primaria", "secundaria", "sucesso", "atencao", "perigo", "neutra"]
+EscopoPedido = Literal["tudo", "flow30", "disk30", "crm30", "agenda", "redes", "territorio"]
 ModoPesquisa = Literal["gabinete", "ia_livre", "web"]
 TITULO_PADRAO = "Nova conversa"
 MENSAGENS_NA_CONVERSA = 200
@@ -328,6 +323,7 @@ def _conversa_completa(conn: psycopg.Connection, conversa_id: UUID) -> dict[str,
     )
     anexos = _anexos_da_conversa(conn, conversa_id)
     for m in mensagens:
+        m["fontes"] = visibilidade.fontes_para_tela(m["fontes"])
         m["anexos"] = [a for a in anexos if a["mensagem_id"] == m["id"]]
     return {**conversa, "mensagens": mensagens, "anexos_pendentes": [a for a in anexos if a["mensagem_id"] is None]}
 
@@ -383,23 +379,33 @@ def _busca_texto(pergunta: str, historico: list[tuple[str, str]]) -> str:
     return f"{anteriores[-1][:200]} {pergunta}" if anteriores else pergunta
 
 
-def _compor_local(pergunta: str, escopos: list[dict[str, Any]], anexos: list[tuple[str, str | None]]) -> str:
+def _compor_local(
+    pergunta: str, escopos: list[dict[str, Any]], anexos: list[tuple[str, str | None]]
+) -> tuple[str, dict[str, Any]]:
+    """(texto da resposta local, marca de visibilidade das suas linhas)."""
     trechos = ia.trechos_dos_anexos(pergunta, anexos)
     sem_texto = [nome for nome, texto in anexos if not texto]
-    base = ia.resposta_local(pergunta, escopos)
+    base = ia.linhas_da_resposta(escopos)
     achou_no_gabinete = any(e["acesso"] and e["linhas"] for e in escopos)
-    partes: list[str] = []
+    blocos: list[list[ia.Linha]] = []
     if trechos:
-        partes.append("Nos arquivos anexados:\n" + "\n".join(f"- {t}" for t in trechos))
+        blocos.append([("Nos arquivos anexados:", None), *((f"- {t}", None) for t in trechos)])
     if achou_no_gabinete or not trechos:
-        partes.append(base)
+        blocos.append(base)
     elif any(not e["acesso"] for e in escopos):
-        partes.append(base.split("\n\n")[-1])  # só o aviso de "Sem acesso a: ..."
+        blocos.append(base[-1:])  # só o aviso de "Sem acesso a: ..."
     if sem_texto:
-        partes.append(
-            "Sem texto legível (imagem ou PDF digitalizado), a Consulta30 ainda não lê: " + ", ".join(sem_texto) + "."
-        )
-    return "\n\n".join(partes)[:8000]
+        aviso = "Sem texto legível (imagem ou PDF digitalizado), a Consulta30 ainda não lê: " + ", ".join(sem_texto)
+        blocos.append([(aviso + ".", None)])
+    linhas: list[ia.Linha] = []
+    for bloco in blocos:
+        if linhas:
+            linhas.append(("", None))
+        linhas += bloco
+    # A marca vale por índice de linha: quebra de linha dentro de um título não pode deslocar as seguintes.
+    texto = "\n".join(t.replace("\n", " ") for t, _ in linhas)[:8000]
+    restritas = {i: r for i, (_, r) in enumerate(linhas) if r is not None}
+    return texto, visibilidade.marca(restritas, restritas.values())
 
 
 def _anexos_para_resposta(conn: psycopg.Connection, conversa_id: UUID, novos: list[UUID]) -> list[dict[str, Any]]:
@@ -442,7 +448,7 @@ def _responder(
         efetivo, aviso = "gabinete", "ia_nao_configurada"
     consultar_base = usar_gabinete or efetivo == "gabinete"
     resultado = busca.executar(ctx, _busca_texto(pergunta, historico), escopos_pedidos) if consultar_base else []
-    texto, modo = _compor_local(pergunta, resultado, anexos), "local"
+    (texto, marca), modo = _compor_local(pergunta, resultado, anexos), "local"
     fontes_web: list[dict[str, str]] = []
     contexto_da_web = ""
     if efetivo == "web":
@@ -468,12 +474,15 @@ def _responder(
                 web=contexto_da_web,
             )
             modo = "byok"
+            # Paráfrase não se recorta: vale o que foi ao modelo, e a resposta inteira segue a restrição.
+            usados = ia.escopos_do_contexto(resultado, so_pertinentes=efetivo != "gabinete")
+            marca = visibilidade.marca(None, (r for e in usados for r in e["restritas"].values()))
         except (httpx2.HTTPError, KeyError, IndexError, TypeError, ValueError, RuntimeError) as erro:
             log.warning("consulta.llm_falhou", extra={"tipo_erro": type(erro).__name__})
             aviso, efetivo, fontes_web = "llm_indisponivel", "gabinete", []
             if not consultar_base:  # sem a IA, a resposta só pode vir do gabinete
                 resultado = busca.executar(ctx, _busca_texto(pergunta, historico), escopos_pedidos)
-                texto = _compor_local(pergunta, resultado, anexos)
+                texto, marca = _compor_local(pergunta, resultado, anexos)
     return {
         "texto": texto,
         "modo": modo,
@@ -481,6 +490,7 @@ def _responder(
         "modo_pesquisa": efetivo,
         "fontes": busca.fontes_relevantes(resultado, so_pertinentes=modo == "byok" and efetivo != "gabinete"),
         "fontes_web": fontes_web,
+        "marca": marca,
         "escopos": [
             {"escopo": e["escopo"], "rotulo": e["rotulo"], "acesso": e["acesso"], "registros": len(e["fontes"])}
             for e in resultado
@@ -495,7 +505,7 @@ def _registrar_resposta(ctx: Contexto, conversa_id: UUID, r: dict[str, Any]) -> 
             conversa_id,
             r["texto"],
             r["modo"],
-            json.dumps(r["fontes"]),
+            json.dumps([*r["fontes"][:59], r["marca"]]),  # a coluna aceita 60 itens
             r["modo_pesquisa"],
             json.dumps(r["fontes_web"]),
         ),
@@ -512,7 +522,7 @@ def _mensagem_da_resposta(id_mensagem: Any, r: dict[str, Any]) -> dict[str, Any]
         "conteudo": r["texto"],
         "modo": r["modo"],
         "modo_pesquisa": r["modo_pesquisa"],
-        "fontes": r["fontes"],
+        "fontes": visibilidade.fontes_para_tela(r["fontes"]),
         "fontes_web": r["fontes_web"],
         "escopos": r["escopos"],
     }
@@ -628,44 +638,66 @@ def editar_mensagem(
     return {**completa, "aviso": r["aviso"]}
 
 
-@router.post("/conversas/{conversa_id}/mensagens/{mensagem_id}/virar-demanda", status_code=201)
-def mensagem_virar_demanda(conversa_id: UUID, mensagem_id: UUID, corpo: VirarDemanda, ctx: Ctx) -> dict[str, Any]:
-    """Card `interno` (backlog) com a resposta e a pergunta que a gerou. O que veio do Disk30, do CRM30 ou do Território
-    NUNCA vai para o card; quem vai encaminhá-lo usa o `Encaminhar` do próprio card (a RLS vale nas duas pontas)."""
-    _conversa(ctx.conn, conversa_id)
-    achados = _linhas(
-        ctx.conn,
-        "SELECT papel, conteudo, modo, fontes_json, fontes_web_json, criado_em, id FROM core.consulta_mensagem"
+def _mensagens_do_card(conn: psycopg.Connection, conversa_id: UUID) -> list[dict[str, Any]]:
+    return _linhas(
+        conn,
+        "SELECT id, papel, conteudo, modo, fontes_json, fontes_web_json FROM core.consulta_mensagem"
         " WHERE conversa_id = %s ORDER BY criado_em, id",
         (conversa_id,),
     )
-    pos = next((i for i, m in enumerate(achados) if m["id"] == mensagem_id), None)
-    if pos is None or achados[pos]["papel"] != "assistente" or pos == 0:
+
+
+def _turno_da_mensagem(turnos: list[card.Turno], mensagem_id: UUID) -> card.Turno:
+    """Só resposta (com a pergunta antes dela) vira card."""
+    achado = next((t for t in turnos if t.resposta_id == mensagem_id and t.pergunta), None)
+    if achado is None:
         raise _nao_achou()
-    m = achados[pos]
-    card: dict[str, Any] = criar_card_da_consulta(
-        ctx, achados[pos - 1]["conteudo"], m["conteudo"], m["modo"], m["fontes_json"], corpo, m["fontes_web_json"]
-    )
-    return card
+    return achado
+
+
+@router.get("/conversas/{conversa_id}/previa-demanda")
+def previa_demanda(
+    conversa_id: UUID,
+    response: Response,
+    ctx: Ctx,
+    area: Annotated[str, Query(pattern=card.PADRAO_AREA)],
+    mensagem_id: UUID | None = None,
+) -> dict[str, Any]:
+    """O que ficaria de fora do card nesta área, para o diálogo avisar antes de criar. Mesma regra da criação."""
+    response.headers.update(_SEM_CACHE)
+    _conversa(ctx.conn, conversa_id)
+    card.area_ativa(ctx, area)
+    turnos = card.turnos_para(_mensagens_do_card(ctx.conn, conversa_id), area)
+    if mensagem_id is not None:
+        turnos = [_turno_da_mensagem(turnos, mensagem_id)]
+    return {
+        "omitidos": card.motivos_de(turnos),
+        "pergunta_omitida": mensagem_id is not None and turnos[0].pergunta_omitida,
+        # nenhuma resposta vai para o card (paráfrase da IA ou acompanhamento), não só trechos dela
+        "sem_resposta": bool(turnos) and all(t.texto is None for t in turnos),
+    }
+
+
+@router.post("/conversas/{conversa_id}/mensagens/{mensagem_id}/virar-demanda", status_code=201)
+def mensagem_virar_demanda(conversa_id: UUID, mensagem_id: UUID, corpo: VirarDemanda, ctx: Ctx) -> dict[str, Any]:
+    """Card `interno` (backlog) com a resposta e a pergunta que a gerou, só com o que a área de destino já vê; quem vai
+    encaminhá-lo usa o `Encaminhar` do próprio card (a RLS vale nas duas pontas)."""
+    _conversa(ctx.conn, conversa_id)
+    turnos = card.turnos_para(_mensagens_do_card(ctx.conn, conversa_id), corpo.area)
+    return card.card_da_mensagem(ctx, _turno_da_mensagem(turnos, mensagem_id), corpo)
 
 
 @router.post("/conversas/{conversa_id}/virar-demanda", status_code=201)
 def conversa_virar_demanda(conversa_id: UUID, corpo: VirarDemanda, ctx: Ctx) -> dict[str, Any]:
     """A conversa INTEIRA vira um card `interno` (título + cada pergunta e resposta + fontes). Mesmas regras do card de
-    uma resposta: só o dono alcança a conversa (RLS, 404 para os demais), resposta que usou Disk30, CRM30 ou Território
-    sai omitida e a RLS do Flow30 decide se a pessoa cria card na área. O `Encaminhar` usa este card."""
+    uma resposta: só o dono alcança a conversa (RLS, 404 para os demais), o que a área de destino não vê fica de fora e a
+    RLS do Flow30 decide se a pessoa cria card na área. O `Encaminhar` usa este card."""
     conversa = _conversa(ctx.conn, conversa_id)
-    mensagens = _linhas(
-        ctx.conn,
-        "SELECT papel, conteudo, modo, fontes_json, fontes_web_json FROM core.consulta_mensagem"
-        " WHERE conversa_id = %s ORDER BY criado_em, id",
-        (conversa_id,),
-    )
-    if not any(m["papel"] == "assistente" for m in mensagens):
+    turnos = card.turnos_para(_mensagens_do_card(ctx.conn, conversa_id), corpo.area)
+    if not turnos:
         raise HTTPException(status_code=422, detail="conversa_sem_resposta")
     titulo = corpo.titulo or f"Consulta30: {conversa['titulo']}"
-    card: dict[str, Any] = inserir_card(ctx, titulo, descricao_da_conversa(str(conversa["titulo"]), mensagens), corpo)
-    return card
+    return card.inserir_card(ctx, titulo, card.descricao_da_conversa(str(conversa["titulo"]), turnos), corpo)
 
 
 # --- anexos -----------------------------------------------------------------------------------------------------------

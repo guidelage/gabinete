@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ProvedorAvisos } from "../components/ui/toast";
 import { botao, clicar, digitar, esperar, falha, montar, ok } from "../mesa/teste-apoio";
-import type { ClienteConsulta, ConversaCompleta, ConversaResumo, Projeto, RespostaMensagem } from "./api";
+import { criarClienteConsulta, type ClienteConsulta, type ConversaCompleta, type ConversaResumo, type PreviaDaDemanda, type Projeto, type RespostaMensagem } from "./api";
 import { ConsultaTela } from "./ConsultaTela";
 import { agruparConversas, blocosDaResposta, faixaDe, guardarPerguntaDaCentral } from "./conversas-util";
 
@@ -46,6 +46,8 @@ const RESPOSTA: RespostaMensagem = {
   },
 };
 
+const previa = (p: Partial<PreviaDaDemanda> = {}): PreviaDaDemanda => ({ omitidos: [], pergunta_omitida: false, sem_resposta: false, ...p });
+
 type C = { [K in keyof ClienteConsulta]: ReturnType<typeof vi.fn> };
 function cliente(p: Partial<Record<keyof ClienteConsulta, unknown>> = {}): C & ClienteConsulta {
   return {
@@ -64,10 +66,7 @@ function cliente(p: Partial<Record<keyof ClienteConsulta, unknown>> = {}): C & C
     virarDemandaDaConversa: vi.fn(async () => ok({ card_id: "40000000-0000-4000-8000-000000000004", href: "#/mesa/card/40000000-0000-4000-8000-000000000004" })),
     anexar: vi.fn(async () => ok({ id: "an1", nome: "foto.png", mime_type: "image/png", tamanho_bytes: 10, mensagem_id: null })),
     removerAnexo: vi.fn(async () => ok(null)),
-    perguntar: vi.fn(),
-    historico: vi.fn(),
-    apagarHistorico: vi.fn(),
-    virarDemanda: vi.fn(),
+    previaDaDemanda: vi.fn(async () => ok(previa())),
     catalogo: vi.fn(async () => ok({ itens: [{ fonte: "datajud", rotulo: "DataJud", host: "h", estado: "pronto", falta: null, ultima_consulta: null }] })),
     cnpj: vi.fn(async () => ok({ fonte: "brasilapi", rotulo: "BrasilAPI", cache: false, consultado_em: "2026-12-10T10:00:00+00:00", dados: { cnpj: "11222333000181", razao_social: "EMPRESA TESTE LTDA", situacao: "ATIVA" } })),
     cep: vi.fn(async () => ok({ fonte: "brasilapi", rotulo: "BrasilAPI", dados: { cep: "20010000", logradouro: "Rua A" } })),
@@ -650,5 +649,93 @@ describe("Consulta30 · popover Fontes, ações da conversa, espera e edição (
     await clicar(botao(document.querySelector("form[aria-label='Editar mensagem']")!, "Salvar e reenviar"));
     expect((document.querySelector("textarea#edit-m1") as HTMLTextAreaElement).value).toBe("texto novo");
     expect(document.body.textContent).toContain("Não foi possível concluir");
+  });
+});
+
+describe("Consulta30 · o que não vai para o card", () => {
+  const dialogo = () => document.querySelector("dialog[open]") as HTMLDialogElement;
+  const aviso = () => dialogo().querySelector("[data-aviso-omissao]");
+  const titulo = () => dialogo().querySelector("input") as HTMLInputElement;
+  async function pedirDaResposta(c: ClienteConsulta) {
+    await abrir(c);
+    await perguntar();
+    await clicar(botao(document.body, "Virar demanda no Flow30"));
+  }
+
+  it("avisa antes de confirmar o que a área escolhida não vê e refaz a conta ao trocar a área", async () => {
+    const c = cliente({
+      previaDaDemanda: vi.fn(async (_id: string, p: { area: string }) =>
+        ok(previa(p.area === "legislativo" ? { omitidos: ["crm30", "compromisso_pessoal", "mural_restrito", "cards_outra_area"] } : {})),
+      ),
+    });
+    await pedirDaResposta(c);
+    expect(c.previaDaDemanda).toHaveBeenCalledWith("novo", { area: "legislativo", mensagem_id: "a1" });
+    expect(aviso()?.closest("[role='alert']")).not.toBeNull();
+    expect(aviso()?.textContent).toContain("Parte deste conteúdo fica de fora: a área Legislativo não vê");
+    expect([...aviso()!.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "dados do CRM30",
+      "compromissos pessoais",
+      "avisos de mural de outra área",
+      "cards de outras áreas, inclusive nos totais",
+    ]);
+    expect(dialogo().querySelectorAll("[style], [title]")).toHaveLength(0);
+    await digitar(dialogo().querySelector("button[data-seletor]"), "fiscalizacao");
+    expect(c.previaDaDemanda).toHaveBeenLastCalledWith("novo", { area: "fiscalizacao", mensagem_id: "a1" });
+    expect(aviso()).toBeNull();
+  });
+
+  it("sem nada a omitir não há aviso e o título segue com a pergunta", async () => {
+    await pedirDaResposta(cliente());
+    expect(aviso()).toBeNull();
+    expect(titulo().value).toBe("Consulta30: demandas paradas de esgoto");
+    expect(botao(dialogo(), "Criar demanda")?.disabled).toBe(false);
+  });
+
+  it("pergunta que fica de fora não volta pelo título, e o aviso diz que a resposta não vai", async () => {
+    const c = cliente({
+      previaDaDemanda: vi.fn(async () => ok(previa({ omitidos: ["conversa_com_restrito"], pergunta_omitida: true, sem_resposta: true }))),
+    });
+    await pedirDaResposta(c);
+    expect(aviso()?.textContent).toContain("O card vai sem a resposta: a área Legislativo não vê");
+    expect(aviso()?.textContent).toContain("perguntas e respostas feitas depois de um dado restrito");
+    expect(aviso()?.textContent).toContain("pergunte numa conversa nova");
+    expect(titulo().value).toBe("Consulta30");
+    await clicar(botao(dialogo(), "Criar demanda"));
+    expect(c.virarDemandaDaMensagem).toHaveBeenCalledWith("novo", "a1", { area: "legislativo", titulo: "Consulta30", prioridade: "media" });
+  });
+
+  it("não deixa confirmar antes de saber o que fica de fora", async () => {
+    await pedirDaResposta(cliente({ previaDaDemanda: vi.fn(() => new Promise(() => undefined)) }));
+    expect(botao(dialogo(), "Criar demanda")?.disabled).toBe(true);
+    expect(dialogo().textContent).toContain("Conferindo o que a área vê");
+  });
+
+  it("se a conferência falhar, diz isso e deixa criar (o servidor omite de qualquer forma)", async () => {
+    await pedirDaResposta(cliente({ previaDaDemanda: vi.fn(async () => falha(503, "http_503")) }));
+    expect(aviso()?.textContent).toContain("Não foi possível conferir");
+    expect(botao(dialogo(), "Criar demanda")?.disabled).toBe(false);
+  });
+
+  it("a conversa inteira também avisa, sem apontar uma mensagem", async () => {
+    const c = cliente({ previaDaDemanda: vi.fn(async () => ok(previa({ omitidos: ["disk30", "territorio"] }))) });
+    await abrir(c);
+    await perguntar();
+    await clicar(botao(document.querySelector("section[aria-label='Conversa'] header") as HTMLElement, "Ações da conversa"));
+    await clicar(botao(document.body, "Virar demanda (conversa inteira)"));
+    expect(c.previaDaDemanda).toHaveBeenCalledWith("novo", { area: "legislativo" });
+    expect(aviso()?.textContent).toContain("dados do Disk30");
+    expect(aviso()?.textContent).toContain("dados do Território");
+  });
+
+  it("o cliente manda só área e id da mensagem na URL e não tem mais as rotas aposentadas", async () => {
+    const buscar = vi.fn(async () => new Response(JSON.stringify(previa()), { headers: { "Content-Type": "application/json" } }));
+    const c = criarClienteConsulta(buscar);
+    await c.previaDaDemanda("c 1", { area: "legislativo", mensagem_id: "m1" });
+    await c.previaDaDemanda("c 1", { area: "chefia" });
+    expect(buscar.mock.calls.map((chamada) => String((chamada as unknown[])[0]))).toEqual([
+      "/consulta/conversas/c%201/previa-demanda?area=legislativo&mensagem_id=m1",
+      "/consulta/conversas/c%201/previa-demanda?area=chefia",
+    ]);
+    for (const nome of ["perguntar", "historico", "apagarHistorico", "virarDemanda"]) expect(c).not.toHaveProperty(nome);
   });
 });

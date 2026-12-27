@@ -319,6 +319,24 @@ def test_gemini_free_liga_o_byok_da_consulta_com_historico_anexos_e_contexto_san
     assert r5["mensagem"]["modo"] == "local" and r5["aviso"] == "llm_indisponivel"
 
 
+def test_pergunta_com_dado_pessoal_chega_sanitizada_ao_modelo() -> None:
+    pedidos: list[httpx2.Request] = []
+
+    def llm(req: httpx2.Request) -> httpx2.Response:
+        pedidos.append(req)
+        return httpx2.Response(200, json={"candidates": [{"content": {"parts": [{"text": "Ok."}]}}]})
+
+    cliente, _, _ = _app(gemini_api_key=SecretStr("g" * 20))
+    cliente.app.state.ia_consulta_http = _http(llm)  # type: ignore[attr-defined]
+    _card("T65: Vazamento na Rua Delta")
+    conv = _nova_conversa(cliente)
+    r = _perguntar(cliente, conv["id"], "vazamento falar com 21 98765-4321 ou x@y.com")
+    assert r["mensagem"]["modo"] == "byok"
+    saiu = pedidos[0].content.decode()
+    for vazou in ("98765", "x@y.com"):
+        assert vazou not in saiu
+
+
 def test_openai_compativel_proprio_nao_e_sobrescrito_pelo_gemini() -> None:
     cfg = Settings(
         database_url=SecretStr("postgresql://x"),

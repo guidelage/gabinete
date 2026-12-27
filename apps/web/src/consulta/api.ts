@@ -27,24 +27,6 @@ export interface EscopoResposta {
   acesso: boolean;
   registros: number;
 }
-export interface RespostaConsulta {
-  id: string;
-  modo: "local" | "byok";
-  aviso: string | null;
-  resposta: string;
-  escopos: EscopoResposta[];
-  fontes: FonteConsulta[];
-}
-export interface ItemHistorico {
-  id: string;
-  pergunta: string;
-  resposta: string;
-  modo: "local" | "byok";
-  escopos: string[];
-  fontes: FonteConsulta[];
-  criado_em: string;
-}
-
 // --- Conversas multi-turno (PR #65) -------------------------------------------------------------------------------------
 export const CORES_PROJETO = ["primaria", "secundaria", "sucesso", "atencao", "perigo", "neutra"] as const;
 export type CorProjeto = (typeof CORES_PROJETO)[number];
@@ -156,6 +138,12 @@ export interface ResultadoApi {
   tribunal?: string;
   dados: Record<string, unknown>;
 }
+/** O que ficaria de fora do card na área escolhida: os motivos vêm do servidor, que aplica a mesma regra ao criar. */
+export interface PreviaDaDemanda {
+  omitidos: string[];
+  pergunta_omitida: boolean;
+  sem_resposta: boolean;
+}
 export interface DemandaCriada {
   card_id: string;
   href: string;
@@ -163,13 +151,12 @@ export interface DemandaCriada {
 
 const ehObjeto = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const comLista = (chave: string) => (v: unknown): boolean => ehObjeto(v) && Array.isArray(v[chave]);
-const ehResposta = (v: unknown): v is RespostaConsulta =>
-  ehObjeto(v) && typeof v.id === "string" && typeof v.resposta === "string" && comLista("fontes")(v) && comLista("escopos")(v);
-const ehHistorico = (v: unknown): v is { itens: ItemHistorico[] } => comLista("itens")(v);
-const ehCatalogo = ehHistoricoDe<FonteDoCatalogo>();
+const ehCatalogo = ehListaDe<FonteDoCatalogo>();
 const ehResultado = (v: unknown): v is ResultadoApi => ehObjeto(v) && typeof v.fonte === "string" && ehObjeto(v.dados);
+const ehPrevia = (v: unknown): v is PreviaDaDemanda =>
+  ehObjeto(v) && Array.isArray(v.omitidos) && typeof v.pergunta_omitida === "boolean" && typeof v.sem_resposta === "boolean";
 const ehCriada = (v: unknown): v is DemandaCriada => ehObjeto(v) && typeof v.card_id === "string" && typeof v.href === "string";
-function ehHistoricoDe<T>() {
+function ehListaDe<T>() {
   return (v: unknown): v is { itens: T[] } => comLista("itens")(v);
 }
 
@@ -189,12 +176,6 @@ const seg = encodeURIComponent;
 
 export function criarClienteConsulta(buscar: Buscar = fetch) {
   return {
-    perguntar: (corpo: { pergunta: string; escopos: Escopo[] }) =>
-      pedir(buscar, "/consulta/perguntar", ehResposta, { metodo: "POST", corpo }),
-    historico: () => pedir(buscar, "/consulta/historico", ehHistorico),
-    apagarHistorico: (id: string) => pedir(buscar, `/consulta/historico/${seg(id)}`, (v): v is null => v === null, { metodo: "DELETE" }),
-    virarDemanda: (id: string, corpo: { area: string; titulo?: string; prioridade?: "baixa" | "media" | "alta" }) =>
-      pedir(buscar, `/consulta/historico/${seg(id)}/virar-demanda`, ehCriada, { metodo: "POST", corpo }),
     // Projetos e conversas: privados de quem pergunta (RLS por usuário no banco).
     projetos: () => pedir(buscar, "/consulta/projetos", ehProjetos),
     criarProjeto: (corpo: { nome: string; cor_token: CorProjeto }) =>
@@ -214,6 +195,8 @@ export function criarClienteConsulta(buscar: Buscar = fetch) {
       pedir(buscar, `/consulta/conversas/${seg(id)}/mensagens`, ehRespostaMensagem, { metodo: "POST", corpo }),
     editarMensagem: (id: string, mensagemId: string, corpo: { conteudo: string; escopos: Escopo[]; modo_pesquisa: ModoPesquisa; usar_gabinete?: boolean }) =>
       pedir(buscar, `/consulta/conversas/${seg(id)}/mensagens/${seg(mensagemId)}`, ehConversaEditada, { metodo: "PATCH", corpo }),
+    previaDaDemanda: (conversaId: string, p: { area: string; mensagem_id?: string }) =>
+      pedir(buscar, `/consulta/conversas/${seg(conversaId)}/previa-demanda?${new URLSearchParams(p).toString()}`, ehPrevia),
     virarDemandaDaMensagem: (conversaId: string, mensagemId: string, corpo: { area: string; titulo?: string; prioridade?: "baixa" | "media" | "alta" }) =>
       pedir(buscar, `/consulta/conversas/${seg(conversaId)}/mensagens/${seg(mensagemId)}/virar-demanda`, ehCriada, { metodo: "POST", corpo }),
     /** A conversa inteira (título, perguntas, respostas e fontes) vira um card `interno`; base do "Encaminhar conversa". */

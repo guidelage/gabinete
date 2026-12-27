@@ -29,6 +29,7 @@ const ALVOS = [
   "../crm/ImportarCsvGeral.tsx",
   // PR #68 (refino da Consulta30): popover "Fontes"
   "./PopoverFontes.tsx",
+  "./DialogoDemanda.tsx",
 ];
 
 const css = lerEm("../estilo.css");

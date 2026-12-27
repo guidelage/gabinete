@@ -1,0 +1,161 @@
+# ruff: noqa: E501
+"""O card (`interno`, backlog) que nasce de uma resposta ou de uma conversa da Consulta30.
+
+O card é visível à área toda: só leva o que a área de destino já veria (`visibilidade`). Depois que a conversa carregou um
+dado assim, as perguntas e respostas seguintes ficam de fora por inteiro, porque podem repeti-lo com outras palavras.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Annotated, Any, Literal
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from gabinete_api.auth.contexto import Contexto
+from gabinete_api.consulta import visibilidade
+from gabinete_api.equipe.erros import erros_do_banco
+
+PADRAO_AREA = r"^[a-z]{3,20}$"
+TITULO_NEUTRO = "Consulta30"
+_OMITIDA = "Resposta omitida: tem dados que a área do card não vê. Abra a conversa na Consulta30 para consultá-los."
+_TRECHOS_OMITIDOS = "[Trechos omitidos: a área do card não os vê.]"
+_TURNO_OMITIDO = "Pergunta e resposta omitidas: vieram depois de um dado que a área do card não vê."
+
+
+class VirarDemanda(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    area: Annotated[str, Field(pattern=PADRAO_AREA)] = "legislativo"
+    titulo: Annotated[str | None, Field(min_length=3, max_length=160)] = None
+    prioridade: Literal["baixa", "media", "alta"] = "media"
+
+
+@dataclass(frozen=True)
+class Turno:
+    """Uma pergunta e a sua resposta, já recortadas para a área de destino."""
+
+    resposta_id: Any
+    pergunta: str
+    pergunta_omitida: bool
+    texto: str | None
+    motivos: set[str]
+    links: list[str] = field(default_factory=list)
+    web: list[str] = field(default_factory=list)
+    modo: str = "local"
+
+
+def _links_web(fontes_web: Any) -> list[str]:
+    """Só `https` e só título + endereço (o trecho da busca não vai para o card)."""
+    saida: list[str] = []
+    for f in (fontes_web or [])[:10]:
+        if isinstance(f, dict) and str(f.get("url", "")).startswith("https://"):
+            saida.append(f"- {str(f.get('titulo', ''))[:160]}: {str(f['url'])[:500]}")
+    return saida
+
+
+def turnos_para(mensagens: list[dict[str, Any]], destino: str) -> list[Turno]:
+    """`mensagens` na ordem da conversa, com `id`, `papel`, `conteudo`, `modo`, `fontes_json` e `fontes_web_json`."""
+    turnos: list[Turno] = []
+    pergunta, carregou_restrito = "", False
+    for m in mensagens:
+        if m["papel"] == "usuario":
+            pergunta = str(m["conteudo"])
+            continue
+        if carregou_restrito:
+            turnos.append(Turno(m["id"], pergunta, True, None, {"conversa_com_restrito"}))
+            continue
+        texto, motivos = visibilidade.resposta_para(str(m["conteudo"]), m["fontes_json"], destino)
+        links = visibilidade.links_para(m["fontes_json"], destino) if "resposta_antiga" not in motivos else []
+        turnos.append(
+            Turno(m["id"], pergunta, False, texto, motivos, links, _links_web(m["fontes_web_json"]), str(m["modo"]))
+        )
+        carregou_restrito = bool(motivos)
+    return turnos
+
+
+def motivos_de(turnos: list[Turno]) -> list[str]:
+    achados = {m for t in turnos for m in t.motivos}
+    return [m for m in visibilidade.MOTIVOS if m in achados]
+
+
+def _origem(modo: str) -> str:
+    return f"Origem: Consulta30 ({'IA conectada' if modo == 'byok' else 'modo local'}); confira nas fontes antes de decidir."
+
+
+def _resposta(turno: Turno) -> str:
+    if turno.texto is None:
+        return _OMITIDA
+    return f"{turno.texto}\n{_TRECHOS_OMITIDOS}" if turno.motivos else turno.texto
+
+
+def _titulo_da_mensagem(turno: Turno, titulo: str | None) -> str:
+    """O diálogo preenche o título com a pergunta: se ela ficou de fora do card, não volta pelo título. Espaços não
+    contam, porque o campo de texto apaga as quebras de linha e o título pode chegar cortado."""
+    padrao = f"Consulta30: {turno.pergunta}"
+    if not turno.pergunta_omitida:
+        return titulo or padrao
+    if titulo is None or "".join(padrao.split()).startswith("".join(titulo.split())):
+        return TITULO_NEUTRO
+    return titulo
+
+
+def card_da_mensagem(ctx: Contexto, turno: Turno, corpo: VirarDemanda) -> dict[str, Any]:
+    if turno.pergunta_omitida:
+        partes = [_TURNO_OMITIDO]
+    else:
+        partes = [f"Pergunta: {turno.pergunta}", _resposta(turno)]
+        if turno.links:
+            partes.append("Fontes (links internos):\n" + "\n".join(turno.links[:20]))
+        if turno.web:
+            partes.append("Fontes da web:\n" + "\n".join(turno.web))
+    partes.append(_origem(turno.modo))
+    return inserir_card(ctx, _titulo_da_mensagem(turno, corpo.titulo), "\n".join(partes), corpo)
+
+
+def descricao_da_conversa(titulo: str, turnos: list[Turno]) -> str:
+    """A conversa inteira compilada para o card: título e cada turno; as fontes vêm no fim, sem repetição."""
+    partes = [f"Conversa da Consulta30: {titulo}"]
+    links: list[str] = []
+    web: list[str] = []
+    modo = "local"
+    for n, turno in enumerate(turnos, 1):
+        if turno.pergunta_omitida:
+            partes.append(f"\n{n}. {_TURNO_OMITIDO}")
+            continue
+        partes.append(f"\n{n}. Pergunta: {turno.pergunta}")
+        partes.append("Resposta: " + _resposta(turno))
+        modo = "byok" if turno.modo == "byok" else modo
+        links += [x for x in turno.links if x not in links]
+        web += [x for x in turno.web if x not in web]
+    if links:
+        partes.append("\nFontes (links internos):\n" + "\n".join(links[:20]))
+    if web:
+        partes.append("\nFontes da web:\n" + "\n".join(web[:10]))
+    partes.append("\n" + _origem(modo))
+    texto = "\n".join(partes)
+    return texto if len(texto) <= 10_000 else texto[:9_990].rsplit("\n", 1)[0] + "\n[…]"
+
+
+def area_ativa(ctx: Contexto, codigo: str) -> Any:
+    area = ctx.conn.execute("SELECT id FROM core.area WHERE codigo = %s AND ativa", (codigo,)).fetchone()
+    if area is None:
+        raise HTTPException(status_code=422, detail="area_invalida")
+    return area[0]
+
+
+def inserir_card(ctx: Contexto, titulo: str, descricao: str, corpo: VirarDemanda) -> dict[str, Any]:
+    area_id = area_ativa(ctx, corpo.area)
+    with erros_do_banco():
+        linha = ctx.conn.execute(
+            "INSERT INTO mesa.tarefa (titulo, descricao, area_id, origem, rotina_descricao, rotina_administrativa,"
+            " status, prioridade, confidencialidade, criado_por)"
+            " VALUES (%s, %s, %s, 'rotina', 'Consulta30', false, 'backlog', %s, 'interno', %s) RETURNING id",
+            (titulo[:200], descricao[:10_000], area_id, corpo.prioridade, ctx.usuario_id),
+        ).fetchone()
+    if linha is None:
+        raise RuntimeError("INSERT ... RETURNING sem linha")
+    ctx.conn.execute(
+        "SELECT auditoria.registrar('consulta.virar_demanda', 'mesa.tarefa', %s, '{}'::jsonb)", (str(linha[0]),)
+    )
+    return {"card_id": linha[0], "href": f"#/mesa/card/{linha[0]}"}

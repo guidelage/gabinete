@@ -10,6 +10,8 @@ Regras que valem para todos os escopos:
   e-mail, endereço nem o texto do relato ou das mensagens (o contato nem é lido: nada de `atendimento.ver_contato()`).
   Por isso o estagiário recebe o mesmo, sem contato algum.
 - **Zero invenção.** Cada linha vem de um registro real e carrega um link interno; sem registro, o escopo diz que não achou.
+- **Quem mais vê.** Linha e fonte que nem toda área pode ler saem com a restrição (`restritas` por índice da linha e `r` na
+  fonte), que decide o que vai para um card (`visibilidade`).
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from gabinete_api.auth.contexto import Contexto
+from gabinete_api.consulta.visibilidade import ESCOPOS_RESERVADOS, Restricao
 
 Escopo = Literal["flow30", "disk30", "crm30", "agenda", "redes", "territorio"]
 ESCOPOS: tuple[Escopo, ...] = ("flow30", "disk30", "crm30", "agenda", "redes", "territorio")
@@ -146,6 +149,7 @@ def _vazio(escopo: str, acesso: bool = True) -> dict[str, Any]:
         "rotulo": ROTULO[escopo],
         "acesso": acesso,
         "linhas": [],
+        "restritas": {},
         "fontes": [],
         "contagens": {},
         "casou": False,
@@ -159,8 +163,22 @@ def _gestao_ou_disk30(ctx: Contexto) -> bool:
     return bool(linha and linha[0])
 
 
-def _fonte(tipo: str, rotulo: str, href: str) -> dict[str, str]:
+def _fonte(tipo: str, rotulo: str, href: str) -> dict[str, Any]:
     return {"tipo": tipo, "rotulo": rotulo[:160], "href": href}
+
+
+def _anotar(saida: dict[str, Any], linha: str, restricao: Restricao | None, fonte: dict[str, Any] | None = None) -> None:
+    if restricao is not None:
+        saida["restritas"][len(saida["linhas"])] = restricao
+    saida["linhas"].append(linha)
+    if fonte is not None:
+        saida["fontes"].append(fonte if restricao is None else {**fonte, "r": restricao})
+
+
+# Áreas que já leem um card: a dona e aquelas com quem ele foi compartilhado (o convite é por pessoa, não vale para a área).
+_AREA_VE_CARD = (
+    "(v.id = t.area_id OR EXISTS (SELECT 1 FROM mesa.compartilhamento c WHERE c.tarefa_id = t.id AND c.area_id = v.id))"
+)
 
 
 def buscar_flow30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, Any]:
@@ -190,8 +208,9 @@ def buscar_flow30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
         foco = "que citam " + ", ".join(termos)
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            "SELECT t.id, t.titulo, t.status, t.prioridade, a.nome AS area FROM mesa.tarefa t"  # noqa: S608
-            " JOIN core.area a ON a.id = t.area_id WHERE "
+            "SELECT t.id, t.titulo, t.status, t.prioridade, a.nome AS area,"  # noqa: S608
+            f" ARRAY(SELECT v.codigo FROM core.area v WHERE {_AREA_VE_CARD}) AS vista_por"
+            " FROM mesa.tarefa t JOIN core.area a ON a.id = t.area_id WHERE "
             + " AND ".join(filtros)
             + " ORDER BY t.atualizado_em DESC, t.id LIMIT %s",
             [*params, LIMITE],
@@ -201,15 +220,29 @@ def buscar_flow30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
             "SELECT t.status, count(*)::int AS n FROM mesa.tarefa t WHERE t.confidencialidade = 'interno' GROUP BY t.status"
         )
         por_status = {r["status"]: r["n"] for r in cur.fetchall()}
+        cur.execute(
+            "SELECT v.codigo FROM core.area v WHERE NOT EXISTS (SELECT 1 FROM mesa.tarefa t"  # noqa: S608
+            f" WHERE t.confidencialidade = 'interno' AND t.status = ANY(%s) AND NOT {_AREA_VE_CARD})",
+            (list(_ABERTOS),),
+        )
+        veem_os_abertos = {r["codigo"] for r in cur.fetchall()}
     saida["contagens"] = por_status
     saida["casou"] = foco != "recentes" and bool(cards)
     abertos = sum(n for s, n in por_status.items() if s in _ABERTOS)
-    saida["linhas"].append(f"Flow30: {abertos} card(s) em aberto que você pode ver ({foco}: {len(cards)} listado(s)).")
+    # O total conta cards de todas as áreas que a pessoa enxerga: só vai inteiro para quem vê cada um deles.
+    veem_tudo = veem_os_abertos.intersection(*(c["vista_por"] for c in cards))
+    _anotar(
+        saida,
+        f"Flow30: {abertos} card(s) em aberto que você pode ver ({foco}: {len(cards)} listado(s)).",
+        ["cards_outra_area", sorted(veem_tudo)],
+    )
     for c in cards:
-        saida["linhas"].append(
-            f"- {c['titulo']} · {c['area']} · {c['status'].replace('_', ' ')} · prioridade {c['prioridade']}"
+        _anotar(
+            saida,
+            f"- {c['titulo']} · {c['area']} · {c['status'].replace('_', ' ')} · prioridade {c['prioridade']}",
+            ["cards_outra_area", sorted(c["vista_por"])],
+            _fonte("card", c["titulo"], f"#/mesa/card/{c['id']}"),
         )
-        saida["fontes"].append(_fonte("card", c["titulo"], f"#/mesa/card/{c['id']}"))
     return saida
 
 
@@ -282,21 +315,22 @@ def buscar_agenda(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         if termos:
             cur.execute(
-                "SELECT id, titulo, inicio_em FROM equipe.compromisso WHERE titulo ILIKE ANY(%s)"
+                "SELECT id, titulo, inicio_em, escopo FROM equipe.compromisso WHERE titulo ILIKE ANY(%s)"
                 " ORDER BY inicio_em DESC LIMIT %s",
                 [pad, LIMITE],
             )
         else:
             cur.execute(
-                "SELECT id, titulo, inicio_em FROM equipe.compromisso WHERE inicio_em >= now()"
+                "SELECT id, titulo, inicio_em, escopo FROM equipe.compromisso WHERE inicio_em >= now()"
                 " AND inicio_em < now() + interval '14 days' ORDER BY inicio_em LIMIT %s",
                 [LIMITE],
             )
         compromissos = cur.fetchall()
         cur.execute(
-            "SELECT id, titulo, categoria FROM equipe.mural_aviso WHERE arquivado_em IS NULL"  # noqa: S608
-            + (" AND titulo ILIKE ANY(%s)" if termos else "")
-            + " ORDER BY fixado DESC, criado_em DESC LIMIT 5",
+            "SELECT m.id, m.titulo, m.categoria, a.codigo AS area FROM equipe.mural_aviso m"  # noqa: S608
+            " LEFT JOIN core.area a ON a.id = m.area_id WHERE m.arquivado_em IS NULL"
+            + (" AND m.titulo ILIKE ANY(%s)" if termos else "")
+            + " ORDER BY m.fixado DESC, m.criado_em DESC LIMIT 5",
             [pad] if termos else [],
         )
         avisos = cur.fetchall()
@@ -306,15 +340,29 @@ def buscar_agenda(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
         escalas = (cur.fetchone() or {}).get("n", 0)
     saida["contagens"] = {"compromissos": len(compromissos), "avisos": len(avisos), "escalas_ativas": escalas}
     saida["casou"] = bool(termos) and bool(compromissos or avisos)
-    saida["linhas"].append(
-        f"Agenda: {len(compromissos)} compromisso(s) listado(s); Mural: {len(avisos)} aviso(s); Escala: {escalas} regra(s) ativa(s)."
+    pessoal: Restricao = ["compromisso_pessoal", []]
+    dos_compromissos = [pessoal if c["escopo"] == "pessoal" else None for c in compromissos]
+    dos_avisos: list[Restricao | None] = [["mural_restrito", [a["area"]]] if a["area"] else None for a in avisos]
+    # A contagem só vai inteira para quem vê cada item contado.
+    contados = [r for r in (*dos_compromissos, *dos_avisos) if r is not None]
+    da_contagem: Restricao | None = None
+    if contados:
+        veem = set(contados[0][1]).intersection(*(r[1] for r in contados))
+        da_contagem = [contados[0][0], sorted(veem)]
+    _anotar(
+        saida,
+        f"Agenda: {len(compromissos)} compromisso(s) listado(s); Mural: {len(avisos)} aviso(s); Escala: {escalas} regra(s) ativa(s).",
+        da_contagem,
     )
-    for c in compromissos:
-        saida["linhas"].append(f"- {c['titulo']} · {c['inicio_em']:%d/%m/%Y %H:%M}")
-        saida["fontes"].append(_fonte("compromisso", c["titulo"], "#/agenda"))
-    for a in avisos:
-        saida["linhas"].append(f"- Mural: {a['titulo']} ({a['categoria']})")
-        saida["fontes"].append(_fonte("mural", a["titulo"], "#/mural"))
+    for c, restricao in zip(compromissos, dos_compromissos, strict=True):
+        _anotar(
+            saida,
+            f"- {c['titulo']} · {c['inicio_em']:%d/%m/%Y %H:%M}",
+            restricao,
+            _fonte("compromisso", c["titulo"], "#/agenda"),
+        )
+    for a, restricao in zip(avisos, dos_avisos, strict=True):
+        _anotar(saida, f"- Mural: {a['titulo']} ({a['categoria']})", restricao, _fonte("mural", a["titulo"], "#/mural"))
     if escalas:
         saida["fontes"].append(_fonte("escala", "Escala da equipe", "#/agenda"))
     return saida
@@ -402,16 +450,20 @@ def executar(ctx: Contexto, pergunta: str, escopos: list[str]) -> list[dict[str,
             vazio["linhas"].append(f"{ROTULO[e]}: não consegui consultar agora.")
             saida.append(vazio)
     for item in saida:
+        if item["escopo"] in ESCOPOS_RESERVADOS:
+            nunca: Restricao = [item["escopo"], []]
+            item["restritas"] = dict.fromkeys(range(len(item["linhas"])), nunca)
+            item["fontes"] = [{**f, "r": nunca} for f in item["fontes"]]
         item["mencionado"] = mencionou(pergunta, item["escopo"])
         item["pertinente"] = bool(item["acesso"] and (item["casou"] or item["mencionado"]))
     return saida
 
 
-def fontes_relevantes(resultado: list[dict[str, Any]], so_pertinentes: bool) -> list[dict[str, str]]:
+def fontes_relevantes(resultado: list[dict[str, Any]], so_pertinentes: bool) -> list[dict[str, Any]]:
     """Fontes internas sem ruído: o cartão de RESUMO de um módulo ("Disk30 · Conversas", "CRM30 · Base unificada",
     "Cockpit de redes", "Território do RJ") só entra quando a pergunta fala daquele módulo; com `so_pertinentes` (modos
     IA e Web), só entram os escopos que casaram com a pergunta, e nada do gabinete casando, a lista volta vazia."""
-    fontes: list[dict[str, str]] = []
+    fontes: list[dict[str, Any]] = []
     vistas: set[str] = set()
     for e in resultado:
         if so_pertinentes and not e.get("pertinente", False):

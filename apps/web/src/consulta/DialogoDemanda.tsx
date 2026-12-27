@@ -1,10 +1,13 @@
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 
+import type { Resultado } from "../mesa/api";
+import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Campo, descritoPor } from "../components/ui/campos";
 import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
+import type { PreviaDaDemanda } from "./api";
 
 export interface OpcaoDeArea {
   codigo: string;
@@ -16,6 +19,18 @@ export interface DadosDaDemanda {
   prioridade: "baixa" | "media" | "alta";
 }
 
+/** Os motivos que o servidor devolve, em frase de tela. */
+const O_QUE_FICA_DE_FORA: Record<string, string> = {
+  disk30: "dados do Disk30",
+  crm30: "dados do CRM30",
+  territorio: "dados do Território",
+  compromisso_pessoal: "compromissos pessoais",
+  mural_restrito: "avisos de mural de outra área",
+  cards_outra_area: "cards de outras áreas, inclusive nos totais",
+  conversa_com_restrito: "perguntas e respostas feitas depois de um dado restrito",
+  resposta_antiga: "respostas antigas, sem registro do que carregaram",
+};
+
 interface Props {
   aberto: boolean;
   aoFechar: () => void;
@@ -26,23 +41,42 @@ interface Props {
   /** Texto do botão de envio (verbo primeiro): "Criar demanda", "Criar e encaminhar". */
   rotuloDoBotao: string;
   aoConfirmar: (dados: DadosDaDemanda) => Promise<void>;
+  /** Para conteúdo da Consulta30: o que o card não leva na área escolhida. Precisa ser a mesma função entre renders. */
+  previa?: ((area: string) => Promise<Resultado<PreviaDaDemanda>>) | undefined;
 }
 
 /**
  * A pergunta que antecede "Virar demanda no Flow30" e "Encaminhar": título, área e prioridade do card. O card nasce
  * `interno`, no backlog; o servidor decide se a pessoa pode criar na área (a recusa volta como aviso).
  */
-export function DialogoDemanda({ aberto, aoFechar, titulo, areas, areaInicial, tituloInicial, rotuloDoBotao, aoConfirmar }: Props) {
+export function DialogoDemanda({ aberto, aoFechar, titulo, areas, areaInicial, tituloInicial, rotuloDoBotao, aoConfirmar, previa }: Props) {
   const id = useId();
   const [area, setArea] = useState(areaInicial);
-  const [nome, setNome] = useState(tituloInicial);
+  const [digitado, setDigitado] = useState<string | null>(null);
+  const [conferida, setConferida] = useState<{ area: string; dados: PreviaDaDemanda | null } | null>(null);
   const [prioridade, setPrioridade] = useState<DadosDaDemanda["prioridade"]>("media");
   const [enviando, setEnviando] = useState(false);
+  const conferindo = previa !== undefined && conferida?.area !== area;
+  const omissao = conferindo ? null : (conferida?.dados ?? null);
+  // Enquanto a pessoa não mexe no título, ele segue o sugerido; pergunta que fica de fora não entra por ele.
+  const nome = digitado ?? (omissao?.pergunta_omitida === true ? "Consulta30" : tituloInicial);
   const curto = nome.trim().length < 3;
+  const nomeDaArea = areas.find((a) => a.codigo === area)?.nome ?? area;
+
+  useEffect(() => {
+    if (previa === undefined) return;
+    let vale = true;
+    void previa(area).then((r) => {
+      if (vale) setConferida({ area, dados: r.ok ? r.dados : null });
+    });
+    return () => {
+      vale = false;
+    };
+  }, [area, previa]);
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
-    if (curto || enviando) return;
+    if (curto || enviando || conferindo) return;
     setEnviando(true);
     await aoConfirmar({ area, titulo: nome.trim(), prioridade });
     setEnviando(false);
@@ -59,7 +93,7 @@ export function DialogoDemanda({ aberto, aoFechar, titulo, areas, areaInicial, t
           <Button variante="fantasma" onClick={aoFechar}>
             Cancelar
           </Button>
-          <Button type="submit" form={`${id}-form`} variante="primaria" disabled={curto || enviando}>
+          <Button type="submit" form={`${id}-form`} variante="primaria" disabled={curto || enviando || conferindo}>
             {rotuloDoBotao}
           </Button>
         </>
@@ -73,7 +107,7 @@ export function DialogoDemanda({ aberto, aoFechar, titulo, areas, areaInicial, t
             maxLength={160}
             aria-invalid={curto}
             aria-describedby={descritoPor(`${id}-titulo`, curto ? "x" : undefined)}
-            onChange={(e) => setNome(e.target.value)}
+            onChange={(e) => setDigitado(e.target.value)}
           />
         </Campo>
         <Campo id={`${id}-area`} rotulo="Área responsável">
@@ -93,6 +127,33 @@ export function DialogoDemanda({ aberto, aoFechar, titulo, areas, areaInicial, t
           </Seletor>
         </Campo>
       </form>
+      {conferindo && (
+        <p role="status" className="m-0 text-sm text-texto-fraco">
+          Conferindo o que a área vê…
+        </p>
+      )}
+      {previa !== undefined && !conferindo && omissao === null && (
+        <Alert variante="atencao" className="mb-0">
+          <p data-aviso-omissao className="m-0">
+            Não foi possível conferir o que fica de fora. O card leva só o que a área {nomeDaArea} já vê.
+          </p>
+        </Alert>
+      )}
+      {omissao !== null && omissao.omitidos.length > 0 && (
+        <Alert variante="atencao" className="mb-0">
+          <div data-aviso-omissao>
+            <p className="m-0 font-bold">
+              {omissao.sem_resposta ? "O card vai sem a resposta" : "Parte deste conteúdo fica de fora"}: a área {nomeDaArea} não vê
+            </p>
+            <ul className="m-0 mt-1 list-disc pl-5">
+              {omissao.omitidos.map((motivo) => (
+                <li key={motivo}>{O_QUE_FICA_DE_FORA[motivo] ?? motivo}</li>
+              ))}
+            </ul>
+            {omissao.omitidos.includes("conversa_com_restrito") && <p className="m-0 mt-1">Para levar o resto, pergunte numa conversa nova.</p>}
+          </div>
+        </Alert>
+      )}
     </Dialog>
   );
 }

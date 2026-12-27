@@ -62,7 +62,8 @@ novo nem IA.
 
 - A matriz de privilégios mudou só no `app_api`: as funções `crm.*`, quatro de `equipe.*` e `USAGE` em `crm`.
 - Rotação de chave: a base do CRM entra no mesmo ritual do contato (versão de chave e de índice por linha); a rotina de
-  recifra ainda é do ADR 0005 e precisa cobrir `crm.pessoa` quando for escrita.
+  recifra ainda é do ADR 0005 e precisa cobrir `crm.pessoa` quando for escrita, além das cópias do envelope em
+  `crm.mesclagem` (migration `0063`). O prazo de guarda da base vale também para essa tabela.
 - Um backup do banco sem as chaves não revela pessoa alguma; com a chave de índice e o banco, confirma-se se uma palavra
   de nome existe (risco residual do ADR 0005).
 - A taxa de recorrência do resumo é recorrentes dividido por pessoas com ao menos um protocolo, em percentual.
@@ -76,3 +77,36 @@ cair em `403`. A regra mora em `app.area_disk30()`, `app.escreve_disk30()` e `ap
 do schema `atendimento` usam essas três. Aprovar resposta continua só de chefia, deputado e coordenador de `atendimento`.
 Comunicação, administrativo e as demais áreas seguem sem acesso ao Disk30 e ao CRM30. Os trechos acima que dizem que o
 Disk30 "segue só para `atendimento`" valem até a `0038`.
+
+## Atualização (migration `0063`): mesclagem de cadastros duplicados
+
+Telefone e e-mail são únicos, então a duplicata é a mesma pessoa cadastrada com contatos diferentes. A detecção é por nome
+completo igual (`crm.homonimos`, índice cego; consulta auditada) ou por busca.
+
+- **Quem mescla:** chefia, e coordenação e assessoria de Mobilização e de Articulação Política (`crm.pode_mesclar()`).
+  Estagiário e deputado não: o estagiário vê o contato mascarado e sobrescreveria o dado real sem vê-lo.
+- **O absorvido é arquivado com ponteiro** (`mesclada_em_id`), nunca apagado: sai de listas, contagens, buscas e
+  exportações. Protocolos, conversas, grupos e etiquetas passam ao principal. Seus dados seguem cifrados na linha.
+- **Contato descartado só continua levando ao principal se quem mescla pedir**, telefone e e-mail em separado e
+  desmarcados na tela (`manter_telefone_antigo`, `manter_email_antigo` → `crm.indice_antigo`). O padrão é deixar livre:
+  um número digitado errado não pode capturar as mensagens de outra pessoa. Sem o pedido, um novo protocolo por esse
+  contato abre outro cadastro; conversa que já estava vinculada continua vinculada.
+- **Link antigo do dossiê** (inclusive o enviado no chat, que é imutável) abre o principal.
+- **Campo a campo:** a API lê, escolhe e recifra sob o id do principal (o AAD amarra a cifra ao cadastro). Se um dos dois
+  não abre, a resposta é `409 contato_ilegivel` e nada muda. O bairro segue o município escolhido:
+  o de outro município é descartado, em vez de compor um endereço que não existia em nenhum dos dois.
+- **Uma transação só** (`crm.mesclar_pessoas`): trava os dois registros em ordem de id, recusa auto-mesclagem, cadastro já
+  mesclado, versão desatualizada e mais de 20 etiquetas, e grava `crm.mesclar` na auditoria sem dado pessoal. Um gatilho
+  impede que protocolo ou conversa criados durante a mesclagem fiquem presos no cadastro absorvido.
+- **Edição concorrente:** o `PATCH` do cadastro trava a linha antes de ler (`crm.travar_para_edicao`); quem esperou uma
+  mesclagem recebe `409` (`ja_mesclado` ou `cadastro_alterado`) em vez de gravar por cima.
+- **Ordem das travas:** a edição usa `FOR NO KEY UPDATE`, que não barra chave estrangeira nem o gatilho de vínculo. A
+  mesclagem pega `auditoria.cabeca` antes das linhas (a ordem de quem importa CSV ou abre protocolo) e, daí em diante,
+  não espera linha ocupada (`lock_timeout` de 300 ms), porque o resto do banco trava a linha antes de auditar. Trava
+  ocupada ou impasse viram `409 cadastro_alterado`: nada é gravado, basta repetir.
+- **Sem desfazer pela tela.** Reverter é trabalho manual de banco, a partir de `crm.mesclagem`: uma linha por mesclagem
+  com os dois cadastros como estavam (envelope cifrado, DEK embrulhada e índices cegos, nada em texto claro) e os ids de
+  tudo que mudou de dono (protocolos, conversas, grupos, etiquetas, índices antigos, termos). A auditoria leva só o
+  `mesclagem_id`. A tabela não tem `GRANT` para papel de aplicação. Ela guarda também a nota de origem dos grupos (texto
+  livre, que já existia em `crm.grupo_membro`).
+

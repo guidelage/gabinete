@@ -8,10 +8,14 @@
   dossiê: `crm.ver` (só o id).
 - Contato mascarado para quem o Disk30 já mascara (estagiário); exportação com contato só para quem vê contato inteiro.
 - Resposta com dado pessoal sai `no-store`.
+- Mesclagem de duplicatas (migration 0063): mais estreita que escrever (chefia, coordenação e assessoria das duas
+  áreas); a tela escolhe o LADO de cada campo, nunca o valor.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Annotated, Any
 from urllib.parse import parse_qsl
@@ -36,10 +40,14 @@ from gabinete_api.crm.esquemas import (
     EtiquetaTotal,
     Exportacao,
     GrupoDaPessoa,
+    LadoDaMesclagem,
+    Mesclagem,
+    MesclagemFeita,
     PaginaPessoas,
     PessoaCompleta,
     PessoaEdicao,
     PessoaNova,
+    PreviaMesclagem,
     ProtocoloDaPessoa,
     Resumo,
     SegmentosResumo,
@@ -49,6 +57,7 @@ from gabinete_api.crm.esquemas import (
 from gabinete_api.exportacao.csv_seguro import responder_csv
 from gabinete_api.seguranca.indice import ValorInvalido
 from gabinete_api.seguranca.pessoa import (
+    TAMANHO_MAXIMO_OBSERVACAO,
     BuscaCega,
     PessoaClara,
     PessoaInvalida,
@@ -185,21 +194,22 @@ def sugerir(corpo: BuscaSugestao, ctx: Ctx, request: Request, response: Response
         (busca.telefone_hmac, busca.email_hmac, list(busca.termos) if busca.termos else None, busca.campo),
     )
     hidratadas = servico.hidratar(ctx.conn, provedor, linhas)
-    itens = []
-    for r in linhas:
-        clara = servico.clara_da_linha(provedor, r, hidratadas)
-        itens.append(
-            SugestaoItem(
-                id=r["o_id"],
-                nome=clara.nome,
-                contato=servico.contato_visivel(clara, a),
-                municipio_ibge=r["o_municipio_ibge"],
-                bairro=r["o_bairro"],
-                total_protocolos=r["o_total_protocolos"],
-                cifra_invalida=clara.cifra_invalida,
-            )
-        )
-    return Sugestoes(itens=itens)
+    return Sugestoes(
+        itens=[_sugestao(r, servico.clara_da_linha(provedor, r, hidratadas), a) for r in linhas],
+        tem_mais=bool(linhas) and int(linhas[0]["o_total"]) > len(linhas),
+    )
+
+
+def _sugestao(r: dict[str, Any], clara: PessoaClara, a: servico.AcessoCrm) -> SugestaoItem:
+    return SugestaoItem(
+        id=r["o_id"],
+        nome=clara.nome,
+        contato=servico.contato_visivel(clara, a),
+        municipio_ibge=r["o_municipio_ibge"],
+        bairro=r["o_bairro"],
+        total_protocolos=r["o_total_protocolos"],
+        cifra_invalida=clara.cifra_invalida,
+    )
 
 
 @router.get("/etiquetas", response_model=Etiquetas)
@@ -235,7 +245,9 @@ def dossie(pessoa_id: UUID, ctx: Ctx, request: Request, response: Response) -> D
     response.headers.update(_SEM_CACHE)
     a = servico.exigir_leitura(ctx.conn)
     servico.sincronizar(ctx.conn)
+    pessoa_id = _vigente(ctx, pessoa_id)  # link antigo de cadastro mesclado abre o principal
     pessoa = _completa(ctx, request, pessoa_id, "ver", a)
+    pode_mesclar = _pode_mesclar(ctx)
     protocolos = servico.linhas_do_banco(ctx.conn, "SELECT * FROM crm.protocolos_da_pessoa(%s)", (pessoa_id,))
     # Cards pela alçada do CRM (`crm.cards_da_pessoa`): só os que a sessão já pode abrir, sem exigir Disk30.
     cards = [
@@ -264,19 +276,243 @@ def dossie(pessoa_id: UUID, ctx: Ctx, request: Request, response: Response) -> D
             for p in protocolos
         ],
         cards=cards,
-        grupos=[
-            GrupoDaPessoa(
-                id=g["o_id"],
-                nome=g["o_nome"],
-                origem_tipo=g["o_origem_tipo"],
-                data_evento=g["o_data_evento"],
-                cor_token=g["o_cor_token"],
-                arquivado=g["o_arquivado"],
-            )
-            for g in servico.linhas_do_banco(ctx.conn, "SELECT * FROM crm.grupos_da_pessoa(%s)", (pessoa_id,))
-        ],
+        grupos=_grupos(ctx, pessoa_id),
         pode_escrever=a.pode_escrever,
+        pode_mesclar=pode_mesclar,
+        homonimos=_homonimos(ctx, request, pessoa_id, a) if pode_mesclar else [],
     )
+
+
+def _grupos(ctx: Contexto, pessoa_id: UUID) -> list[GrupoDaPessoa]:
+    return [
+        GrupoDaPessoa(
+            id=g["o_id"],
+            nome=g["o_nome"],
+            origem_tipo=g["o_origem_tipo"],
+            data_evento=g["o_data_evento"],
+            cor_token=g["o_cor_token"],
+            arquivado=g["o_arquivado"],
+        )
+        for g in servico.linhas_do_banco(ctx.conn, "SELECT * FROM crm.grupos_da_pessoa(%s)", (pessoa_id,))
+    ]
+
+
+# --- mesclagem de cadastros duplicados -------------------------------------------------------------------------------
+_CAMPOS_CIFRADOS = ("nome", "telefone", "email", "endereco", "observacao")
+_CAMPOS_EM_CLARO = ("categoria", "municipio_ibge", "bairro")
+_RECUSAS_DA_MESCLAGEM = {
+    "crm_mesclar_mesmo": (422, "mesma_pessoa"),
+    "crm_ja_mesclado": (409, "ja_mesclado"),
+    "crm_contato_ilegivel": (409, "contato_ilegivel"),
+    "crm_mesclar_conflito": (409, "cadastro_alterado"),
+    "crm_etiquetas_limite": (409, "etiquetas_demais"),
+}
+
+
+def _recusa(erro: psycopg.errors.CheckViolation) -> HTTPException:
+    recusa = _RECUSAS_DA_MESCLAGEM.get(erro.diag.constraint_name or "")
+    if recusa is None:
+        raise erro
+    return HTTPException(status_code=recusa[0], detail=recusa[1])
+
+
+@contextmanager
+def _concorrencia() -> Iterator[None]:
+    """Outra gravação na mesma hora: o banco desfaz esta por impasse (40P01), ou a mesclagem desiste de linha ocupada
+    (55P03). Nada foi gravado, então é conflito para tentar de novo, nunca 500."""
+    try:
+        yield
+    except psycopg.errors.DeadlockDetected, psycopg.errors.LockNotAvailable:
+        raise HTTPException(status_code=409, detail="cadastro_alterado") from None
+
+
+def _travar_para_edicao(ctx: Contexto, pessoa_id: UUID) -> None:
+    """Trava o cadastro antes de ler: a edição não regrava por cima de uma mesclagem (ou de outra gravação) que correu
+    junto. Vale até o fim da transação do pedido."""
+    try:
+        ctx.conn.execute("SELECT crm.travar_para_edicao(%s)", (pessoa_id,))
+    except psycopg.errors.NoDataFound:
+        raise HTTPException(status_code=404, detail="não encontrado") from None
+    except psycopg.errors.CheckViolation as erro:
+        raise _recusa(erro) from None
+
+
+def _vigente(ctx: Contexto, pessoa_id: UUID) -> UUID:
+    linha = ctx.conn.execute("SELECT crm.vigente(%s)", (pessoa_id,)).fetchone()
+    return UUID(str(linha[0])) if linha else pessoa_id
+
+
+def _pode_mesclar(ctx: Contexto) -> bool:
+    linha = ctx.conn.execute("SELECT crm.pode_mesclar()").fetchone()
+    return bool(linha and linha[0])
+
+
+def _exigir_mesclagem(ctx: Contexto) -> servico.AcessoCrm:
+    """404 para quem não lê o CRM30; 403 para quem lê mas não mescla (estagiário, deputado)."""
+    a = servico.exigir_leitura(ctx.conn)
+    if not _pode_mesclar(ctx):
+        raise HTTPException(status_code=403, detail="sem permissão para mesclar cadastros")
+    return a
+
+
+def _homonimos(ctx: Contexto, request: Request, pessoa_id: UUID, a: servico.AcessoCrm) -> list[SugestaoItem]:
+    linhas = servico.linhas_do_banco(ctx.conn, "SELECT * FROM crm.homonimos(%s)", (pessoa_id,))
+    if not linhas:
+        return []
+    provedor = servico.provedor_chaves(request)
+    hidratadas = servico.hidratar(ctx.conn, provedor, linhas)
+    return [_sugestao(r, servico.clara_da_linha(provedor, r, hidratadas), a) for r in linhas]
+
+
+def _lado(ctx: Contexto, request: Request, pessoa_id: UUID, motivo: str) -> tuple[dict[str, Any], PessoaClara]:
+    """Um dos dois cadastros, decifrado. O que não abre não se mescla: recifrar campos vazios apagaria o contato e os
+    índices de telefone e e-mail."""
+    if _vigente(ctx, pessoa_id) != pessoa_id:
+        raise HTTPException(status_code=409, detail="ja_mesclado")
+    linha = _ler(ctx, pessoa_id, motivo)
+    provedor = servico.provedor_chaves(request)
+    hidratadas = servico.hidratar(ctx.conn, provedor, [linha])
+    if linha["o_cifra_pendente"] and pessoa_id not in hidratadas:
+        raise HTTPException(status_code=409, detail="contato_ilegivel")
+    clara = servico.clara_da_linha(provedor, linha, hidratadas)
+    if clara.cifra_invalida:
+        raise HTTPException(status_code=409, detail="contato_ilegivel")
+    return linha, clara
+
+
+def _lado_da_previa(ctx: Contexto, request: Request, pessoa_id: UUID, a: servico.AcessoCrm) -> LadoDaMesclagem:
+    linha, clara = _lado(ctx, request, pessoa_id, "ver")
+    extra = ctx.conn.execute(
+        "SELECT o_atualizado_em, o_conversas FROM crm.dados_da_mesclagem(%s)", (pessoa_id,)
+    ).fetchone()
+    if extra is None:
+        raise HTTPException(status_code=404, detail="não encontrado")
+    return LadoDaMesclagem(
+        pessoa=servico.para_completa(linha, clara, a),
+        versao=extra[0],
+        conversas=extra[1],
+        grupos=_grupos(ctx, pessoa_id),
+    )
+
+
+@router.get("/pessoas/{pessoa_id}/mesclagem/{origem_id}", response_model=PreviaMesclagem)
+def previa_mesclagem(
+    pessoa_id: UUID, origem_id: UUID, ctx: Ctx, request: Request, response: Response
+) -> PreviaMesclagem:
+    """Os dois cadastros lado a lado (`pessoa_id` fica, `origem_id` é absorvido), sem gravar a mesclagem."""
+    response.headers.update(_SEM_CACHE)
+    a = _exigir_mesclagem(ctx)
+    if pessoa_id == origem_id:
+        raise HTTPException(status_code=422, detail="mesma_pessoa")
+    servico.sincronizar(ctx.conn)
+    principal = _lado_da_previa(ctx, request, pessoa_id, a)
+    absorvido = _lado_da_previa(ctx, request, origem_id, a)
+    nomes = {e.nome for lado in (principal, absorvido) for e in lado.pessoa.etiquetas}
+    return PreviaMesclagem(
+        principal=principal,
+        absorvido=absorvido,
+        etiquetas=sorted(nomes, key=str.lower),
+        protocolos=principal.pessoa.total_protocolos + absorvido.pessoa.total_protocolos,
+    )
+
+
+def _escolher(corpo: Mesclagem, campo: str, principal: str | None, absorvido: str | None) -> str | None:
+    """Valor final de um campo: o do lado pedido; lado vazio nunca apaga o outro. Sem pedido, o principal."""
+    lado = corpo.campos.get(campo, "principal")  # type: ignore[call-overload]
+    if lado == "ambas":
+        if campo != "observacao":
+            raise HTTPException(status_code=422, detail="campo_invalido")
+        if principal and absorvido and principal != absorvido:
+            junto = f"{principal}\n\n{absorvido}"
+            if len(junto) > TAMANHO_MAXIMO_OBSERVACAO:
+                raise HTTPException(status_code=422, detail="observacao_longa")
+            return junto
+    if not principal:
+        return absorvido
+    if not absorvido:
+        return principal
+    return absorvido if lado == "absorvido" else principal
+
+
+def _bairro_no_municipio(linha: dict[str, Any], municipio: str | None) -> str | None:
+    """Bairro pertence a um município: o de outro município que não o que fica não entra no cadastro."""
+    if linha["o_municipio_ibge"] and municipio and linha["o_municipio_ibge"] != municipio:
+        return None
+    bairro: str | None = linha["o_bairro"]
+    return bairro
+
+
+@router.post("/pessoas/{pessoa_id}/mesclagem", response_model=MesclagemFeita)
+def mesclar(pessoa_id: UUID, corpo: Mesclagem, ctx: Ctx, request: Request, response: Response) -> MesclagemFeita:
+    """Mescla `origem_id` em `pessoa_id`. A API escolhe e recifra os campos; o banco trava os dois registros, reaponta
+    os vínculos, arquiva o absorvido e audita, tudo na mesma transação (`crm.mesclar_pessoas`)."""
+    response.headers.update(_SEM_CACHE)
+    with _concorrencia():
+        return _mesclar(pessoa_id, corpo, ctx, request)
+
+
+def _mesclar(pessoa_id: UUID, corpo: Mesclagem, ctx: Contexto, request: Request) -> MesclagemFeita:
+    _exigir_mesclagem(ctx)
+    if pessoa_id == corpo.origem_id:
+        raise HTTPException(status_code=422, detail="mesma_pessoa")
+    provedor = servico.provedor_chaves(request)
+    servico.sincronizar(ctx.conn)
+    linha_p, clara_p = _lado(ctx, request, pessoa_id, "editar")
+    linha_a, clara_a = _lado(ctx, request, corpo.origem_id, "editar")
+    finais: dict[str, str | None] = {}
+    do_absorvido: list[str] = []
+    limpos: list[str] = []  # o principal tinha e o cadastro fica sem (bairro de outro município): não veio do absorvido
+    for campo in (*_CAMPOS_CIFRADOS, *_CAMPOS_EM_CLARO):
+        if campo in _CAMPOS_CIFRADOS:
+            principal, absorvido = getattr(clara_p, campo), getattr(clara_a, campo)
+        else:
+            principal, absorvido = linha_p[f"o_{campo}"], linha_a[f"o_{campo}"]
+        lados = (principal, absorvido)
+        if campo == "bairro":  # o município vem antes na ordem dos campos: já está decidido
+            lados = (
+                _bairro_no_municipio(linha_p, finais["municipio_ibge"]),
+                _bairro_no_municipio(linha_a, finais["municipio_ibge"]),
+            )
+        finais[campo] = _escolher(corpo, campo, *lados)
+        if finais[campo] != principal:
+            (limpos if finais[campo] is None else do_absorvido).append(campo)
+    try:
+        consolidada = PessoaClara(
+            nome=finais["nome"],
+            telefone=finais["telefone"],
+            email=finais["email"],
+            endereco=finais["endereco"],
+            observacao=finais["observacao"],
+        )
+        cifrada = cifrar_pessoa(provedor, consolidada, pessoa_id)
+    except (ValorInvalido, PessoaInvalida) as erro:
+        raise HTTPException(status_code=422, detail="contato_invalido") from erro
+    try:
+        linha = ctx.conn.execute(
+            "SELECT crm.mesclar_pessoas(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::smallint, %s::smallint,"
+            " %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (
+                corpo.origem_id,
+                pessoa_id,
+                corpo.versao_absorvido,
+                corpo.versao_principal,
+                *cifrada.como_parametros()[1:],  # o id já foi nos dois primeiros parâmetros
+                *(finais[c] for c in _CAMPOS_EM_CLARO),
+                do_absorvido,
+                corpo.manter_telefone_antigo,
+                corpo.manter_email_antigo,
+                limpos,
+            ),
+        ).fetchone()
+    except psycopg.errors.CheckViolation as erro:
+        raise _recusa(erro) from None
+    except psycopg.errors.NoDataFound:
+        raise HTTPException(status_code=404, detail="não encontrado") from None
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(status_code=409, detail="duplicado") from None
+    if linha is None:
+        raise HTTPException(status_code=500, detail="erro_interno")
+    return MesclagemFeita(pessoa_id=pessoa_id, **linha[0])
 
 
 def _duplicado(pessoa_id: UUID | None) -> JSONResponse:
@@ -331,6 +567,11 @@ def editar(
 ) -> PessoaCompleta | JSONResponse:
     """Edição parcial (campo ausente não muda; `null` limpa). A API decifra, aplica e recifra com DEK nova."""
     response.headers.update(_SEM_CACHE)
+    with _concorrencia():
+        return _editar(pessoa_id, corpo, ctx, request)
+
+
+def _editar(pessoa_id: UUID, corpo: PessoaEdicao, ctx: Contexto, request: Request) -> PessoaCompleta | JSONResponse:
     a = servico.exigir_escrita(ctx.conn)
     provedor = servico.provedor_chaves(request)
     enviados = corpo.model_fields_set
@@ -339,6 +580,7 @@ def editar(
     servico.recusar_mascara(corpo.telefone, corpo.email)
     if "nome" in enviados and corpo.nome is None:
         raise HTTPException(status_code=422, detail="nome_obrigatorio")
+    _travar_para_edicao(ctx, pessoa_id)
     linha = _ler(ctx, pessoa_id, "editar")
     hidratadas = servico.hidratar(ctx.conn, provedor, [linha])
     if linha["o_cifra_pendente"] and pessoa_id not in hidratadas:

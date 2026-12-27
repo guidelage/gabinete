@@ -26,6 +26,8 @@ interface DialogProps {
   /** false: o título continua nomeando o diálogo, mas só para o leitor de tela (a tela já tem um cabeçalho visível,
    *  como o título editável do card). */
   tituloVisivel?: boolean;
+  /** true: não fecha pelo Esc, pelo clique fora nem pelo X (envio em andamento). */
+  bloqueado?: boolean;
   className?: string;
 }
 
@@ -44,11 +46,26 @@ export function Dialog({
   larguraDaGaveta = "padrao",
   rodape,
   tituloVisivel = true,
+  bloqueado = false,
   className,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const idTitulo = useId();
-  const fecharFora = useFecharFora(aoFechar, ref);
+  const fechar = () => {
+    if (!bloqueado) aoFechar();
+  };
+  const fecharFora = useFecharFora(fechar, ref);
+
+  // Desativar o controle focado devolve o foco ao <body>: o Esc é contido no documento. Recusar só o `cancel` não
+  // basta: o navegador fecha o <dialog> num segundo Esc seguido.
+  useEffect(() => {
+    if (!bloqueado) return;
+    const segurar = (e: KeyboardEvent) => {
+      if (e.key === "Escape") e.preventDefault();
+    };
+    document.addEventListener("keydown", segurar, true);
+    return () => document.removeEventListener("keydown", segurar, true);
+  }, [bloqueado]);
 
   // Quem abriu o diálogo recebe o foco de volta ao fechar, inclusive quando o diálogo some da árvore (desmontado).
   useEffect(() => {
@@ -78,7 +95,7 @@ export function Dialog({
       onCancel={(e) => {
         if (e.target !== e.currentTarget) return;
         e.preventDefault();
-        aoFechar();
+        fechar();
       }}
       {...fecharFora}
       className={cn(
@@ -108,9 +125,10 @@ export function Dialog({
         <Dica content="Fechar">
           <button
             type="button"
-            onClick={aoFechar}
+            onClick={fechar}
+            disabled={bloqueado}
             aria-label="Fechar"
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-campo border border-transparent text-texto-fraco transicao cursor-pointer hover:border-borda-campo hover:text-texto"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-campo border border-transparent text-texto-fraco transicao cursor-pointer hover:border-borda-campo hover:text-texto disabled:cursor-not-allowed disabled:opacity-50"
           >
             <X aria-hidden="true" focusable="false" size={18} />
           </button>

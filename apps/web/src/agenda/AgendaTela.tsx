@@ -235,7 +235,7 @@ export function AgendaTela({ cliente, usuarioId }: Props) {
                 </h2>
                 <p className="m-0 mt-1 text-sm text-texto-fraco">Clique em um horário livre para agendar ou em um compromisso para ver detalhes e link Meet.</p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button variante="secundaria" tamanho="compacto" aria-label="Semana anterior" onClick={() => mudarSemana(-1)}>
                   <ChevronLeft aria-hidden="true" focusable="false" size={16} />
                 </Button>
@@ -245,7 +245,7 @@ export function AgendaTela({ cliente, usuarioId }: Props) {
                 <Button variante="secundaria" tamanho="compacto" aria-label="Próxima semana" onClick={() => mudarSemana(1)}>
                   <ChevronRight aria-hidden="true" focusable="false" size={16} />
                 </Button>
-                <div className="w-52">
+                <div className="w-full sm:w-52 max-sm:[&>div]:mb-0">
                   <Campo id="agenda-filtro-atividade" rotulo="Filtrar por categoria">
                     <Seletor id="agenda-filtro-atividade" value={filtroAtividade} aoMudar={(escolha) => setFiltroAtividade(escolha as CategoriaAtividade | "")}>
                       <option value="">Todas as categorias</option>
@@ -257,7 +257,7 @@ export function AgendaTela({ cliente, usuarioId }: Props) {
                     </Seletor>
                   </Campo>
                 </div>
-                <Button variante="primaria" tamanho="compacto" onClick={() => setPedido({ tipo: "novo", dia: diaEscolhido || hoje })}>
+                <Button variante="primaria" tamanho="compacto" className="w-full sm:w-auto" onClick={() => setPedido({ tipo: "novo", dia: diaEscolhido || hoje })}>
                   <Plus aria-hidden="true" focusable="false" size={16} />
                   Nova reunião
                 </Button>
@@ -273,7 +273,7 @@ export function AgendaTela({ cliente, usuarioId }: Props) {
                 ))}
               </ul>
             )}
-            <div className="overflow-x-auto border-t border-borda">
+            <div className="relative overflow-x-auto border-t border-borda">
               <div className="grid min-w-[44rem] grid-cols-[3.25rem_repeat(7,minmax(0,1fr))]">
                 <div aria-hidden="true" className="border-b border-borda bg-trilho" />
                 {semana.dias.map((d) => (

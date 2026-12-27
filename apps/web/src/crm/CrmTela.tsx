@@ -3,25 +3,30 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { AvisoCifra } from "../components/ui/aviso-cifra";
+import { FalhaDeCarga } from "../components/ui/falha-carga";
 import { Badge } from "../components/ui/badge";
-import { Button, ButtonLink } from "../components/ui/button";
+import { Button } from "../components/ui/button";
+import { FiltrosDaLista } from "../components/ui/filtros-lista";
 import { Seletor } from "../components/ui/seletor";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { SegmentedControl, type OpcaoSegmento } from "../components/ui/segmented-control";
 import { NomeModulo } from "../components/ui/shell";
 import { cn } from "../lib/cn";
-import { nomeMunicipioRj } from "../atende/municipios-rj";
+import { MUNICIPIOS_RJ, nomeMunicipioRj } from "../atende/municipios-rj";
+import { useAvisos } from "../components/ui/toast";
 import { tempoRelativo } from "../mesa/regras";
 import {
+  CATEGORIAS,
   INFO_SEGMENTO,
   ORDENS,
   ROTULO_CATEGORIA,
   ROTULO_ORDEM,
   ROTULO_SITUACAO,
   SEGMENTOS,
+  corpoExportacaoCrm,
   mensagemErroCrm,
   rotuloOrigem,
-  urlExportarCrm,
+  type Categoria,
   type ClienteCrm,
   type GrupoCrm,
   type Ordem,
@@ -127,6 +132,11 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
   const [situacao, setSituacao] = useState<Situacao | "">("");
   const [ordem, setOrdem] = useState<Ordem>("recente");
   const [grupoId, setGrupoId] = useState("");
+  const [municipio, setMunicipio] = useState("");
+  const [categoria, setCategoria] = useState<Categoria | "">("");
+  const [etiqueta, setEtiqueta] = useState("");
+  const [etiquetasDaBase, setEtiquetasDaBase] = useState<string[]>([]);
+  const [falhaEtiquetas, setFalhaEtiquetas] = useState(false);
   const [gruposDaBase, setGruposDaBase] = useState<GrupoCrm[]>([]);
   const [numeroDaPagina, setNumeroDaPagina] = useState(1);
   const [incluirContato, setIncluirContato] = useState(false);
@@ -136,9 +146,21 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
   const [importando, setImportando] = useState(false);
   const pedido = useRef(0);
 
+  const { avisar } = useAvisos();
   const filtros = useMemo(
-    () => ({ q: qAplicada, segmento, situacao, grupo_id: grupoId, ordem, pagina: numeroDaPagina, por_pagina: POR_PAGINA }),
-    [qAplicada, segmento, situacao, grupoId, ordem, numeroDaPagina],
+    () => ({
+      q: qAplicada,
+      segmento,
+      situacao,
+      municipio,
+      categoria,
+      etiqueta,
+      grupo_id: grupoId,
+      ordem,
+      pagina: numeroDaPagina,
+      por_pagina: POR_PAGINA,
+    }),
+    [qAplicada, segmento, situacao, municipio, categoria, etiqueta, grupoId, ordem, numeroDaPagina],
   );
 
   const carregarResumo = useCallback(async () => {
@@ -158,6 +180,35 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
       vivo = false;
     };
   }, [cliente, aba]);
+
+  const pedidoEtiquetas = useRef(0);
+  const carregarEtiquetas = useCallback(async () => {
+    const meu = ++pedidoEtiquetas.current;
+    const r = await cliente.etiquetas();
+    if (meu !== pedidoEtiquetas.current) return;
+    setFalhaEtiquetas(!r.ok);
+    if (r.ok) setEtiquetasDaBase(r.dados.itens.map((e) => e.nome));
+  }, [cliente]);
+
+  useEffect(() => {
+    void carregarEtiquetas();
+  }, [carregarEtiquetas, aba]);
+
+  const filtrosAtivos = [municipio, categoria, etiqueta, grupoId].filter(Boolean).length;
+  function limparFiltros() {
+    setMunicipio("");
+    setCategoria("");
+    setEtiqueta("");
+    setGrupoId("");
+    setNumeroDaPagina(1);
+  }
+  /** Muda um filtro e volta à primeira página. */
+  function filtrar<T>(definir: (v: T) => void) {
+    return (valor: string) => {
+      definir(valor as T);
+      setNumeroDaPagina(1);
+    };
+  }
 
   const carregar = useCallback(async () => {
     const meu = ++pedido.current;
@@ -186,7 +237,7 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
 
   const opcoesPilula = useMemo<OpcaoSegmento<Pilula>[]>(
     () =>
-      PILULAS.map((p) => {
+      PILULAS.filter((p) => !grupoId || !p.segmento).map((p) => {
         const contador =
           p.id === "todos"
             ? resumo?.base_total
@@ -195,7 +246,7 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
               : undefined;
         return contador === undefined ? { valor: p.id, rotulo: p.rotulo } : { valor: p.id, rotulo: p.rotulo, contador };
       }),
-    [resumo],
+    [resumo, grupoId],
   );
 
   function escolherPilula(id: Pilula) {
@@ -206,6 +257,7 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
   }
 
   function verLista(s: Segmento) {
+    limparFiltros(); // o cartão conta a base inteira: a lista abre sem outro recorte
     setSegmento(s);
     setSituacao("");
     setNumeroDaPagina(1);
@@ -248,26 +300,29 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <ButtonLink
-              href={urlExportarCrm({ segmento, situacao }, incluirContato)}
-              download
-              variante="secundaria"
-              tamanho="compacto"
-            >
-              <Download aria-hidden="true" focusable="false" size={14} />
-              Exportar CSV
-            </ButtonLink>
-            <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-texto">
-              <input
-                type="checkbox"
-                checked={incluirContato}
-                onChange={(e) => setIncluirContato(e.target.checked)}
-                className="size-4 accent-primaria"
-              />
-              Incluir contato
-            </label>
-          </div>
+          {aba === "todos" && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {/* Aba nova: um erro da API não derruba a tela; no sucesso o navegador só baixa o anexo. */}
+              <form method="post" action="/crm/exportar.csv" target="_blank" className="m-0">
+                {Object.entries(corpoExportacaoCrm(filtros, incluirContato)).map(([nome, valor]) => (
+                  <input key={nome} type="hidden" name={nome} value={String(valor)} />
+                ))}
+                <Button type="submit" variante="secundaria" tamanho="compacto" className="h-9">
+                  <Download aria-hidden="true" focusable="false" size={14} />
+                  Exportar CSV
+                </Button>
+              </form>
+              <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-texto">
+                <input
+                  type="checkbox"
+                  checked={incluirContato}
+                  onChange={(e) => setIncluirContato(e.target.checked)}
+                  className="size-4 accent-primaria"
+                />
+                Incluir contato
+              </label>
+            </div>
+          )}
           <Button variante="primaria" onClick={() => setCriando(true)} className="shrink-0">
             <Plus aria-hidden="true" focusable="false" size={16} />
             Novo contato
@@ -398,38 +453,83 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
                 </p>
                 {erroBusca && <Alert variante="perigo">{erroBusca}</Alert>}
 
+                {falhaEtiquetas && (
+                  <FalhaDeCarga texto="Não foi possível carregar as etiquetas." aoTentar={() => void carregarEtiquetas()} />
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <SegmentedControl rotulo="Filtrar a base" opcoes={opcoesPilula} valor={pilulaAtiva} aoMudar={escolherPilula} />
                   <Button variante="secundaria" tamanho="compacto" onClick={() => setImportando(true)}>
                     <Upload aria-hidden="true" focusable="false" size={14} />
                     Importar CSV
                   </Button>
-                  {gruposDaBase.length > 0 && (
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <FiltrosDaLista ativos={filtrosAtivos} aoLimpar={limparFiltros}>
                     <Seletor
-                      aria-label="Filtrar por grupo" buscavel buscaPlaceholder="Buscar grupo…"
-                      value={grupoId}
-                      aoMudar={(escolha) => {
-                        setGrupoId(escolha);
-                        setNumeroDaPagina(1);
-                      }}
-                      className="h-9 w-56 rounded-pilula text-sm"
+                      aria-label="Filtrar por município" buscavel buscaPlaceholder="Buscar município…"
+                      value={municipio}
+                      aoMudar={filtrar(setMunicipio)}
+                      className="h-9 w-52 rounded-pilula text-sm max-sm:w-full"
                     >
-                      <option value="">Todos os grupos</option>
-                      {gruposDaBase.map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.nome}
+                      <option value="">Todos os municípios</option>
+                      {MUNICIPIOS_RJ.map((m) => (
+                        <option key={m.codigo} value={m.codigo}>
+                          {m.nome}
                         </option>
                       ))}
                     </Seletor>
-                  )}
+                    <Seletor
+                      aria-label="Filtrar por categoria"
+                      value={categoria}
+                      aoMudar={filtrar(setCategoria)}
+                      className="h-9 w-48 rounded-pilula text-sm max-sm:w-full"
+                    >
+                      <option value="">Todas as categorias</option>
+                      {CATEGORIAS.map((c) => (
+                        <option key={c} value={c}>
+                          {ROTULO_CATEGORIA[c]}
+                        </option>
+                      ))}
+                    </Seletor>
+                    <Seletor
+                      aria-label="Filtrar por etiqueta" buscavel buscaPlaceholder="Buscar etiqueta…"
+                      value={etiqueta}
+                      aoMudar={filtrar(setEtiqueta)}
+                      className="h-9 w-48 rounded-pilula text-sm max-sm:w-full"
+                    >
+                      <option value="">Todas as etiquetas</option>
+                      {etiquetasDaBase.map((nome) => (
+                        <option key={nome} value={nome}>
+                          {nome}
+                        </option>
+                      ))}
+                    </Seletor>
+                    {gruposDaBase.length > 0 && (
+                      <Seletor
+                        aria-label="Filtrar por grupo" buscavel buscaPlaceholder="Buscar grupo…"
+                        value={grupoId}
+                        aoMudar={(escolha) => {
+                          // O grupo não se cruza com segmento (a API o ignoraria): o segmento sai junto.
+                          if (escolha) setSegmento("");
+                          filtrar(setGrupoId)(escolha);
+                        }}
+                        className="h-9 w-52 rounded-pilula text-sm max-sm:w-full"
+                      >
+                        <option value="">Todos os grupos</option>
+                        {gruposDaBase.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.nome}
+                          </option>
+                        ))}
+                      </Seletor>
+                    )}
+                  </FiltrosDaLista>
                   <Seletor
                     aria-label="Ordenar a lista"
                     value={ordem}
-                    aoMudar={(escolha) => {
-                      setOrdem(escolha as Ordem);
-                      setNumeroDaPagina(1);
-                    }}
-                    className="h-9 w-56 rounded-pilula text-sm"
+                    aoMudar={filtrar(setOrdem)}
+                    className="h-9 w-52 rounded-pilula text-sm"
                   >
                     {ORDENS.map((o) => (
                       <option key={o} value={o}>
@@ -576,6 +676,7 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
             setCriando(false);
             void carregarResumo();
             void carregar();
+            void carregarEtiquetas();
             setAberto(p.id);
           }}
           aoAbrirExistente={(id) => {
@@ -599,6 +700,7 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
           aoAtualizar={() => {
             void carregar();
             void carregarResumo();
+            void carregarEtiquetas();
           }}
         />
       )}

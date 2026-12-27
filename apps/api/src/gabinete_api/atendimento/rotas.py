@@ -42,6 +42,7 @@ from gabinete_api.atendimento.esquemas import (
     CardResumo,
     CardVinculado,
     ConsultaEntrada,
+    ContatoEdicao,
     ContatoEntrada,
     ContatoVisivel,
     DemandaCriada,
@@ -68,6 +69,7 @@ from gabinete_api.atendimento.esquemas import (
     RevisarRespostaEntrada,
     StatusPublico,
     VinculoFlowEntrada,
+    VinculoPessoaEntrada,
 )
 from gabinete_api.atendimento.filtros import CONDICAO_RETORNO, clausulas_demanda, sql_aguardando_dias
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
@@ -77,6 +79,7 @@ from gabinete_api.crm.mascara import mascarar_email, mascarar_telefone
 from gabinete_api.seguranca import cifra
 from gabinete_api.seguranca.chaves import ProvedorDeChaves
 from gabinete_api.seguranca.contato import (
+    ContatoCifrado,
     ContatoClaro,
     ContatoInvalido,
     cifrar_contato,
@@ -547,6 +550,39 @@ def listar_demandas(
     )
 
 
+def _exigir_orgao_ativo(conn: psycopg.Connection, orgao_id: UUID | None) -> None:
+    if orgao_id is None:
+        return
+    if conn.execute("SELECT 1 FROM core.orgao_rj WHERE id = %s AND ativo", (orgao_id,)).fetchone() is None:
+        raise HTTPException(status_code=422, detail="orgao_invalido")
+
+
+def _gravar_contato(conn: psycopg.Connection, cifrado: ContatoCifrado, *, existe: bool) -> None:
+    """Grava o contato cifrado pelas funções do banco: insere, ou troca o que o protocolo já tem."""
+    funcao = sql.Identifier("atendimento", "atualizar_contato" if existe else "registrar_contato")
+    conn.execute(
+        sql.SQL("SELECT {f}(%s, %s, %s, %s, %s, %s, %s, %s::smallint, %s::smallint, %s, %s, %s, %s, %s)").format(
+            f=funcao
+        ),
+        (
+            cifrado.id,
+            cifrado.demanda_id,
+            cifrado.nome_cifrado,
+            cifrado.telefone_cifrado,
+            cifrado.email_cifrado,
+            cifrado.telefone_idx,
+            cifrado.email_idx,
+            cifrado.chave_versao,
+            cifrado.indice_versao,
+            cifrado.dek_cifrada,
+            cifrado.logradouro_cifrado,
+            cifrado.complemento_cifrado,
+            cifrado.cep_cifrado,
+            list(cifrado.termos),
+        ),
+    )
+
+
 @router.post("/demandas", response_model=DemandaCriada, status_code=201)
 def criar_demanda(
     corpo: DemandaNova,
@@ -568,10 +604,7 @@ def criar_demanda(
     )
     provedor = _provedor_chaves(request) if tem_contato else _provedor_opcional(request)
 
-    if corpo.orgao_rj_id is not None:
-        achou = ctx.conn.execute("SELECT 1 FROM core.orgao_rj WHERE id = %s AND ativo", (corpo.orgao_rj_id,)).fetchone()
-        if achou is None:
-            raise HTTPException(status_code=422, detail="orgao_invalido")
+    _exigir_orgao_ativo(ctx.conn, corpo.orgao_rj_id)
 
     protocolo_row = ctx.conn.execute("SELECT atendimento.novo_protocolo()").fetchone()
     if protocolo_row is None:
@@ -615,27 +648,7 @@ def criar_demanda(
         except (ValorInvalido, ContatoInvalido) as erro:
             raise HTTPException(status_code=422, detail="contato_invalido") from erro
 
-        ctx.conn.execute(
-            """SELECT atendimento.registrar_contato(
-                 %s, %s, %s, %s, %s, %s, %s, %s::smallint, %s::smallint, %s, %s, %s, %s, %s
-               )""",
-            (
-                cifrado.id,
-                cifrado.demanda_id,
-                cifrado.nome_cifrado,
-                cifrado.telefone_cifrado,
-                cifrado.email_cifrado,
-                cifrado.telefone_idx,
-                cifrado.email_idx,
-                cifrado.chave_versao,
-                cifrado.indice_versao,
-                cifrado.dek_cifrada,
-                cifrado.logradouro_cifrado,
-                cifrado.complemento_cifrado,
-                cifrado.cep_cifrado,
-                list(cifrado.termos),
-            ),
-        )
+        _gravar_contato(ctx.conn, cifrado, existe=False)
 
     # CRM30: reaproveita o cidadão (escolhido, ou de mesmo telefone/e-mail) ou cria um; anônimo fica sem vínculo.
     crm.vincular_na_abertura(
@@ -776,6 +789,9 @@ def triar_demanda(
     ):
         raise HTTPException(status_code=409, detail="status_nao_pode_regredir")
 
+    if "orgao_rj_id" in enviados:
+        _exigir_orgao_ativo(ctx.conn, corpo.orgao_rj_id)
+
     atribuicoes: list[sql.Composable] = []
     valores: list[Any] = []
     for campo in ("status_publico", "municipio_ibge", "bairro", "tema", "pauta_id", "orgao_rj_id"):
@@ -808,6 +824,124 @@ def triar_demanda(
     )
 
     return _carregar_detalhe(ctx.conn, demanda_id, acesso=acesso, provedor=_provedor_opcional(request))
+
+
+def _travar_demanda(conn: psycopg.Connection, demanda_id: UUID) -> UUID | None:
+    """Trava o protocolo (visível sob RLS) até o fim da transação e devolve a pessoa do CRM30 ligada a ele."""
+    linha = conn.execute("SELECT pessoa_id FROM atendimento.demanda WHERE id = %s FOR UPDATE", (demanda_id,)).fetchone()
+    if linha is None:
+        raise HTTPException(status_code=404, detail="não encontrado")
+    pessoa_id: UUID | None = linha[0]
+    return pessoa_id
+
+
+def _contato_atual(conn: psycopg.Connection, provedor: ProvedorDeChaves, demanda_id: UUID) -> ContatoClaro | None:
+    try:
+        return ler_contato(conn, provedor, demanda_id)
+    except cifra.CifraInvalida:
+        # Recifrar a partir de campos vazios apagaria o que a chave certa ainda recupera.
+        raise HTTPException(status_code=409, detail="contato_ilegivel") from None
+
+
+def _salvar_contato(
+    ctx: Contexto,
+    provedor: ProvedorDeChaves,
+    demanda_id: UUID,
+    atual: ContatoClaro | None,
+    *,
+    nome: str | None,
+    telefone: str | None,
+    email: str | None,
+) -> None:
+    """Cifra e grava o contato, mantendo o endereço que o protocolo já tinha."""
+    try:
+        cifrado = cifrar_contato(
+            provedor,
+            demanda_id,
+            nome=nome,
+            telefone=telefone,
+            email=email,
+            logradouro=atual.logradouro if atual else None,
+            complemento=atual.complemento if atual else None,
+            cep=atual.cep if atual else None,
+        )
+    except (ValorInvalido, ContatoInvalido) as erro:
+        raise HTTPException(status_code=422, detail="contato_invalido") from erro
+    _gravar_contato(ctx.conn, cifrado, existe=atual is not None)
+
+
+def _andamento_de_triagem(ctx: Contexto, demanda_id: UUID) -> None:
+    ctx.conn.execute(
+        "INSERT INTO atendimento.andamento (demanda_id, tipo, ator_id) VALUES (%s, 'triagem', %s)",
+        (demanda_id, ctx.usuario_id),
+    )
+
+
+@router.patch("/demandas/{demanda_id}/contato", response_model=DemandaDetalhe)
+def editar_contato(
+    demanda_id: UUID,
+    corpo: ContatoEdicao,
+    request: Request,
+    response: Response,
+    ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
+) -> DemandaDetalhe:
+    """Inclui ou corrige o contato do protocolo. Vale só para o protocolo: o cadastro do CRM30 não muda."""
+    response.headers["Cache-Control"] = "no-store"
+    acesso = _exigir_escrita(ctx.conn)
+    enviados = corpo.model_fields_set
+    if not enviados:
+        raise HTTPException(status_code=422, detail="nada_a_alterar")
+    crm.recusar_mascara(corpo.telefone, corpo.email)
+    provedor = _provedor_chaves(request)
+    pessoa_id = _travar_demanda(ctx.conn, demanda_id)
+    atual = _contato_atual(ctx.conn, provedor, demanda_id)
+    if pessoa_id is not None:
+        # Casca do CRM30 ainda sem nome se preenche por ESTE contato: hidrata antes que os índices mudem.
+        crm.hidratar(ctx.conn, provedor, [{"o_id": pessoa_id, "o_cifra_pendente": True}])
+
+    def novo(campo: str) -> str | None:
+        valor: str | None = getattr(corpo, campo) if campo in enviados else getattr(atual, campo, None)
+        return valor
+
+    nome, telefone, email = novo("nome"), novo("telefone"), novo("email")
+    endereco = (atual.logradouro, atual.complemento, atual.cep) if atual else ()
+    if not any((nome, telefone, email, *endereco)):
+        # O banco exige ao menos um dado (`contato_algum_campo`): aqui a pessoa fica sabendo o porquê.
+        raise HTTPException(status_code=422, detail="contato_vazio")
+    _salvar_contato(ctx, provedor, demanda_id, atual, nome=nome, telefone=telefone, email=email)
+    _andamento_de_triagem(ctx, demanda_id)
+    return _carregar_detalhe(ctx.conn, demanda_id, acesso=acesso, provedor=provedor)
+
+
+@router.post("/demandas/{demanda_id}/pessoa", response_model=DemandaDetalhe)
+def vincular_pessoa(
+    demanda_id: UUID,
+    corpo: VinculoPessoaEntrada,
+    request: Request,
+    response: Response,
+    ctx: Annotated[Contexto, Depends(contexto_do_usuario)],
+) -> DemandaDetalhe:
+    """Liga um protocolo sem cadastro a uma pessoa do CRM30. Sem nome, telefone nem e-mail no protocolo, o servidor
+    copia os do cadastro (a tela pode só ter a versão mascarada)."""
+    response.headers["Cache-Control"] = "no-store"
+    acesso = _exigir_escrita(ctx.conn)
+    provedor = _provedor_chaves(request)
+    if _travar_demanda(ctx.conn, demanda_id) is not None:
+        raise HTTPException(status_code=409, detail="protocolo_ja_vinculado")
+    contato = crm.contato_para_protocolo(ctx.conn, provedor, corpo.pessoa_id)
+    try:
+        ctx.conn.execute("SELECT crm.vincular_demanda(%s, %s)", (demanda_id, corpo.pessoa_id))
+    except psycopg.errors.NoDataFound:
+        raise HTTPException(status_code=422, detail="pessoa_invalida") from None
+    except psycopg.errors.InsufficientPrivilege:
+        raise HTTPException(status_code=403, detail="sem permissão para alterar o CRM30") from None
+    atual = _contato_atual(ctx.conn, provedor, demanda_id)
+    if contato is not None and not (atual and (atual.nome or atual.telefone or atual.email)):
+        _salvar_contato(
+            ctx, provedor, demanda_id, atual, nome=contato.nome, telefone=contato.telefone, email=contato.email
+        )
+    _andamento_de_triagem(ctx, demanda_id)
+    return _carregar_detalhe(ctx.conn, demanda_id, acesso=acesso, provedor=provedor)
 
 
 @router.post("/demandas/{demanda_id}/andamentos", response_model=AndamentoItem, status_code=201)

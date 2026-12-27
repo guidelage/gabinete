@@ -312,6 +312,12 @@ export interface TriagemEntrada {
   orgao_rj_id?: string | null;
 }
 
+export interface ContatoEdicao {
+  nome?: string | null;
+  telefone?: string | null;
+  email?: string | null;
+}
+
 export interface EncaminharEntrada {
   area_id: string;
   titulo: string;
@@ -719,6 +725,15 @@ export function criarClienteAtende(buscar: Buscar = fetch) {
     vincularFlow: (id: string, corpo: VinculoFlowEntrada) =>
       pedir(buscar, `/atendimento/demandas/${seg(id)}/vinculo-flow`, ehDemandaDetalhe, { metodo: "PATCH", corpo }),
     orgaos: () => pedir(buscar, "/atendimento/orgaos-rj", ehListaOrgaos),
+    /** Inclui ou corrige o contato do protocolo (só os campos enviados; o cadastro do CRM30 não muda). */
+    editarContato: (id: string, corpo: ContatoEdicao) =>
+      pedir(buscar, `/atendimento/demandas/${seg(id)}/contato`, ehDemandaDetalhe, { metodo: "PATCH", corpo }),
+    /** Liga um protocolo sem cadastro a uma pessoa do CRM30. */
+    vincularPessoa: (id: string, pessoaId: string) =>
+      pedir(buscar, `/atendimento/demandas/${seg(id)}/pessoa`, ehDemandaDetalhe, {
+        metodo: "POST",
+        corpo: { pessoa_id: pessoaId },
+      }),
     /** Agregados do mapa de território (sem dado pessoal). */
     territorio: (filtros: FiltrosTerritorio = {}) => {
       const qs = queryTerritorio(filtros);
@@ -763,6 +778,9 @@ const ERROS_ATENDE: Record<string, string> = {
   contato_invalido: "Confira os dados informados (telefone com DDD, e-mail válido e CEP com 8 números).",
   busca_invalida: "Digite um nome, telefone, e-mail ou protocolo (AAAA-NNNNNN).",
   orgao_invalido: "Escolha um órgão da lista.",
+  contato_vazio: "O protocolo precisa de ao menos um dado de contato: substitua em vez de apagar.",
+  contato_mascarado: "Digite o telefone ou o e-mail por inteiro: valor parcial não é salvo.",
+  protocolo_ja_vinculado: "Este protocolo já está ligado a um cadastro do CRM30.",
   protocolo_invalido: "Informe o protocolo completo no formato AAAA-NNNNNN (ex.: 2026-000001).",
   cifra_indisponivel: "Os dados do denunciante não estão disponíveis neste ambiente.",
   cifra_invalida: "Não foi possível abrir os dados do denunciante deste protocolo.",

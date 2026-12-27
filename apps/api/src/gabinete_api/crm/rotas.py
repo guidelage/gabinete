@@ -14,12 +14,15 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Annotated, Any
+from urllib.parse import parse_qsl
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.crm import servico
@@ -28,21 +31,18 @@ from gabinete_api.crm.esquemas import (
     Busca,
     BuscaSugestao,
     CardDaPessoa,
-    Categoria,
     Dossie,
     Etiquetas,
     EtiquetaTotal,
+    Exportacao,
     GrupoDaPessoa,
-    Municipio,
     PaginaPessoas,
     PessoaCompleta,
     PessoaEdicao,
     PessoaNova,
     ProtocoloDaPessoa,
     Resumo,
-    Segmento,
     SegmentosResumo,
-    Situacao,
     SugestaoItem,
     Sugestoes,
 )
@@ -336,10 +336,14 @@ def editar(
     enviados = corpo.model_fields_set
     if not enviados:
         raise HTTPException(status_code=422, detail="corpo_vazio")
+    servico.recusar_mascara(corpo.telefone, corpo.email)
     if "nome" in enviados and corpo.nome is None:
         raise HTTPException(status_code=422, detail="nome_obrigatorio")
     linha = _ler(ctx, pessoa_id, "editar")
     hidratadas = servico.hidratar(ctx.conn, provedor, [linha])
+    if linha["o_cifra_pendente"] and pessoa_id not in hidratadas:
+        # Casca que não abriu não é cadastro vazio: regravar apagaria os índices de telefone e e-mail.
+        raise HTTPException(status_code=409, detail="contato_ilegivel")
     antes = servico.clara_da_linha(provedor, linha, hidratadas)
     if antes.cifra_invalida:
         # Recifrar a partir de campos vazios apagaria o que ainda é recuperável com a chave certa.
@@ -382,7 +386,8 @@ def editar(
             (
                 *cifrada.como_parametros(),
                 meta["categoria"],
-                meta["situacao"],
+                # Sem envio, `None` mantém o gravado: `linha` traz a situação CALCULADA, que não se grava.
+                corpo.situacao if "situacao" in enviados else None,
                 meta["municipio_ibge"],
                 meta["bairro"],
                 meta["origem_principal"],
@@ -396,23 +401,33 @@ def editar(
 
 
 # --- exportação ------------------------------------------------------------------------------------------------------
-@router.get("/exportar.csv")
-def exportar(
-    ctx: Ctx,
-    request: Request,
-    incluir_contato: bool = False,
-    categoria: Categoria | None = None,
-    situacao: Situacao | None = None,
-    segmento: Segmento | None = None,
-    municipio: Annotated[Municipio | None, Query()] = None,
-    etiqueta: Annotated[str | None, Query(min_length=2, max_length=40)] = None,
-) -> Response:
-    """CSV (UTF-8 com BOM, anti-injeção, `no-store`). Só filtros que não são dado pessoal: a busca textual não entra na
-    URL. `incluir_contato=true` exige ver contato inteiro (403 para quem o vê mascarado) e vai à auditoria."""
+async def _formulario_exportacao(request: Request) -> Exportacao:
+    """Lê o `<form method="post">` da tela. Só `x-www-form-urlencoded`, pela biblioteca padrão."""
+    cru = await request.body()
+    tipo = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if cru and tipo != "application/x-www-form-urlencoded":
+        raise HTTPException(status_code=415, detail="formato_invalido")
+    try:
+        campos = dict(parse_qsl(cru.decode("utf-8"), max_num_fields=len(Exportacao.model_fields), errors="strict"))
+    except ValueError:
+        raise HTTPException(status_code=422, detail="formulario_invalido") from None
+    try:
+        return Exportacao.model_validate(campos)
+    except ValidationError as erro:
+        raise RequestValidationError(erro.errors(include_url=False, include_context=False)) from None
+
+
+@router.post("/exportar.csv")
+def exportar(corpo: Annotated[Exportacao, Depends(_formulario_exportacao)], ctx: Ctx, request: Request) -> Response:
+    """CSV (UTF-8 com BOM, anti-injeção, `no-store`) do recorte que a tela mostra. É POST de formulário porque a busca
+    textual é dado pessoal e não entra em URL, e o navegador baixa o anexo sem `blob:` (ADR 0006). `incluir_contato`
+    exige ver contato inteiro (403 para quem o vê mascarado) e vai à auditoria."""
     a = servico.exigir_leitura(ctx.conn)
+    incluir_contato = corpo.incluir_contato
     if incluir_contato and not a.contato_completo:
         raise HTTPException(status_code=403, detail="sem permissão para exportar contato")
     provedor = servico.provedor_chaves(request)
+    busca = _busca(request, corpo.q)
     servico.sincronizar(ctx.conn)
     for _ in range(servico.LOTES_MAXIMOS_NA_EXPORTACAO):  # hidrata as cascas pendentes, em partes
         ids = [
@@ -421,11 +436,32 @@ def exportar(
         ]
         if not ids or not servico.hidratar(ctx.conn, provedor, ids):
             break
-    linhas = servico.linhas_do_banco(
-        ctx.conn,
-        "SELECT * FROM crm.exportar_pessoas(NULL, NULL, NULL, %s, %s, %s, %s, %s, %s)",
-        (categoria, situacao, segmento, municipio, etiqueta, incluir_contato),
+    filtros = (
+        busca.telefone_hmac if busca else None,
+        busca.email_hmac if busca else None,
+        list(busca.termos) if busca and busca.termos else None,
+        corpo.categoria,
+        corpo.situacao,
     )
+    try:
+        if corpo.grupo_id is not None:
+            # Como na lista, o segmento fica de fora dentro de um grupo.
+            linhas = servico.linhas_do_banco(
+                ctx.conn,
+                "SELECT * FROM crm.exportar_pessoas_grupo(%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (corpo.grupo_id, *filtros, corpo.municipio, corpo.etiqueta, incluir_contato),
+            )
+        else:
+            linhas = servico.linhas_do_banco(
+                ctx.conn,
+                "SELECT * FROM crm.exportar_pessoas(%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (*filtros, corpo.segmento, corpo.municipio, corpo.etiqueta, incluir_contato),
+            )
+    except psycopg.errors.NoDataFound:
+        raise HTTPException(status_code=404, detail="não encontrado") from None
+    if corpo.ordem == "protocolos":
+        # O banco entrega o recorte inteiro por interação recente; a ordenação estável repete a ordem da tela.
+        linhas = sorted(linhas, key=lambda r: r["o_total_protocolos"], reverse=True)
     cabecalho = ["Nome", "Categoria", "Situação", "Município (IBGE)", "Bairro", "Origem", "Etiquetas", "Protocolos",
                  "Última interação", "Cadastrado em"]  # fmt: skip
     if incluir_contato:

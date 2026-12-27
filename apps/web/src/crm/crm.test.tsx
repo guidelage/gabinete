@@ -17,12 +17,11 @@ import { crmDoHash, hashDoDossie, rotaDoHash } from "../rota";
 import {
   SEGMENTOS,
   corpoBuscaCrm,
+  corpoExportacaoCrm,
   criarClienteCrm,
   ehPessoaCrm,
   ehResumoCrm,
   mensagemErroCrm,
-  queryCrm,
-  urlExportarCrm,
   type ClienteCrm,
   type Dossie,
   type GrupoCrm,
@@ -133,6 +132,55 @@ const renderizar = (c: ReturnType<typeof cliente>, extra: Partial<Parameters<typ
 const botaoPor = (texto: string, raiz: ParentNode = document.body) => [...raiz.querySelectorAll("button")].find((b) => b.textContent?.trim() === texto || b.getAttribute("aria-label") === texto);
 const aba = (texto: string) => [...document.querySelectorAll("[role='tab']")].find((t) => t.textContent?.includes(texto)) as HTMLElement;
 
+describe("etiquetas do filtro", () => {
+  it("falha ao carregar avisa e deixa tentar de novo", async () => {
+    let vez = 0;
+    const c = cliente({
+      etiquetas: vi.fn(async () => (vez++ === 0 ? falha(500, "x") : ok({ itens: [{ id: "e1", nome: "Saúde", total: 4 }] }))),
+    });
+    tela = montar();
+    await renderizar(c);
+    expect(document.body.textContent).toContain("Não foi possível carregar as etiquetas");
+    await clicar(botaoPor("Tentar novamente"));
+    expect(document.body.textContent).not.toContain("Não foi possível carregar as etiquetas");
+  });
+
+  /** A base só passa a ter a etiqueta quando a gravação acontece. */
+  const baseQueCresce = () => {
+    const base = ["Saúde"];
+    const gravar = async () => {
+      base.push("Zona Oeste");
+      return ok(DOSSIE.pessoa);
+    };
+    return cliente({
+      etiquetas: vi.fn(async () => ok({ itens: base.map((nome, i) => ({ id: `e${i}`, nome, total: 1 })) })),
+      editar: vi.fn(gravar),
+      criar: vi.fn(gravar),
+    });
+  };
+  const opcoes = async () => opcoesDe(document.querySelector("[aria-label='Filtrar por etiqueta']") as HTMLElement);
+
+  it("a etiqueta criada no dossiê já aparece no filtro", async () => {
+    tela = montar();
+    await renderizar(baseQueCresce(), { dossieDoLink: ID_MARIA });
+    const gaveta = document.querySelector("dialog")!;
+    await digitar(gaveta.querySelector("input[aria-label='Nova etiqueta']"), "Zona Oeste");
+    await clicar(botaoPor("Adicionar", gaveta));
+    await clicar(botaoPor("Fechar", gaveta));
+    expect((await opcoes()).map((o) => o.texto)).toContain("Zona Oeste");
+  });
+
+  it("a etiqueta de um contato novo já aparece no filtro", async () => {
+    tela = montar();
+    await renderizar(baseQueCresce());
+    await clicar(botaoPor("Novo contato"));
+    const modal = document.querySelector("dialog")!;
+    await digitar(modal.querySelector("input[id$='-nome']"), "Fulana de Tal");
+    await clicar(botaoPor("Cadastrar", modal));
+    expect((await opcoes()).map((o) => o.texto)).toContain("Zona Oeste");
+  });
+});
+
 describe("contrato do cliente do CRM30", () => {
   it("valida o resumo, recusa o que quebra o contrato e fala a língua do mandato", () => {
     expect(ehResumoCrm(RESUMO)).toBe(true);
@@ -142,15 +190,14 @@ describe("contrato do cliente do CRM30", () => {
     expect(mensagemErroCrm("contato_duplicado", 409)).toContain("Já existe");
   });
 
-  it("filtros viram query só quando em uso; a exportação nunca leva o texto da busca e o contato é opt-in", () => {
-    expect(queryCrm({})).toBe("");
-    expect(queryCrm({ q: " maria ", segmento: "recorrentes", ordem: "protocolos", pagina: 2 })).toBe(
-      "?q=maria&segmento=recorrentes&ordem=protocolos&pagina=2",
-    );
-    const sem = urlExportarCrm({ q: "maria", situacao: "ativo" }, false);
-    expect(sem).toBe("/crm/exportar.csv?situacao=ativo&incluir_contato=false");
-    expect(sem).not.toContain("maria");
-    expect(urlExportarCrm({}, true)).toBe("/crm/exportar.csv?incluir_contato=true");
+  it("o corpo da exportação é o recorte da lista, sem paginação, e o contato é opt-in", () => {
+    expect(corpoExportacaoCrm({}, false)).toEqual({ incluir_contato: false });
+    expect(
+      corpoExportacaoCrm(
+        { q: " maria ", situacao: "ativo", municipio: "3304557", categoria: "lideranca", etiqueta: "Saúde", grupo_id: "g1", ordem: "protocolos", pagina: 2, por_pagina: 20 },
+        true,
+      ),
+    ).toEqual({ q: "maria", situacao: "ativo", municipio: "3304557", categoria: "lideranca", etiqueta: "Saúde", grupo_id: "g1", ordem: "protocolos", incluir_contato: true });
   });
 
   it("o dossiê tem endereço próprio só com o id: #/crm/pessoa/<uuid>", () => {
@@ -225,17 +272,22 @@ describe("CrmTela — lista, KPIs e filtros", () => {
     expect(c.listar).toHaveBeenLastCalledWith(expect.objectContaining({ q: "maria" }));
   });
 
-  it("Exportar CSV: o contato começa desmarcado e a opção muda o endereço do download", async () => {
+  it("Exportar CSV é um formulário POST com o que a tela mostra e só inclui contato quando marcado", async () => {
+    const c = cliente();
     tela = montar();
-    await renderizar(cliente());
-    const link = [...document.querySelectorAll("a")].find((a) => a.textContent?.includes("Exportar CSV")) as HTMLAnchorElement;
+    await renderizar(c);
+    const formulario = () => document.querySelector("form[action='/crm/exportar.csv']") as HTMLFormElement;
+    const campos = () => Object.fromEntries(new FormData(formulario()));
     const caixa = [...document.querySelectorAll("label")].find((l) => l.textContent?.includes("Incluir contato"))!.querySelector("input") as HTMLInputElement;
     expect(caixa.checked).toBe(false);
-    expect(link.getAttribute("href")).toContain("incluir_contato=false");
-    expect(link.hasAttribute("download")).toBe(true);
+    expect(formulario().getAttribute("method")).toBe("post");
+    expect(botaoPor("Exportar CSV")!.getAttribute("type")).toBe("submit");
+    await digitar(document.querySelector("input[type='search']") as HTMLInputElement, "maria");
+    await clicar(botaoPor("Buscar"));
+    expect(campos()).toEqual({ q: "maria", incluir_contato: "false" });
     await clicar(caixa);
-    expect(link.getAttribute("href")).toContain("incluir_contato=true");
     expect(document.body.textContent).toContain("registrada na auditoria");
+    expect(campos()).toEqual({ q: "maria", incluir_contato: "true" });
   });
 
   it("403 mostra o estado de sem acesso, sem lista", async () => {

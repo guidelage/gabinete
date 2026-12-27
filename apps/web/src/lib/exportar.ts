@@ -1,6 +1,7 @@
 // URLs de exportação (CSV, PDF e PPTX do PR #58). Download = navegação na mesma origem (`<a href download>`), o mesmo
 // mecanismo dos anexos do card: o BFF responde com `Content-Disposition: attachment` e `Cache-Control: no-store`.
 // Nada de blob:, nada de fetch. Texto livre (busca por nome de cidadão) nunca vai na URL.
+// Exceção (PR #116): o CSV do CRM30 leva a busca da tela e por isso é um `<form method="post">` (`crm/CrmTela.tsx`).
 
 import type { FiltrosQuadro } from "../mesa/api";
 import { parametrosDosFiltros } from "../mesa/api";

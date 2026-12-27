@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 Categoria = Literal["cidadao", "lideranca", "servidor", "entidade", "imprensa", "outro"]
 Situacao = Literal["ativo", "aguardando_retorno", "arquivado"]
+#: O que se marca à mão. "aguardando_retorno" sai dos protocolos (migration 0062), nunca de quem edita.
+SituacaoManual = Literal["ativo", "arquivado"]
 Origem = Literal["formulario", "whatsapp_business", "presencial", "telefone", "email", "manual"]
 Segmento = Literal[
     "recorrentes", "novos_30d", "aguardando_retorno", "liderancas", "sem_interacao_60d", "canal_whatsapp_presencial"
@@ -61,7 +63,7 @@ class _CamposPessoa(_Entrada):
 class PessoaNova(_CamposPessoa):
     nome: str = Field(min_length=1, max_length=200)
     categoria: Categoria = "cidadao"
-    situacao: Situacao = "ativo"
+    situacao: SituacaoManual = "ativo"
     origem_principal: Origem = "manual"
 
     @field_validator("nome", mode="before")
@@ -78,7 +80,7 @@ class PessoaEdicao(_CamposPessoa):
 
     nome: str | None = Field(default=None, max_length=200)
     categoria: Categoria | None = None
-    situacao: Situacao | None = None
+    situacao: SituacaoManual | None = None
     origem_principal: Origem | None = None
 
     @field_validator("nome", mode="before")
@@ -101,6 +103,20 @@ class Busca(_Entrada):
     ordem: Ordem = "recente"
     pagina: int = Field(default=1, ge=1, le=10_000)
     por_pagina: int = Field(default=25, ge=1, le=100)
+
+
+class Exportacao(_Entrada):
+    """Corpo de `POST /crm/exportar.csv`: o mesmo recorte da lista (inclusive busca e grupo), sem paginação."""
+
+    q: str | None = Field(default=None, max_length=200)
+    categoria: Categoria | None = None
+    situacao: Situacao | None = None
+    segmento: Segmento | None = None
+    municipio: Municipio | None = None
+    etiqueta: str | None = Field(default=None, min_length=2, max_length=40)
+    grupo_id: UUID | None = None
+    ordem: Ordem = "recente"
+    incluir_contato: bool = False
 
 
 class BuscaSugestao(_Entrada):

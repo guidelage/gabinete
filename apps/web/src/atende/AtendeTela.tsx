@@ -3,8 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { AvisoCifra } from "../components/ui/aviso-cifra";
+import { FalhaDeCarga } from "../components/ui/falha-carga";
 import { Badge } from "../components/ui/badge";
 import { Button, ButtonLink } from "../components/ui/button";
+import { FiltrosDaLista } from "../components/ui/filtros-lista";
 import { Seletor } from "../components/ui/seletor";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { SegmentedControl, type OpcaoSegmento } from "../components/ui/segmented-control";
@@ -23,11 +25,14 @@ import {
   type ClienteAtende,
   type DemandaResumo,
   type FiltroRetorno,
+  type OrgaoRj,
+  type PeriodoDias,
   type StatusPublico,
+  PERIODOS_DIAS,
 } from "./api";
 import type { ClienteCrm, PessoaParaProtocolo } from "../crm/api";
 import { DetalheProtocolo } from "./DetalheProtocolo";
-import { nomeMunicipioRj } from "./municipios-rj";
+import { MUNICIPIOS_RJ, nomeMunicipioRj } from "./municipios-rj";
 import { NovoProtocolo } from "./NovoProtocolo";
 import { PainelCanais } from "./PainelCanais";
 import type { ClienteConversas, Contadores } from "./api-conversas";
@@ -35,6 +40,13 @@ import { ConversasTela } from "./ConversasTela";
 import type { criarClientePerfil } from "../perfil/api";
 
 type FiltroStatus = "todas" | StatusPublico;
+
+const ROTULO_PERIODO: Record<PeriodoDias, string> = {
+  todos: "Todo o período",
+  "7": "Últimos 7 dias",
+  "30": "Últimos 30 dias",
+  "90": "Últimos 90 dias",
+};
 
 const ATALHOS_RETORNO: readonly { valor: FiltroRetorno; rotulo: string }[] = [
   { valor: "pronta", rotulo: "Pronta para responder" },
@@ -118,6 +130,12 @@ export function AtendeTela({
   // Filtros da fila (só em memória)
   const [statusFiltro, setStatusFiltro] = useState<FiltroStatus>("todas");
   const [canalFiltro, setCanalFiltro] = useState<CanalAbertura | "">("");
+  const [municipioFiltro, setMunicipioFiltro] = useState("");
+  const [orgaoFiltro, setOrgaoFiltro] = useState("");
+  const [diasFiltro, setDiasFiltro] = useState<PeriodoDias>("todos");
+  const [orgaos, setOrgaos] = useState<OrgaoRj[]>([]);
+  const [falhaOrgaos, setFalhaOrgaos] = useState(false);
+  const [tentativaOrgaos, setTentativaOrgaos] = useState(0);
   const [retornoFiltro, setRetornoFiltro] = useState<FiltroRetorno | null>(null);
   const [porRetorno, setPorRetorno] = useState<Partial<Record<FiltroRetorno, number>>>({});
   const [incluirContato, setIncluirContato] = useState(false);
@@ -174,6 +192,9 @@ export function AtendeTela({
         status_publico: statusFiltro === "todas" ? null : statusFiltro,
         canal: canalFiltro || null,
         retorno: retornoFiltro,
+        municipio_ibge: municipioFiltro || null,
+        orgao_rj_id: orgaoFiltro || null,
+        dias: diasFiltro,
         cursor: continuar,
       });
       if (meu !== pedido.current) return;
@@ -190,12 +211,24 @@ export function AtendeTela({
       setPodeEscrever(r.dados.pode_escrever);
       if (r.dados.areas_destino) setAreasDestino(r.dados.areas_destino);
     },
-    [cliente, statusFiltro, canalFiltro, retornoFiltro],
+    [cliente, statusFiltro, canalFiltro, retornoFiltro, municipioFiltro, orgaoFiltro, diasFiltro],
   );
 
   useEffect(() => {
     void carregar(null);
   }, [carregar]);
+
+  useEffect(() => {
+    let vivo = true;
+    void cliente.orgaos().then((r) => {
+      if (!vivo) return;
+      setFalhaOrgaos(!r.ok);
+      if (r.ok) setOrgaos(r.dados);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [cliente, tentativaOrgaos]);
 
   useEffect(() => {
     if (abrirNovoNaCarga && podeEscrever) {
@@ -245,6 +278,14 @@ export function AtendeTela({
   }
 
   const lista = resultados ?? itens ?? [];
+  const filtrosAtivos = [canalFiltro, municipioFiltro, orgaoFiltro, diasFiltro !== "todos"].filter(Boolean).length;
+  function limparFiltros() {
+    limparBusca();
+    setCanalFiltro("");
+    setMunicipioFiltro("");
+    setOrgaoFiltro("");
+    setDiasFiltro("todos");
+  }
   const demandaAberta = aberto ?? (protocoloDoLink ? { id: protocoloDoLink, aba: "resumo" as const } : null);
 
   return (
@@ -396,22 +437,77 @@ export function AtendeTela({
                 setStatusFiltro(novo);
               }}
             />
-            <Seletor
-              aria-label="Filtrar por canal"
-              value={canalFiltro}
-              aoMudar={(escolha) => {
-                limparBusca();
-                setCanalFiltro(escolha as CanalAbertura | "");
-              }}
-              className="h-9 w-40 text-sm"
-            >
-              <option value="">Todos os canais</option>
-              {CANAIS_ABERTURA.map((c) => (
-                <option key={c} value={c}>
-                  {ROTULO_CANAL[c]}
-                </option>
-              ))}
-            </Seletor>
+          </div>
+
+          {falhaOrgaos && (
+            <FalhaDeCarga texto="Não foi possível carregar a lista de órgãos." aoTentar={() => setTentativaOrgaos((n) => n + 1)} />
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <FiltrosDaLista ativos={filtrosAtivos} aoLimpar={limparFiltros}>
+              <Seletor
+                aria-label="Filtrar por canal"
+                value={canalFiltro}
+                aoMudar={(escolha) => {
+                  limparBusca();
+                  setCanalFiltro(escolha as CanalAbertura | "");
+                }}
+                className="h-9 w-40 text-sm max-sm:w-full"
+              >
+                <option value="">Todos os canais</option>
+                {CANAIS_ABERTURA.map((c) => (
+                  <option key={c} value={c}>
+                    {ROTULO_CANAL[c]}
+                  </option>
+                ))}
+              </Seletor>
+              <Seletor
+                aria-label="Filtrar por município" buscavel buscaPlaceholder="Buscar município…"
+                value={municipioFiltro}
+                aoMudar={(escolha) => {
+                  limparBusca();
+                  setMunicipioFiltro(escolha);
+                }}
+                className="h-9 w-52 text-sm max-sm:w-full"
+              >
+                <option value="">Todos os municípios</option>
+                {MUNICIPIOS_RJ.map((m) => (
+                  <option key={m.codigo} value={m.codigo}>
+                    {m.nome}
+                  </option>
+                ))}
+              </Seletor>
+              <Seletor
+                aria-label="Filtrar por órgão" buscavel buscaPlaceholder="Buscar órgão…"
+                value={orgaoFiltro}
+                aoMudar={(escolha) => {
+                  limparBusca();
+                  setOrgaoFiltro(escolha);
+                }}
+                className="h-9 w-56 text-sm max-sm:w-full"
+              >
+                <option value="">Todos os órgãos</option>
+                {orgaos.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.sigla} · {o.nome}
+                  </option>
+                ))}
+              </Seletor>
+              <Seletor
+                aria-label="Filtrar por período"
+                value={diasFiltro}
+                aoMudar={(escolha) => {
+                  limparBusca();
+                  setDiasFiltro(escolha as PeriodoDias);
+                }}
+                className="h-9 w-44 text-sm max-sm:w-full"
+              >
+                {PERIODOS_DIAS.map((p) => (
+                  <option key={p} value={p}>
+                    {ROTULO_PERIODO[p]}
+                  </option>
+                ))}
+              </Seletor>
+            </FiltrosDaLista>
           </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -421,6 +517,9 @@ export function AtendeTela({
                   status_publico: statusFiltro === "todas" ? null : statusFiltro,
                   canal: canalFiltro || null,
                   retorno: retornoFiltro,
+                  municipio_ibge: municipioFiltro || null,
+                  orgao_rj_id: orgaoFiltro || null,
+                  dias: diasFiltro === "todos" ? null : diasFiltro,
                 },
                 incluirContato,
               )}
@@ -669,6 +768,7 @@ export function AtendeTela({
         <DetalheProtocolo
           cliente={cliente}
           demandaId={demandaAberta.id}
+          clienteCrm={clienteCrm}
           abaInicial={demandaAberta.aba}
           podeEscrever={podeEscrever}
           areasDestino={areasDestino}

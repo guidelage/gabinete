@@ -4,7 +4,6 @@
 // em endereço de navegação (#/crm/pessoa/<uuid>).
 
 import { pedir, type Buscar, type Falha, type Resultado } from "../mesa/api";
-import { urlComQuery } from "../lib/exportar";
 
 export const CATEGORIAS = ["cidadao", "lideranca", "servidor", "entidade", "imprensa", "outro"] as const;
 export type Categoria = (typeof CATEGORIAS)[number];
@@ -18,6 +17,8 @@ export const ROTULO_CATEGORIA: Record<Categoria, string> = {
 };
 
 export const SITUACOES = ["ativo", "aguardando_retorno", "arquivado"] as const;
+/** O que se marca à mão. "Aguardando retorno" sai dos protocolos em aberto, calculado no banco. */
+export const SITUACOES_MANUAIS = ["ativo", "arquivado"] as const;
 export type Situacao = (typeof SITUACOES)[number];
 export const ROTULO_SITUACAO: Record<Situacao, string> = {
   ativo: "Ativo",
@@ -346,33 +347,13 @@ export function corpoBuscaCrm(f: FiltrosCrm): Record<string, string | number> {
   >;
 }
 
-export function queryCrm(f: FiltrosCrm): string {
-  return urlComQuery("", {
-    q: f.q?.trim() || null,
-    categoria: f.categoria || null,
-    situacao: f.situacao || null,
-    segmento: f.segmento || null,
-    municipio: f.municipio || null,
-    etiqueta: f.etiqueta || null,
-    ordem: f.ordem && f.ordem !== "recente" ? f.ordem : null,
-    pagina: f.pagina && f.pagina > 1 ? f.pagina : null,
-    por_pagina: f.por_pagina ?? null,
-  });
-}
-
 /**
- * Exportação CSV: navegação na mesma origem (`<a download>`). O contato só sai com `incluir_contato=true`, que o servidor
- * confere (permissão de contato) e audita; o padrão é falso. Sem texto de busca na URL: a busca livre fica de fora.
+ * Campos do `<form method="post">` da exportação: o mesmo recorte da lista, sem paginação. É formulário porque a busca
+ * textual é dado pessoal (não entra em URL) e o navegador baixa o anexo sozinho, sem a tela montar o arquivo.
  */
-export function urlExportarCrm(filtros: FiltrosCrm, incluirContato: boolean): string {
-  return urlComQuery("/crm/exportar.csv", {
-    categoria: filtros.categoria || null,
-    situacao: filtros.situacao || null,
-    segmento: filtros.segmento || null,
-    municipio: filtros.municipio || null,
-    etiqueta: filtros.etiqueta || null,
-    incluir_contato: incluirContato ? "true" : "false",
-  });
+export function corpoExportacaoCrm(f: FiltrosCrm, incluirContato: boolean): Record<string, string | boolean> {
+  const { pagina: _p, por_pagina: _pp, ...recorte } = corpoBuscaCrm(f);
+  return { ...(recorte as Record<string, string>), incluir_contato: incluirContato };
 }
 
 /** Falha do cadastro; no 409 de duplicidade traz o id da pessoa que já está na base (para abrir o dossiê dela). */
@@ -504,6 +485,9 @@ const ERROS_CRM: Record<string, string> = {
   cifra_indisponivel: "Os dados pessoais não estão disponíveis neste ambiente.",
   cifra_invalida: "Não foi possível abrir os dados desta pessoa.",
   nada_a_alterar: "Nenhuma alteração para salvar.",
+  contato_mascarado: "Digite o telefone ou o e-mail por inteiro: valor parcial não é salvo.",
+  contato_invalido: "Confira os dados (telefone com DDD e e-mail válido).",
+  contato_ilegivel: "Não foi possível abrir o contato deste cadastro agora, então nada foi alterado.",
   etiqueta_invalida: "Confira as etiquetas (até 40 caracteres cada).",
   grupo_duplicado: "Já existe um grupo com esse nome.",
   grupos_demais: "Você chegou ao limite de grupos do CRM30.",

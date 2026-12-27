@@ -125,6 +125,7 @@ async function detalhe(extra: Partial<DemandaDetalhe> = {}) {
   const demanda = { ...DETALHE, ...extra };
   const cliente = {
     pessoas: vi.fn(async () => ok([])),
+    orgaos: vi.fn(async () => ok([])),
     detalhar: vi.fn(async () => ok(demanda)),
     triar: vi.fn(async () => ok({ ...demanda, status_publico: "arquivada" as const })),
     encaminhar: vi.fn(async () =>
@@ -219,7 +220,7 @@ const LINHA: DemandaResumo = {
 describe("filas de retorno ao cidadão", () => {
   it("os atalhos filtram a fila, se alternam e não convivem com o filtro de status", async () => {
     const listar = vi.fn(async (_o: Record<string, unknown>) => ok({ ...PAGINA, itens: [LINHA] }));
-    const cliente = { listar } as unknown as ClienteAtende;
+    const cliente = { listar, orgaos: vi.fn(async () => ok([])) } as unknown as ClienteAtende;
     tela = montar();
     await tela.render(
       <ProvedorAvisos>
@@ -248,7 +249,7 @@ describe("filas de retorno ao cidadão", () => {
     tela = montar();
     await tela.render(
       <ProvedorAvisos>
-        <AtendeTela cliente={{ listar } as unknown as ClienteAtende} protocoloDoLink={null} aoFecharProtocoloDoLink={vi.fn()} />
+        <AtendeTela cliente={{ listar, orgaos: vi.fn(async () => ok([])) } as unknown as ClienteAtende} protocoloDoLink={null} aoFecharProtocoloDoLink={vi.fn()} />
       </ProvedorAvisos>,
     );
     await clicar(botao("Aprovada · falta entregar"));
@@ -264,7 +265,7 @@ describe("filas de retorno ao cidadão", () => {
   });
 
   it("a busca cifrada explica o que ela acha", async () => {
-    const cliente = { listar: vi.fn(async () => ok(PAGINA)) } as unknown as ClienteAtende;
+    const cliente = { listar: vi.fn(async () => ok(PAGINA)), orgaos: vi.fn(async () => ok([])) } as unknown as ClienteAtende;
     tela = montar();
     await tela.render(
       <ProvedorAvisos>

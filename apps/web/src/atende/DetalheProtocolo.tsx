@@ -1,8 +1,9 @@
-import { Check, CheckCircle2, Clock, ContactRound, Copy, ExternalLink, RotateCcw, Send } from "lucide-react";
+import { Check, CheckCircle2, Clock, ContactRound, Copy, ExternalLink, Pencil, RotateCcw, Send } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { AvisoCifra } from "../components/ui/aviso-cifra";
+import { FalhaDeCarga } from "../components/ui/falha-carga";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Campo, Textarea } from "../components/ui/campos";
@@ -12,6 +13,9 @@ import type { Mencionavel } from "../mesa/api";
 import { BotaoEncaminhar } from "../equipe/ModalEncaminhar";
 import { CampoMencoes } from "./CampoMencoes";
 import { Dialog } from "../components/ui/dialog";
+import { FormularioContato, type DadosContato } from "../components/ui/formulario-contato";
+import type { ClienteCrm } from "../crm/api";
+import { VincularPessoa } from "./VincularPessoa";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { HoldButton } from "../components/ui/hold-button";
 import { Input } from "../components/ui/input";
@@ -36,6 +40,7 @@ import {
   type ClienteAtende,
   type DemandaDetalhe,
   comoMencionavel,
+  type OrgaoRj,
   type PessoaEncaminhamento,
   type StatusPublico,
   type StatusTriagem,
@@ -106,6 +111,8 @@ export interface DetalheProtocoloProps {
   /** Aba em que a gaveta abre (a lista abre "resposta" quando o card do Flow30 já foi concluído). */
   abaInicial?: AbaProtocolo;
   areasDestino?: readonly AreaDestino[];
+  /** Quem tem acesso ao CRM30 liga o protocolo a uma pessoa da base. */
+  clienteCrm?: ClienteCrm | undefined;
   aoFechar: () => void;
   aoAtualizar: () => void;
 }
@@ -120,6 +127,7 @@ export function DetalheProtocolo({
   podeEscrever,
   abaInicial = "resumo",
   areasDestino = [],
+  clienteCrm,
   aoFechar,
   aoAtualizar,
 }: DetalheProtocoloProps) {
@@ -134,6 +142,12 @@ export function DetalheProtocolo({
   const [municipio, setMunicipio] = useState("");
   const [bairro, setBairro] = useState("");
   const [tema, setTema] = useState("");
+  const [orgaoId, setOrgaoId] = useState("");
+  const [orgaos, setOrgaos] = useState<OrgaoRj[]>([]);
+  const [falhaOrgaos, setFalhaOrgaos] = useState(false);
+  const [tentativaOrgaos, setTentativaOrgaos] = useState(0);
+  const [editandoContato, setEditandoContato] = useState(false);
+  const [salvandoContato, setSalvandoContato] = useState(false);
   const [estadoSalvar, setEstadoSalvar] = useState<EstadoAcao>("ocioso");
   const [confirmandoArquivo, setConfirmandoArquivo] = useState(false);
 
@@ -174,6 +188,7 @@ export function DetalheProtocolo({
     setMunicipio(d.municipio_ibge ?? "");
     setBairro(d.bairro ?? "");
     setTema(d.tema ?? "");
+    setOrgaoId(d.orgao_rj?.id ?? "");
     const rascunhoAtual = d.respostas.find((r) => r.status === "rascunho");
     setTextoResposta(rascunhoAtual ? rascunhoAtual.texto : "");
   }, []);
@@ -186,6 +201,19 @@ export function DetalheProtocolo({
     }
     sincronizarEstado(r.dados);
   }, [cliente, demandaId, sincronizarEstado]);
+
+  useEffect(() => {
+    if (!podeEscrever) return;
+    let vivo = true;
+    void cliente.orgaos().then((r) => {
+      if (!vivo) return;
+      setFalhaOrgaos(!r.ok);
+      if (r.ok) setOrgaos(r.dados);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [cliente, podeEscrever, tentativaOrgaos]);
 
   useEffect(() => {
     let vivo = true;
@@ -212,6 +240,7 @@ export function DetalheProtocolo({
     setAbrindoDevolucao(false);
     setMotivoDevolucao("");
     setConfirmandoArquivo(false);
+    setEditandoContato(false);
 
     void cliente.detalhar(demandaId).then((r) => {
       if (!vivo) return;
@@ -271,6 +300,8 @@ export function DetalheProtocolo({
       municipio_ibge: municipio || null,
       bairro: bairro.trim() || null,
       tema: tema.trim() || null,
+      // Só quando muda: regravar um órgão que saiu do catálogo seria recusado.
+      ...(orgaoId !== (demanda.orgao_rj?.id ?? "") ? { orgao_rj_id: orgaoId || null } : {}),
     });
     if (!r.ok) {
       setEstadoSalvar("ocioso");
@@ -282,6 +313,23 @@ export function DetalheProtocolo({
     avisar("Triagem atualizada", "sucesso");
     aoAtualizar();
     setTimeout(() => setEstadoSalvar("ocioso"), 1200);
+  }
+
+  /** Contato e vínculo trocam só a demanda: o que está sendo digitado na triagem fica. */
+  function atualizarDemanda(d: DemandaDetalhe) {
+    setDemanda(d);
+    aoAtualizar();
+  }
+
+  async function salvarContato(mudou: Partial<DadosContato>) {
+    if (!demanda) return;
+    setSalvandoContato(true);
+    const r = await cliente.editarContato(demanda.id, mudou);
+    setSalvandoContato(false);
+    if (!r.ok) return avisar(mensagemErroAtende(r.codigo, r.status), "erro");
+    setEditandoContato(false);
+    atualizarDemanda(r.dados);
+    avisar("Contato atualizado", "sucesso");
   }
 
   async function encaminharParaFlow() {
@@ -465,6 +513,11 @@ export function DetalheProtocolo({
     aoAtualizar();
   }
 
+  const orgaosDaTriagem = orgaos.filter(
+    (o) => o.id === orgaoId || !o.municipio_ibge || !municipio || o.municipio_ibge === municipio,
+  );
+  const temContato = Boolean(demanda?.contato?.nome || demanda?.contato?.telefone || demanda?.contato?.email);
+
   const titulo = demanda ? `Protocolo ${demanda.protocolo}` : "Detalhes do protocolo";
   const respostaAprovada = demanda?.respostas.find((r) => r.status === "aprovada") ?? null;
   const jaRespondido = demanda?.status_publico === "respondida" || respostaAprovada !== null;
@@ -642,6 +695,48 @@ export function DetalheProtocolo({
                 {demanda.contato?.mascarado && (
                   <p className="m-0 mt-2.5 text-xs text-texto-fraco">Telefone e e-mail parciais para o seu perfil.</p>
                 )}
+                {podeEscrever && demanda.cifra_invalida !== true && (
+                  <div className="mt-3">
+                    {editandoContato && !demanda.pessoa_id && (
+                      <p role="note" className="m-0 mb-3 text-xs text-texto-fraco">
+                        Salvar liga este protocolo ao CRM30 (ao cadastro de mesmo telefone ou e-mail, ou a um novo), e o
+                        vínculo não se desfaz pela tela.
+                        {clienteCrm ? " Se a pessoa já está na base, use antes “Vincular pessoa do CRM30”." : ""}
+                      </p>
+                    )}
+                    {editandoContato ? (
+                      <FormularioContato
+                        atual={{
+                          nome: demanda.contato?.nome ?? null,
+                          telefone: demanda.contato?.telefone ?? null,
+                          email: demanda.contato?.email ?? null,
+                        }}
+                        mascarado={demanda.contato?.mascarado === true}
+                        salvando={salvandoContato}
+                        aoCancelar={() => setEditandoContato(false)}
+                        aoSalvar={(mudou) => void salvarContato(mudou)}
+                      />
+                    ) : (
+                      <Button variante="secundaria" tamanho="compacto" onClick={() => setEditandoContato(true)}>
+                        <Pencil aria-hidden="true" focusable="false" size={14} />
+                        {temContato ? "Editar contato" : "Incluir contato"}
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {podeEscrever && clienteCrm && !demanda.pessoa_id && demanda.cifra_invalida !== true && (
+                  <VincularPessoa
+                    key={demanda.id}
+                    cliente={cliente}
+                    clienteCrm={clienteCrm}
+                    demandaId={demanda.id}
+                    aoVincular={(d) => {
+                      setEditandoContato(false);
+                      atualizarDemanda(d);
+                      avisar("Protocolo vinculado ao CRM30", "sucesso");
+                    }}
+                  />
+                )}
                 {demanda.pessoa_id && (
                   <p className="m-0 mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-borda pt-3 text-sm text-texto">
                     <ContactRound aria-hidden="true" focusable="false" size={15} className="shrink-0 text-texto-fraco" />
@@ -698,6 +793,30 @@ export function DetalheProtocolo({
                         {MUNICIPIOS_RJ.map((m) => (
                           <option key={m.codigo} value={m.codigo}>
                             {m.nome}
+                          </option>
+                        ))}
+                      </Seletor>
+                    </Campo>
+                    {falhaOrgaos && (
+                      <FalhaDeCarga texto="Não foi possível carregar a lista de órgãos." aoTentar={() => setTentativaOrgaos((n) => n + 1)} />
+                    )}
+                    <Campo id="atende-triagem-orgao" rotulo="Órgão relacionado">
+                      <Seletor
+                        id="atende-triagem-orgao"
+                        buscavel
+                        buscaPlaceholder="Buscar órgão…"
+                        value={orgaoId}
+                        aoMudar={(escolha) => setOrgaoId(escolha)}
+                      >
+                        <option value="">Não informado</option>
+                        {demanda.orgao_rj && !orgaosDaTriagem.some((o) => o.id === demanda.orgao_rj?.id) && (
+                          <option value={demanda.orgao_rj.id}>
+                            {demanda.orgao_rj.sigla} · {demanda.orgao_rj.nome}
+                          </option>
+                        )}
+                        {orgaosDaTriagem.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.sigla} · {o.nome}
                           </option>
                         ))}
                       </Seletor>

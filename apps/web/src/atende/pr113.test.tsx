@@ -45,6 +45,7 @@ async function triagem(status: StatusPublico, extra: Partial<DemandaDetalhe> = {
   const demanda = { ...DETALHE, status_publico: status, ...extra };
   const cliente = {
     pessoas: vi.fn(async () => ok([])),
+    orgaos: vi.fn(async () => ok([])),
     detalhar: vi.fn(async () => ok(demanda)),
     triar: vi.fn(async () => ok(demanda)),
   } as unknown as ClienteAtende;

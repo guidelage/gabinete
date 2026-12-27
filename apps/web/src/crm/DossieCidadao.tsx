@@ -1,4 +1,4 @@
-import { Mail, MapPin, Phone, Plus, StickyNote, X } from "lucide-react";
+import { Mail, MapPin, Pencil, Phone, Plus, StickyNote, X } from "lucide-react";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 
 import { nomeMunicipioRj } from "../atende/municipios-rj";
@@ -9,6 +9,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
+import { FormularioContato, type DadosContato } from "../components/ui/formulario-contato";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { Input } from "../components/ui/input";
 import { useAvisos } from "../components/ui/toast";
@@ -19,7 +20,7 @@ import {
   CATEGORIAS,
   ROTULO_CATEGORIA,
   ROTULO_SITUACAO,
-  SITUACOES,
+  SITUACOES_MANUAIS,
   mensagemErroCrm,
   rotuloOrigem,
   type Categoria,
@@ -69,6 +70,7 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
   const [novaEtiqueta, setNovaEtiqueta] = useState("");
   const [sugestoes, setSugestoes] = useState<string[]>([]);
   const [salvando, setSalvando] = useState(false);
+  const [editandoContato, setEditandoContato] = useState(false);
   const [escolhendoGrupo, setEscolhendoGrupo] = useState(false);
   const [gruposDaBase, setGruposDaBase] = useState<GrupoCrm[]>([]);
   const [grupoEscolhido, setGrupoEscolhido] = useState("");
@@ -83,6 +85,7 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
 
   useEffect(() => {
     setDossie(null);
+    setEditandoContato(false);
     void carregar();
   }, [carregar]);
 
@@ -126,18 +129,26 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
   }
 
   /** Salva uma mudança e troca o dossiê pelo que o servidor devolveu (a verdade fica no banco). */
-  async function mudar(corpo: Parameters<ClienteCrm["editar"]>[1], sucesso: string) {
-    if (!pessoa || salvando) return;
+  async function mudar(corpo: Parameters<ClienteCrm["editar"]>[1], sucesso: string): Promise<boolean> {
+    if (!pessoa || salvando) return false;
     setSalvando(true);
     const r = await cliente.editar(pessoa.id, corpo);
     setSalvando(false);
     if (!r.ok) {
       avisar(mensagemErroCrm(r.codigo, r.status), "erro");
-      return;
+      return false;
     }
     setDossie((d) => (d ? { ...d, pessoa: r.dados } : d));
     avisar(sucesso, "sucesso");
     aoAtualizar?.();
+    return true;
+  }
+
+  async function salvarContato(mudou: Partial<DadosContato>) {
+    // Nome nunca fica vazio no cadastro.
+    if (mudou.nome === null) return avisar("O cadastro precisa de um nome.", "erro");
+    const { nome, ...resto } = mudou;
+    if (await mudar({ ...resto, ...(nome ? { nome } : {}) }, "Contato atualizado")) setEditandoContato(false);
   }
 
   function adicionarEtiqueta(e: FormEvent) {
@@ -238,6 +249,17 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
           </div>
 
           <Secao id={`${idBase}-contato`} titulo="Contato">
+            {editandoContato ? (
+              <FormularioContato
+                atual={{ nome: pessoa.nome, telefone: pessoa.contato.telefone, email: pessoa.contato.email, endereco: pessoa.endereco ?? null }}
+                mascarado={pessoa.contato.mascarado}
+                comEndereco
+                salvando={salvando}
+                aoCancelar={() => setEditandoContato(false)}
+                aoSalvar={(mudou) => void salvarContato(mudou)}
+              />
+            ) : (
+              <>
             <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm text-texto">
               <li className="flex items-center gap-2">
                 <Phone aria-hidden="true" focusable="false" size={14} className="shrink-0 text-texto-fraco" />
@@ -267,6 +289,14 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
                 Telefone e e-mail aparecem mascarados para o seu perfil (ADR 0005).
               </p>
             )}
+            {dossie.pode_escrever !== false && !ilegivel && (
+              <Button variante="secundaria" tamanho="compacto" className="mt-3" onClick={() => setEditandoContato(true)}>
+                <Pencil aria-hidden="true" focusable="false" size={14} />
+                Editar contato
+              </Button>
+            )}
+              </>
+            )}
           </Secao>
 
           <Secao id={`${idBase}-classificacao`} titulo="Classificação">
@@ -289,12 +319,12 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
               <label className="block text-sm text-texto">
                 <span className="mb-1 block text-xs text-texto-fraco">Situação</span>
                 <Seletor
-                  value={pessoa.situacao}
+                  value={pessoa.situacao === "arquivado" ? "arquivado" : "ativo"}
                   disabled={bloqueado}
                   aoMudar={(escolha) => void mudar({ situacao: escolha as Situacao }, "Situação atualizada")}
                   className="h-9 text-sm"
                 >
-                  {SITUACOES.map((s) => (
+                  {SITUACOES_MANUAIS.map((s) => (
                     <option key={s} value={s}>
                       {ROTULO_SITUACAO[s]}
                     </option>
@@ -302,6 +332,7 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
                 </Seletor>
               </label>
             </div>
+            <p className="m-0 mt-2 text-xs text-texto-fraco">“Aguardando retorno” aparece sozinho enquanto houver protocolo sem resposta.</p>
           </Secao>
 
           <Secao id={`${idBase}-etiquetas`} titulo="Etiquetas">

@@ -12,7 +12,7 @@ import { dataHora } from "../mesa/regras";
 import { NOME_AREA } from "../rotulos";
 import type { ClienteConsulta, FonteApi, ResultadoApi } from "./api";
 import type { PedidoDeDemanda } from "./ConsultaTela";
-import { AREA_PADRAO_DA_FONTE, entradasDoResultado, mensagemDaApiPublica, type EntradaDeResultado } from "./resultado";
+import { AREA_PADRAO_DA_FONTE, entradasDoResultado, mensagemDaApiPublica, recorteDoPncp, type EntradaDeResultado } from "./resultado";
 
 const TRIBUNAIS = ["TJRJ", "TRF2", "TRE-RJ", "TRT1", "TJSP", "TJMG", "TJDFT", "TRF1", "TRF3", "TRT2", "STJ", "TST"] as const;
 const AREAS_DA_API = (["fiscalizacao", "legislativo"] as const).map((codigo) => ({ codigo, nome: NOME_AREA[codigo] ?? codigo }));
@@ -55,6 +55,7 @@ export function CartaoApiPublica({ fonte, titulo, campo, dica, consultar, comTri
   }
 
   const entradas = resultado !== null && resultado.estado !== "nao_configurado" ? entradasDoResultado(resultado) : [];
+  const recorte = resultado !== null ? recorteDoPncp(resultado) : null;
 
   function pedir(entrada: EntradaDeResultado, encaminhar: boolean) {
     aoPedirDemanda({
@@ -136,7 +137,12 @@ export function CartaoApiPublica({ fonte, titulo, campo, dica, consultar, comTri
             <Badge>{resultado.cache === true ? "Do cache" : "Agora"}</Badge>
             {resultado.consultado_em ? <span className="tabular-nums">Consultado em {dataHora(resultado.consultado_em)}</span> : null}
           </p>
-          {entradas.length === 0 ? (
+          {recorte !== null && <p className="m-0 text-xs text-texto-fraco tabular-nums">{recorte.linha}</p>}
+          {entradas.length === 0 && recorte !== null ? (
+            <Alert variante="neutro" className="mb-0">
+              {recorte.vazio}
+            </Alert>
+          ) : entradas.length === 0 ? (
             <p className="m-0 text-sm text-texto-fraco">A fonte não devolveu registros para essa busca.</p>
           ) : (
             <ul className="m-0 grid list-none gap-2 p-0">

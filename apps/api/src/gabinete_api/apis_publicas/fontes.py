@@ -263,13 +263,13 @@ def params_pncp(
 
 def normalizar_pncp(dado: Any, termo: str | None = None) -> dict[str, Any]:
     """Resposta de `/api/consulta/v1/contratacoes/publicacao` (`data`, `totalRegistros`, `totalPaginas`). A API não tem
-    busca por palavra: `termo` filtra o OBJETO da compra na página recebida (sem acento e sem caixa)."""
+    busca por palavra: `termo` filtra o OBJETO da compra na página recebida (sem acento e sem caixa). `analisados` e
+    `correspondencias` dizem o tamanho do recorte, para a tela não passar "nada nesta página" por "não existe"."""
     itens = _chave(dado, "data")
     alvo = _sem_acento(termo.strip()) if termo and termo.strip() else None
+    recebidos = [it for it in itens if isinstance(it, dict)] if isinstance(itens, list) else []
     saida: list[dict[str, Any]] = []
-    for it in itens if isinstance(itens, list) else []:
-        if not isinstance(it, dict):
-            continue
+    for it in recebidos:
         objeto = limpar(it.get("objetoCompra"), 400)
         if alvo is not None and alvo not in _sem_acento(objeto or ""):
             continue
@@ -300,6 +300,8 @@ def normalizar_pncp(dado: Any, termo: str | None = None) -> dict[str, Any]:
         if alvo is not None
         else (total if isinstance(total, int) and not isinstance(total, bool) else len(saida)),
         "total_no_periodo": total if isinstance(total, int) and not isinstance(total, bool) else None,
+        "analisados": len(recebidos),
+        "correspondencias": len(saida),
     }
 
 

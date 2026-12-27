@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, date, datetime
 from typing import Any
 
 import httpx2
@@ -225,3 +226,60 @@ def test_fontes_homonimas_somam_quem_pode_ver() -> None:
     assert "r" not in _juntar(_f(None), _f(fiscal))[0]
     assert _juntar(_f(fiscal), _f(legis))[0]["r"] == ["mural_restrito", ["fiscalizacao", "legislativo"]]
     assert len(_juntar(_f(fiscal), _f(legis))) == 1
+
+
+# --- Modo Local: interpretação da pergunta (F1) -------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "pergunta",
+    [
+        "O que está na agenda desta semana?",
+        "O que está na agenda e na escala desta semana?",
+        "Quais demandas do Flow30 estão paradas ou com prazo vencido?",
+        "Resuma os atendimentos do Disk30 que precisam de resposta hoje.",
+        "Resuma os atendimentos de hoje",
+        "Quais lideranças do CRM30 atuam no meu território?",
+        "Quais demandas estão paradas?",
+    ],
+)
+def test_pergunta_que_so_nomeia_modulo_e_periodo_nao_vira_filtro_de_texto(pergunta: str) -> None:
+    assert busca.termos_da(pergunta) == []
+
+
+def test_termo_especifico_continua_filtrando() -> None:
+    assert busca.termos_da("O que tem na agenda desta semana sobre saneamento em Niterói?") == ["saneamento", "niterói"]
+
+
+# 06/01/2027 01:30 em UTC ainda é terça, 05/01, em São Paulo.
+_AGORA = datetime(2027, 1, 6, 1, 30, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("pergunta", "de", "ate"),
+    [
+        ("o que temos hoje?", date(2027, 1, 5), date(2027, 1, 5)),
+        ("e amanhã?", date(2027, 1, 6), date(2027, 1, 6)),
+        ("agenda desta semana", date(2027, 1, 4), date(2027, 1, 10)),
+        ("agenda da próxima semana", date(2027, 1, 11), date(2027, 1, 17)),
+        ("agenda da semana que vem", date(2027, 1, 11), date(2027, 1, 17)),
+        ("o que houve na semana passada?", date(2026, 12, 28), date(2027, 1, 3)),
+        # pergunta curta de acompanhamento vem depois da anterior: vale o período mais novo
+        ("agenda desta semana e amanhã?", date(2027, 1, 6), date(2027, 1, 6)),
+    ],
+)
+def test_periodo_da_pergunta_em_sao_paulo(pergunta: str, de: date, ate: date) -> None:
+    periodo = busca.periodo_da(pergunta, _AGORA)
+    assert periodo is not None and (periodo.de, periodo.ate) == (de, ate)
+
+
+def test_pergunta_sem_periodo() -> None:
+    assert busca.periodo_da("qual a manhã de trabalho do gabinete?", _AGORA) is None
+
+
+# --- PNCP: o recorte consultado vai na resposta (F6) --------------------------------------------------------------------
+def test_pncp_diz_quantos_registros_analisou_e_quantos_casaram() -> None:
+    dado = {"data": [{"objetoCompra": f"Ambulância {i}"} for i in range(27)], "totalRegistros": 1234}
+    saida = f.normalizar_pncp(dado, "ambulancia")
+    assert (saida["analisados"], saida["correspondencias"], len(saida["itens"])) == (27, 27, 20)
+    assert saida["total_no_periodo"] == 1234
+    nada = f.normalizar_pncp(dado, "merenda")
+    assert (nada["analisados"], nada["correspondencias"], nada["itens"]) == (27, 0, [])

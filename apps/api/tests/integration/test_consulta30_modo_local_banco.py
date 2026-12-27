@@ -1,0 +1,399 @@
+# ruff: noqa: E501
+"""PR #121: o Modo Local responde o que foi perguntado, contra o PostgreSQL 18 real (`gabinete_test`).
+
+Cobre as sugestões da tela e os atalhos da Central (lidos do próprio código do web), o horário em America/Sao_Paulo, o
+atraso por prazo interno, prazo legal e SLA, os status reais do protocolo, o corte em 8 com o total e o recorte do PNCP.
+O banco é compartilhado com os outros testes: as afirmações são sobre os registros `T81`, datados para vir primeiro.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Iterator
+from datetime import datetime, time, timedelta
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
+
+import httpx2
+import psycopg
+import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi.testclient import TestClient
+from psycopg import conninfo
+from pydantic import SecretStr
+
+from gabinete_api.auth import sessao
+from gabinete_api.config import Settings
+from gabinete_api.main import criar_app
+from gabinete_api.seguranca.chaves import ProvedorLocal
+
+URL = os.environ.get("GABINETE_TEST_DATABASE_URL")
+PG = os.environ.get("GABINETE_TEST_PG")
+EXIGIR_BANCO = os.environ.get("GABINETE_EXIGIR_BANCO") == "1"
+pytestmark = pytest.mark.skipif(not (URL and PG) and not EXIGIR_BANCO, reason="banco de teste não configurado")
+
+CHEFIA = UUID("00000000-0000-4000-8000-000000000002")
+CSRF = {"Sec-Fetch-Site": "same-origin"}
+FUSO = ZoneInfo("America/Sao_Paulo")
+_WEB = Path(__file__).resolve().parents[4] / "apps" / "web" / "src"
+
+
+def _su() -> psycopg.Connection:
+    assert PG
+    return psycopg.connect(conninfo.make_conninfo(PG, dbname="gabinete_test"), autocommit=True)
+
+
+def _limpar() -> None:
+    with _su() as su:
+        su.execute("SET session_replication_role = 'replica'")
+        su.execute("DELETE FROM core.consulta_anexo")
+        su.execute("DELETE FROM core.consulta_mensagem")
+        su.execute("DELETE FROM core.consulta_conversa")
+        su.execute(
+            "DELETE FROM mesa.compartilhamento WHERE tarefa_id IN (SELECT id FROM mesa.tarefa WHERE titulo LIKE 'T81%')"
+        )
+        su.execute("DELETE FROM mesa.tarefa WHERE titulo LIKE 'T81%' OR titulo LIKE 'Consulta30%'")
+        su.execute("DELETE FROM equipe.compromisso WHERE titulo LIKE 'T81%'")
+        su.execute("DELETE FROM atendimento.demanda WHERE protocolo LIKE 'T81%'")
+
+
+@pytest.fixture(autouse=True)
+def _banco_limpo() -> Iterator[None]:
+    _limpar()
+    yield
+    _limpar()
+
+
+def _provedor() -> ProvedorLocal:
+    priv = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+    return ProvedorLocal(
+        perfil="api",
+        versao_chave_atual=1,
+        versao_indice_atual=1,
+        _publicas={1: priv.public_key()},
+        _privadas={1: priv},
+        _indices={1: b"\x55" * 32},
+    )
+
+
+_CHAVES = _provedor() if (URL and PG) else None
+
+
+def _app() -> TestClient:
+    assert URL and _CHAVES
+    return TestClient(criar_app(Settings(database_url=SecretStr(URL)), chaves=_CHAVES), base_url="https://testserver")
+
+
+def _h(usuario: UUID = CHEFIA) -> dict[str, str]:
+    assert URL
+    with psycopg.connect(URL) as c:
+        return {"Cookie": f"{sessao.COOKIE}={sessao.criar(c, usuario)}", **CSRF}
+
+
+def _perguntar(
+    c: TestClient, texto: str, escopos: list[str] | None = None, conversa: str | None = None
+) -> dict[str, Any]:
+    if conversa is None:
+        r = c.post("/consulta/conversas", json={}, headers=_h())
+        assert r.status_code == 201, r.text
+        conversa = str(r.json()["id"])
+    r = c.post(
+        f"/consulta/conversas/{conversa}/mensagens",
+        json={"conteudo": texto, "escopos": escopos or ["tudo"]},
+        headers=_h(),
+    )
+    assert r.status_code == 201, r.text
+    return {**r.json(), "conversa": conversa}
+
+
+def _texto(c: TestClient, pergunta: str, escopos: list[str] | None = None) -> str:
+    return str(_perguntar(c, pergunta, escopos)["mensagem"]["conteudo"])
+
+
+def _card(
+    titulo: str,
+    *,
+    area: str = "fiscalizacao",
+    status: str = "backlog",
+    prazo_interno: str | None = None,
+    prazo_legal: str | None = None,
+    sla_vence: str | None = None,
+    atualizado: str | None = None,
+) -> str:
+    """Inserido sem gatilhos: os prazos, o SLA e o `atualizado_em` ficam exatamente como pedidos."""
+    with _su() as su:
+        su.execute("SET session_replication_role = 'replica'")
+        politica = None
+        if sla_vence:
+            linha = su.execute("SELECT id FROM mesa.politica_sla ORDER BY id LIMIT 1").fetchone()
+            assert linha is not None
+            politica = linha[0]
+        linha = su.execute(
+            "INSERT INTO mesa.tarefa (titulo, descricao, area_id, origem, rotina_descricao, rotina_administrativa, status,"
+            " prioridade, confidencialidade, criado_por, prazo_interno, prazo_externo, prazo_externo_base_legal,"
+            " prazo_externo_url, sla_politica_id, sla_vence_em, sla_conclusao_du, sla_alerta_pct, atualizado_em, concluido_em)"
+            " SELECT %s, 'x', a.id, 'rotina', 'x', false, %s, 'media', 'interno', %s, %s::date, %s::date, %s, %s,"
+            " %s, %s::date, %s, %s, coalesce(%s::timestamptz, now()),"
+            " CASE WHEN %s = 'concluido' THEN now() END FROM core.area a WHERE a.codigo = %s RETURNING id",
+            (
+                titulo,
+                status,
+                CHEFIA,
+                prazo_interno,
+                prazo_legal,
+                "Norma fictícia" if prazo_legal else None,
+                "https://exemplo.gov.br/norma" if prazo_legal else None,
+                politica,
+                sla_vence,
+                5 if sla_vence else None,
+                80 if sla_vence else None,
+                atualizado,
+                status,
+                area,
+            ),
+        ).fetchone()
+    assert linha is not None
+    return str(linha[0])
+
+
+def _protocolo(numero: str, status: str = "recebida", criada: str | None = None, tema: str = "buraco") -> None:
+    with _su() as su:
+        su.execute("SET session_replication_role = 'replica'")
+        su.execute(
+            "INSERT INTO atendimento.demanda (protocolo, codigo_consulta_hash, canal, relato, tema, status_publico, criada_em)"
+            " VALUES (%s, %s, 'formulario', 'relato fictício', %s, %s, coalesce(%s::timestamptz, now()))",
+            (numero, uuid4().bytes * 2, tema, status, criada),
+        )
+
+
+def _compromisso(titulo: str, inicio: datetime, escopo: str = "equipe", dia_inteiro: bool = False) -> None:
+    with _su() as su:
+        su.execute("SET session_replication_role = 'replica'")
+        su.execute(
+            "INSERT INTO equipe.compromisso (titulo, categoria, escopo, inicio_em, fim_em, dia_inteiro, criado_por)"
+            " VALUES (%s, 'reuniao', %s, %s, %s, %s, %s)",
+            (
+                titulo,
+                escopo,
+                inicio,
+                inicio + timedelta(days=1 if dia_inteiro else 0, hours=0 if dia_inteiro else 1),
+                dia_inteiro,
+                CHEFIA,
+            ),
+        )
+
+
+def _segunda_desta_semana() -> datetime:
+    hoje = datetime.now(FUSO).date()
+    return datetime.combine(hoje - timedelta(days=hoje.weekday()), time(0, 1), FUSO)
+
+
+def _sugestoes_do_web() -> list[str]:
+    """As perguntas como a tela as envia: se o texto mudar no web, este teste passa a perguntar o texto novo."""
+    cartoes = re.findall(r'pergunta: "([^"]+)"', (_WEB / "consulta" / "conversas-util.ts").read_text(encoding="utf-8"))
+    bloco = re.search(
+        r"CHIPS_DA_CENTRAL = \[(.*?)\]", (_WEB / "hub" / "BarraDeConsulta.tsx").read_text(encoding="utf-8"), re.S
+    )
+    assert bloco is not None
+    chips = re.findall(r'"([^"]+)"', bloco.group(1))
+    assert (len(cartoes), len(chips)) == (4, 3)
+    return [*cartoes, *chips]
+
+
+# --- F1: sugestões e atalhos -----------------------------------------------------------------------------------------
+def test_cada_sugestao_e_atalho_devolve_itens_reais() -> None:
+    _card("T81 card atrasado", prazo_interno="2001-01-01")
+    _card("T81 card parado", status="em_andamento", atualizado="2001-01-01 12:00-03")
+    _protocolo("T81-RECENTE")
+    _protocolo("T81-ANTIGO", criada="2001-01-01 12:00-03")
+    _compromisso("T81 reunião da semana", _segunda_desta_semana())
+    esperado = {
+        "Quais demandas do Flow30 estão paradas ou com prazo vencido?": ["T81 card atrasado", "T81 card parado"],
+        "Resuma os atendimentos do Disk30 que precisam de resposta hoje.": ["Protocolo T81-ANTIGO"],
+        "Quais lideranças do CRM30 atuam no meu território?": ["CRM30:", "liderança(s)", "Território:"],
+        "O que está na agenda e na escala desta semana?": ["T81 reunião da semana", "Escala:"],
+        "Quais demandas estão paradas?": ["T81 card parado"],
+        "Resuma os atendimentos de hoje": ["Protocolo T81-RECENTE", "registrado(s) hoje"],
+        "O que está na agenda desta semana?": ["T81 reunião da semana"],
+    }
+    perguntas = _sugestoes_do_web()
+    assert set(perguntas) == set(esperado), "sugestão nova ou alterada no web: diga aqui o que ela deve devolver"
+    c = _app()
+    for pergunta in perguntas:
+        resposta = _texto(c, pergunta)
+        for trecho in esperado[pergunta]:
+            assert trecho in resposta, (pergunta, trecho, resposta)
+        assert "Nenhum protocolo bate" not in resposta, (pergunta, resposta)
+
+
+def test_semana_vai_de_segunda_a_domingo_em_sao_paulo() -> None:
+    segunda = _segunda_desta_semana()
+    _compromisso("T81 dentro", segunda)
+    _compromisso("T81 domingo anterior", segunda - timedelta(hours=1, minutes=2))  # domingo 22:59 em SP, segunda em UTC
+    _compromisso("T81 semana que vem", segunda + timedelta(days=7))
+    resposta = _texto(_app(), "O que está na agenda desta semana?", ["agenda"])
+    assert "T81 dentro" in resposta
+    assert "T81 domingo anterior" not in resposta and "T81 semana que vem" not in resposta
+
+
+def test_hoje_e_amanha_recortam_a_agenda() -> None:
+    hoje = datetime.combine(datetime.now(FUSO).date(), time(22, 0), FUSO)  # termina antes da meia-noite
+    _compromisso("T81 de hoje", hoje)
+    _compromisso("T81 de amanhã", hoje + timedelta(days=1))
+    c = _app()
+    de_hoje = _texto(c, "o que está na agenda hoje?", ["agenda"])
+    assert "T81 de hoje" in de_hoje and "T81 de amanhã" not in de_hoje
+    de_amanha = _texto(c, "e a agenda de amanhã?", ["agenda"])
+    assert "T81 de amanhã" in de_amanha and "T81 de hoje" not in de_amanha
+
+
+# --- F2: horário em America/Sao_Paulo --------------------------------------------------------------------------------
+def test_horario_do_compromisso_em_sao_paulo_na_resposta_e_no_card() -> None:
+    _compromisso("T81zebra noturno", datetime(2027, 1, 5, 22, 30, tzinfo=FUSO))
+    _compromisso("T81zebra folga", datetime(2027, 1, 7, 0, 0, tzinfo=FUSO), dia_inteiro=True)
+    c = _app()
+    r = _perguntar(c, "t81zebra", ["agenda"])
+    resposta = r["mensagem"]["conteudo"]
+    assert "T81zebra noturno · 05/01/2027 22:30" in resposta and "06/01/2027 01:30" not in resposta
+    assert "T81zebra folga · 07/01/2027 (dia inteiro)" in resposta
+    caminho = f"/consulta/conversas/{r['conversa']}/mensagens/{r['mensagem']['id']}/virar-demanda"
+    criado = c.post(caminho, json={"area": "legislativo"}, headers=_h())
+    assert criado.status_code == 201, criado.text
+    with _su() as su:
+        linha = su.execute("SELECT descricao FROM mesa.tarefa WHERE id = %s", (criado.json()["card_id"],)).fetchone()
+    assert linha is not None and "05/01/2027 22:30" in linha[0] and "01:30" not in linha[0]
+
+
+# --- F3: atraso e parados --------------------------------------------------------------------------------------------
+def test_atrasados_pega_prazo_interno_prazo_legal_e_sla() -> None:
+    _card("T81 venceu interno", prazo_interno="2001-01-01")
+    _card("T81 venceu legal", prazo_legal="2001-01-02")
+    _card("T81 venceu sla", sla_vence="2001-01-03")
+    _card("T81 concluido velho", status="concluido", prazo_interno="2001-01-01")
+    _card("T81 no prazo", prazo_interno="2099-01-01")
+    resposta = _texto(_app(), "o que está atrasado?", ["flow30"])
+    vencidos = ("T81 venceu interno", "T81 venceu legal", "T81 venceu sla")
+    assert all(t in resposta for t in vencidos), resposta
+    ordem = [resposta.index(t) for t in vencidos]
+    assert ordem == sorted(ordem), resposta
+    assert "T81 concluido velho" not in resposta and "T81 no prazo" not in resposta
+
+
+def test_paradas_ou_vencidas_traz_os_dois_mesmo_com_muitos_vencidos() -> None:
+    for n in range(1, 11):
+        _card(f"T81 vencido {n:02d}", prazo_interno=f"2001-01-{n:02d}")
+    _card("T81 parado sem prazo", status="aguardando_terceiro", atualizado="2001-01-01 12:00-03")
+    resposta = _texto(_app(), "Quais demandas do Flow30 estão paradas ou com prazo vencido?", ["flow30"])
+    assert "T81 parado sem prazo" in resposta and "T81 vencido 01" in resposta
+    assert resposta.count("\n- ") == 8, resposta
+    assert re.search(r"com prazo vencido: mostrando 7 de \d+", resposta), resposta
+
+
+# --- F4: status do protocolo -----------------------------------------------------------------------------------------
+def test_protocolo_respondido_ou_arquivado_nao_aparece_como_aberto() -> None:
+    _protocolo("T81-ABERTO")
+    _protocolo("T81-RESPONDIDO", "respondida")
+    _protocolo("T81-ARQUIVADO", "arquivada")
+    with _su() as su:
+        linha = su.execute(
+            "SELECT count(*) FROM atendimento.demanda WHERE status_publico NOT IN ('respondida', 'arquivada')"
+        ).fetchone()
+    assert linha is not None
+    c = _app()
+    for pergunta in ("Resuma os atendimentos do Disk30", "quais protocolos sobre buraco estão em aberto?"):
+        resposta = _texto(c, pergunta, ["disk30"])
+        assert "T81-ABERTO" in resposta, resposta
+        assert "T81-RESPONDIDO" not in resposta and "T81-ARQUIVADO" not in resposta, resposta
+    geral = _texto(c, "Resuma os atendimentos do Disk30", ["disk30"])
+    assert f"Protocolos em aberto: {linha[0]}" in geral or f"de {linha[0]} em aberto" in geral, geral
+    # procurar um protocolo pelo número continua achando o encerrado, com o status dele
+    assert "T81-ARQUIVADO" in _texto(c, "o que houve com T81-ARQUIVADO?", ["disk30"])
+
+
+# --- F5: total e ordem ----------------------------------------------------------------------------------------------
+def test_mais_de_oito_atrasados_informa_o_total_e_comeca_pelo_mais_antigo() -> None:
+    # o vencido há mais tempo é também o mexido há mais tempo: na ordem antiga (última atualização) ele sumia
+    for n in range(1, 11):
+        _card(f"T81 atraso {n:02d}", prazo_interno=f"2001-01-{n:02d}", atualizado=f"2002-01-{n:02d} 12:00-03")
+    with _su() as su:
+        linha = su.execute(
+            "SELECT count(*) FROM mesa.tarefa t WHERE t.confidencialidade = 'interno' AND mesa.situacao_prazo(t) = 'atrasado'"
+        ).fetchone()
+    assert linha is not None
+    resposta = _texto(_app(), "o que está em atraso?", ["flow30"])
+    assert f"mostrando 8 de {linha[0]}" in resposta, resposta
+    assert re.findall(r"T81 atraso (\d\d)", resposta) == [f"{n:02d}" for n in range(1, 9)]
+
+
+def test_total_maior_que_a_lista_informado_na_agenda_e_no_disk30() -> None:
+    for n in range(10):
+        _compromisso(f"T81lote {n}", datetime(2027, 2, 1, 10, n, tzinfo=FUSO))
+        _protocolo(f"T81-LOTE-{n}", tema="t81lote")
+    c = _app()
+    assert "mostrando 8 de 10 compromisso(s)" in _texto(c, "t81lote", ["agenda"])
+    assert "mostrando 8 de 10" in _texto(c, "t81lote", ["disk30"])
+
+
+def test_total_que_conta_item_pessoal_nao_listado_nao_vai_para_o_card() -> None:
+    """A restrição do PR #120 vale para o total: ele conta todos, não só os 8 listados."""
+    _compromisso(
+        "T81sigilo pessoal", datetime(2027, 3, 1, 9, tzinfo=FUSO), escopo="pessoal"
+    )  # o mais antigo: fora dos 8
+    for n in range(8):
+        _compromisso(f"T81sigilo equipe {n}", datetime(2027, 3, 2 + n, 9, tzinfo=FUSO))
+    c = _app()
+    r = _perguntar(c, "t81sigilo", ["agenda"])
+    assert "mostrando 8 de 9" in r["mensagem"]["conteudo"] and "T81sigilo pessoal" not in r["mensagem"]["conteudo"]
+    previa = c.get(
+        f"/consulta/conversas/{r['conversa']}/previa-demanda",
+        params={"area": "legislativo", "mensagem_id": r["mensagem"]["id"]},
+        headers=_h(),
+    )
+    assert previa.json()["omitidos"] == ["compromisso_pessoal"], previa.text
+
+
+def test_total_de_cards_que_conta_card_de_outra_area_nao_listado_nao_vai_para_o_card() -> None:
+    for n in range(8):
+        _card(f"T81conc fiscal {n}", status="concluido", atualizado=f"2002-02-0{n + 1} 12:00-03")
+    _card("T81conc legis", area="legislativo", status="concluido", atualizado="2001-01-01 12:00-03")
+    c = _app()
+    r = _perguntar(c, "t81conc", ["flow30"])
+    resposta = r["mensagem"]["conteudo"]
+    assert "mostrando 8 de 9" in resposta and "T81conc legis" not in resposta
+    previa = c.get(
+        f"/consulta/conversas/{r['conversa']}/previa-demanda",
+        params={"area": "fiscalizacao", "mensagem_id": r["mensagem"]["id"]},
+        headers=_h(),
+    )
+    assert previa.json()["omitidos"] == ["cards_outra_area"], previa.text
+
+
+# --- F6: recorte do PNCP ---------------------------------------------------------------------------------------------
+def test_pncp_devolve_o_recorte_consultado_com_o_dia_de_sao_paulo() -> None:
+    pedidos: list[httpx2.Request] = []
+
+    def fonte(req: httpx2.Request) -> httpx2.Response:
+        pedidos.append(req)
+        return httpx2.Response(200, json={"data": [{"objetoCompra": "Merenda"}], "totalRegistros": 1234})
+
+    with _su() as su:
+        su.execute("DELETE FROM core.api_publica_cache WHERE fonte = 'pncp'")
+    c = _app()
+    c.app.state.apis_publicas_http = httpx2.Client(transport=httpx2.MockTransport(fonte))  # type: ignore[attr-defined]
+    r = c.get("/apis-publicas/pncp/contratacoes", params={"q": "ambulancia-t81"}, headers=_h())
+    assert r.status_code == 200, r.text
+    hoje = datetime.now(FUSO).date()
+    dados = r.json()["dados"]
+    assert dados["recorte"] == {
+        "modalidade": 6,
+        "modalidade_nome": "Pregão eletrônico",
+        "uf": "RJ",
+        "de": (hoje - timedelta(days=30)).isoformat(),
+        "ate": hoje.isoformat(),
+        "pagina": 1,
+    }
+    assert (dados["itens"], dados["analisados"], dados["total_no_periodo"]) == ([], 1, 1234)
+    assert pedidos[0].url.params["dataFinal"] == hoje.strftime("%Y%m%d")

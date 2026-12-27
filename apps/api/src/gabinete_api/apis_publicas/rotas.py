@@ -14,8 +14,9 @@ import hashlib
 import json
 import re
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from psycopg.rows import dict_row
@@ -27,6 +28,7 @@ from gabinete_api.config import Settings
 from gabinete_api.conversas.servico import cliente_http
 from gabinete_api.equipe.erros import erros_do_banco
 
+FUSO = ZoneInfo("America/Sao_Paulo")
 router = APIRouter(prefix="/apis-publicas", tags=["apis-publicas"])
 Ctx = Annotated[Contexto, Depends(contexto_do_usuario)]
 _SEM_CACHE = {"Cache-Control": "no-store"}
@@ -166,19 +168,29 @@ def pncp_contratacoes(
     dias: Annotated[int, Query(ge=1, le=90)] = 30,
 ) -> dict[str, Any]:
     """Publicações do PNCP dos últimos `dias` (padrão 30) numa modalidade (padrão 6, pregão eletrônico). A API oficial
-    exige período e modalidade e não tem busca por palavra: `q` filtra o objeto da compra na página recebida."""
+    exige período e modalidade e não tem busca por palavra: `q` filtra o objeto da compra na página recebida (até 50
+    registros). `dados.recorte` devolve o que foi consultado."""
     response.headers.update(_SEM_CACHE)
     termo = q.strip()
     estado = uf.upper() if uf else None
-    fim = datetime.now(UTC).date()
-    params = f.params_pncp(fim - timedelta(days=dias), fim, modalidade, estado, pagina)
+    fim = datetime.now(FUSO).date()
+    inicio = fim - timedelta(days=dias)
+    params = f.params_pncp(inicio, fim, modalidade, estado, pagina)
+    recorte = {
+        "modalidade": modalidade,
+        "modalidade_nome": f.PNCP_MODALIDADES[modalidade],
+        "uf": estado,
+        "de": inicio.isoformat(),
+        "ate": fim.isoformat(),
+        "pagina": pagina,
+    }
     return consultar(
         request,
         ctx,
         "pncp",
-        ("contratacoes", termo.lower(), estado, pagina, modalidade, dias, fim.isoformat()),
+        ("contratacoes-v2", termo.lower(), estado, pagina, modalidade, dias, fim.isoformat()),  # v2: com o recorte
         lambda c: c.get("pncp", f.PNCP_CAMINHO, params),
-        lambda dado: f.normalizar_pncp(dado, termo),
+        lambda dado: {**f.normalizar_pncp(dado, termo), "recorte": recorte},
     )
 
 

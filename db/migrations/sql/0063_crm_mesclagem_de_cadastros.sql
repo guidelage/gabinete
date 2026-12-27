@@ -5,8 +5,9 @@
 -- 2. Telefone ou e-mail que não fica no principal só vira `crm.indice_antigo` quando quem mescla pede (padrão: não):
 --    aí protocolo, conversa, cadastro e busca por ele continuam chegando ao principal. Sem o pedido o contato fica
 --    livre, que é o certo para um número digitado errado.
--- 3. crm.mesclar_pessoas() faz tudo numa transação: trava os dois registros em ordem de id, confere que nada mudou desde
---    a prévia, reaponta os vínculos e audita só ids, contagens e nomes de campo.
+-- 3. crm.mesclar_pessoas() faz tudo numa transação: trava a cabeça da auditoria e os dois registros em ordem de id (sem
+--    esperar linha ocupada), confere que nada mudou desde a prévia, reaponta os vínculos e audita só ids, contagens e
+--    nomes de campo.
 -- 4. `crm.mesclagem` guarda, para reversão manual (ADR 0016), as duas linhas como estavam (cifra e HMAC, nada decifrado)
 --    e os ids de tudo que mudou de dono.
 -- 5. Funções existentes mudam por troca pontual sobre a definição VIGENTE; a migration aborta se o trecho não estiver lá.
@@ -120,6 +121,8 @@ CREATE TRIGGER trg_grupo_membro_vinculo_vigente BEFORE INSERT OR UPDATE OF pesso
 
 -- Edição e mesclagem do mesmo cadastro: a edição trava a linha antes de ler. Quem ficou esperando uma mesclagem (ou
 -- outra gravação) é recusado em vez de regravar por cima com o que ia calcular antes dela.
+-- NO KEY UPDATE, não UPDATE: FOR KEY SHARE (chave estrangeira e gatilho de vínculo) passa. Quem importa CSV ou abre
+-- protocolo já segura auditoria.cabeca, que a edição pede logo depois: se esperasse a edição, seria impasse.
 CREATE FUNCTION crm.travar_para_edicao(p_id uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $fn$
@@ -130,7 +133,8 @@ DECLARE
 BEGIN
   PERFORM crm._exigir_escrita();
   SELECT p.atualizado_em INTO v_antes FROM crm.pessoa p WHERE p.id = p_id;
-  SELECT p.atualizado_em, p.mesclada_em_id INTO v_depois, v_mesclada FROM crm.pessoa p WHERE p.id = p_id FOR UPDATE;
+  SELECT p.atualizado_em, p.mesclada_em_id INTO v_depois, v_mesclada
+    FROM crm.pessoa p WHERE p.id = p_id FOR NO KEY UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Pessoa não encontrada' USING ERRCODE = 'no_data_found';
   END IF;
@@ -274,6 +278,13 @@ BEGIN
     RAISE EXCEPTION 'Campo inválido' USING ERRCODE = 'check_violation', CONSTRAINT = 'crm_campo_invalido';
   END IF;
 
+  -- Cabeça da auditoria antes das pessoas, a mesma trava de auditoria.encadear(): importação CSV e abertura de
+  -- protocolo já a seguram quando pedem FOR KEY SHARE na pessoa.
+  PERFORM 1 FROM auditoria.cabeca WHERE id = 1 FOR UPDATE;
+  -- O resto do banco trava a linha primeiro e audita depois (grupo, vínculo, status de protocolo). Com a cabeça na mão,
+  -- a mesclagem não espera linha ocupada: desiste (55P03) antes do detector de impasse (1 s), que poderia derrubar a
+  -- outra transação. Vale para todas as linhas que ela toca daqui em diante.
+  PERFORM set_config('lock_timeout', '300ms', true);
   -- Ordem fixa de travas (menor id primeiro): duas mesclagens cruzadas não travam uma à outra.
   PERFORM 1 FROM crm.pessoa p WHERE p.id = least(p_origem, p_destino) FOR UPDATE;
   PERFORM 1 FROM crm.pessoa p WHERE p.id = greatest(p_origem, p_destino) FOR UPDATE;

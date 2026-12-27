@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -11,7 +12,7 @@ from typing import Any
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from psycopg import conninfo
+from psycopg import conninfo, sql
 from pydantic import SecretStr
 
 from gabinete_api.config import Settings
@@ -513,3 +514,98 @@ def test_sugestoes_avisam_quando_ha_mais_resultados(
     r = cli.post("/crm/pessoas/sugerir", json={"q": palavra}, headers=_h(CHEFIA))
     assert r.status_code == 200, r.text
     assert len(r.json()["itens"]) == mostrados and r.json()["tem_mais"] is tem_mais
+
+
+# --- impasse e trava ocupada viram 409, nunca 500 ----------------------------------------------------------------
+
+
+def _em_outra_thread(acao: Callable[[], Any]) -> tuple[threading.Thread, list[Any]]:
+    saida: list[Any] = []
+
+    def correr() -> None:
+        try:
+            saida.append(acao())
+        except BaseException as erro:  # a falha volta para o teste
+            saida.append(erro)
+
+    fio = threading.Thread(target=correr)
+    fio.start()
+    return fio, saida
+
+
+def _esperar_alguem_parado_em(pid: int) -> None:
+    with _su() as su:
+        limite = time.monotonic() + 10
+        while time.monotonic() < limite:
+            parado = su.execute(
+                "SELECT 1 FROM pg_stat_activity WHERE datname = 'gabinete_test' AND %s = ANY (pg_blocking_pids(pid))",
+                (pid,),
+            ).fetchone()
+            if parado:
+                return
+            time.sleep(0.01)
+    raise AssertionError("ninguém ficou esperando a transação de fora")
+
+
+def test_edicao_derrubada_por_impasse_recebe_409(cli: TestClient) -> None:
+    """Impasse de verdade (40P01): quem está de fora tem a cabeça da auditoria e depois quer a linha que o PATCH
+    travou. O PATCH esperou primeiro, então é o detector dele que dispara."""
+    assert PG
+    p = _nova(cli)["id"]
+    cabecalhos = _h(CHEFIA)
+    with psycopg.connect(conninfo.make_conninfo(PG, dbname="gabinete_test")) as fora:
+        fora.execute("SELECT auditoria.registrar('teste.travas', 'teste', NULL, '{}'::jsonb)")
+        fio, saida = _em_outra_thread(
+            lambda: cli.patch(f"/crm/pessoas/{p}", json={"observacao": "Nota"}, headers=cabecalhos)
+        )
+        _esperar_alguem_parado_em(fora.info.backend_pid)
+        fora.execute("SELECT 1 FROM crm.pessoa WHERE id = %s FOR UPDATE", (p,))
+        fora.rollback()
+    fio.join(30)
+    assert not fio.is_alive() and saida
+    r = saida[0]
+    assert not isinstance(r, BaseException), r
+    assert r.status_code == 409 and r.json()["detail"] == "cadastro_alterado", r.text
+
+
+def test_mesclagem_com_cadastro_ocupado_recebe_409_sem_derrubar_quem_o_usa(cli: TestClient) -> None:
+    assert PG
+    principal, absorvido = _par(cli)
+    p, a = principal["id"], absorvido["id"]
+    corpo = _corpo(_previa(cli, p, a).json())
+    cabecalhos = _h(CHEFIA)
+    with psycopg.connect(conninfo.make_conninfo(PG, dbname="gabinete_test")) as fora:
+        fora.execute("SELECT 1 FROM crm.pessoa WHERE id = %s FOR KEY SHARE", (a,))
+        fio, saida = _em_outra_thread(lambda: cli.post(f"/crm/pessoas/{p}/mesclagem", json=corpo, headers=cabecalhos))
+        fio.join(10)
+        assert not fio.is_alive(), "a mesclagem ficou esperando a linha ocupada"
+        # quem está de fora segue até a auditoria: não houve impasse
+        fora.execute("SELECT auditoria.registrar('teste.travas', 'teste', NULL, '{}'::jsonb)")
+        fora.rollback()
+    r = saida[0]
+    assert not isinstance(r, BaseException), r
+    assert r.status_code == 409 and r.json()["detail"] == "cadastro_alterado", r.text
+    assert _mesclar(cli, p, corpo).status_code == 200  # nada ficou pela metade: repetir funciona
+
+
+def test_mesclagem_derrubada_por_impasse_recebe_409(cli: TestClient) -> None:
+    """A mesclagem desiste de linha ocupada antes do detector, então o 40P01 é provocado no próprio banco."""
+    principal, absorvido = _par(cli)
+    p, a = principal["id"], absorvido["id"]
+    corpo = _corpo(_previa(cli, p, a).json())
+    with _su() as su:
+        su.execute(
+            "CREATE FUNCTION public.teste_impasse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN"
+            " RAISE EXCEPTION 'impasse de teste' USING ERRCODE = 'deadlock_detected'; END $$"
+        )
+        try:
+            su.execute(
+                sql.SQL(
+                    "CREATE TRIGGER teste_impasse BEFORE INSERT ON crm.mesclagem FOR EACH ROW"
+                    " WHEN (NEW.destino_id = {}) EXECUTE FUNCTION public.teste_impasse()"
+                ).format(sql.Literal(uuid.UUID(p)))
+            )
+            r = _mesclar(cli, p, corpo)
+        finally:
+            su.execute("DROP FUNCTION public.teste_impasse() CASCADE")
+    assert r.status_code == 409 and r.json()["detail"] == "cadastro_alterado", r.text

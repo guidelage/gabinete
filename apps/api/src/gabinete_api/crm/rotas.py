@@ -14,6 +14,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Annotated, Any
 from urllib.parse import parse_qsl
@@ -314,6 +316,16 @@ def _recusa(erro: psycopg.errors.CheckViolation) -> HTTPException:
     return HTTPException(status_code=recusa[0], detail=recusa[1])
 
 
+@contextmanager
+def _concorrencia() -> Iterator[None]:
+    """Outra gravação na mesma hora: o banco desfaz esta por impasse (40P01), ou a mesclagem desiste de linha ocupada
+    (55P03). Nada foi gravado, então é conflito para tentar de novo, nunca 500."""
+    try:
+        yield
+    except psycopg.errors.DeadlockDetected, psycopg.errors.LockNotAvailable:
+        raise HTTPException(status_code=409, detail="cadastro_alterado") from None
+
+
 def _travar_para_edicao(ctx: Contexto, pessoa_id: UUID) -> None:
     """Trava o cadastro antes de ler: a edição não regrava por cima de uma mesclagem (ou de outra gravação) que correu
     junto. Vale até o fim da transação do pedido."""
@@ -435,6 +447,11 @@ def mesclar(pessoa_id: UUID, corpo: Mesclagem, ctx: Ctx, request: Request, respo
     """Mescla `origem_id` em `pessoa_id`. A API escolhe e recifra os campos; o banco trava os dois registros, reaponta
     os vínculos, arquiva o absorvido e audita, tudo na mesma transação (`crm.mesclar_pessoas`)."""
     response.headers.update(_SEM_CACHE)
+    with _concorrencia():
+        return _mesclar(pessoa_id, corpo, ctx, request)
+
+
+def _mesclar(pessoa_id: UUID, corpo: Mesclagem, ctx: Contexto, request: Request) -> MesclagemFeita:
     _exigir_mesclagem(ctx)
     if pessoa_id == corpo.origem_id:
         raise HTTPException(status_code=422, detail="mesma_pessoa")
@@ -550,6 +567,11 @@ def editar(
 ) -> PessoaCompleta | JSONResponse:
     """Edição parcial (campo ausente não muda; `null` limpa). A API decifra, aplica e recifra com DEK nova."""
     response.headers.update(_SEM_CACHE)
+    with _concorrencia():
+        return _editar(pessoa_id, corpo, ctx, request)
+
+
+def _editar(pessoa_id: UUID, corpo: PessoaEdicao, ctx: Contexto, request: Request) -> PessoaCompleta | JSONResponse:
     a = servico.exigir_escrita(ctx.conn)
     provedor = servico.provedor_chaves(request)
     enviados = corpo.model_fields_set

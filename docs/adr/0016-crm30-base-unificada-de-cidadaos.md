@@ -100,6 +100,10 @@ completo igual (`crm.homonimos`, índice cego; consulta auditada) ou por busca.
   impede que protocolo ou conversa criados durante a mesclagem fiquem presos no cadastro absorvido.
 - **Edição concorrente:** o `PATCH` do cadastro trava a linha antes de ler (`crm.travar_para_edicao`); quem esperou uma
   mesclagem recebe `409` (`ja_mesclado` ou `cadastro_alterado`) em vez de gravar por cima.
+- **Ordem das travas:** a edição usa `FOR NO KEY UPDATE`, que não barra chave estrangeira nem o gatilho de vínculo. A
+  mesclagem pega `auditoria.cabeca` antes das linhas (a ordem de quem importa CSV ou abre protocolo) e, daí em diante,
+  não espera linha ocupada (`lock_timeout` de 300 ms), porque o resto do banco trava a linha antes de auditar. Trava
+  ocupada ou impasse viram `409 cadastro_alterado`: nada é gravado, basta repetir.
 - **Sem desfazer pela tela.** Reverter é trabalho manual de banco, a partir de `crm.mesclagem`: uma linha por mesclagem
   com os dois cadastros como estavam (envelope cifrado, DEK embrulhada e índices cegos, nada em texto claro) e os ids de
   tudo que mudou de dono (protocolos, conversas, grupos, etiquetas, índices antigos, termos). A auditoria leva só o

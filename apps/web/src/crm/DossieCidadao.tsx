@@ -1,4 +1,4 @@
-import { Mail, MapPin, Pencil, Phone, Plus, StickyNote, X } from "lucide-react";
+import { Mail, MapPin, Merge, Pencil, Phone, Plus, StickyNote, X } from "lucide-react";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 
 import { nomeMunicipioRj } from "../atende/municipios-rj";
@@ -32,6 +32,7 @@ import {
   type ProtocoloDoDossie,
   type Situacao,
 } from "./api";
+import { MesclarCadastros } from "./MesclarCadastros";
 
 export interface DossieCidadaoProps {
   cliente: ClienteCrm;
@@ -74,6 +75,7 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
   const [escolhendoGrupo, setEscolhendoGrupo] = useState(false);
   const [gruposDaBase, setGruposDaBase] = useState<GrupoCrm[]>([]);
   const [grupoEscolhido, setGrupoEscolhido] = useState("");
+  const [mesclando, setMesclando] = useState<{ candidatoId: string | null } | null>(null);
 
   const carregar = useCallback(async () => {
     const r = await cliente.dossie(pessoaId);
@@ -86,6 +88,7 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
   useEffect(() => {
     setDossie(null);
     setEditandoContato(false);
+    setMesclando(null);
     void carregar();
   }, [carregar]);
 
@@ -178,6 +181,9 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
   const ilegivel = pessoa?.cifra_invalida === true;
   const bloqueado = salvando || ilegivel;
   const semAcesso = erro?.status === 403;
+  // Quem não vê o contato inteiro não recebe a ação nem o aviso; contato que não abre não se mescla.
+  const podeMesclar = dossie?.pode_mesclar === true && !ilegivel;
+  const homonimos = podeMesclar ? (dossie?.homonimos ?? []) : [];
 
   return (
     <>
@@ -236,6 +242,33 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
               fica bloqueada para não apagar o que ainda se recupera com a chave certa.
             </Alert>
           )}
+          {homonimos.length > 0 && (
+            <Alert className="mb-0 border-l-4 border-l-destaque">
+              <p className="m-0 font-semibold">
+                {homonimos.length === 1 ? "Há outro cadastro com o mesmo nome." : `Há ${homonimos.length} outros cadastros com o mesmo nome.`}{" "}
+                Pode ser a mesma pessoa.
+              </p>
+              <ul className="m-0 mt-2 list-none space-y-2 p-0">
+                {homonimos.map((h) => (
+                  <li key={h.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <span id={`${idBase}-h-${h.id}`} className="min-w-0 break-all text-texto-fraco tabular-nums">
+                      {[h.contato.telefone ?? h.contato.email ?? "Sem contato", h.bairro, nomeMunicipioRj(h.municipio_ibge)].filter(Boolean).join(" · ")}
+                      {" · "}
+                      {h.total_protocolos} {h.total_protocolos === 1 ? "protocolo" : "protocolos"}
+                    </span>
+                    <Button
+                      variante="secundaria"
+                      tamanho="compacto"
+                      aria-describedby={`${idBase}-h-${h.id}`}
+                      onClick={() => setMesclando({ candidatoId: h.id })}
+                    >
+                      Comparar e mesclar
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </Alert>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             {ilegivel && <AvisoCifra />}
             <Badge>{ROTULO_CATEGORIA[pessoa.categoria]}</Badge>
@@ -290,10 +323,18 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
               </p>
             )}
             {dossie.pode_escrever !== false && !ilegivel && (
-              <Button variante="secundaria" tamanho="compacto" className="mt-3" onClick={() => setEditandoContato(true)}>
-                <Pencil aria-hidden="true" focusable="false" size={14} />
-                Editar contato
-              </Button>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button variante="secundaria" tamanho="compacto" onClick={() => setEditandoContato(true)}>
+                  <Pencil aria-hidden="true" focusable="false" size={14} />
+                  Editar contato
+                </Button>
+                {podeMesclar && (
+                  <Button variante="secundaria" tamanho="compacto" onClick={() => setMesclando({ candidatoId: null })}>
+                    <Merge aria-hidden="true" focusable="false" size={14} />
+                    Mesclar com outro cadastro
+                  </Button>
+                )}
+              </div>
             )}
               </>
             )}
@@ -455,6 +496,20 @@ export function DossieCidadao({ cliente, pessoaId, aoFechar, aoNovoProtocolo, po
         </div>
       )}
     </Dialog>
+      {mesclando && pessoa && (
+        <MesclarCadastros
+          cliente={cliente}
+          pessoaId={pessoa.id}
+          candidatoId={mesclando.candidatoId}
+          aoFechar={() => setMesclando(null)}
+          aoMesclar={() => {
+            setMesclando(null);
+            // O servidor leva o id absorvido ao principal: recarregar basta, mesmo com o sentido invertido.
+            void carregar();
+            aoAtualizar?.();
+          }}
+        />
+      )}
       {escolhendoGrupo && (
         <Dialog aberto aoFechar={() => setEscolhendoGrupo(false)} titulo="Adicionar a um grupo">
           {gruposDaBase.length === 0 ? (

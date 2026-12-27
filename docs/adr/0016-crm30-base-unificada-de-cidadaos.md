@@ -76,3 +76,22 @@ cair em `403`. A regra mora em `app.area_disk30()`, `app.escreve_disk30()` e `ap
 do schema `atendimento` usam essas três. Aprovar resposta continua só de chefia, deputado e coordenador de `atendimento`.
 Comunicação, administrativo e as demais áreas seguem sem acesso ao Disk30 e ao CRM30. Os trechos acima que dizem que o
 Disk30 "segue só para `atendimento`" valem até a `0038`.
+
+## Atualização (migration `0063`): mesclagem de cadastros duplicados
+
+Telefone e e-mail são únicos, então a duplicata é a mesma pessoa cadastrada com contatos diferentes. A detecção é por nome
+completo igual (`crm.homonimos`, índice cego; consulta auditada) ou por busca.
+
+- **Quem mescla:** chefia, e coordenação e assessoria de Mobilização e de Articulação Política (`crm.pode_mesclar()`).
+  Estagiário e deputado não: o estagiário vê o contato mascarado e sobrescreveria o dado real sem vê-lo.
+- **O absorvido é arquivado com ponteiro** (`mesclada_em_id`), nunca apagado: sai de listas, contagens, buscas e
+  exportações. Protocolos, conversas, grupos e etiquetas passam ao principal. Seus dados seguem cifrados na linha.
+- **Telefone e e-mail antigos continuam levando ao principal** (`crm.indice_antigo`), senão o próximo protocolo recriaria a
+  duplicata. Link antigo do dossiê (inclusive o enviado no chat, que é imutável) abre o principal.
+- **Campo a campo:** a API lê, escolhe e recifra sob o id do principal (o AAD amarra a cifra ao cadastro). Se um dos dois
+  não abre, a resposta é `409 contato_ilegivel` e nada muda.
+- **Uma transação só** (`crm.mesclar_pessoas`): trava os dois registros em ordem de id, recusa auto-mesclagem, cadastro já
+  mesclado, versão desatualizada e mais de 20 etiquetas, e grava `crm.mesclar` na auditoria sem dado pessoal. Um gatilho
+  impede que protocolo ou conversa criados durante a mesclagem fiquem presos no cadastro absorvido.
+- **Sem desfazer pela tela.** Reverter é trabalho manual de banco, a partir do evento de auditoria e do ponteiro.
+

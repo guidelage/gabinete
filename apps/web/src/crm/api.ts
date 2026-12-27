@@ -201,6 +201,47 @@ export interface Dossie {
   pessoa: PessoaDossie;
   protocolos: ProtocoloDoDossie[];
   cards: CardDoDossie[];
+  /** Mesclar exige escrever E ver o contato inteiro (chefia, coordenação e assessoria das duas áreas). */
+  pode_mesclar?: boolean;
+  /** Outros cadastros com o mesmo nome completo (possíveis duplicatas); só vem para quem pode mesclar. */
+  homonimos?: SugestaoPessoa[];
+}
+
+// --- mesclagem de cadastros duplicados ------------------------------------------------------------------------------
+export type CampoMesclavel = "nome" | "telefone" | "email" | "endereco" | "observacao" | "categoria" | "municipio_ibge" | "bairro";
+/** De que lado vem o valor final. "ambas" só vale para a observação. */
+export type LadoDoCampo = "principal" | "absorvido" | "ambas";
+
+export interface LadoDaMesclagem {
+  pessoa: PessoaDossie;
+  /** Volta no pedido: se o cadastro mudar depois da prévia, o servidor recusa. */
+  versao: string;
+  conversas: number;
+  grupos: GrupoDaPessoa[];
+}
+
+export interface PreviaMesclagem {
+  principal: LadoDaMesclagem;
+  absorvido: LadoDaMesclagem;
+  /** A união das etiquetas dos dois. */
+  etiquetas: string[];
+  /** A soma dos protocolos dos dois. */
+  protocolos: number;
+}
+
+export interface PedidoDeMesclagem {
+  origem_id: string;
+  versao_principal: string;
+  versao_absorvido: string;
+  campos: Partial<Record<CampoMesclavel, LadoDoCampo>>;
+}
+
+export interface MesclagemFeita {
+  pessoa_id: string;
+  protocolos: number;
+  conversas: number;
+  grupos: number;
+  etiquetas: number;
 }
 
 export interface FiltrosCrm {
@@ -286,30 +327,44 @@ export function ehResumoCrm(v: unknown): v is ResumoCrm {
     Object.values(v.amostras).every((l) => ehLista(l, (a) => ehObj(a) && ehStr(a.id) && ehStr(a.iniciais)))
   );
 }
-function ehSugestoes(v: unknown): v is { itens: SugestaoPessoa[] } {
+function ehSugestao(s: unknown): s is SugestaoPessoa {
   return (
-    ehObj(v) &&
-    ehLista(
-      v.itens,
-      (s) =>
-        ehObj(s) &&
-        ehStr(s.id) &&
-        ehStrOuNull(s.nome) &&
-        ehAvisoCifra(s.cifra_invalida) &&
-        ehContato(s.contato) &&
-        ehStrOuNull(s.municipio_ibge) &&
-        ehStrOuNull(s.bairro) &&
-        ehNum(s.total_protocolos),
-    )
+    ehObj(s) &&
+    ehStr(s.id) &&
+    ehStrOuNull(s.nome) &&
+    ehAvisoCifra(s.cifra_invalida) &&
+    ehContato(s.contato) &&
+    ehStrOuNull(s.municipio_ibge) &&
+    ehStrOuNull(s.bairro) &&
+    ehNum(s.total_protocolos)
   );
+}
+function ehSugestoes(v: unknown): v is { itens: SugestaoPessoa[] } {
+  return ehObj(v) && ehLista(v.itens, ehSugestao);
 }
 function ehDossie(v: unknown): v is Dossie {
   return (
     ehObj(v) &&
     ehPessoaDossie(v.pessoa) &&
     ehLista(v.protocolos, (p) => ehObj(p) && ehStr(p.id) && ehStr(p.protocolo) && ehStrOuNull(p.tema) && ehStr(p.status_publico) && ehStr(p.canal) && ehStrOuNull(p.municipio_ibge) && ehStr(p.criada_em)) &&
-    ehLista(v.cards, (c) => ehObj(c) && ehStr(c.id) && ehStr(c.titulo) && ehStr(c.status) && ehStrOuNull(c.area ?? null) && ehStr(c.criado_em))
+    ehLista(v.cards, (c) => ehObj(c) && ehStr(c.id) && ehStr(c.titulo) && ehStr(c.status) && ehStrOuNull(c.area ?? null) && ehStr(c.criado_em)) &&
+    (v.homonimos === undefined || ehLista(v.homonimos, ehSugestao))
   );
+}
+function ehLadoDaMesclagem(v: unknown): v is LadoDaMesclagem {
+  return (
+    ehObj(v) &&
+    ehPessoaDossie(v.pessoa) &&
+    ehStr(v.versao) &&
+    ehNum(v.conversas) &&
+    ehLista(v.grupos, (g) => ehObj(g) && ehStr(g.id) && ehStr(g.nome))
+  );
+}
+function ehPrevia(v: unknown): v is PreviaMesclagem {
+  return ehObj(v) && ehLadoDaMesclagem(v.principal) && ehLadoDaMesclagem(v.absorvido) && ehLista(v.etiquetas, ehStr) && ehNum(v.protocolos);
+}
+function ehMesclagemFeita(v: unknown): v is MesclagemFeita {
+  return ehObj(v) && ehStr(v.pessoa_id) && ehNum(v.protocolos) && ehNum(v.conversas) && ehNum(v.grupos) && ehNum(v.etiquetas);
 }
 function ehGrupo(v: unknown): v is GrupoCrm {
   return ehObj(v) && ehStr(v.id) && ehStr(v.nome) && ehStr(v.origem_tipo) && ehNum(v.total) && typeof v.arquivado === "boolean";
@@ -405,6 +460,11 @@ export function criarClienteCrm(buscar: Buscar = fetch) {
     /** Autocomplete do "Novo protocolo" (3 caracteres ou mais). */
     sugerir: (q: string) => pedir(buscar, "/crm/pessoas/sugerir", ehSugestoes, { metodo: "POST", corpo: { q: q.trim() } }),
     dossie: (id: string) => pedir(buscar, `/crm/pessoas/${seg(id)}`, ehDossie),
+    /** Os dois cadastros lado a lado, sem gravar: `principalId` fica, `origemId` é absorvido. */
+    previaMesclagem: (principalId: string, origemId: string) =>
+      pedir(buscar, `/crm/pessoas/${seg(principalId)}/mesclagem/${seg(origemId)}`, ehPrevia),
+    mesclar: (principalId: string, corpo: PedidoDeMesclagem) =>
+      pedir(buscar, `/crm/pessoas/${seg(principalId)}/mesclagem`, ehMesclagemFeita, { metodo: "POST", corpo }),
     criar: (corpo: NovaPessoaEntrada) => criarPessoa(buscar, corpo),
     editar: (id: string, corpo: EdicaoPessoa) =>
       pedir(buscar, `/crm/pessoas/${seg(id)}`, ehPessoaDossie, { metodo: "PATCH", corpo }),
@@ -492,6 +552,12 @@ const ERROS_CRM: Record<string, string> = {
   grupo_duplicado: "Já existe um grupo com esse nome.",
   grupos_demais: "Você chegou ao limite de grupos do CRM30.",
   lote_invalido: "Escolha de 1 a 500 contatos por vez.",
+  mesma_pessoa: "Escolha dois cadastros diferentes para mesclar.",
+  ja_mesclado: "Um destes cadastros já foi mesclado em outro. Feche e abra o dossiê de novo.",
+  cadastro_alterado: "Um dos cadastros mudou depois da comparação. Recarregue para conferir os dados atuais.",
+  etiquetas_demais: "Juntos, os dois cadastros passam de 20 etiquetas. Remova algumas antes de mesclar.",
+  observacao_longa: "As duas observações juntas passam de 2000 caracteres. Escolha uma delas.",
+  campo_invalido: "Só a observação pode juntar os dois valores.",
 };
 
 export function mensagemErroCrm(codigo: string, status: number): string {

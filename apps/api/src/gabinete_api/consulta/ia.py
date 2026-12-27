@@ -114,14 +114,15 @@ def linhas_da_resposta(escopos: list[dict[str, Any]]) -> list[Linha]:
 
 
 def linhas_do_contexto(escopos: list[dict[str, Any]], so_pertinentes: bool = False) -> list[Linha]:
-    """As linhas que vão ao modelo. Com `so_pertinentes` (modos IA e Web), só as dos escopos que casaram com a pergunta, e
-    o total do módulo (`resumo`) só quando ela fala dele: o modelo não recebe resumo que nada tem a ver com o assunto."""
+    """As linhas que vão ao modelo. Com `so_pertinentes` (modos IA e Web), só as dos escopos que casaram com a pergunta.
+    Em qualquer modo, o total de cards (`resumo`) só vai quando a pergunta fala deles: ele soma outras áreas, e uma
+    paráfrase que o tenha lido não entra em card."""
     return [
         (texto, e["restritas"].get(i))
         for e in escopos
         if e["acesso"] and (not so_pertinentes or e.get("pertinente", True))
         for i, texto in enumerate(e["linhas"])
-        if not (so_pertinentes and i == e.get("resumo") and not e.get("mencionado", True))
+        if not (i == e.get("resumo") and not e.get("mencionado", True))
     ]
 
 

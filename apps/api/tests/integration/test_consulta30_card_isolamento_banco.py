@@ -445,3 +445,24 @@ def test_total_de_cards_so_vai_ao_modelo_quando_a_pergunta_fala_deles() -> None:
         assert r.status_code == 201, r.text
         _, descricao = _da_mensagem(c, conv, r.json(), "comunicacao")
         assert ("Três ideias de roteiro." in descricao) is not total_vai
+
+
+def test_base_do_gabinete_com_ia_so_manda_o_total_quando_a_pergunta_fala_de_cards() -> None:
+    """A chefia deixa em Fontes só o Flow30: pergunta sobre um tema não perde a resposta por causa do total, que soma
+    todas as áreas; perguntando pelos cards, o total vai ao modelo e o corte continua estrito."""
+    _card("T80 zebrazul saneamento", "fiscalizacao")
+    _card("T80 card legis fora da busca", "legislativo")
+    c = _app("Há um card sobre o tema.")
+
+    conv = _conversa(c)
+    tema = _perguntar(c, conv, "o que temos sobre zebrazul?", ["flow30"])
+    assert tema["mensagem"]["modo"] == "byok"
+    assert _previa(c, conv, "fiscalizacao", tema).json()["omitidos"] == []
+    _, descricao = _da_mensagem(c, conv, tema, "fiscalizacao")
+    assert "Há um card sobre o tema." in descricao and "omitid" not in descricao.lower()
+
+    conv = _conversa(c)
+    total = _perguntar(c, conv, "quantos cards temos sobre zebrazul?", ["flow30"])
+    assert _previa(c, conv, "fiscalizacao", total).json()["omitidos"] == ["cards_outra_area"]
+    _, descricao = _da_mensagem(c, conv, total, "fiscalizacao")
+    assert "Há um card sobre o tema." not in descricao and "Resposta omitida" in descricao

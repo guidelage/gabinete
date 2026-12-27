@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { AvisoCifra } from "../components/ui/aviso-cifra";
+import { FalhaDeCarga } from "../components/ui/falha-carga";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { FiltrosDaLista } from "../components/ui/filtros-lista";
@@ -135,6 +136,7 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
   const [categoria, setCategoria] = useState<Categoria | "">("");
   const [etiqueta, setEtiqueta] = useState("");
   const [etiquetasDaBase, setEtiquetasDaBase] = useState<string[]>([]);
+  const [falhaEtiquetas, setFalhaEtiquetas] = useState(false);
   const [gruposDaBase, setGruposDaBase] = useState<GrupoCrm[]>([]);
   const [numeroDaPagina, setNumeroDaPagina] = useState(1);
   const [incluirContato, setIncluirContato] = useState(false);
@@ -179,15 +181,18 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
     };
   }, [cliente, aba]);
 
+  const pedidoEtiquetas = useRef(0);
+  const carregarEtiquetas = useCallback(async () => {
+    const meu = ++pedidoEtiquetas.current;
+    const r = await cliente.etiquetas();
+    if (meu !== pedidoEtiquetas.current) return;
+    setFalhaEtiquetas(!r.ok);
+    if (r.ok) setEtiquetasDaBase(r.dados.itens.map((e) => e.nome));
+  }, [cliente]);
+
   useEffect(() => {
-    let vivo = true;
-    void cliente.etiquetas().then((r) => {
-      if (vivo && r.ok) setEtiquetasDaBase(r.dados.itens.map((e) => e.nome));
-    });
-    return () => {
-      vivo = false;
-    };
-  }, [cliente, aba]);
+    void carregarEtiquetas();
+  }, [carregarEtiquetas, aba]);
 
   const filtrosAtivos = [municipio, categoria, etiqueta, grupoId].filter(Boolean).length;
   function limparFiltros() {
@@ -448,6 +453,10 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
                 </p>
                 {erroBusca && <Alert variante="perigo">{erroBusca}</Alert>}
 
+                {falhaEtiquetas && (
+                  <FalhaDeCarga texto="Não foi possível carregar as etiquetas." aoTentar={() => void carregarEtiquetas()} />
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <SegmentedControl rotulo="Filtrar a base" opcoes={opcoesPilula} valor={pilulaAtiva} aoMudar={escolherPilula} />
                   <Button variante="secundaria" tamanho="compacto" onClick={() => setImportando(true)}>
@@ -667,6 +676,7 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
             setCriando(false);
             void carregarResumo();
             void carregar();
+            void carregarEtiquetas();
             setAberto(p.id);
           }}
           aoAbrirExistente={(id) => {
@@ -690,6 +700,7 @@ export function CrmTela({ cliente, dossieDoLink, aoFecharDossieDoLink, aoNovoPro
           aoAtualizar={() => {
             void carregar();
             void carregarResumo();
+            void carregarEtiquetas();
           }}
         />
       )}

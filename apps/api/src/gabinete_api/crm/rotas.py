@@ -341,6 +341,9 @@ def editar(
         raise HTTPException(status_code=422, detail="nome_obrigatorio")
     linha = _ler(ctx, pessoa_id, "editar")
     hidratadas = servico.hidratar(ctx.conn, provedor, [linha])
+    if linha["o_cifra_pendente"] and pessoa_id not in hidratadas:
+        # Casca que não abriu não é cadastro vazio: regravar apagaria os índices de telefone e e-mail.
+        raise HTTPException(status_code=409, detail="contato_ilegivel")
     antes = servico.clara_da_linha(provedor, linha, hidratadas)
     if antes.cifra_invalida:
         # Recifrar a partir de campos vazios apagaria o que ainda é recuperável com a chave certa.
@@ -456,6 +459,9 @@ def exportar(corpo: Annotated[Exportacao, Depends(_formulario_exportacao)], ctx:
             )
     except psycopg.errors.NoDataFound:
         raise HTTPException(status_code=404, detail="não encontrado") from None
+    if corpo.ordem == "protocolos":
+        # O banco entrega o recorte inteiro por interação recente; a ordenação estável repete a ordem da tela.
+        linhas = sorted(linhas, key=lambda r: r["o_total_protocolos"], reverse=True)
     cabecalho = ["Nome", "Categoria", "Situação", "Município (IBGE)", "Bairro", "Origem", "Etiquetas", "Protocolos",
                  "Última interação", "Cadastrado em"]  # fmt: skip
     if incluir_contato:

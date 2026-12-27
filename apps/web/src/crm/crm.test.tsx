@@ -132,6 +132,55 @@ const renderizar = (c: ReturnType<typeof cliente>, extra: Partial<Parameters<typ
 const botaoPor = (texto: string, raiz: ParentNode = document.body) => [...raiz.querySelectorAll("button")].find((b) => b.textContent?.trim() === texto || b.getAttribute("aria-label") === texto);
 const aba = (texto: string) => [...document.querySelectorAll("[role='tab']")].find((t) => t.textContent?.includes(texto)) as HTMLElement;
 
+describe("etiquetas do filtro", () => {
+  it("falha ao carregar avisa e deixa tentar de novo", async () => {
+    let vez = 0;
+    const c = cliente({
+      etiquetas: vi.fn(async () => (vez++ === 0 ? falha(500, "x") : ok({ itens: [{ id: "e1", nome: "Saúde", total: 4 }] }))),
+    });
+    tela = montar();
+    await renderizar(c);
+    expect(document.body.textContent).toContain("Não foi possível carregar as etiquetas");
+    await clicar(botaoPor("Tentar novamente"));
+    expect(document.body.textContent).not.toContain("Não foi possível carregar as etiquetas");
+  });
+
+  /** A base só passa a ter a etiqueta quando a gravação acontece. */
+  const baseQueCresce = () => {
+    const base = ["Saúde"];
+    const gravar = async () => {
+      base.push("Zona Oeste");
+      return ok(DOSSIE.pessoa);
+    };
+    return cliente({
+      etiquetas: vi.fn(async () => ok({ itens: base.map((nome, i) => ({ id: `e${i}`, nome, total: 1 })) })),
+      editar: vi.fn(gravar),
+      criar: vi.fn(gravar),
+    });
+  };
+  const opcoes = async () => opcoesDe(document.querySelector("[aria-label='Filtrar por etiqueta']") as HTMLElement);
+
+  it("a etiqueta criada no dossiê já aparece no filtro", async () => {
+    tela = montar();
+    await renderizar(baseQueCresce(), { dossieDoLink: ID_MARIA });
+    const gaveta = document.querySelector("dialog")!;
+    await digitar(gaveta.querySelector("input[aria-label='Nova etiqueta']"), "Zona Oeste");
+    await clicar(botaoPor("Adicionar", gaveta));
+    await clicar(botaoPor("Fechar", gaveta));
+    expect((await opcoes()).map((o) => o.texto)).toContain("Zona Oeste");
+  });
+
+  it("a etiqueta de um contato novo já aparece no filtro", async () => {
+    tela = montar();
+    await renderizar(baseQueCresce());
+    await clicar(botaoPor("Novo contato"));
+    const modal = document.querySelector("dialog")!;
+    await digitar(modal.querySelector("input[id$='-nome']"), "Fulana de Tal");
+    await clicar(botaoPor("Cadastrar", modal));
+    expect((await opcoes()).map((o) => o.texto)).toContain("Zona Oeste");
+  });
+});
+
 describe("contrato do cliente do CRM30", () => {
   it("valida o resumo, recusa o que quebra o contrato e fala a língua do mandato", () => {
     expect(ehResumoCrm(RESUMO)).toBe(true);
@@ -148,7 +197,7 @@ describe("contrato do cliente do CRM30", () => {
         { q: " maria ", situacao: "ativo", municipio: "3304557", categoria: "lideranca", etiqueta: "Saúde", grupo_id: "g1", ordem: "protocolos", pagina: 2, por_pagina: 20 },
         true,
       ),
-    ).toEqual({ q: "maria", situacao: "ativo", municipio: "3304557", categoria: "lideranca", etiqueta: "Saúde", grupo_id: "g1", incluir_contato: true });
+    ).toEqual({ q: "maria", situacao: "ativo", municipio: "3304557", categoria: "lideranca", etiqueta: "Saúde", grupo_id: "g1", ordem: "protocolos", incluir_contato: true });
   });
 
   it("o dossiê tem endereço próprio só com o id: #/crm/pessoa/<uuid>", () => {

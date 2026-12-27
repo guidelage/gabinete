@@ -201,6 +201,65 @@ describe("DetalheProtocolo depois da abertura", () => {
   });
 });
 
+describe("falhas que não podem passar em silêncio", () => {
+  const comBusca = async (crm: ClienteCrm, c = atende()) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await detalhe(c, crm);
+    await clicar(botao("Vincular pessoa do CRM30"));
+    await digitar(campo("Buscar na base"), "Iolanda");
+    await vi.advanceTimersByTimeAsync(400);
+    await esperar();
+  };
+  const texto = () => document.body.textContent ?? "";
+
+  it("erro na sugestão é erro, não 'Ninguém encontrado', e dá para tentar de novo", async () => {
+    let vez = 0;
+    const sugerir = vi.fn(async () => (vez++ === 0 ? { ok: false as const, status: 500, codigo: "x" } : ok({ itens: [PESSOA] })));
+    await comBusca({ sugerir } as unknown as ClienteCrm);
+    expect(texto()).toContain("Não foi possível buscar na base");
+    expect(texto()).not.toContain("Ninguém encontrado");
+    await clicar(botao("Tentar novamente"));
+    await vi.advanceTimersByTimeAsync(400);
+    await esperar();
+    expect(sugerir).toHaveBeenCalledTimes(2);
+    expect(texto()).toContain("Iolanda Teste");
+    vi.useRealTimers();
+  });
+
+  it.each(["contato_ilegivel", "pessoa_invalida"])("%s no vínculo não manda informar contato nem desvincular", async (codigo) => {
+    const c = atende();
+    c.vincularPessoa = vi.fn(async () => ({ ok: false as const, status: 409, codigo })) as never;
+    await comBusca({ sugerir: vi.fn(async () => ok({ itens: [PESSOA] })) } as unknown as ClienteCrm, c);
+    await clicar(document.querySelector("[aria-label='Pessoas encontradas'] button") as HTMLElement);
+    await clicar(botao("Confirmar vínculo"));
+    expect(texto()).toContain("não pode ser vinculado agora");
+    expect(texto()).not.toMatch(/Informe o contato|Desvincule/);
+    vi.useRealTimers();
+  });
+
+  const semOrgaos = () => {
+    const c = atende();
+    let vez = 0;
+    c.orgaos = vi.fn(async () => (vez++ === 0 ? { ok: false as const, status: 503, codigo: "x" } : ok([ORGAO]))) as never;
+    return c;
+  };
+
+  it("fila do Disk30: órgãos que não carregam são avisados", async () => {
+    const c = semOrgaos();
+    await renderizar(<AtendeTela cliente={c as unknown as ClienteAtende} protocoloDoLink={null} aoFecharProtocoloDoLink={vi.fn()} />);
+    expect(texto()).toContain("Não foi possível carregar a lista de órgãos");
+    await clicar(botao("Tentar novamente"));
+    expect(texto()).not.toContain("Não foi possível carregar a lista de órgãos");
+  });
+
+  it("protocolo: órgãos que não carregam são avisados", async () => {
+    await detalhe(semOrgaos());
+    expect(texto()).toContain("Não foi possível carregar a lista de órgãos");
+    await clicar(botao("Tentar novamente"));
+    expect(texto()).not.toContain("Não foi possível carregar a lista de órgãos");
+  });
+});
+
 describe("filtros", () => {
   it("a fila do Disk30 pede órgão, município e período, e o CSV leva o mesmo recorte", async () => {
     const c = atende();

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { AvisoCifra } from "../components/ui/aviso-cifra";
+import { FalhaDeCarga } from "../components/ui/falha-carga";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Campo, Textarea } from "../components/ui/campos";
@@ -143,6 +144,8 @@ export function DetalheProtocolo({
   const [tema, setTema] = useState("");
   const [orgaoId, setOrgaoId] = useState("");
   const [orgaos, setOrgaos] = useState<OrgaoRj[]>([]);
+  const [falhaOrgaos, setFalhaOrgaos] = useState(false);
+  const [tentativaOrgaos, setTentativaOrgaos] = useState(0);
   const [editandoContato, setEditandoContato] = useState(false);
   const [salvandoContato, setSalvandoContato] = useState(false);
   const [estadoSalvar, setEstadoSalvar] = useState<EstadoAcao>("ocioso");
@@ -203,12 +206,14 @@ export function DetalheProtocolo({
     if (!podeEscrever) return;
     let vivo = true;
     void cliente.orgaos().then((r) => {
-      if (vivo && r.ok) setOrgaos(r.dados);
+      if (!vivo) return;
+      setFalhaOrgaos(!r.ok);
+      if (r.ok) setOrgaos(r.dados);
     });
     return () => {
       vivo = false;
     };
-  }, [cliente, podeEscrever]);
+  }, [cliente, podeEscrever, tentativaOrgaos]);
 
   useEffect(() => {
     let vivo = true;
@@ -792,6 +797,9 @@ export function DetalheProtocolo({
                         ))}
                       </Seletor>
                     </Campo>
+                    {falhaOrgaos && (
+                      <FalhaDeCarga texto="Não foi possível carregar a lista de órgãos." aoTentar={() => setTentativaOrgaos((n) => n + 1)} />
+                    )}
                     <Campo id="atende-triagem-orgao" rotulo="Órgão relacionado">
                       <Seletor
                         id="atende-triagem-orgao"

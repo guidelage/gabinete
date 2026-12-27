@@ -115,6 +115,7 @@ class Exportacao(_Entrada):
     municipio: Municipio | None = None
     etiqueta: str | None = Field(default=None, min_length=2, max_length=40)
     grupo_id: UUID | None = None
+    ordem: Ordem = "recente"
     incluir_contato: bool = False
 
 

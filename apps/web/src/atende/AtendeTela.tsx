@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Alert } from "../components/ui/alert";
 import { AvisoCifra } from "../components/ui/aviso-cifra";
+import { FalhaDeCarga } from "../components/ui/falha-carga";
 import { Badge } from "../components/ui/badge";
 import { Button, ButtonLink } from "../components/ui/button";
 import { FiltrosDaLista } from "../components/ui/filtros-lista";
@@ -133,6 +134,8 @@ export function AtendeTela({
   const [orgaoFiltro, setOrgaoFiltro] = useState("");
   const [diasFiltro, setDiasFiltro] = useState<PeriodoDias>("todos");
   const [orgaos, setOrgaos] = useState<OrgaoRj[]>([]);
+  const [falhaOrgaos, setFalhaOrgaos] = useState(false);
+  const [tentativaOrgaos, setTentativaOrgaos] = useState(0);
   const [retornoFiltro, setRetornoFiltro] = useState<FiltroRetorno | null>(null);
   const [porRetorno, setPorRetorno] = useState<Partial<Record<FiltroRetorno, number>>>({});
   const [incluirContato, setIncluirContato] = useState(false);
@@ -218,12 +221,14 @@ export function AtendeTela({
   useEffect(() => {
     let vivo = true;
     void cliente.orgaos().then((r) => {
-      if (vivo && r.ok) setOrgaos(r.dados);
+      if (!vivo) return;
+      setFalhaOrgaos(!r.ok);
+      if (r.ok) setOrgaos(r.dados);
     });
     return () => {
       vivo = false;
     };
-  }, [cliente]);
+  }, [cliente, tentativaOrgaos]);
 
   useEffect(() => {
     if (abrirNovoNaCarga && podeEscrever) {
@@ -434,6 +439,9 @@ export function AtendeTela({
             />
           </div>
 
+          {falhaOrgaos && (
+            <FalhaDeCarga texto="Não foi possível carregar a lista de órgãos." aoTentar={() => setTentativaOrgaos((n) => n + 1)} />
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <FiltrosDaLista ativos={filtrosAtivos} aoLimpar={limparFiltros}>
               <Seletor

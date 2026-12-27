@@ -5,9 +5,16 @@ import { Alert } from "../components/ui/alert";
 import { AvisoCifra } from "../components/ui/aviso-cifra";
 import { Button } from "../components/ui/button";
 import { Campo } from "../components/ui/campos";
+import { FalhaDeCarga } from "../components/ui/falha-carga";
 import { Input } from "../components/ui/input";
 import type { ClienteCrm, SugestaoPessoa } from "../crm/api";
 import { mensagemErroAtende, type ClienteAtende, type DemandaDetalhe } from "./api";
+
+/** Aqui quem falhou é o cadastro escolhido, não o contato do protocolo: a orientação de outros fluxos não serve. */
+const ERROS_DO_VINCULO: Record<string, string> = {
+  contato_ilegivel: "Este cadastro não pode ser vinculado agora: não foi possível abrir o contato dele.",
+  pessoa_invalida: "Este cadastro não pode ser vinculado agora: ele não foi encontrado no CRM30.",
+};
 
 const MINIMO_BUSCA = 3;
 const ATRASO_BUSCA_MS = 350;
@@ -31,20 +38,28 @@ export function VincularPessoa({ cliente, clienteCrm, demandaId, aoVincular }: V
   const [escolhida, setEscolhida] = useState<SugestaoPessoa | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [erroBusca, setErroBusca] = useState<string | null>(null);
+  const [tentativa, setTentativa] = useState(0);
   const pedido = useRef(0);
 
   useEffect(() => {
     const q = texto.trim();
     const meu = ++pedido.current;
     setSugestoes(null);
+    setErroBusca(null);
     if (q.length < MINIMO_BUSCA) return;
     const espera = window.setTimeout(() => {
       void clienteCrm.sugerir(q).then((r) => {
-        if (meu === pedido.current) setSugestoes(r.ok ? r.dados.itens : []);
+        if (meu !== pedido.current) return;
+        if (r.ok) setSugestoes(r.dados.itens);
+        else
+          setErroBusca(
+            r.status === 401 ? "Sua sessão terminou. Entre de novo para continuar." : "Não foi possível buscar na base agora.",
+          );
       });
     }, ATRASO_BUSCA_MS);
     return () => window.clearTimeout(espera);
-  }, [clienteCrm, texto]);
+  }, [clienteCrm, texto, tentativa]);
 
   async function vincular() {
     if (!escolhida || enviando) return;
@@ -53,11 +68,7 @@ export function VincularPessoa({ cliente, clienteCrm, demandaId, aoVincular }: V
     const r = await cliente.vincularPessoa(demandaId, escolhida.id);
     setEnviando(false);
     if (!r.ok) {
-      setErro(
-        r.codigo === "contato_ilegivel"
-          ? "Não foi possível abrir o contato desse cadastro. Informe o contato no protocolo."
-          : mensagemErroAtende(r.codigo, r.status),
-      );
+      setErro(ERROS_DO_VINCULO[r.codigo] ?? mensagemErroAtende(r.codigo, r.status));
       return;
     }
     aoVincular(r.dados);
@@ -103,6 +114,11 @@ export function VincularPessoa({ cliente, clienteCrm, demandaId, aoVincular }: V
               onChange={(e) => setTexto(e.target.value)}
             />
           </Campo>
+          {erroBusca && (
+            <div className="mb-2">
+              <FalhaDeCarga texto={erroBusca} aoTentar={() => setTentativa((n) => n + 1)} />
+            </div>
+          )}
           {sugestoes !== null && sugestoes.length === 0 && <p className="m-0 mb-2 text-sm text-texto-fraco">Ninguém encontrado.</p>}
           <ul aria-label="Pessoas encontradas" className="m-0 mb-2 list-none space-y-1 p-0">
             {(sugestoes ?? []).map((p) => (

@@ -352,7 +352,7 @@ export function corpoBuscaCrm(f: FiltrosCrm): Record<string, string | number> {
  * textual é dado pessoal (não entra em URL) e o navegador baixa o anexo sozinho, sem a tela montar o arquivo.
  */
 export function corpoExportacaoCrm(f: FiltrosCrm, incluirContato: boolean): Record<string, string | boolean> {
-  const { pagina: _p, por_pagina: _pp, ordem: _o, ...recorte } = corpoBuscaCrm(f);
+  const { pagina: _p, por_pagina: _pp, ...recorte } = corpoBuscaCrm(f);
   return { ...(recorte as Record<string, string>), incluir_contato: incluirContato };
 }
 
@@ -487,6 +487,7 @@ const ERROS_CRM: Record<string, string> = {
   nada_a_alterar: "Nenhuma alteração para salvar.",
   contato_mascarado: "Digite o telefone ou o e-mail por inteiro: valor parcial não é salvo.",
   contato_invalido: "Confira os dados (telefone com DDD e e-mail válido).",
+  contato_ilegivel: "Não foi possível abrir o contato deste cadastro agora, então nada foi alterado.",
   etiqueta_invalida: "Confira as etiquetas (até 40 caracteres cada).",
   grupo_duplicado: "Já existe um grupo com esse nome.",
   grupos_demais: "Você chegou ao limite de grupos do CRM30.",

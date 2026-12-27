@@ -425,6 +425,60 @@ def test_apagar_o_unico_dado_de_contato_e_recusado_com_codigo_proprio(cli: TestC
     )
 
 
+def test_editar_casca_que_nao_abriu_e_409_e_preserva_os_indices(cli: TestClient) -> None:
+    demanda_id, _ = _protocolo_sem_vinculo(cli)
+    assert cli.get("/crm/resumo", headers=_h(CHEFIA)).status_code == 200  # a sincronização religa o protocolo
+    with _su() as su:
+        pessoa = su.execute("SELECT pessoa_id FROM atendimento.demanda WHERE id = %s", (demanda_id,)).fetchone()
+        assert pessoa is not None and pessoa[0] is not None
+        # volta a ser casca, e o contato de origem deixa de abrir
+        su.execute(
+            "UPDATE crm.pessoa SET cifra_pendente = true, nome_cifrado = NULL, telefone_cifrado = NULL,"
+            " email_cifrado = NULL, endereco_cifrado = NULL, observacao_cifrada = NULL, dek_cifrada = NULL,"
+            " chave_versao = NULL WHERE id = %s",
+            (pessoa[0],),
+        )
+        su.execute(
+            "UPDATE atendimento.contato SET dek_cifrada = set_byte(dek_cifrada, octet_length(dek_cifrada) - 1,"
+            " (get_byte(dek_cifrada, octet_length(dek_cifrada) - 1) + 1) %% 256) WHERE demanda_id = %s",
+            (demanda_id,),
+        )
+
+    def indices() -> object:
+        with _su() as su:
+            return su.execute(
+                "SELECT telefone_hmac, email_hmac, cifra_pendente, categoria FROM crm.pessoa WHERE id = %s",
+                (pessoa[0],),
+            ).fetchone()
+
+    antes = indices()
+    for corpo in ({"nome": "Nome Novo"}, {"categoria": "lideranca"}):
+        r = cli.patch(f"/crm/pessoas/{pessoa[0]}", json=corpo, headers=_h(CHEFIA))
+        assert r.status_code == 409 and r.json()["detail"] == "contato_ilegivel", r.text
+    assert indices() == antes
+
+
+def test_exportar_respeita_a_ordem_da_tela(cli: TestClient) -> None:
+    h = _h(CHEFIA)
+    marca = f"Ordem{uuid.uuid4().hex[:8]}"
+    muitos = _nova(cli, nome=f"Antiga {marca}")
+    recente = _nova(cli, nome=f"Recente {marca}")
+    for _ in range(2):
+        _protocolo(cli, pessoa_id=muitos["id"])
+    cli.patch(f"/crm/pessoas/{recente['id']}", json={"bairro": "Centro"}, headers=h)
+
+    def nomes(**campos: str) -> list[str]:
+        return _ids_no_csv(cli.post("/crm/exportar.csv", data={"q": marca, **campos}, headers=h).text)
+
+    def tela(ordem: str) -> list[str]:
+        r = cli.post("/crm/pessoas/buscar", json={"q": marca, "ordem": ordem}, headers=h)
+        return [i["nome"] for i in r.json()["itens"]]
+
+    assert nomes(ordem="protocolos") == tela("protocolos")
+    assert nomes(ordem="protocolos")[0] == muitos["nome"]
+    assert nomes() == tela("recente")
+
+
 def test_contato_do_protocolo_se_inclui_e_se_corrige_sem_perder_o_endereco(cli: TestClient) -> None:
     h = _h(COORD_ATEND)
     d = _protocolo(cli, endereco={"logradouro": "Rua do PR 116"})

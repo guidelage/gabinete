@@ -20,6 +20,7 @@ from typing import Any
 import httpx2
 
 from gabinete_api.config import Settings
+from gabinete_api.consulta.visibilidade import Restricao
 from gabinete_api.ia_http import chat_em_cascata
 
 log = logging.getLogger("gabinete_api.consulta")
@@ -91,27 +92,50 @@ def sanitizar(texto: str) -> str:
     )
 
 
-def resposta_local(pergunta: str, escopos: list[dict[str, Any]]) -> str:
-    com_acesso = [e for e in escopos if e["acesso"]]
+Linha = tuple[str, Restricao | None]
+
+
+def linhas_da_resposta(escopos: list[dict[str, Any]]) -> list[Linha]:
+    """O Modo Local, linha a linha, cada uma com a restrição de quem pode lê-la (`None`: todas as áreas)."""
     sem_acesso = [e["rotulo"] for e in escopos if not e["acesso"]]
-    blocos = ["\n".join(e["linhas"]) for e in com_acesso if e["linhas"]]
-    if not blocos:
-        corpo = "Não encontrei registros sobre isso nos módulos a que você tem acesso."
-    else:
-        corpo = "\n\n".join(blocos)
+    linhas: list[Linha] = []
+    for e in escopos:
+        if not (e["acesso"] and e["linhas"]):
+            continue
+        if linhas:
+            linhas.append(("", None))
+        linhas.extend((texto, e["restritas"].get(i)) for i, texto in enumerate(e["linhas"]))
+    if not linhas:
+        linhas.append(("Não encontrei registros sobre isso nos módulos a que você tem acesso.", None))
     if sem_acesso:
-        corpo += "\n\nSem acesso a: " + ", ".join(sem_acesso) + " (a Consulta30 respeita o seu acesso)."
-    return corpo[:8000]
+        aviso = "Sem acesso a: " + ", ".join(sem_acesso) + " (a Consulta30 respeita o seu acesso)."
+        linhas += [("", None), (aviso, None)]
+    return linhas
+
+
+_LISTA_PARCIAL = (
+    "Flow30: a lista de cards deste registro é parcial (pode estar vazia) e o total não foi informado; não conte nem "
+    "conclua quantos existem."
+)
+
+
+def linhas_do_contexto(escopos: list[dict[str, Any]], so_pertinentes: bool = False) -> list[Linha]:
+    """As linhas que vão ao modelo. Com `so_pertinentes` (modos IA e Web), só as dos escopos que casaram com a pergunta.
+    Em qualquer modo, o total de cards (`resumo`) só vai quando a pergunta fala deles: ele soma outras áreas, e uma
+    paráfrase que o tenha lido não entra em card. No lugar dele vai um aviso sem número, para o modelo não tomar a lista
+    por completa."""
+    return [
+        (_LISTA_PARCIAL, None)
+        if i == e.get("resumo") and not e.get("mencionado", True)
+        else (texto, e["restritas"].get(i))
+        for e in escopos
+        if e["acesso"] and (not so_pertinentes or e.get("pertinente", True))
+        for i, texto in enumerate(e["linhas"])
+    ]
 
 
 def contexto_para_llm(escopos: list[dict[str, Any]], so_pertinentes: bool = False) -> str:
-    """Linhas dos escopos com acesso. Com `so_pertinentes` (modos IA e Web), só os escopos que casaram com a pergunta: o
-    modelo não recebe resumo de módulo que nada tem a ver com o assunto."""
-    linhas: list[str] = []
-    for e in escopos:
-        if e["acesso"] and (not so_pertinentes or e.get("pertinente", True)):
-            linhas.extend(e["linhas"])
-    return sanitizar("\n".join(linhas))[:LIMITE_CONTEXTO]
+    return sanitizar("\n".join(texto for texto, _ in linhas_do_contexto(escopos, so_pertinentes)))[:LIMITE_CONTEXTO]
 
 
 def chamar_llm(

@@ -205,5 +205,8 @@ para os papéis da aplicação. O CI não cria esse banco.
 - **Texto livre** (`mesa.comentario`, `tarefa.descricao`, `mesa.checklist.titulo`, `mesa.checklist_item.texto`, motivo em `ver_contato`): orientar na interface a não colar
   dado de cidadão. A auditoria barra e-mail e telefone (migration `0003`), mas nome e endereço não são detectáveis por
   regex.
+- **Histórico legado da Consulta30** (`core.consulta_historico`, PR #64): desde o PR #120 a API não lê nem escreve nele, e a
+  própria pessoa deixou de ter como apagar. As linhas (pergunta e resposta, que podem ter dado restrito) seguem protegidas
+  pela RLS. O expurgo da tabela e das funções fica enfileirado para a próxima migration de higiene (base ainda em Onda 0).
 - **Dicionário de dados** (`docs/dados/`, previsto no plano) e **política de chaves** (`docs/seguranca/`, S3).
 - Um teste que falhe quando uma tabela nova entrar sem classificação (por exemplo, exigindo `COMMENT` com o nível).

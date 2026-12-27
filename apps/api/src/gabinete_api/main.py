@@ -40,7 +40,6 @@ from gabinete_api.automacoes import rotas as automacoes_rotas
 from gabinete_api.cockpit import rotas as cockpit_rotas
 from gabinete_api.config import Settings, get_settings
 from gabinete_api.consulta import conversas as consulta_conversas
-from gabinete_api.consulta import rotas as consulta_rotas
 from gabinete_api.conversas import integracoes as conversas_integracoes
 from gabinete_api.conversas import rotas as conversas_rotas
 from gabinete_api.crm import grupos as crm_grupos
@@ -305,7 +304,6 @@ def criar_app(
     app.include_router(relatorios_rotas.router)
     app.include_router(redes_importar_rotas.router)
     app.include_router(exportacao_rotas.router)
-    app.include_router(consulta_rotas.router)
     app.include_router(consulta_conversas.router)
     app.include_router(apis_publicas_rotas.router)
     app.include_router(fiscal_rotas.router)

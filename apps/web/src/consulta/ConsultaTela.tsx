@@ -22,6 +22,7 @@ import {
   type DemandaCriada,
   type FontesDaPesquisa,
   type MensagemConsulta,
+  type PreviaDaDemanda,
   type Projeto,
 } from "./api";
 import { ApisPublicasDialogo } from "./ApisPublicasDialogo";
@@ -44,6 +45,8 @@ export interface PedidoDeDemanda {
   tituloInicial: string;
   encaminhar: boolean;
   criar: (d: DadosDaDemanda) => Promise<Resultado<DemandaCriada>>;
+  /** Só nos pedidos que vêm de uma conversa: o que o card não leva na área escolhida. */
+  previa?: (area: string) => Promise<Resultado<PreviaDaDemanda>>;
   areas?: readonly { codigo: string; nome: string }[];
 }
 
@@ -273,6 +276,7 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
       tituloInicial: `Consulta30: ${perguntaAntesDe(m)}`.slice(0, 160),
       encaminhar,
       criar: (d) => cliente.virarDemandaDaMensagem(conversaId, m.id, { area: d.area, titulo: d.titulo, prioridade: d.prioridade }),
+      previa: (area) => cliente.previaDaDemanda(conversaId, { area, mensagem_id: m.id }),
     });
   }
   /** A conversa inteira (título, turnos e fontes) vira um card; "Encaminhar" abre o mesmo fluxo e depois o Encaminhar do card. */
@@ -286,6 +290,7 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
       tituloInicial: `Consulta30: ${titulo}`.slice(0, 160),
       encaminhar,
       criar: (d) => cliente.virarDemandaDaConversa(conversaId, { area: d.area, titulo: d.titulo, prioridade: d.prioridade }),
+      previa: (area) => cliente.previaDaDemanda(conversaId, { area }),
     });
   }
   const confirmar = useCallback(
@@ -457,6 +462,7 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
           tituloInicial={pedido.tituloInicial}
           rotuloDoBotao={pedido.encaminhar ? "Criar e encaminhar" : "Criar demanda"}
           aoConfirmar={confirmar}
+          previa={pedido.previa}
         />
       )}
       {encaminhando !== null && (

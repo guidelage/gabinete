@@ -54,7 +54,6 @@ def _limpar() -> None:
         su.execute("DELETE FROM mesa.notificacao WHERE fluxo_id IS NOT NULL")
         su.execute("DELETE FROM core.automacao_execucao")
         su.execute("DELETE FROM core.automacao_fluxo")
-        su.execute("DELETE FROM core.consulta_historico")
         su.execute("DELETE FROM core.api_publica_cache")
         su.execute("DELETE FROM mesa.tarefa WHERE titulo LIKE 'T64:%' OR descricao LIKE '%T64-marca%'")
         su.execute("DELETE FROM atendimento.conversa_mensagem")
@@ -209,108 +208,6 @@ def test_catalogo_lista_cinco_fontes_sem_sair_a_rede(cliente: TestClient) -> Non
     r = cliente.get("/apis-publicas/catalogo", headers=_h(ESTAGIARIA))
     assert r.status_code == 200
     assert {i["fonte"] for i in r.json()["itens"]} == {"brasilapi", "pncp", "camara", "senado", "datajud"}
-
-
-# =============================================================================================================
-# Consulta30
-# =============================================================================================================
-def _card(titulo: str, area: str = "fiscalizacao", restrito: bool = False) -> None:
-    with _su() as su:
-        a = su.execute("SELECT id FROM core.area WHERE codigo = %s", (area,)).fetchone()
-        assert a is not None
-        su.execute(
-            "INSERT INTO mesa.tarefa (titulo, descricao, area_id, origem, rotina_descricao, rotina_administrativa, status,"
-            " prioridade, confidencialidade, criado_por) VALUES (%s, 'T64-marca', %s, 'rotina', 'x', false,"
-            " 'backlog', 'media', %s, %s)",
-            (titulo, a[0], "restrito" if restrito else "interno", CHEFIA),
-        )
-
-
-def test_consulta_local_cita_registros_reais_com_link_e_nao_vaza_restrito(cliente: TestClient) -> None:
-    _card("T64: Esgoto na Rua Alfa")
-    _card("T64: Esgoto secreto na Rua Beta", restrito=True)
-    r = cliente.post(
-        "/consulta/perguntar", json={"pergunta": "esgoto", "escopos": ["flow30"]}, headers=_h(ASSESSOR_FISC)
-    )
-    assert r.status_code == 200, r.text
-    corpo = r.json()
-    assert corpo["modo"] == "local" and corpo["aviso"] is None
-    rotulos = " ".join(f["rotulo"] for f in corpo["fontes"])
-    assert "Alfa" in rotulos or any("#/mesa/card/" in f["href"] for f in corpo["fontes"])
-    assert "secreto" not in r.text and "Beta" not in r.text
-    assert all(f["href"].startswith("#/") for f in corpo["fontes"])
-
-
-def test_consulta_respeita_acesso_por_area(cliente: TestClient) -> None:
-    r = cliente.post(
-        "/consulta/perguntar", json={"pergunta": "água", "escopos": ["disk30", "crm30"]}, headers=_h(ASSESSOR_FISC)
-    )
-    assert r.status_code == 200
-    por = {e["escopo"]: e for e in r.json()["escopos"]}
-    assert por["disk30"]["acesso"] is False and por["crm30"]["acesso"] is False
-    assert r.json()["fontes"] == []
-
-
-def test_historico_e_privado_apagavel_e_virar_demanda() -> None:
-    cliente = _app()
-    _card("T64: Obra parada na Rua Gama")
-    p = cliente.post(
-        "/consulta/perguntar", json={"pergunta": "obra parada", "escopos": ["flow30"]}, headers=_h(ASSESSOR_FISC)
-    )
-    cid = p.json()["id"]
-    assert [i["id"] for i in cliente.get("/consulta/historico", headers=_h(ASSESSOR_FISC)).json()["itens"]] == [cid]
-    assert (
-        cliente.get("/consulta/historico", headers=_h(CHEFIA)).json()["itens"] == []
-    )  # nem a chefia lê o histórico alheio
-    assert cliente.post(f"/consulta/historico/{cid}/virar-demanda", json={}, headers=_h(CHEFIA)).status_code == 404
-
-    v = cliente.post(
-        f"/consulta/historico/{cid}/virar-demanda",
-        json={"area": "fiscalizacao", "titulo": "T64: Fiscalizar obra"},
-        headers=_h(ASSESSOR_FISC),
-    )
-    assert v.status_code == 201, v.text
-    assert cliente.delete(f"/consulta/historico/{cid}", headers=_h(CHEFIA)).status_code in (204, 404)
-    assert cliente.delete(f"/consulta/historico/{cid}", headers=_h(ASSESSOR_FISC)).status_code == 204
-    assert cliente.get("/consulta/historico", headers=_h(ASSESSOR_FISC)).json()["itens"] == []
-
-
-def test_byok_envia_texto_sanitizado_e_cai_para_local_se_falhar() -> None:
-    recebido: list[str] = []
-
-    def llm(req: httpx2.Request) -> httpx2.Response:
-        recebido.append(req.content.decode())
-        return httpx2.Response(200, json={"choices": [{"message": {"content": "Síntese do modelo."}}]})
-
-    cliente = _app(
-        ia_consulta_url="https://llm.example/v1/chat/completions",
-        ia_consulta_chave=SecretStr("k" * 12),
-        ia_consulta_modelo="modelo-teste",
-    )
-    cliente.app.state.ia_consulta_http = _http(llm)  # type: ignore[attr-defined]
-    _card("T64: Vazamento na Rua Delta, CPF 123.456.789-09")
-    pergunta = "vazamento falar com 21 98765-4321 ou x@y.com"
-    r = cliente.post("/consulta/perguntar", json={"pergunta": pergunta, "escopos": ["flow30"]}, headers=_h(CHEFIA))
-    assert r.status_code == 200, r.text
-    if r.json()["modo"] == "byok":
-        assert r.json()["resposta"] == "Síntese do modelo."
-        saiu = "".join(recebido)
-        for vazou in ("98765", "x@y.com", "123.456.789"):
-            assert vazou not in saiu
-
-    cliente.app.state.ia_consulta_http = _http(lambda req: httpx2.Response(500))  # type: ignore[attr-defined]
-    r2 = cliente.post("/consulta/perguntar", json={"pergunta": "vazamento", "escopos": ["flow30"]}, headers=_h(CHEFIA))
-    assert r2.status_code == 200 and r2.json()["modo"] == "local"
-
-
-def test_pergunta_curta_e_escopo_invalido_422(cliente: TestClient) -> None:
-    assert cliente.post("/consulta/perguntar", json={"pergunta": "a"}, headers=_h(CHEFIA)).status_code == 422
-    assert (
-        cliente.post(
-            "/consulta/perguntar", json={"pergunta": "teste", "escopos": ["tudo2"]}, headers=_h(CHEFIA)
-        ).status_code
-        == 422
-    )
 
 
 # =============================================================================================================

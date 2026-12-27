@@ -36,6 +36,7 @@ EXIGIR_BANCO = os.environ.get("GABINETE_EXIGIR_BANCO") == "1"
 pytestmark = pytest.mark.skipif(not (URL and PG) and not EXIGIR_BANCO, reason="banco de teste não configurado")
 
 CHEFIA = UUID("00000000-0000-4000-8000-000000000002")
+ASSESSOR_FISC = UUID("00000000-0000-4000-8000-000000000004")
 CSRF = {"Sec-Fetch-Site": "same-origin"}
 FUSO = ZoneInfo("America/Sao_Paulo")
 _WEB = Path(__file__).resolve().parents[4] / "apps" / "web" / "src"
@@ -57,6 +58,7 @@ def _limpar() -> None:
         )
         su.execute("DELETE FROM mesa.tarefa WHERE titulo LIKE 'T81%' OR titulo LIKE 'Consulta30%'")
         su.execute("DELETE FROM equipe.compromisso WHERE titulo LIKE 'T81%'")
+        su.execute("DELETE FROM equipe.mural_aviso WHERE titulo LIKE 'T81%'")
         su.execute("DELETE FROM atendimento.demanda WHERE protocolo LIKE 'T81%'")
 
 
@@ -94,16 +96,20 @@ def _h(usuario: UUID = CHEFIA) -> dict[str, str]:
 
 
 def _perguntar(
-    c: TestClient, texto: str, escopos: list[str] | None = None, conversa: str | None = None
+    c: TestClient,
+    texto: str,
+    escopos: list[str] | None = None,
+    conversa: str | None = None,
+    usuario: UUID = CHEFIA,
 ) -> dict[str, Any]:
     if conversa is None:
-        r = c.post("/consulta/conversas", json={}, headers=_h())
+        r = c.post("/consulta/conversas", json={}, headers=_h(usuario))
         assert r.status_code == 201, r.text
         conversa = str(r.json()["id"])
     r = c.post(
         f"/consulta/conversas/{conversa}/mensagens",
         json={"conteudo": texto, "escopos": escopos or ["tudo"]},
-        headers=_h(),
+        headers=_h(usuario),
     )
     assert r.status_code == 201, r.text
     return {**r.json(), "conversa": conversa}
@@ -122,6 +128,7 @@ def _card(
     prazo_legal: str | None = None,
     sla_vence: str | None = None,
     atualizado: str | None = None,
+    prioridade: str = "media",
 ) -> str:
     """Inserido sem gatilhos: os prazos, o SLA e o `atualizado_em` ficam exatamente como pedidos."""
     with _su() as su:
@@ -135,12 +142,13 @@ def _card(
             "INSERT INTO mesa.tarefa (titulo, descricao, area_id, origem, rotina_descricao, rotina_administrativa, status,"
             " prioridade, confidencialidade, criado_por, prazo_interno, prazo_externo, prazo_externo_base_legal,"
             " prazo_externo_url, sla_politica_id, sla_vence_em, sla_conclusao_du, sla_alerta_pct, atualizado_em, concluido_em)"
-            " SELECT %s, 'x', a.id, 'rotina', 'x', false, %s, 'media', 'interno', %s, %s::date, %s::date, %s, %s,"
+            " SELECT %s, 'x', a.id, 'rotina', 'x', false, %s, %s, 'interno', %s, %s::date, %s::date, %s, %s,"
             " %s, %s::date, %s, %s, coalesce(%s::timestamptz, now()),"
             " CASE WHEN %s = 'concluido' THEN now() END FROM core.area a WHERE a.codigo = %s RETURNING id",
             (
                 titulo,
                 status,
+                prioridade,
                 CHEFIA,
                 prazo_interno,
                 prazo_legal,
@@ -450,3 +458,163 @@ def test_protocolo_por_assunto_respeita_o_periodo_pedido() -> None:
     resposta = _texto(_app(), "protocolos sobre t81periodo desta semana", ["disk30"])
     assert "T81-NOVO" in resposta and "T81-VELHO" not in resposta, resposta
     assert "registrados na semana de" in resposta, resposta
+
+
+# --- pre-pr do #121, rodada 2 ----------------------------------------------------------------------------------------
+def _aviso(titulo: str, area: str | None = None) -> None:
+    with _su() as su:
+        su.execute("SET session_replication_role = 'replica'")
+        su.execute(
+            "INSERT INTO equipe.mural_aviso (titulo, conteudo, area_id, criado_por)"
+            " VALUES (%s, 'x', (SELECT id FROM core.area WHERE codigo = %s), %s)",
+            (titulo, area, CHEFIA),
+        )
+
+
+def _dia(passos: int, hora: int = 10) -> datetime:
+    return datetime.combine(datetime.now(FUSO).date() + timedelta(days=passos), time(hora, 0), FUSO)
+
+
+def test_assunto_vale_em_atrasados_a_vencer_parados_e_urgentes() -> None:
+    hoje = datetime.now(FUSO).date().isoformat()
+    for nome in ("t81agua", "outro"):
+        _card(f"T81 {nome} atrasado", prazo_interno="2001-01-01")
+        _card(f"T81 {nome} vence", prazo_interno=hoje)
+        _card(f"T81 {nome} parado", status="em_andamento", atualizado="2001-01-01 12:00-03")
+        _card(f"T81 {nome} urgente", prioridade="urgente")
+    c = _app()
+    for pergunta, presente in (
+        ("Quais demandas vencem esta semana sobre t81agua?", "T81 t81agua vence"),
+        ("Demandas atrasadas sobre t81agua", "T81 t81agua atrasado"),
+        ("Quais demandas paradas sobre t81agua?", "T81 t81agua parado"),
+        ("demandas urgentes sobre t81agua", "T81 t81agua urgente"),
+    ):
+        resposta = _texto(c, pergunta, ["flow30"])
+        assert presente in resposta and "T81 outro" not in resposta, (pergunta, resposta)
+
+
+def test_urgentes_atrasadas_nao_perde_o_urgente() -> None:
+    _card("T81 urgente e velho", prazo_interno="2001-01-01", prioridade="urgente")
+    _card("T81 so velho", prazo_interno="2001-01-01")
+    resposta = _texto(_app(), "demandas urgentes atrasadas", ["flow30"])
+    assert "T81 urgente e velho" in resposta and "T81 so velho" not in resposta, resposta
+
+
+def test_prazos_que_vao_vencer_nao_listam_os_vencidos() -> None:
+    _card("T81 ja venceu", prazo_interno="2001-01-01")
+    _card("T81 ainda vai", prazo_interno=datetime.now(FUSO).date().isoformat())
+    c = _app()
+    for pergunta in ("Quais prazos vão vencer?", "O que vai vencer esta semana?"):
+        resposta = _texto(c, pergunta, ["flow30"])
+        assert "T81 ainda vai" in resposta and "T81 ja venceu" not in resposta, (pergunta, resposta)
+
+
+def test_palavra_que_nao_acha_nada_e_dita_e_os_itens_do_periodo_aparecem() -> None:
+    _compromisso("T81 visita de amanhã", _dia(1))
+    _protocolo("T81-DA-SEMANA")
+    _card("T81 vencido sem a palavra", prazo_interno="2001-01-01")
+    c = _app()
+    agenda = _texto(c, "O que vai rolar na agenda amanhã?", ["agenda"])
+    assert "T81 visita de amanhã" in agenda and 'com "rolar"' in agenda, agenda
+    ter = _texto(c, "O que vai ter na agenda amanhã?", ["agenda"])
+    assert "T81 visita de amanhã" in ter and '"' not in ter, ter
+    disk = _texto(c, "protocolos sobre t81nada desta semana", ["disk30"])
+    assert "T81-DA-SEMANA" in disk and 'com "t81nada"' in disk, disk
+    flow = _texto(c, "demandas atrasadas sobre t81nada", ["flow30"])
+    assert "T81 vencido sem a palavra" in flow and 'com "t81nada"' in flow, flow
+    # com achado, o filtro é dito e nada além dele entra
+    _compromisso("T81 t81obra amanhã", _dia(1, 11))
+    achou = _texto(c, "o que temos sobre t81obra na agenda amanhã?", ["agenda"])
+    assert "T81 t81obra" in achou and "T81 visita de amanhã" not in achou and '"t81obra"' in achou, achou
+
+
+def test_ultima_semana_ultimo_mes_mes_de_marco_e_hoje_ou_amanha() -> None:
+    segunda = _segunda_desta_semana()
+    _compromisso("T81 semana anterior", segunda - timedelta(days=7) + timedelta(hours=10))
+    _compromisso("T81 nesta semana", segunda + timedelta(hours=10))
+    c = _app()
+    anterior = _texto(c, "O que houve na agenda na última semana?", ["agenda"])
+    assert "T81 semana anterior" in anterior and "T81 nesta semana" not in anterior, anterior
+
+    ano = datetime.now(FUSO).year + (1 if datetime.now(FUSO).month > 8 else 0)
+    _compromisso("T81 de março", datetime(ano, 3, 10, 10, 0, tzinfo=FUSO))
+    marco = _texto(c, "Agenda no mês de março", ["agenda"])
+    assert "T81 de março" in marco and f"03/{ano}" in marco and "T81 nesta semana" not in marco, marco
+
+    virada = datetime.now(FUSO).replace(day=1, hour=12) - timedelta(days=1)
+    _protocolo("T81-MES-PASSADO", tema="t81mes", criada=virada.isoformat())
+    _protocolo("T81-MES-ATUAL", tema="t81mes")
+    mes = _texto(c, "protocolos sobre t81mes no último mês", ["disk30"])
+    assert "T81-MES-PASSADO" in mes and "T81-MES-ATUAL" not in mes, mes
+
+    _compromisso("T81 hoje tarde", _dia(0, 22))
+    _compromisso("T81 amanhã cedo", _dia(1))
+    _compromisso("T81 depois de amanhã", _dia(2))
+    dois = _texto(c, "Tem algo na agenda hoje ou amanhã?", ["agenda"])
+    assert "T81 hoje tarde" in dois and "T81 amanhã cedo" in dois and "T81 depois de amanhã" not in dois, dois
+
+
+# --- a trava do PR #120 nos itens do fallback ------------------------------------------------------------------------
+def _previa(c: TestClient, r: dict[str, Any], area: str, usuario: UUID = CHEFIA) -> list[str]:
+    previa = c.get(
+        f"/consulta/conversas/{r['conversa']}/previa-demanda",
+        params={"area": area, "mensagem_id": r["mensagem"]["id"]},
+        headers=_h(usuario),
+    )
+    assert previa.status_code == 200, previa.text
+    return list(previa.json()["omitidos"])
+
+
+def _descricao_do_card(c: TestClient, r: dict[str, Any], area: str) -> str:
+    criado = c.post(
+        f"/consulta/conversas/{r['conversa']}/mensagens/{r['mensagem']['id']}/virar-demanda",
+        json={"area": area},
+        headers=_h(),
+    )
+    assert criado.status_code == 201, criado.text
+    with _su() as su:
+        linha = su.execute("SELECT descricao FROM mesa.tarefa WHERE id = %s", (criado.json()["card_id"],)).fetchone()
+    assert linha is not None
+    return str(linha[0])
+
+
+def test_fallback_do_flow30_mantem_rls_e_omite_card_de_outra_area() -> None:
+    _card("T81 fallback fiscal", prazo_interno="2001-01-01")
+    _card("T81 fallback legis", area="legislativo", prazo_interno="2001-01-02")
+    restrito = _card("T81 fallback restrito", prazo_interno="2001-01-03")
+    with _su() as su:
+        su.execute("SET session_replication_role = 'replica'")
+        su.execute("UPDATE mesa.tarefa SET confidencialidade = 'restrito' WHERE id = %s", (restrito,))
+    c = _app()
+    pergunta = "demandas atrasadas sobre t81nada"
+    r = _perguntar(c, pergunta, ["flow30"])
+    resposta = r["mensagem"]["conteudo"]
+    assert "T81 fallback fiscal" in resposta and "T81 fallback legis" in resposta
+    assert "T81 fallback restrito" not in resposta and 'com "t81nada"' in resposta
+    assert _previa(c, r, "fiscalizacao") == ["cards_outra_area"]
+    descricao = _descricao_do_card(c, r, "fiscalizacao")
+    assert "T81 fallback fiscal" in descricao and "T81 fallback legis" not in descricao
+    da_area = _perguntar(c, pergunta, ["flow30"], usuario=ASSESSOR_FISC)["mensagem"]["conteudo"]
+    assert "T81 fallback fiscal" in da_area
+    assert "T81 fallback legis" not in da_area and "T81 fallback restrito" not in da_area
+
+
+def test_fallback_da_agenda_e_do_disk30_mantem_as_omissoes_do_card() -> None:
+    _compromisso("T81 pessoal amanhã", _dia(1, 9), escopo="pessoal")
+    _compromisso("T81 equipe amanhã", _dia(1, 10))
+    _aviso("T81 aviso só do legislativo", area="legislativo")
+    _protocolo("T81-RESERVADO")
+    c = _app()
+    r = _perguntar(c, "O que vai rolar na agenda amanhã?", ["agenda"])
+    resposta = r["mensagem"]["conteudo"]
+    assert all(t in resposta for t in ("T81 pessoal amanhã", "T81 equipe amanhã", "T81 aviso só do legislativo"))
+    assert set(_previa(c, r, "fiscalizacao")) == {"compromisso_pessoal", "mural_restrito"}
+    descricao = _descricao_do_card(c, r, "fiscalizacao")
+    assert "T81 equipe amanhã" in descricao
+    assert "T81 pessoal amanhã" not in descricao and "T81 aviso só do legislativo" not in descricao
+    de_outro = _perguntar(c, "O que vai rolar na agenda amanhã?", ["agenda"], usuario=ASSESSOR_FISC)
+    assert "T81 pessoal amanhã" not in de_outro["mensagem"]["conteudo"]
+    assert "T81 aviso só do legislativo" not in de_outro["mensagem"]["conteudo"]
+    disk = _perguntar(c, "protocolos sobre t81nada desta semana", ["disk30"])
+    assert "T81-RESERVADO" in disk["mensagem"]["conteudo"]
+    assert "disk30" in _previa(c, disk, "fiscalizacao")

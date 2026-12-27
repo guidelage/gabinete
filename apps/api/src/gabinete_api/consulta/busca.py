@@ -10,6 +10,8 @@ Regras que valem para todos os escopos:
   e-mail, endereço nem o texto do relato ou das mensagens (o contato nem é lido: nada de `atendimento.ver_contato()`).
   Por isso o estagiário recebe o mesmo, sem contato algum.
 - **Zero invenção.** Cada linha vem de um registro real e carrega um link interno; sem registro, o escopo diz que não achou.
+- **Sem falso zero.** O assunto é lido por descarte de palavras, e a lista nunca cobre toda forma de perguntar: filtro por
+  palavra que não acha nada é dito na resposta, e os itens do período ou do foco vêm sem ele (`_sem_achado`).
 - **Quem mais vê.** Linha e fonte que nem toda área pode ler saem com a restrição (`restritas` por índice da linha e `r` na
   fonte), que decide o que vai para um card (`visibilidade`).
 """
@@ -48,12 +50,17 @@ _PALAVRAS_QUE_NAO_FILTRAM = (
     " resuma resumo resumir liste lista listar mostre mostrar quero preciso precisa precisam ver saber diga fale fala"
     " falam cita citam trata tratam pode posso atua atuam esta estao estou sao ser foi houve ficou ficaram fica ficam panorama geral resposta"
     " responder"
+    # auxiliares e verbos do pedido
+    " vai vao vou vamos ira irao sera serao foram era eram estava estavam sido sendo teve tiveram tinha havia deve devem"
+    " algo alguns algumas nada acontece acontecer acontecendo aconteceu entrou entraram chegou chegaram marcado marcada"
+    " marcados marcadas agendado agendada agendados agendadas registrado registrada registrados registradas previsto"
+    " prevista previstos previstas ultimo ultima ultimos ultimas recente recentes"
     # o tempo (o período é lido por `periodo_da`)
     " hoje amanha ontem semana mes dia dias agora proximo proxima proximos proximas passada passado vem desta deste"
     " dessa desse nesta neste nessa nesse este essa esse atual"
     # o foco
     " atraso atrasos atrasado atrasada atrasados atrasadas vencido vencida vencidos vencidas vence vencem vencendo"
-    " vencimento vencimentos prazo prazos sla parado parada parados paradas estagnado estagnada urgente urgentes"
+    " vencer venceu venceram vencera vencerao vencimento vencimentos prazo prazos sla parado parada parados paradas estagnado estagnada urgente urgentes"
     " pendente pendentes pendencia pendencias aberto aberta abertos abertas"
     # o módulo
     " flow30 flow kanban card cards demanda demandas tarefa tarefas disk30 disk protocolo protocolos atendimento"
@@ -67,7 +74,7 @@ _AGUARDA_RESPOSTA = r"(?:aguard|esper)\w*(?: a| de| por)? resposta"
 _EXPRESSOES_DE_FOCO = re.compile(rf"\b(?:sem movimento|prazo legal|a vencer|{_AGUARDA_RESPOSTA})\b")
 # Toda palavra de foco fora dos termos precisa casar aqui ou nos focos do Flow30, senão a pergunta vira "recentes".
 _EM_ABERTO = r"\babert[oa]s?\b|\bpendent|\bpendenc"
-_A_VENCER = re.compile(r"\bvenc(?:e|em|endo|imentos?)\b|\ba vencer\b")
+_A_VENCER = re.compile(r"\bvenc(?:e|em|er|era|erao|endo|imentos?)\b")  # "venceu" e "vencidos" já passaram
 FUSO = ZoneInfo("America/Sao_Paulo")
 _ABERTOS = ("backlog", "a_fazer", "em_andamento", "aguardando_terceiro", "em_revisao")
 LIMITE = 8
@@ -98,9 +105,52 @@ def dobrar(texto: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", texto.lower()) if not unicodedata.combining(c))
 
 
+def _chapado(texto: str) -> str:
+    """`dobrar` letra a letra: sem acento e do mesmo tamanho, para a posição do que casa valer no texto original."""
+    return "".join((dobrar(c) or c)[0] for c in texto)
+
+
+_MESES = (
+    "janeiro",
+    "fevereiro",
+    "marco",
+    "abril",
+    "maio",
+    "junho",
+    "julho",
+    "agosto",
+    "setembro",
+    "outubro",
+    "novembro",
+    "dezembro",
+)
+_MES = "|".join(_MESES)
+# "semana" ou "mês" depois destas palavras é outra coisa: sem período, em vez do período atual.
+_OUTRA_COISA = r"primeir[ao]|segund[ao]|terceir[ao]|quart[ao]|cada|por|uma?|fim de"
+_PERIODO = re.compile(
+    r"\b(?:(?P<dia>hoje|ontem|amanha)"
+    rf"|(?:mes de |em )(?P<nome>{_MES})(?: de (?P<ano>20\d\d))?"
+    r"|(?P<unidade>semana|mes) (?P<depois>passad[ao]|que vem)"
+    r"|(?P<antes>proxim[ao]|ultim[ao]) (?P<qual>semana|mes)"
+    rf"|(?:(?P<outra>{_OUTRA_COISA}) )?(?P<so>semana|mes))\b"
+)
+
+
+def _periodos_ditos(chapado: str) -> list[re.Match[str]]:
+    return [m for m in _PERIODO.finditer(chapado) if not m["outra"]]
+
+
+def sem_periodo(texto: str) -> str:
+    """O texto sem as expressões de tempo: elas dizem o período, não o assunto."""
+    texto = unicodedata.normalize("NFC", texto)
+    for m in reversed(_periodos_ditos(_chapado(texto))):
+        texto = f"{texto[: m.start()]} {texto[m.end() :]}"
+    return texto
+
+
 def termos_da(pergunta: str) -> list[str]:
     """Palavras úteis da pergunta (3+ letras, sem as de ligação), no máximo 6."""
-    achados = re.findall(r"[\w-]{3,}", _EXPRESSOES_DE_FOCO.sub(" ", pergunta.lower()))
+    achados = re.findall(r"[\w-]{3,}", _EXPRESSOES_DE_FOCO.sub(" ", sem_periodo(pergunta).lower()))
     vistos: list[str] = []
     for t in achados:
         if dobrar(t) not in _PARADAS and t not in vistos:
@@ -129,39 +179,66 @@ class Periodo(NamedTuple):
         return datetime.combine(self.ate + timedelta(days=1), time.min, FUSO)
 
 
-_PERIODO = re.compile(
-    r"\b(hoje|ontem|amanha|semana que vem|proxima semana|semana passada|semana|mes que vem|proximo mes|mes passado|mes)\b"
-)
 _DIAS = {"ontem": (-1, "ontem"), "hoje": (0, "hoje"), "amanha": (1, "amanhã")}
+# Verbo no passado: "o que houve em março" é o março que já passou.
+_NO_PASSADO = re.compile(
+    r"\b(?:houve|foi|foram|teve|tiveram|aconteceu|aconteceram|registrad\w*|entrou|entraram|chegou|chegaram)\b"
+)
+
+
+def _somar_meses(primeiro: date, meses: int) -> date:
+    total = primeiro.year * 12 + primeiro.month - 1 + meses
+    return date(total // 12, total % 12 + 1, 1)
+
+
+def _o_mes(primeiro: date) -> Periodo:
+    return Periodo(f"no mês de {primeiro:%m/%Y}", primeiro, _somar_meses(primeiro, 1) - timedelta(days=1))
+
+
+def _periodo_de(m: re.Match[str], hoje: date, no_passado: bool) -> Periodo:
+    if m["dia"]:
+        passos, nome = _DIAS[m["dia"]]
+        dia = hoje + timedelta(days=passos)
+        return Periodo(f"{nome} ({dia:%d/%m})", dia, dia)
+    este_mes = hoje.replace(day=1)
+    if m["nome"]:
+        numero = _MESES.index(m["nome"]) + 1
+        if m["ano"]:
+            return _o_mes(date(int(m["ano"]), numero, 1))
+        # sem ano, o mais perto: até 6 meses à frente ou 5 atrás (no passado, nunca à frente)
+        passos = (numero - hoje.month) % 12
+        if passos > 6 or (no_passado and passos > 0):
+            passos -= 12
+        return _o_mes(_somar_meses(este_mes, passos))
+    unidade = m["unidade"] or m["qual"] or m["so"]
+    qualificador = m["depois"] or m["antes"] or ""
+    passo = 0
+    if qualificador.startswith(("passad", "ultim")):
+        passo = -1
+    elif qualificador.startswith(("que vem", "proxim")):
+        passo = 1
+    if unidade == "mes":
+        return _o_mes(_somar_meses(este_mes, passo))
+    segunda = hoje - timedelta(days=hoje.weekday()) + timedelta(weeks=passo)
+    domingo = segunda + timedelta(days=6)
+    return Periodo(f"na semana de {segunda:%d/%m} a {domingo:%d/%m}", segunda, domingo)
 
 
 def periodo_da(pergunta: str, agora: datetime | None = None) -> Periodo | None:
-    """O período que a pergunta cita; a semana vai de segunda a domingo. Citando mais de um, vale o último: a pergunta
-    curta de acompanhamento vem depois da anterior (`_busca_texto`)."""
-    ditos = _PERIODO.findall(dobrar(pergunta))
+    """O período que a pergunta cita; a semana vai de segunda a domingo. Citando mais de um ("hoje ou amanhã"), vale do
+    primeiro dia ao último. No acompanhamento, o período novo substitui o anterior (`conversas._busca_texto`)."""
+    p = _chapado(unicodedata.normalize("NFC", pergunta))
+    ditos = _periodos_ditos(p)
     if not ditos:
         return None
-    dito = ditos[-1]
     hoje = (agora or datetime.now(FUSO)).astimezone(FUSO).date()
-    if dito in _DIAS:
-        passos, nome = _DIAS[dito]
-        dia = hoje + timedelta(days=passos)
-        return Periodo(f"{nome} ({dia:%d/%m})", dia, dia)
-    if "mes" in dito.split():
-        primeiro = hoje.replace(day=1)
-        if dito in ("mes que vem", "proximo mes"):
-            primeiro = (primeiro + timedelta(days=32)).replace(day=1)
-        elif dito == "mes passado":
-            primeiro = (primeiro - timedelta(days=1)).replace(day=1)
-        ultimo = (primeiro + timedelta(days=32)).replace(day=1) - timedelta(days=1)
-        return Periodo(f"no mês de {primeiro:%m/%Y}", primeiro, ultimo)
-    segunda = hoje - timedelta(days=hoje.weekday())
-    if dito in ("semana que vem", "proxima semana"):
-        segunda += timedelta(days=7)
-    elif dito == "semana passada":
-        segunda -= timedelta(days=7)
-    domingo = segunda + timedelta(days=6)
-    return Periodo(f"na semana de {segunda:%d/%m} a {domingo:%d/%m}", segunda, domingo)
+    no_passado = bool(_NO_PASSADO.search(p))
+    citados = [_periodo_de(m, hoje, no_passado) for m in ditos]
+    de, ate = min(c.de for c in citados), max(c.ate for c in citados)
+    for c in citados:
+        if (c.de, c.ate) == (de, ate):
+            return c
+    return Periodo(f"de {de:%d/%m} a {ate:%d/%m}", de, ate)
 
 
 def _contagem(mostrados: int, total: int, nome: str = "", listado: str = "listado(s)") -> str:
@@ -169,6 +246,14 @@ def _contagem(mostrados: int, total: int, nome: str = "", listado: str = "listad
     if total > mostrados:
         return f"mostrando {mostrados} de {total} {nome}".rstrip()
     return " ".join(p for p in (str(mostrados), nome, listado) if p)
+
+
+def _aspas(termos: list[str]) -> str:
+    return ", ".join(f'"{t}"' for t in termos)
+
+
+def _sem_achado(o_que: str, termos: list[str]) -> str:
+    return f"{o_que} com {_aspas(termos)}; mostrando sem o filtro por palavra."
 
 
 def _vazio(escopo: str, acesso: bool = True) -> dict[str, Any]:
@@ -231,6 +316,7 @@ _VENCEU_EM = (
 _PARADO = (
     "t.status IN ('em_andamento', 'aguardando_terceiro', 'em_revisao') AND t.atualizado_em < now() - interval '7 days'"
 )
+_URGENTE = "t.prioridade = 'urgente'"
 
 
 class _Grupo(NamedTuple):
@@ -246,7 +332,9 @@ class _Grupo(NamedTuple):
 def _grupos_do_flow30(pergunta: str, termos: list[str]) -> list[_Grupo]:
     p = dobrar(pergunta)
     a_vencer = _A_VENCER.search(p)
-    atrasados = re.search(r"atras|vencid", p) or (not a_vencer and re.search(r"prazo|\bsla\b", p))
+    atrasados = re.search(r"atras|vencid|\bvenceu\b|\bvenceram\b", p) or (
+        not a_vencer and re.search(r"prazo|\bsla\b", p)
+    )
     parados = re.search(r"parad|sem movimento|estagn", p)
     grupos: list[_Grupo] = []
     if atrasados:
@@ -261,31 +349,41 @@ def _grupos_do_flow30(pergunta: str, termos: list[str]) -> list[_Grupo]:
     if parados:
         foco = "parados há mais de 7 dias" + (" sem prazo vencido" if atrasados else "")
         grupos.append(_Grupo(foco, [_PARADO], [], "t.atualizado_em, t.id", "parado"))
-    if grupos:
-        # com mais de um foco, o card fica só no primeiro grupo que o pega
-        unicos = [
-            g._replace(
-                filtros=[*g.filtros, *(f"NOT coalesce({c}, false)" for antes in grupos[:i] for c in antes.filtros)],
-                params=[*g.params, *(x for antes in grupos[:i] for x in antes.params)],
-            )
-            for i, g in enumerate(grupos)
-        ]
-        return unicos if len(unicos) > 1 else [unicos[0]._replace(marca="")]
-    if re.search(r"urgent", p):
-        return [_Grupo("urgentes em aberto", ["t.prioridade = 'urgente'", "t.status = ANY(%s)"], [list(_ABERTOS)])]
-    nomes: list[str] = []
-    filtros: list[str] = []
+    # o que restringe TODOS os grupos entra depois da exclusão entre eles
+    comuns: list[str] = []
     valores: list[Any] = []
-    if re.search(_EM_ABERTO, p):
-        nomes.append("em aberto")
-        filtros.append("t.status = ANY(%s)")
-        valores.append(list(_ABERTOS))
+    if re.search(r"urgent", p):
+        urgentes = _Grupo("urgentes em aberto", [_URGENTE, "t.status = ANY(%s)"], [list(_ABERTOS)], marca="urgente")
+        if not grupos or re.search(r"\bou (?:as |os )?urgent|urgent\w* ou\b", p):
+            grupos.append(urgentes)
+        else:  # "urgentes atrasadas": urgente qualifica o outro foco
+            comuns.append(_URGENTE)
+            grupos = [g._replace(foco=f"urgentes {g.foco}") for g in grupos]
+    if not grupos:
+        aberto = re.search(_EM_ABERTO, p)
+        filtros = ["t.status = ANY(%s)"] if aberto else []
+        grupos = [_Grupo("em aberto" if aberto else "", filtros, [list(_ABERTOS)] if aberto else [])]
     if termos:
         pad = _padroes(termos)
-        nomes.append("que citam " + ", ".join(termos))
-        filtros.append("(t.titulo ILIKE ANY(%s) OR t.descricao ILIKE ANY(%s))")
+        comuns.append("(t.titulo ILIKE ANY(%s) OR t.descricao ILIKE ANY(%s))")
         valores += [pad, pad]
-    return [_Grupo(" ".join(nomes) or "recentes", filtros, valores)]
+    saida = []
+    for i, g in enumerate(grupos):
+        # com mais de um foco, o card fica só no primeiro grupo que o pega
+        antes = grupos[:i]
+        fora = [f"NOT coalesce({' AND '.join(f'({f})' for f in a.filtros)}, false)" for a in antes]
+        foco = g.foco
+        if termos:
+            foco = f"{foco} citando {', '.join(termos)}" if foco else f"que citam {', '.join(termos)}"
+        saida.append(
+            g._replace(
+                foco=foco or "recentes",
+                filtros=[*g.filtros, *fora, *comuns],
+                params=[*g.params, *(x for a in antes for x in a.params), *valores],
+                marca=g.marca if len(grupos) > 1 else "",
+            )
+        )
+    return saida
 
 
 def _repartir(listas: list[list[dict[str, Any]]]) -> list[list[dict[str, Any]]]:
@@ -299,28 +397,42 @@ def _repartir(listas: list[list[dict[str, Any]]]) -> list[list[dict[str, Any]]]:
     return [lista[:cota] for lista, cota in zip(listas, cotas, strict=True)]
 
 
+def _listar_cards(
+    cur: psycopg.Cursor[dict[str, Any]], grupos: list[_Grupo]
+) -> tuple[list[list[dict[str, Any]]], list[set[str]]]:
+    """Os cards de cada grupo e, por grupo, as áreas que veem TODOS os que casaram (listados ou não)."""
+    achados: list[list[dict[str, Any]]] = []
+    veem: list[set[str]] = []
+    for g in grupos:
+        onde = " AND ".join(["t.confidencialidade = 'interno'", *g.filtros])
+        cur.execute(
+            "SELECT t.id, t.titulo, t.status, t.prioridade, a.nome AS area, count(*) OVER ()::int AS total,"  # noqa: S608
+            f" ARRAY(SELECT v.codigo FROM core.area v WHERE {_AREA_VE_CARD}) AS vista_por"
+            f" FROM mesa.tarefa t JOIN core.area a ON a.id = t.area_id WHERE {onde} ORDER BY {g.ordem} LIMIT %s",
+            [*g.params, LIMITE],
+        )
+        achados.append(cur.fetchall())
+        cur.execute(
+            "SELECT v.codigo FROM core.area v WHERE NOT EXISTS"  # noqa: S608
+            f" (SELECT 1 FROM mesa.tarefa t WHERE {onde} AND NOT {_AREA_VE_CARD})",
+            g.params,
+        )
+        veem.append({r["codigo"] for r in cur.fetchall()})
+    return achados, veem
+
+
 def buscar_flow30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, Any]:
     saida = _vazio("flow30")
     grupos = _grupos_do_flow30(pergunta, termos)
-    achados: list[list[dict[str, Any]]] = []
-    veem_os_listaveis: list[set[str]] = []
+    sem_palavra = False
     with ctx.conn.cursor(row_factory=dict_row) as cur:
-        for g in grupos:
-            onde = " AND ".join(["t.confidencialidade = 'interno'", *g.filtros])
-            cur.execute(
-                "SELECT t.id, t.titulo, t.status, t.prioridade, a.nome AS area, count(*) OVER ()::int AS total,"  # noqa: S608
-                f" ARRAY(SELECT v.codigo FROM core.area v WHERE {_AREA_VE_CARD}) AS vista_por"
-                f" FROM mesa.tarefa t JOIN core.area a ON a.id = t.area_id WHERE {onde} ORDER BY {g.ordem} LIMIT %s",
-                [*g.params, LIMITE],
-            )
-            achados.append(cur.fetchall())
-            # o total conta todos os que casaram, listados ou não
-            cur.execute(
-                "SELECT v.codigo FROM core.area v WHERE NOT EXISTS"  # noqa: S608
-                f" (SELECT 1 FROM mesa.tarefa t WHERE {onde} AND NOT {_AREA_VE_CARD})",
-                g.params,
-            )
-            veem_os_listaveis.append({r["codigo"] for r in cur.fetchall()})
+        achados, veem_os_listaveis = _listar_cards(cur, grupos)
+        if termos and not any(achados):
+            outros = _grupos_do_flow30(pergunta, [])
+            if outros[0].foco != "recentes" or mencionou(pergunta, "flow30"):
+                cards_sem_filtro, veem = _listar_cards(cur, outros)
+                if any(cards_sem_filtro):
+                    grupos, achados, veem_os_listaveis, sem_palavra = outros, cards_sem_filtro, veem, True
         cur.execute(
             "SELECT t.status, count(*)::int AS n FROM mesa.tarefa t WHERE t.confidencialidade = 'interno' GROUP BY t.status"
         )
@@ -334,7 +446,7 @@ def buscar_flow30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
     achados = _repartir(achados)
     cards = [(g, c) for g, lista in zip(grupos, achados, strict=True) for c in lista]
     saida["contagens"] = por_status
-    saida["casou"] = grupos[0].foco != "recentes" and bool(cards)
+    saida["casou"] = not sem_palavra and grupos[0].foco != "recentes" and bool(cards)
     abertos = sum(n for s, n in por_status.items() if s in _ABERTOS)
     partes = [
         f"{g.foco}: {_contagem(len(lista), lista[0]['total'] if lista else 0)}"
@@ -342,6 +454,8 @@ def buscar_flow30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
     ]
     # Os totais contam cards de todas as áreas que a pessoa enxerga: só vão para quem vê cada um deles.
     veem_tudo = veem_os_abertos.intersection(*veem_os_listaveis, *(c["vista_por"] for _, c in cards))
+    if sem_palavra:
+        _anotar(saida, _sem_achado("Flow30: nenhum card", termos), None)
     saida["resumo"] = len(saida["linhas"])
     _anotar(
         saida,
@@ -366,26 +480,44 @@ _QUER_OS_QUE_ESPERAM = re.compile(_ESPERAM)
 _QUER_OS_ABERTOS = re.compile(f"{_ESPERAM}|{_EM_ABERTO}")  # quem espera resposta está em aberto
 
 
-def buscar_disk30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, Any]:
-    if not _gestao_ou_disk30(ctx):
-        return _vazio("disk30", acesso=False)
-    saida = _vazio("disk30")
-    p = dobrar(pergunta)
-    periodo = periodo_da(pergunta)
+def _listar_protocolos(
+    cur: psycopg.Cursor[dict[str, Any]],
+    termos: list[str],
+    registrados: Periodo | None,
+    so_abertos: bool,
+    mais_antigos: bool,
+) -> list[dict[str, Any]]:
     filtros: list[str] = []
     params: list[Any] = []
     if termos:
         pad = _padroes(termos)
         filtros.append("(d.protocolo ILIKE ANY(%s) OR d.tema ILIKE ANY(%s) OR d.bairro ILIKE ANY(%s))")
         params += [pad, pad, pad]
-    # "quem espera resposta hoje" é a fila de agora; nas outras buscas por assunto o período filtra o registro
-    registrados = periodo if termos and not _QUER_OS_QUE_ESPERAM.search(p) else None
     if registrados:
         filtros.append("d.criada_em >= %s AND d.criada_em < %s")
         params += [registrados.inicio, registrados.fim]
-    if not termos or _QUER_OS_ABERTOS.search(p):
+    if so_abertos:
         filtros.append(_PROTOCOLO_ABERTO)
-    ordem = "d.criada_em" if _QUER_OS_QUE_ESPERAM.search(p) else "d.criada_em DESC"
+    ordem = "d.criada_em" if mais_antigos else "d.criada_em DESC"
+    cur.execute(
+        "SELECT d.id, d.protocolo, d.tema, d.bairro, d.status_publico, count(*) OVER ()::int AS total"  # noqa: S608
+        f" FROM atendimento.demanda d WHERE {' AND '.join(filtros) or 'true'} ORDER BY {ordem}, d.id LIMIT %s",
+        [*params, LIMITE],
+    )
+    return cur.fetchall()
+
+
+def buscar_disk30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, Any]:
+    if not _gestao_ou_disk30(ctx):
+        return _vazio("disk30", acesso=False)
+    saida = _vazio("disk30")
+    p = dobrar(pergunta)
+    periodo = periodo_da(pergunta)
+    esperam = bool(_QUER_OS_QUE_ESPERAM.search(p))
+    abertos_pedidos = bool(_QUER_OS_ABERTOS.search(p))
+    # "quem espera resposta hoje" é a fila de agora; nas outras buscas por assunto o período filtra o registro
+    registrados = None if esperam else periodo
+    sem_palavra = False
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         cur.execute("SELECT o_minhas, o_fila, o_todas, o_nao_lidas FROM atendimento.conversa_contadores()")
         c = cur.fetchone() or {}
@@ -395,12 +527,13 @@ def buscar_disk30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
             f"{c.get('o_nao_lidas', 0)} com mensagem não lida."
         )
         saida["fontes"].append(_fonte("conversas", "Disk30 · Conversas", "#/disk"))
-        cur.execute(
-            "SELECT d.id, d.protocolo, d.tema, d.bairro, d.status_publico, count(*) OVER ()::int AS total"  # noqa: S608
-            f" FROM atendimento.demanda d WHERE {' AND '.join(filtros)} ORDER BY {ordem}, d.id LIMIT %s",
-            [*params, LIMITE],
-        )
-        protocolos = cur.fetchall()
+        if termos:
+            protocolos = _listar_protocolos(cur, termos, registrados, abertos_pedidos, esperam)
+            if not protocolos and (periodo or abertos_pedidos or mencionou(pergunta, "disk30")):
+                protocolos = _listar_protocolos(cur, [], registrados, abertos_pedidos or registrados is None, esperam)
+                sem_palavra = bool(protocolos)
+        else:
+            protocolos = _listar_protocolos(cur, [], None, True, esperam)
         cur.execute(
             f"SELECT count(*) FILTER (WHERE {_PROTOCOLO_ABERTO})::int AS abertos,"  # noqa: S608
             " count(*) FILTER (WHERE d.criada_em >= %s AND d.criada_em < %s)::int AS no_periodo"
@@ -408,8 +541,9 @@ def buscar_disk30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
             (periodo.inicio, periodo.fim) if periodo else (None, None),
         )
         numeros = cur.fetchone() or {}
-    saida["casou"] = bool(termos) and bool(protocolos)
+    saida["casou"] = bool(termos) and not sem_palavra and bool(protocolos)
     total = protocolos[0]["total"] if protocolos else 0
+    quando = f" entre os registrados {registrados.rotulo}" if registrados and termos else ""
     if not termos:
         abertos = numeros.get("abertos", 0)
         resumo = f"Protocolos em aberto: {abertos}"
@@ -418,18 +552,19 @@ def buscar_disk30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
         if periodo:
             resumo += f"; {numeros.get('no_periodo', 0)} registrado(s) {periodo.rotulo}"
         saida["linhas"].append(resumo + ".")
+    elif sem_palavra:
+        aviso = _sem_achado("Disk30: nenhum protocolo", termos).removesuffix(".")
+        saida["linhas"].append(f"{aviso}{quando}: {_contagem(len(protocolos), total)}.")
     elif protocolos:
-        quando = f", registrados {registrados.rotulo}" if registrados else ""
-        saida["linhas"].append(f"Protocolos que batem com a pergunta{quando}: {_contagem(len(protocolos), total)}.")
+        saida["linhas"].append(f"Protocolos com {_aspas(termos)}{quando}: {_contagem(len(protocolos), total)}.")
+    else:
+        saida["linhas"].append(f"Nenhum protocolo com {_aspas(termos)}{quando}.")
     for d in protocolos:
         local = f" · {d['bairro']}" if d["bairro"] else ""
         saida["linhas"].append(
             f"- Protocolo {d['protocolo']} · {d['tema'] or 'sem tema'}{local} · {d['status_publico']}"
         )
         saida["fontes"].append(_fonte("protocolo", f"Protocolo {d['protocolo']}", f"#/disk/protocolo/{d['id']}"))
-    if termos and not protocolos:
-        quando = f" entre os registrados {registrados.rotulo}" if registrados else ""
-        saida["linhas"].append(f"Nenhum protocolo bate com a pergunta{quando}.")
     return saida
 
 
@@ -466,41 +601,60 @@ def _horario(c: dict[str, Any]) -> str:
     return f"{inicio:%d/%m/%Y}{ate} (dia inteiro)"
 
 
-def buscar_agenda(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, Any]:
-    saida = _vazio("agenda")
-    pad = _padroes(termos)
-    periodo = periodo_da(pergunta)
+def _listar_compromissos(
+    cur: psycopg.Cursor[dict[str, Any]], periodo: Periodo | None, termos: list[str]
+) -> list[dict[str, Any]]:
+    """Sem período e sem palavra, os próximos 14 dias."""
     filtros: list[str] = []
     params: list[Any] = []
-    quando, ordem = "", "inicio_em"
+    ordem = "inicio_em"
     if periodo:
         filtros += ["inicio_em < %s", "fim_em > %s"]
         params += [periodo.fim, periodo.inicio]
-        quando = f" {periodo.rotulo}"
     if termos:
         filtros.append("titulo ILIKE ANY(%s)")
-        params.append(pad)
+        params.append(_padroes(termos))
         ordem = "inicio_em" if periodo else "inicio_em DESC"
     if not filtros:
         filtros = ["inicio_em >= now()", "inicio_em < now() + interval '14 days'"]
-        quando = " nos próximos 14 dias"
+    cur.execute(
+        "SELECT id, titulo, inicio_em, fim_em, dia_inteiro, escopo, count(*) OVER ()::int AS total,"  # noqa: S608
+        " bool_or(escopo = 'pessoal') OVER () AS tem_pessoal"
+        f" FROM equipe.compromisso WHERE {' AND '.join(filtros)} ORDER BY {ordem}, id LIMIT %s",
+        [*params, LIMITE],
+    )
+    return cur.fetchall()
+
+
+def _listar_avisos(cur: psycopg.Cursor[dict[str, Any]], termos: list[str]) -> list[dict[str, Any]]:
+    cur.execute(
+        "SELECT m.id, m.titulo, m.categoria, a.codigo AS area, count(*) OVER ()::int AS total,"  # noqa: S608
+        " array_agg(a.codigo) OVER () AS areas FROM equipe.mural_aviso m"
+        " LEFT JOIN core.area a ON a.id = m.area_id WHERE m.arquivado_em IS NULL"
+        + (" AND m.titulo ILIKE ANY(%s)" if termos else "")
+        + " ORDER BY m.fixado DESC, m.criado_em DESC LIMIT 5",
+        [_padroes(termos)] if termos else [],
+    )
+    return cur.fetchall()
+
+
+def buscar_agenda(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, Any]:
+    saida = _vazio("agenda")
+    periodo = periodo_da(pergunta)
+    sem_palavra = ""
     with ctx.conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            "SELECT id, titulo, inicio_em, fim_em, dia_inteiro, escopo, count(*) OVER ()::int AS total,"  # noqa: S608
-            " bool_or(escopo = 'pessoal') OVER () AS tem_pessoal"
-            f" FROM equipe.compromisso WHERE {' AND '.join(filtros)} ORDER BY {ordem}, id LIMIT %s",
-            [*params, LIMITE],
-        )
-        compromissos = cur.fetchall()
-        cur.execute(
-            "SELECT m.id, m.titulo, m.categoria, a.codigo AS area, count(*) OVER ()::int AS total,"  # noqa: S608
-            " array_agg(a.codigo) OVER () AS areas FROM equipe.mural_aviso m"
-            " LEFT JOIN core.area a ON a.id = m.area_id WHERE m.arquivado_em IS NULL"
-            + (" AND m.titulo ILIKE ANY(%s)" if termos else "")
-            + " ORDER BY m.fixado DESC, m.criado_em DESC LIMIT 5",
-            [pad] if termos else [],
-        )
-        avisos = cur.fetchall()
+        compromissos = _listar_compromissos(cur, periodo, termos)
+        avisos = _listar_avisos(cur, termos)
+        filtrou = bool(termos)
+        if termos and not compromissos and (periodo or mencionou(pergunta, "agenda")):
+            sem_filtro = _listar_compromissos(cur, periodo, [])
+            do_mural = [] if avisos else _listar_avisos(cur, [])
+            if sem_filtro or do_mural:
+                compromissos, filtrou = sem_filtro, False
+                avisos = avisos or do_mural
+                o_que = "Nada na agenda nem no mural" if do_mural else "Nenhum compromisso"
+                sem_palavra = _sem_achado(o_que, termos)
+        quando = f" {periodo.rotulo}" if periodo else "" if filtrou else " nos próximos 14 dias"
         hoje = datetime.now(FUSO).date()
         cur.execute(
             "SELECT count(*)::int AS n FROM equipe.escala_regra WHERE ativa AND data_inicio <= %s AND data_fim >= %s"
@@ -510,7 +664,11 @@ def buscar_agenda(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
         )
         escalas = (cur.fetchone() or {}).get("n", 0)
     saida["contagens"] = {"compromissos": len(compromissos), "avisos": len(avisos), "escalas_ativas": escalas}
-    saida["casou"] = bool(termos) and bool(compromissos or avisos)
+    saida["casou"] = bool(termos) and not sem_palavra and bool(compromissos or avisos)
+    if sem_palavra:
+        _anotar(saida, sem_palavra, None)
+    elif termos:
+        _anotar(saida, f"Agenda e Mural filtrados por {_aspas(termos)}.", None)
     pessoal: Restricao = ["compromisso_pessoal", []]
     dos_compromissos = [pessoal if c["escopo"] == "pessoal" else None for c in compromissos]
     dos_avisos: list[Restricao | None] = [["mural_restrito", [a["area"]]] if a["area"] else None for a in avisos]
@@ -544,32 +702,42 @@ def buscar_agenda(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
     return saida
 
 
+def _listar_pautas(cur: psycopg.Cursor[dict[str, Any]], termos: list[str]) -> list[dict[str, Any]]:
+    if termos:
+        pad = _padroes(termos)
+        cur.execute(
+            "SELECT id, titulo, relevancia_score, categoria, fonte_nome, count(*) OVER ()::int AS total"
+            " FROM social.pauta_radar"
+            " WHERE titulo ILIKE ANY(%s) OR resumo ILIKE ANY(%s) ORDER BY relevancia_score DESC, captado_em DESC LIMIT %s",
+            [pad, pad, LIMITE],
+        )
+    else:
+        cur.execute(
+            "SELECT id, titulo, relevancia_score, categoria, fonte_nome, count(*) OVER ()::int AS total"
+            " FROM social.pauta_radar"
+            " WHERE captado_em > now() - interval '3 days' AND status IN ('nova', 'em_pauta')"
+            " ORDER BY relevancia_score DESC, captado_em DESC LIMIT %s",
+            [LIMITE],
+        )
+    return cur.fetchall()
+
+
 def buscar_redes(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, Any]:
     saida = _vazio("redes")
+    sem_palavra = False
     with ctx.conn.cursor(row_factory=dict_row) as cur:
-        if termos:
-            pad = _padroes(termos)
-            cur.execute(
-                "SELECT id, titulo, relevancia_score, categoria, fonte_nome, count(*) OVER ()::int AS total"
-                " FROM social.pauta_radar"
-                " WHERE titulo ILIKE ANY(%s) OR resumo ILIKE ANY(%s) ORDER BY relevancia_score DESC, captado_em DESC LIMIT %s",
-                [pad, pad, LIMITE],
-            )
-        else:
-            cur.execute(
-                "SELECT id, titulo, relevancia_score, categoria, fonte_nome, count(*) OVER ()::int AS total"
-                " FROM social.pauta_radar"
-                " WHERE captado_em > now() - interval '3 days' AND status IN ('nova', 'em_pauta')"
-                " ORDER BY relevancia_score DESC, captado_em DESC LIMIT %s",
-                [LIMITE],
-            )
-        pautas = cur.fetchall()
+        pautas = _listar_pautas(cur, termos)
+        if termos and not pautas and mencionou(pergunta, "redes"):
+            pautas = _listar_pautas(cur, [])
+            sem_palavra = bool(pautas)
         cur.execute("SELECT count(*)::int AS n FROM social.publicacao WHERE publicado_em > now() - interval '30 days'")
         publicacoes = (cur.fetchone() or {}).get("n", 0)
     saida["contagens"] = {"pautas": len(pautas), "publicacoes_30d": publicacoes}
-    saida["casou"] = bool(termos) and bool(pautas)
+    saida["casou"] = bool(termos) and not sem_palavra and bool(pautas)
     n_pautas = _contagem(len(pautas), pautas[0]["total"] if pautas else 0, "pauta(s)", "listada(s)")
-    janela = "" if termos else " dos últimos 3 dias"
+    janela = f" com {_aspas(termos)}" if termos and not sem_palavra else " dos últimos 3 dias"
+    if sem_palavra:
+        saida["linhas"].append(_sem_achado("Redes e Radar: nenhuma pauta", termos))
     saida["linhas"].append(f"Redes e Radar: {n_pautas}{janela}; {publicacoes} publicação(ões) nos últimos 30 dias.")
     for p in pautas:
         saida["linhas"].append(

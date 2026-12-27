@@ -13,7 +13,7 @@ import pytest
 from gabinete_api.apis_publicas import fontes as f
 from gabinete_api.apis_publicas.rotas import cnj_valido
 from gabinete_api.automacoes import grafo as g
-from gabinete_api.consulta import busca, ia
+from gabinete_api.consulta import busca, conversas, ia
 
 A1 = {"id": "a1", "tipo": "acao", "x": 300, "y": 0, "config": {"acao": "notificar", "usuarios": [], "area": "chefia"}}
 GATILHO = {"id": "g", "tipo": "gatilho", "x": 0, "y": 0, "config": {}}
@@ -262,8 +262,8 @@ _AGORA = datetime(2027, 1, 6, 1, 30, tzinfo=UTC)
         ("agenda da próxima semana", date(2027, 1, 11), date(2027, 1, 17)),
         ("agenda da semana que vem", date(2027, 1, 11), date(2027, 1, 17)),
         ("o que houve na semana passada?", date(2026, 12, 28), date(2027, 1, 3)),
-        # pergunta curta de acompanhamento vem depois da anterior: vale o período mais novo
-        ("agenda desta semana e amanhã?", date(2027, 1, 6), date(2027, 1, 6)),
+        # dois períodos na mesma pergunta somam (o "vale o último" é só do acompanhamento, em `_busca_texto`)
+        ("agenda desta semana e amanhã?", date(2027, 1, 4), date(2027, 1, 10)),
     ],
 )
 def test_periodo_da_pergunta_em_sao_paulo(pergunta: str, de: date, ate: date) -> None:
@@ -329,3 +329,87 @@ def test_expressoes_de_foco_saem_inteiras_e_a_palavra_solta_continua_sendo_assun
     assert busca.termos_da("Quais atendimentos estão aguardando resposta?") == []
     assert busca.termos_da("o que temos do movimento estudantil?") == ["movimento", "estudantil"]
     assert busca.termos_da("e a assessoria legal?") == ["assessoria", "legal"]
+
+
+# --- pre-pr do #121, rodada 2 --------------------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "pergunta",
+    [
+        "Quais demandas vencem esta semana sobre saneamento?",
+        "Demandas atrasadas sobre saneamento",
+        "Quais demandas paradas sobre saneamento?",
+        "demandas urgentes sobre saneamento",
+        "o que está atrasado ou parado em saneamento?",
+    ],
+)
+def test_assunto_filtra_todos_os_focos(pergunta: str) -> None:
+    grupos = busca._grupos_do_flow30(pergunta, busca.termos_da(pergunta))
+    assert grupos and all(["%saneamento%"] in g.params and "saneamento" in g.foco for g in grupos), grupos
+
+
+def test_urgente_restringe_o_outro_foco_e_soma_quando_a_pergunta_diz_ou() -> None:
+    (so,) = busca._grupos_do_flow30("demandas urgentes atrasadas", [])
+    assert "t.prioridade = 'urgente'" in so.filtros and so.foco.startswith("urgentes ")
+    ou = busca._grupos_do_flow30("demandas atrasadas ou urgentes", [])
+    assert [g.foco for g in ou] == ["com prazo vencido", "urgentes em aberto"]
+
+
+@pytest.mark.parametrize(
+    "pergunta",
+    [
+        "O que vai ter na agenda amanhã?",
+        "Quantos protocolos foram registrados hoje?",
+        "O que vai vencer esta semana?",
+        "Quais prazos vão vencer?",
+        "O que houve na agenda na última semana?",
+        "Agenda no mês de março",
+        "Tem algo hoje ou amanhã?",
+    ],
+)
+def test_verbo_auxiliar_e_periodo_nao_viram_filtro(pergunta: str) -> None:
+    assert busca.termos_da(pergunta) == []
+
+
+def test_assunto_sobrevive_ao_periodo_qualificado() -> None:
+    assert busca.termos_da("protocolos sobre buraco no último mês") == ["buraco"]
+
+
+@pytest.mark.parametrize("pergunta", ["Quais prazos vão vencer?", "o que está para vencer?", "o que vai vencer?"])
+def test_vao_vencer_e_a_vencer_e_nao_ja_vencido(pergunta: str) -> None:
+    assert [g.foco for g in busca._grupos_do_flow30(pergunta, busca.termos_da(pergunta))] == ["a vencer"]
+
+
+@pytest.mark.parametrize("pergunta", ["o que já venceu?", "quais prazos venceram?"])
+def test_venceu_e_ja_vencido(pergunta: str) -> None:
+    assert [g.foco for g in busca._grupos_do_flow30(pergunta, busca.termos_da(pergunta))] == ["com prazo vencido"]
+
+
+@pytest.mark.parametrize(
+    ("pergunta", "de", "ate"),
+    [
+        ("o que houve na última semana?", date(2026, 12, 28), date(2027, 1, 3)),
+        ("o que houve no último mês?", date(2026, 12, 1), date(2026, 12, 31)),
+        ("agenda no mês de março", date(2027, 3, 1), date(2027, 3, 31)),
+        ("o que houve na agenda em março?", date(2026, 3, 1), date(2026, 3, 31)),
+        ("agenda em outubro", date(2026, 10, 1), date(2026, 10, 31)),
+        ("agenda do mês de março de 2025", date(2025, 3, 1), date(2025, 3, 31)),
+        ("tem algo hoje ou amanhã?", date(2027, 1, 5), date(2027, 1, 6)),
+        ("o que houve ontem e hoje?", date(2027, 1, 4), date(2027, 1, 5)),
+    ],
+)
+def test_periodos_qualificados(pergunta: str, de: date, ate: date) -> None:
+    periodo = busca.periodo_da(pergunta, _AGORA)
+    assert periodo is not None and (periodo.de, periodo.ate) == (de, ate), periodo
+
+
+@pytest.mark.parametrize("pergunta", ["agenda na primeira semana de março", "o que tem no fim de semana?"])
+def test_forma_qualificada_desconhecida_nao_vira_o_periodo_atual(pergunta: str) -> None:
+    assert busca.periodo_da(pergunta, _AGORA) is None
+
+
+def test_no_acompanhamento_o_periodo_novo_substitui_o_anterior() -> None:
+    historico = [("usuario", "o que está na agenda desta semana?")]
+    periodo = busca.periodo_da(conversas._busca_texto("e amanhã?", historico), _AGORA)
+    assert periodo is not None and (periodo.de, periodo.ate) == (date(2027, 1, 6), date(2027, 1, 6))
+    sem = busca.periodo_da(conversas._busca_texto("e o segundo?", historico), _AGORA)
+    assert sem is not None and (sem.de, sem.ate) == (date(2027, 1, 4), date(2027, 1, 10))

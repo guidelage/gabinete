@@ -376,7 +376,12 @@ def _busca_texto(pergunta: str, historico: list[tuple[str, str]]) -> str:
     if len(pergunta.split()) >= 5:
         return pergunta
     anteriores = [t for p, t in historico if p == "usuario"]
-    return f"{anteriores[-1][:200]} {pergunta}" if anteriores else pergunta
+    if not anteriores:
+        return pergunta
+    anterior = anteriores[-1][:200]
+    if busca.periodo_da(pergunta) is not None:
+        anterior = busca.sem_periodo(anterior)  # "e amanhã?" troca o período, não soma
+    return f"{anterior} {pergunta}"
 
 
 def _compor_local(

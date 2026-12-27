@@ -475,8 +475,8 @@ def _responder(
             )
             modo = "byok"
             # Paráfrase não se recorta: vale o que foi ao modelo, e a resposta inteira segue a restrição.
-            usados = ia.escopos_do_contexto(resultado, so_pertinentes=efetivo != "gabinete")
-            marca = visibilidade.marca(None, (r for e in usados for r in e["restritas"].values()))
+            usadas = ia.linhas_do_contexto(resultado, so_pertinentes=efetivo != "gabinete")
+            marca = visibilidade.marca(None, (r for _, r in usadas if r is not None))
         except (httpx2.HTTPError, KeyError, IndexError, TypeError, ValueError, RuntimeError) as erro:
             log.warning("consulta.llm_falhou", extra={"tipo_erro": type(erro).__name__})
             aviso, efetivo, fontes_web = "llm_indisponivel", "gabinete", []

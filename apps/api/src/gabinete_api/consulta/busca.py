@@ -233,6 +233,7 @@ def buscar_flow30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
     abertos = sum(n for s, n in por_status.items() if s in _ABERTOS)
     # O total conta cards de todas as áreas que a pessoa enxerga: só vai inteiro para quem vê cada um deles.
     veem_tudo = veem_os_abertos.intersection(*(c["vista_por"] for c in cards))
+    saida["resumo"] = len(saida["linhas"])
     _anotar(
         saida,
         f"Flow30: {abertos} card(s) em aberto que você pode ver ({foco}: {len(cards)} listado(s)).",

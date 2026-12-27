@@ -113,15 +113,20 @@ def linhas_da_resposta(escopos: list[dict[str, Any]]) -> list[Linha]:
     return linhas
 
 
-def escopos_do_contexto(escopos: list[dict[str, Any]], so_pertinentes: bool = False) -> list[dict[str, Any]]:
-    """Os escopos que vão ao modelo. Com `so_pertinentes` (modos IA e Web), só os que casaram com a pergunta: o modelo não
-    recebe resumo de módulo que nada tem a ver com o assunto."""
-    return [e for e in escopos if e["acesso"] and (not so_pertinentes or e.get("pertinente", True))]
+def linhas_do_contexto(escopos: list[dict[str, Any]], so_pertinentes: bool = False) -> list[Linha]:
+    """As linhas que vão ao modelo. Com `so_pertinentes` (modos IA e Web), só as dos escopos que casaram com a pergunta, e
+    o total do módulo (`resumo`) só quando ela fala dele: o modelo não recebe resumo que nada tem a ver com o assunto."""
+    return [
+        (texto, e["restritas"].get(i))
+        for e in escopos
+        if e["acesso"] and (not so_pertinentes or e.get("pertinente", True))
+        for i, texto in enumerate(e["linhas"])
+        if not (so_pertinentes and i == e.get("resumo") and not e.get("mencionado", True))
+    ]
 
 
 def contexto_para_llm(escopos: list[dict[str, Any]], so_pertinentes: bool = False) -> str:
-    linhas = [texto for e in escopos_do_contexto(escopos, so_pertinentes) for texto in e["linhas"]]
-    return sanitizar("\n".join(linhas))[:LIMITE_CONTEXTO]
+    return sanitizar("\n".join(texto for texto, _ in linhas_do_contexto(escopos, so_pertinentes)))[:LIMITE_CONTEXTO]
 
 
 def chamar_llm(

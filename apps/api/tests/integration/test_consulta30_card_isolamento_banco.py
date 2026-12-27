@@ -380,3 +380,20 @@ def test_rotas_legadas_nao_existem_mais(metodo: str, caminho: str) -> None:
     assert r.status_code == 404
     caminhos = c.app.openapi()["paths"]  # type: ignore[attr-defined]
     assert not [p for p in caminhos if p.startswith(("/consulta/perguntar", "/consulta/historico"))]
+
+
+def test_total_de_cards_so_vai_ao_modelo_quando_a_pergunta_fala_deles() -> None:
+    """Nos modos com IA, o total (que soma todas as áreas) não tira do card uma resposta sobre outro assunto."""
+    _card("T80 zebrazul pauta", "comunicacao")
+    _card("T80 card fiscal fora da busca", "fiscalizacao")
+    c = _app("Três ideias de roteiro.")
+    for pergunta, total_vai in (("ideias de roteiro sobre zebrazul", False), ("quantos cards sobre zebrazul?", True)):
+        conv = _conversa(c)
+        r = c.post(
+            f"/consulta/conversas/{conv}/mensagens",
+            json={"conteudo": pergunta, "escopos": ["flow30"], "modo_pesquisa": "ia_livre"},
+            headers=_h(CHEFIA),
+        )
+        assert r.status_code == 201, r.text
+        _, descricao = _da_mensagem(c, conv, r.json(), "comunicacao")
+        assert ("Três ideias de roteiro." in descricao) is not total_vai

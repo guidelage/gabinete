@@ -5,6 +5,7 @@ import { Button } from "../components/ui/button";
 import { Campo } from "../components/ui/campos";
 import { Seletor } from "../components/ui/seletor";
 import { Dialog } from "../components/ui/dialog";
+import { FalhaDeCarga } from "../components/ui/falha-carga";
 import { Input } from "../components/ui/input";
 import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
@@ -22,6 +23,11 @@ export type AcaoDeProjeto = { tipo: "criar" } | { tipo: "editar"; projeto: Proje
 interface Props {
   conversas: ConversaResumo[] | null;
   projetos: Projeto[];
+  /** Carga que falhou: aviso com "Tentar novamente", nunca a lista vazia no lugar dela. */
+  falhaConversas: string | null;
+  falhaProjetos: string | null;
+  aoTentarConversas: () => void;
+  aoTentarProjetos: () => void;
   atualId: string | null;
   projetoFiltro: string | null;
   aoFiltrarProjeto: (id: string | null) => void;
@@ -69,8 +75,11 @@ export function BarraLateral(p: Props) {
             </button>
           </Dica>
         </div>
+        {p.falhaProjetos !== null && <FalhaDeCarga texto={p.falhaProjetos} aoTentar={p.aoTentarProjetos} />}
         {p.projetos.length === 0 ? (
+          p.falhaProjetos !== null ? null : (
           <p className="m-0 text-xs text-texto-fraco">Agrupe conversas por assunto.</p>
+          )
         ) : (
           <ul className="m-0 grid list-none gap-0.5 p-0">
             {p.projetos.map((pr) => (
@@ -103,7 +112,12 @@ export function BarraLateral(p: Props) {
       </section>
 
       <div>
-        {p.conversas === null ? null : grupos.length === 0 ? (
+        {p.falhaConversas !== null && (
+          <div className="mb-3">
+            <FalhaDeCarga texto={p.falhaConversas} aoTentar={p.aoTentarConversas} />
+          </div>
+        )}
+        {p.conversas === null || (p.falhaConversas !== null && grupos.length === 0) ? null : grupos.length === 0 ? (
           <p className="m-0 text-sm text-texto-fraco">{busca.trim() !== "" ? "Nenhuma conversa encontrada." : "Nenhuma conversa ainda. As suas são só suas."}</p>
         ) : (
           grupos.map((g) => (

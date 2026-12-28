@@ -1,5 +1,5 @@
 import { ArrowUp, FolderOpen, Paperclip } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useId, useRef } from "react";
 
 import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
@@ -8,13 +8,18 @@ import { ChipDeAnexo } from "./Mensagens";
 import { PopoverFontes } from "./PopoverFontes";
 
 interface Props {
+  /** O rascunho vive na tela: ela o esvazia no envio e o devolve se o envio falhar. */
+  texto: string;
+  aoMudarTexto: (texto: string) => void;
   enviando: boolean;
+  /** Há anexo subindo (arquivo ou Drive): a mensagem não sai antes dele. */
+  anexando: boolean;
   anexos: AnexoDaMensagem[];
-  aoAnexar: (arquivo: File) => Promise<void>;
+  aoAnexar: (arquivo: File) => Promise<unknown>;
   aoRemoverAnexo: (id: string) => void;
   /** Abre o seletor da Pasta Raiz do Drive (PR #66). Sem a prop, o botão não aparece. */
   aoAnexarDoDrive?: (() => void) | undefined;
-  aoEnviar: (texto: string) => Promise<boolean>;
+  aoEnviar: (texto: string) => void;
   fontes: FontesDaPesquisa;
   aoMudarFontes: (f: FontesDaPesquisa) => void;
   /** O servidor respondeu só com o gabinete por falta de IA conectada (aviso `ia_nao_configurada`). */
@@ -27,16 +32,13 @@ const ACEITA = ".pdf,.txt,.csv,.docx,image/png,image/jpeg,image/webp";
  * Compositor flutuante: textarea que cresce com o texto (`field-sizing`, sem JS nem estilo inline), Enter envia e
  * Shift+Enter quebra a linha, anexo com chip removível e um único botão "Fontes" (popover de caixas) para onde procurar.
  */
-export function Compositor({ enviando, anexos, aoAnexar, aoRemoverAnexo, aoAnexarDoDrive, aoEnviar, fontes, aoMudarFontes, semIa }: Props) {
+export function Compositor({ texto, aoMudarTexto, enviando, anexando, anexos, aoAnexar, aoRemoverAnexo, aoAnexarDoDrive, aoEnviar, fontes, aoMudarFontes, semIa }: Props) {
   const id = useId();
-  const [texto, setTexto] = useState("");
-  const [anexando, setAnexando] = useState(false);
   const entrada = useRef<HTMLInputElement>(null);
-  const pode = texto.trim().length >= 2 && !enviando;
+  const pode = texto.trim().length >= 2 && !enviando && !anexando;
 
-  async function enviar() {
-    if (!pode) return;
-    if (await aoEnviar(texto.trim())) setTexto("");
+  function enviar() {
+    if (pode) aoEnviar(texto.trim());
   }
 
   return (
@@ -44,7 +46,7 @@ export function Compositor({ enviando, anexos, aoAnexar, aoRemoverAnexo, aoAnexa
       aria-label="Enviar mensagem"
       onSubmit={(e) => {
         e.preventDefault();
-        void enviar();
+        enviar();
       }}
       className="mx-auto grid w-full max-w-3xl gap-2 rounded-painel border border-borda-cartao bg-cartao p-3 shadow-cartao"
     >
@@ -64,11 +66,11 @@ export function Compositor({ enviando, anexos, aoAnexar, aoRemoverAnexo, aoAnexa
         rows={1}
         maxLength={4000}
         placeholder="Pergunte algo ao Base30…"
-        onChange={(e) => setTexto(e.target.value)}
+        onChange={(e) => aoMudarTexto(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
-            void enviar();
+            enviar();
           }
         }}
         className="field-sizing-content max-h-48 min-h-10 w-full resize-none border-0 bg-transparent px-1 py-2 text-base text-texto placeholder:text-texto-fraco focus-visible:outline-none"
@@ -85,9 +87,7 @@ export function Compositor({ enviando, anexos, aoAnexar, aoRemoverAnexo, aoAnexa
             onChange={(e) => {
               const arquivo = e.target.files?.[0];
               e.target.value = "";
-              if (arquivo === undefined) return;
-              setAnexando(true);
-              void aoAnexar(arquivo).finally(() => setAnexando(false));
+              if (arquivo !== undefined) void aoAnexar(arquivo);
             }}
           />
           <Dica content="Anexar arquivo (PDF, imagem, TXT, CSV ou DOCX)">
@@ -106,7 +106,7 @@ export function Compositor({ enviando, anexos, aoAnexar, aoRemoverAnexo, aoAnexa
               <button
                 type="button"
                 aria-label="Anexar do Drive"
-                disabled={anexos.length >= 5}
+                disabled={anexando || anexos.length >= 5}
                 onClick={aoAnexarDoDrive}
                 className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-campo border border-borda-campo bg-superficie px-2.5 text-xs text-texto-fraco transicao active:scale-90 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-foco [@media(any-hover:hover)]:hover:text-texto"
               >
@@ -116,6 +116,11 @@ export function Compositor({ enviando, anexos, aoAnexar, aoRemoverAnexo, aoAnexa
             </Dica>
           )}
           <PopoverFontes fontes={fontes} aoMudar={aoMudarFontes} semIa={semIa} />
+          {anexando && (
+            <span role="status" className="truncate text-xs text-texto-fraco">
+              Anexando…
+            </span>
+          )}
         </div>
         <Dica content="Enviar (Enter)">
           <button

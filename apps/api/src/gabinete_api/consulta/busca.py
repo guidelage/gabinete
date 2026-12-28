@@ -18,6 +18,7 @@ Regras que valem para todos os escopos:
 
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
 from datetime import date, datetime, time, timedelta
@@ -29,6 +30,8 @@ from psycopg.rows import dict_row
 
 from gabinete_api.auth.contexto import Contexto
 from gabinete_api.consulta.visibilidade import ESCOPOS_RESERVADOS, TOTAL_DE_CARDS, Restricao
+
+log = logging.getLogger("gabinete_api.consulta")
 
 Escopo = Literal["flow30", "disk30", "crm30", "agenda", "redes", "territorio"]
 ESCOPOS: tuple[Escopo, ...] = ("flow30", "disk30", "crm30", "agenda", "redes", "territorio")
@@ -644,10 +647,7 @@ def buscar_disk30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
 
 
 def buscar_crm30(ctx: Contexto) -> dict[str, Any]:
-    try:
-        acesso = ctx.conn.execute("SELECT o_pode_ler FROM crm.acesso()").fetchone()
-    except psycopg.errors.InsufficientPrivilege:
-        return _vazio("crm30", acesso=False)
+    acesso = ctx.conn.execute("SELECT o_pode_ler FROM crm.acesso()").fetchone()
     if not (acesso and acesso[0]):
         return _vazio("crm30", acesso=False)
     saida = _vazio("crm30")
@@ -845,6 +845,11 @@ def buscar_territorio(ctx: Contexto) -> dict[str, Any]:
     return saida
 
 
+def _falha(escopo: str, erro: psycopg.Error) -> dict[str, str | None]:
+    """Só o escopo, o tipo e o `sqlstate`: o texto do erro do Postgres pode trazer a linha inteira."""
+    return {"escopo": escopo, "tipo_erro": type(erro).__name__, "sqlstate": erro.sqlstate}
+
+
 def executar(ctx: Contexto, pergunta: str, escopos: list[str]) -> list[dict[str, Any]]:
     """Roda cada escopo num SAVEPOINT: um escopo que falha (ou é recusado pelo banco) não derruba os outros."""
     termos = termos_da(pergunta)
@@ -865,9 +870,11 @@ def executar(ctx: Contexto, pergunta: str, escopos: list[str]) -> list[dict[str,
                     saida.append(buscar_redes(ctx, pergunta, termos))
                 elif e == "territorio":
                     saida.append(buscar_territorio(ctx))
-        except psycopg.errors.InsufficientPrivilege:
+        except psycopg.errors.InsufficientPrivilege as erro:
+            log.info("consulta.busca_falhou", extra=_falha(e, erro))
             saida.append(_vazio(e, acesso=False))
-        except psycopg.Error:
+        except psycopg.Error as erro:
+            log.warning("consulta.busca_falhou", extra=_falha(e, erro))
             vazio = _vazio(e)
             vazio["linhas"].append(f"{ROTULO[e]}: não consegui consultar agora.")
             saida.append(vazio)

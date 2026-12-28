@@ -11,13 +11,16 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
+import psycopg
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from gabinete_api.auth.contexto import Contexto
 from gabinete_api.consulta import visibilidade
 from gabinete_api.consulta.busca import dobrar
+from gabinete_api.equipe.encaminhar import destinatarios_de, encaminhar_card
 from gabinete_api.equipe.erros import erros_do_banco
 
 PADRAO_AREA = r"^[a-z]{3,20}$"
@@ -40,6 +43,9 @@ class VirarDemanda(BaseModel):
     area: Annotated[str, Field(pattern=PADRAO_AREA)] = "legislativo"
     titulo: Annotated[str | None, Field(min_length=3, max_length=160)] = None
     prioridade: Literal["baixa", "media", "alta"] = "media"
+    # "Encaminhar": o card só nasce já enviado a esta pessoa.
+    destinatario_id: UUID | None = None
+    recado: Annotated[str | None, Field(max_length=500)] = None
 
 
 @dataclass(frozen=True)
@@ -178,18 +184,36 @@ def area_ativa(ctx: Contexto, codigo: str) -> Any:
     return area[0]
 
 
-def inserir_card(ctx: Contexto, titulo: str, descricao: str, corpo: VirarDemanda) -> dict[str, Any]:
-    area_id = area_ativa(ctx, corpo.area)
+def _gravar_card(ctx: Contexto, titulo: str, descricao: str, area_id: Any, prioridade: str) -> UUID:
     with erros_do_banco():
         linha = ctx.conn.execute(
             "INSERT INTO mesa.tarefa (titulo, descricao, area_id, origem, rotina_descricao, rotina_administrativa,"
             " status, prioridade, confidencialidade, criado_por)"
             " VALUES (%s, %s, %s, 'rotina', 'Consulta30', false, 'backlog', %s, 'interno', %s) RETURNING id",
-            (titulo[:200], descricao[:10_000], area_id, corpo.prioridade, ctx.usuario_id),
+            (titulo[:200], descricao[:10_000], area_id, prioridade, ctx.usuario_id),
         ).fetchone()
     if linha is None:
         raise RuntimeError("INSERT ... RETURNING sem linha")
+    card_id: UUID = linha[0]
+    return card_id
+
+
+def inserir_card(ctx: Contexto, titulo: str, descricao: str, corpo: VirarDemanda) -> dict[str, Any]:
+    card_id = _gravar_card(ctx, titulo, descricao, area_ativa(ctx, corpo.area), corpo.prioridade)
     ctx.conn.execute(
-        "SELECT auditoria.registrar('consulta.virar_demanda', 'mesa.tarefa', %s, '{}'::jsonb)", (str(linha[0]),)
+        "SELECT auditoria.registrar('consulta.virar_demanda', 'mesa.tarefa', %s, '{}'::jsonb)", (str(card_id),)
     )
-    return {"card_id": linha[0], "href": f"#/mesa/card/{linha[0]}"}
+    if corpo.destinatario_id is not None:
+        encaminhar_card(ctx, card_id, corpo.destinatario_id, corpo.recado)
+    return {"card_id": card_id, "href": f"#/mesa/card/{card_id}"}
+
+
+def destinatarios_do_card(ctx: Contexto, codigo: str) -> list[dict[str, Any]]:
+    """Quem poderia receber um card NOVO desta área, antes de ele existir. O banco só responde sobre card que existe: grava
+    um de ensaio num SAVEPOINT, pergunta e desfaz (não sobra card, auditoria nem aviso). Sem escrita na área: 403."""
+    area_id = area_ativa(ctx, codigo)
+    itens: list[dict[str, Any]] = []
+    with ctx.conn.transaction() as ensaio:
+        itens = destinatarios_de(ctx, "card", _gravar_card(ctx, TITULO_NEUTRO, "", area_id, "media"))
+        raise psycopg.Rollback(ensaio)
+    return itens

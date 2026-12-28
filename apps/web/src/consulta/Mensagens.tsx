@@ -2,6 +2,7 @@ import { ChevronDown, Copy, ExternalLink, FileText, Info, Pencil, Send, Sparkles
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
+import { Dialog } from "../components/ui/dialog";
 import { Dica } from "../components/ui/Dica";
 import { cn } from "../lib/cn";
 import { blocosDaResposta } from "./conversas-util";
@@ -96,14 +97,29 @@ export function PensandoConsulta({ fontes }: { fontes: FontesDaPesquisa }) {
   );
 }
 
-/** Bolha do usuário com edição no próprio lugar: Enter salva e reenvia, Shift+Enter quebra a linha, Esc cancela. */
-function BolhaDoUsuario({ m, bloqueada, aoEditar }: { m: MensagemConsulta; bloqueada: boolean; aoEditar: Props["aoEditar"] }) {
+const contar = (n: number, um: string, muitos: string) => `${n} ${n === 1 ? um : muitos}`;
+
+/** O que o servidor apaga ao salvar a edição: tudo depois da mensagem, com os anexos de cada uma. */
+function oQueSeraApagado(depois: readonly MensagemConsulta[]): string {
+  const perguntas = depois.filter((m) => m.papel === "usuario").length;
+  const anexos = depois.reduce((n, m) => n + (m.anexos?.length ?? 0), 0);
+  return (
+    `Salvar apaga ${contar(depois.length, "mensagem", "mensagens")} depois desta ` +
+    `(${contar(perguntas, "pergunta", "perguntas")} e ${contar(depois.length - perguntas, "resposta", "respostas")}) ` +
+    `e ${contar(anexos, "anexo", "anexos")}.`
+  );
+}
+
+/** Bolha do usuário com edição no próprio lugar: Enter salva (depois de confirmar), Shift+Enter quebra a linha, Esc cancela. */
+function BolhaDoUsuario({ m, depois, bloqueada, aoEditar }: { m: MensagemConsulta; depois: readonly MensagemConsulta[]; bloqueada: boolean; aoEditar: Props["aoEditar"] }) {
   const [editando, setEditando] = useState(false);
   const [texto, setTexto] = useState(m.conteudo);
   const [salvando, setSalvando] = useState(false);
+  const [confirmando, setConfirmando] = useState(false);
   const campo = useRef<HTMLTextAreaElement>(null);
   const persistida = !m.id.startsWith("local-");
-  const pode = texto.trim().length >= 2 && !salvando;
+  const mudou = texto.trim() !== m.conteudo.trim();
+  const pode = mudou && texto.trim().length >= 2 && !salvando;
 
   useEffect(() => {
     if (editando) campo.current?.focus();
@@ -113,7 +129,13 @@ function BolhaDoUsuario({ m, bloqueada, aoEditar }: { m: MensagemConsulta; bloqu
     setEditando(false);
     setTexto(m.conteudo);
   };
+  /** Sem mudança, só fecha: reenviar o mesmo texto apagaria o que veio depois à toa. */
+  const pedirConfirmacao = () => {
+    if (!mudou) cancelar();
+    else if (pode) setConfirmando(true);
+  };
   const salvar = async () => {
+    setConfirmando(false);
     if (!pode) return;
     setSalvando(true);
     const deu = await aoEditar(m, texto.trim());
@@ -142,7 +164,7 @@ function BolhaDoUsuario({ m, bloqueada, aoEditar }: { m: MensagemConsulta; bloqu
             aria-label="Editar mensagem"
             onSubmit={(e) => {
               e.preventDefault();
-              void salvar();
+              pedirConfirmacao();
             }}
             className="grid gap-2"
           >
@@ -163,12 +185,12 @@ function BolhaDoUsuario({ m, bloqueada, aoEditar }: { m: MensagemConsulta; bloqu
                   cancelar();
                 } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
-                  void salvar();
+                  pedirConfirmacao();
                 }
               }}
               className="field-sizing-content max-h-48 min-h-14 w-full resize-none rounded-campo border border-borda-campo bg-superficie px-2 py-1.5 text-sm text-texto focus-visible:outline-2 focus-visible:outline-foco"
             />
-            <p className="m-0 text-xs text-texto-fraco">As respostas depois desta mensagem serão apagadas e uma nova resposta será gerada.</p>
+            <p className="m-0 text-xs text-texto-fraco">O que vem depois desta mensagem será apagado e uma nova resposta será gerada.</p>
             <div className="flex justify-end gap-1.5">
               <Button variante="fantasma" tamanho="compacto" onClick={cancelar}>
                 Cancelar
@@ -189,6 +211,25 @@ function BolhaDoUsuario({ m, bloqueada, aoEditar }: { m: MensagemConsulta; bloqu
           </div>
         )}
       </div>
+      {confirmando && (
+        <Dialog
+          aberto
+          aoFechar={() => setConfirmando(false)}
+          titulo="Apagar o que vem depois?"
+          rodape={
+            <>
+              <Button variante="fantasma" onClick={() => setConfirmando(false)}>
+                Voltar
+              </Button>
+              <Button variante="perigo" onClick={() => void salvar()}>
+                Apagar e reenviar
+              </Button>
+            </>
+          }
+        >
+          <p className="m-0 text-sm">{oQueSeraApagado(depois)} Uma nova resposta será gerada. Isso não pode ser desfeito.</p>
+        </Dialog>
+      )}
     </li>
   );
 }
@@ -297,7 +338,7 @@ export function Mensagens({ mensagens, enviando, aviso, fontes, aoCopiar, aoVira
   return (
     <ol aria-label="Mensagens" aria-live="polite" className="m-0 grid list-none gap-8 p-0">
       {mensagens.map((m, idx) => {
-        if (m.papel === "usuario") return <BolhaDoUsuario key={m.id} m={m} bloqueada={enviando} aoEditar={aoEditar} />;
+        if (m.papel === "usuario") return <BolhaDoUsuario key={m.id} m={m} depois={mensagens.slice(idx + 1)} bloqueada={enviando} aoEditar={aoEditar} />;
         const pergunta = mensagens
           .slice(0, idx)
           .reverse()

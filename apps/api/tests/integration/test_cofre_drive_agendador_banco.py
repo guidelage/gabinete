@@ -497,6 +497,24 @@ def test_drive_anexa_texto_do_documento_na_consulta_sem_o_caractere_de_controle(
     )
 
 
+def test_drive_anexo_da_consulta_baixa_o_texto_anexado_e_so_para_o_dono(cliente: TestClient) -> None:
+    _conectar_google(cliente, CHEFIA)
+    h = _h(CHEFIA)
+    cid = cliente.post("/consulta/conversas", headers=h, json={}).json()["id"]
+    anexo = cliente.post(f"/consulta/conversas/{cid}/anexar-drive", headers=h, json={"arquivo_id": DOC}).json()
+    caminho = f"/consulta/conversas/anexos/{anexo['id']}"
+    r = cliente.get(caminho, headers=h, params={"baixar": "true"})
+    assert r.status_code == 200, r.text
+    assert r.text.startswith(TEXTO_DOC)
+    assert r.headers["content-type"] == "text/plain; charset=utf-8"
+    assert r.headers["content-disposition"].startswith("attachment; filename*=UTF-8''")
+    assert r.headers["content-disposition"].endswith(".txt")
+    assert r.headers["x-content-type-options"] == "nosniff" and r.headers["cache-control"] == "no-store"
+    assert "sandbox" in r.headers["content-security-policy"]
+    # a posse continua sendo do banco: outra pessoa recebe o mesmo 404 de um anexo que não existe
+    assert cliente.get(caminho, headers=_h(COORD_ATEND)).status_code == 404
+
+
 # --- Agendador -----------------------------------------------------------------------------------------------------------------
 def _rss(titulo: str = "ALERJ aprova fiscalização do orçamento da saúde") -> bytes:
     agora = format_datetime(datetime.now(UTC) - timedelta(hours=2))

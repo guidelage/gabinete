@@ -17,6 +17,9 @@ export interface DadosDaDemanda {
   area: string;
   titulo: string;
   prioridade: "baixa" | "media" | "alta";
+  /** Só no "Encaminhar": entram depois que a pessoa escolhe o colega. */
+  destinatario_id?: string;
+  recado?: string;
 }
 
 /** Os motivos que o servidor devolve, em frase de tela. */
@@ -35,10 +38,13 @@ interface Props {
   aberto: boolean;
   aoFechar: () => void;
   titulo: string;
+  /** Só as áreas em que a pessoa escreve. */
   areas: readonly OpcaoDeArea[];
+  /** O que dizer quando `areas` vem vazia (carregando, sem permissão ou falha). */
+  semAreas: string;
   areaInicial: string;
   tituloInicial: string;
-  /** Texto do botão de envio (verbo primeiro): "Criar demanda", "Criar e encaminhar". */
+  /** Texto do botão de envio (verbo primeiro): "Criar demanda", "Escolher destinatário". */
   rotuloDoBotao: string;
   aoConfirmar: (dados: DadosDaDemanda) => Promise<void>;
   /** Para conteúdo da Consulta30: o que o card não leva na área escolhida. Precisa ser a mesma função entre renders. */
@@ -49,14 +55,17 @@ interface Props {
  * A pergunta que antecede "Virar demanda no Flow30" e "Encaminhar": título, área e prioridade do card. O card nasce
  * `interno`, no backlog; o servidor decide se a pessoa pode criar na área (a recusa volta como aviso).
  */
-export function DialogoDemanda({ aberto, aoFechar, titulo, areas, areaInicial, tituloInicial, rotuloDoBotao, aoConfirmar, previa }: Props) {
+export function DialogoDemanda({ aberto, aoFechar, titulo, areas, semAreas, areaInicial, tituloInicial, rotuloDoBotao, aoConfirmar, previa }: Props) {
   const id = useId();
-  const [area, setArea] = useState(areaInicial);
+  const [escolhida, setArea] = useState(areaInicial);
+  // A sugerida pode não ser uma área em que a pessoa escreve (ou a lista ainda não chegou).
+  const area = areas.some((a) => a.codigo === escolhida) ? escolhida : (areas[0]?.codigo ?? "");
+  const semArea = area === "";
   const [digitado, setDigitado] = useState<string | null>(null);
   const [conferida, setConferida] = useState<{ area: string; dados: PreviaDaDemanda | null } | null>(null);
   const [prioridade, setPrioridade] = useState<DadosDaDemanda["prioridade"]>("media");
   const [enviando, setEnviando] = useState(false);
-  const conferindo = previa !== undefined && conferida?.area !== area;
+  const conferindo = previa !== undefined && !semArea && conferida?.area !== area;
   const omissao = conferindo ? null : (conferida?.dados ?? null);
   // Enquanto a pessoa não mexe no título, ele segue o sugerido; pergunta que fica de fora não entra por ele.
   const nome = digitado ?? (omissao?.pergunta_omitida === true ? "Consulta30" : tituloInicial);
@@ -69,7 +78,7 @@ export function DialogoDemanda({ aberto, aoFechar, titulo, areas, areaInicial, t
   const nomeDaArea = areas.find((a) => a.codigo === area)?.nome ?? area;
 
   useEffect(() => {
-    if (previa === undefined) return;
+    if (previa === undefined || area === "") return;
     let vale = true;
     void previa(area).then((r) => {
       if (vale) setConferida({ area, dados: r.ok ? r.dados : null });
@@ -81,7 +90,7 @@ export function DialogoDemanda({ aberto, aoFechar, titulo, areas, areaInicial, t
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
-    if (curto || enviando || conferindo) return;
+    if (curto || enviando || conferindo || semArea) return;
     setEnviando(true);
     await aoConfirmar({ area, titulo: nome.trim(), prioridade });
     setEnviando(false);
@@ -98,7 +107,7 @@ export function DialogoDemanda({ aberto, aoFechar, titulo, areas, areaInicial, t
           <Button variante="fantasma" onClick={aoFechar}>
             Cancelar
           </Button>
-          <Button type="submit" form={`${id}-form`} variante="primaria" disabled={curto || enviando || conferindo}>
+          <Button type="submit" form={`${id}-form`} variante="primaria" disabled={curto || enviando || conferindo || semArea}>
             {rotuloDoBotao}
           </Button>
         </>
@@ -123,15 +132,21 @@ export function DialogoDemanda({ aberto, aoFechar, titulo, areas, areaInicial, t
             </Alert>
           )}
         </Campo>
-        <Campo id={`${id}-area`} rotulo="Área responsável">
-          <Seletor id={`${id}-area`} value={area} aoMudar={(escolha) => setArea(escolha)}>
-            {areas.map((a) => (
-              <option key={a.codigo} value={a.codigo}>
-                {a.nome}
-              </option>
-            ))}
-          </Seletor>
-        </Campo>
+        {semArea ? (
+          <p role="status" data-sem-areas className="m-0 mb-4 text-sm text-texto-fraco">
+            {semAreas}
+          </p>
+        ) : (
+          <Campo id={`${id}-area`} rotulo="Área responsável">
+            <Seletor id={`${id}-area`} value={area} aoMudar={(escolha) => setArea(escolha)}>
+              {areas.map((a) => (
+                <option key={a.codigo} value={a.codigo}>
+                  {a.nome}
+                </option>
+              ))}
+            </Seletor>
+          </Campo>
+        )}
         <Campo id={`${id}-prioridade`} rotulo="Prioridade" dica="O card nasce interno, no backlog da área.">
           <Seletor id={`${id}-prioridade`} value={prioridade} aoMudar={(escolha) => setPrioridade(escolha as DadosDaDemanda["prioridade"])}>
             <option value="baixa">Baixa</option>
@@ -145,7 +160,7 @@ export function DialogoDemanda({ aberto, aoFechar, titulo, areas, areaInicial, t
           Conferindo o que fica de fora…
         </p>
       )}
-      {previa !== undefined && !conferindo && omissao === null && (
+      {previa !== undefined && !semArea && !conferindo && omissao === null && (
         <Alert variante="atencao" className="mb-0">
           <p data-aviso-omissao className="m-0">
             Não foi possível conferir o que fica de fora. A regra de segurança do card vale do mesmo jeito ao criar.

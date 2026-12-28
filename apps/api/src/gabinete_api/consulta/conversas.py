@@ -264,21 +264,50 @@ def _anexos_da_conversa(conn: psycopg.Connection, conversa_id: UUID) -> list[dic
     )
 
 
+@router.get("/destinatarios-do-card")
+def destinatarios_do_card(
+    response: Response, ctx: Ctx, area: Annotated[str, Query(pattern=card.PADRAO_AREA)]
+) -> dict[str, Any]:
+    """Para o "Encaminhar": a tela escolhe a pessoa ANTES de o card ser criado."""
+    response.headers.update(_SEM_CACHE)
+    return {"itens": card.destinatarios_do_card(ctx, area)}
+
+
+def _anexo_de_texto(nome: str, mime: str, texto: str) -> Response:
+    """Anexo trazido do Drive: não há arquivo no storage, só o texto extraído. É ele que se baixa, e o nome diz isso."""
+    if not nome.lower().endswith((".txt", ".csv")):
+        nome = f"{nome}.txt"
+    return Response(
+        content=texto.encode("utf-8"),
+        media_type="text/csv; charset=utf-8" if mime == "text/csv" else "text/plain; charset=utf-8",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(nome, safe='')}",
+            "Content-Security-Policy": _CSP_ARQUIVO,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @router.get("/conversas/anexos/{anexo_id}")
 def baixar_anexo(anexo_id: UUID, request: Request, sessao: Sessao, baixar: bool = False) -> Response:
     """Imagem sai `inline` (a tela a mostra por esta URL autenticada, nunca por `blob:`); o resto sai `attachment`. A
     transação só autoriza e fecha ANTES de falar com o storage; o arquivo é decifrado e conferido antes do 1º byte."""
-    servico_anexos: ServicoDeAnexos = _servico(request)
     with sessao.transacao() as ctx, erros_do_banco():
         achados = _linhas(
             ctx.conn,
-            "SELECT id, conversa_id, arquivo_id, nome_arquivo_seguro, mime_type, sha256, dek_cifrada, chave_versao"
-            " FROM core.consulta_anexo WHERE id = %s",
+            "SELECT id, conversa_id, arquivo_id, nome_arquivo_seguro, mime_type, sha256, dek_cifrada, chave_versao,"
+            " texto_extraido FROM core.consulta_anexo WHERE id = %s",
             (anexo_id,),
         )
-    if not achados or achados[0]["arquivo_id"] is None:
+    if not achados:
         raise _nao_achou()
     a = achados[0]
+    if a["arquivo_id"] is None:
+        if a["texto_extraido"] is None:
+            raise _nao_achou()
+        return _anexo_de_texto(str(a["nome_arquivo_seguro"]), str(a["mime_type"]), str(a["texto_extraido"]))
+    servico_anexos: ServicoDeAnexos = _servico(request)
     try:
         blob = servico_anexos.storage.ler(arquivos_texto.chave_do_objeto(a["arquivo_id"]))
     except ObjetoNaoEncontrado:

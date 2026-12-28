@@ -2,6 +2,7 @@
 // parâmetros de busca de dado PÚBLICO (CNPJ, CEP, palavra-chave): nunca dado de cidadão na URL. Os links das fontes da
 // Consulta30 são âncoras internas ("#/mesa/card/<id>"); os das APIs públicas já vêm filtrados pelo servidor.
 
+import type { DestinatarioEncaminhar } from "../equipe/api";
 import { pedir, type Buscar } from "../mesa/api";
 
 export const ESCOPOS = ["tudo", "flow30", "disk30", "crm30", "agenda", "redes", "territorio"] as const;
@@ -148,6 +149,14 @@ export interface DemandaCriada {
   card_id: string;
   href: string;
 }
+/** Corpo de "Virar demanda". Com `destinatario_id`, o servidor cria o card e o encaminha na mesma transação. */
+export interface CorpoDoCard {
+  area: string;
+  titulo?: string;
+  prioridade?: "baixa" | "media" | "alta";
+  destinatario_id?: string;
+  recado?: string;
+}
 
 const ehObjeto = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const comLista = (chave: string) => (v: unknown): boolean => ehObjeto(v) && Array.isArray(v[chave]);
@@ -160,6 +169,7 @@ function ehListaDe<T>() {
   return (v: unknown): v is { itens: T[] } => comLista("itens")(v);
 }
 
+const ehDestinatarios = ehListaDe<DestinatarioEncaminhar>();
 const ehProjetos = (v: unknown): v is { itens: Projeto[] } => comLista("itens")(v);
 const ehProjeto = (v: unknown): v is Projeto => ehObjeto(v) && typeof v.id === "string" && typeof v.nome === "string";
 const ehConversas = (v: unknown): v is { itens: ConversaResumo[] } => comLista("itens")(v);
@@ -197,10 +207,12 @@ export function criarClienteConsulta(buscar: Buscar = fetch) {
       pedir(buscar, `/consulta/conversas/${seg(id)}/mensagens/${seg(mensagemId)}`, ehConversaEditada, { metodo: "PATCH", corpo }),
     previaDaDemanda: (conversaId: string, p: { area: string; mensagem_id?: string }) =>
       pedir(buscar, `/consulta/conversas/${seg(conversaId)}/previa-demanda?${new URLSearchParams(p).toString()}`, ehPrevia),
-    virarDemandaDaMensagem: (conversaId: string, mensagemId: string, corpo: { area: string; titulo?: string; prioridade?: "baixa" | "media" | "alta" }) =>
+    /** Quem veria um card `interno` novo desta área: a lista do Encaminhar ANTES de o card existir. */
+    destinatariosDoCard: (area: string) => pedir(buscar, `/consulta/destinatarios-do-card?area=${seg(area)}`, ehDestinatarios),
+    virarDemandaDaMensagem: (conversaId: string, mensagemId: string, corpo: CorpoDoCard) =>
       pedir(buscar, `/consulta/conversas/${seg(conversaId)}/mensagens/${seg(mensagemId)}/virar-demanda`, ehCriada, { metodo: "POST", corpo }),
     /** A conversa inteira (título, perguntas, respostas e fontes) vira um card `interno`; base do "Encaminhar conversa". */
-    virarDemandaDaConversa: (conversaId: string, corpo: { area: string; titulo?: string; prioridade?: "baixa" | "media" | "alta" }) =>
+    virarDemandaDaConversa: (conversaId: string, corpo: CorpoDoCard) =>
       pedir(buscar, `/consulta/conversas/${seg(conversaId)}/virar-demanda`, ehCriada, { metodo: "POST", corpo }),
     anexar: (conversaId: string, arquivo: File) =>
       pedir(buscar, `/consulta/conversas/${seg(conversaId)}/anexos`, ehAnexo, { metodo: "POST", arquivo }),
@@ -215,7 +227,7 @@ export function criarClienteConsulta(buscar: Buscar = fetch) {
       pedir(buscar, `/apis-publicas/senado/materias?q=${seg(q)}${ano !== undefined ? `&ano=${ano}` : ""}`, ehResultado),
     datajud: (numero: string, tribunal: string) =>
       pedir(buscar, "/apis-publicas/datajud/processo", ehResultado, { metodo: "POST", corpo: { numero, tribunal } }),
-    virarDemandaPublica: (corpo: { fonte: FonteApi; titulo: string; resumo: string; url: string | null; area: "fiscalizacao" | "legislativo"; prioridade?: "baixa" | "media" | "alta" }) =>
+    virarDemandaPublica: (corpo: CorpoDoCard & { fonte: FonteApi; titulo: string; resumo: string; url: string | null; area: "fiscalizacao" | "legislativo" }) =>
       pedir(buscar, "/apis-publicas/virar-demanda", ehCriada, { metodo: "POST", corpo }),
   };
 }

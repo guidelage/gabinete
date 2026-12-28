@@ -7,7 +7,9 @@ que vem depois de um dado desses na mesma conversa. Nenhum teste toca a internet
 
 from __future__ import annotations
 
+import io
 import json
+import logging
 import os
 from collections.abc import Iterator
 from typing import Any
@@ -22,8 +24,10 @@ from psycopg import conninfo
 from psycopg.types.json import Jsonb
 from pydantic import SecretStr
 
+from gabinete_api import logs
 from gabinete_api.auth import sessao
 from gabinete_api.config import Settings
+from gabinete_api.consulta import busca
 from gabinete_api.main import criar_app
 from gabinete_api.seguranca.chaves import ProvedorLocal
 
@@ -54,6 +58,10 @@ def _limpar() -> None:
         su.execute("DELETE FROM core.consulta_anexo")
         su.execute("DELETE FROM core.consulta_mensagem")
         su.execute("DELETE FROM core.consulta_conversa")
+        su.execute(
+            "DELETE FROM equipe.mensagem WHERE ref_id IN (SELECT id FROM mesa.tarefa"
+            " WHERE titulo LIKE 'T80%' OR titulo LIKE 'Consulta30%')"
+        )
         su.execute(
             "DELETE FROM mesa.compartilhamento WHERE tarefa_id IN (SELECT id FROM mesa.tarefa WHERE titulo LIKE 'T80%')"
         )
@@ -579,3 +587,113 @@ def test_compromisso_pessoal_homonimo_nao_apaga_o_link_do_que_a_area_ve() -> Non
     assert homonimas == ["#/agenda"]
     _, descricao = _da_mensagem(c, conv, r, "legislativo")
     assert "- T80 Reunião: #/agenda" in descricao
+
+
+# --- o card só nasce junto com o encaminhamento (PR #122) ------------------------------------------------------------
+def _contagens() -> tuple[int, int]:
+    """(cards, mensagens do chat)."""
+    with _su() as su:
+        linha = su.execute(
+            "SELECT (SELECT count(*) FROM mesa.tarefa), (SELECT count(*) FROM equipe.mensagem)"
+        ).fetchone()
+    assert linha is not None
+    return int(linha[0]), int(linha[1])
+
+
+def _destinatarios(c: TestClient, area: str, usuario: UUID = CHEFIA) -> httpx2.Response:
+    return c.get("/consulta/destinatarios-do-card", params={"area": area}, headers=_h(usuario))
+
+
+def test_destinatarios_do_card_saem_antes_de_ele_existir_e_nada_fica_gravado() -> None:
+    c = _app()
+    antes = _contagens()
+    r = _destinatarios(c, "legislativo")
+    assert r.status_code == 200, r.text
+    assert r.headers["cache-control"] == "no-store"
+    ids = {i["id"] for i in r.json()["itens"]}
+    assert str(DEPUTADO) in ids and str(CHEFIA) not in ids and str(ASSESSOR_FISC) not in ids
+    assert str(ASSESSOR_FISC) in {i["id"] for i in _destinatarios(c, "fiscalizacao").json()["itens"]}
+    assert _contagens() == antes
+    # sem escrita na área não há card a encaminhar
+    assert _destinatarios(c, "chefia", ASSESSOR_FISC).status_code == 403
+    assert _destinatarios(c, "naoexiste").status_code == 422
+    assert _contagens() == antes
+
+
+def _caminhos_de_card(c: TestClient) -> list[tuple[str, dict[str, Any]]]:
+    """As três rotas que criam card pela tela da Consulta30, com o corpo mínimo de cada uma."""
+    conv = _conversa(c)
+    r = _perguntar(c, conv, "quais pautas nas redes?", ["redes"])
+    base = {"area": "legislativo", "titulo": "T80: encaminhar"}
+    return [
+        (f"/consulta/conversas/{conv}/mensagens/{r['mensagem']['id']}/virar-demanda", base),
+        (f"/consulta/conversas/{conv}/virar-demanda", base),
+        ("/apis-publicas/virar-demanda", {**base, "fonte": "camara", "resumo": "dado público"}),
+    ]
+
+
+def test_virar_demanda_com_destinatario_cria_e_encaminha_no_mesmo_pedido() -> None:
+    c = _app()
+    for caminho, corpo in _caminhos_de_card(c):
+        r = c.post(caminho, json={**corpo, "destinatario_id": str(DEPUTADO), "recado": "olha isto"}, headers=_h(CHEFIA))
+        assert r.status_code == 201, f"{caminho}: {r.text}"
+        with _su() as su:
+            linha = su.execute(
+                "SELECT destinatario_id, texto FROM equipe.mensagem WHERE ref_tipo = 'card' AND ref_id = %s",
+                (r.json()["card_id"],),
+            ).fetchall()
+        assert linha == [(DEPUTADO, "olha isto")], caminho
+
+
+@pytest.mark.parametrize(
+    ("destinatario", "status", "codigo"),
+    [(ASSESSOR_FISC, 403, "destinatario_sem_acesso"), (CHEFIA, 422, "destinatario_invalido")],
+)
+def test_encaminhamento_recusado_nao_deixa_card(destinatario: UUID, status: int, codigo: str) -> None:
+    c = _app()
+    rotas = _caminhos_de_card(c)
+    antes = _contagens()
+    for caminho, corpo in rotas:
+        r = c.post(caminho, json={**corpo, "destinatario_id": str(destinatario)}, headers=_h(CHEFIA))
+        assert r.status_code == status, f"{caminho}: {r.text}"
+        assert r.json()["detail"] == codigo, caminho
+        assert _contagens() == antes, caminho
+
+
+# --- falha de banco na busca vai para o log, sem o texto do erro -----------------------------------------------------
+@pytest.fixture
+def saida() -> Iterator[io.StringIO]:
+    logs.configurar()
+    buffer = io.StringIO()
+    handler = logging.StreamHandler(buffer)
+    handler.setFormatter(logs.FormatadorJSON())
+    nosso = logging.getLogger(logs.LOGGER_DA_API)
+    nosso.addHandler(handler)
+    yield buffer
+    nosso.removeHandler(handler)
+
+
+@pytest.mark.parametrize(
+    ("comando", "nivel", "tipo", "sqlstate"),
+    [
+        ("SELECT %s::uuid", "warning", "InvalidTextRepresentation", "22P02"),
+        ("SELECT pg_read_file(%s)", "info", "InsufficientPrivilege", "42501"),
+    ],
+)
+def test_erro_de_banco_na_busca_vai_para_o_log_sem_dado(
+    monkeypatch: pytest.MonkeyPatch, saida: io.StringIO, comando: str, nivel: str, tipo: str, sqlstate: str
+) -> None:
+    def _quebra(ctx: Any, *_: Any) -> dict[str, Any]:
+        ctx.conn.execute(comando, ("SENTINELA-123.456.789-09",))
+        raise AssertionError("o comando deveria ter falhado")
+
+    monkeypatch.setattr(busca, "buscar_redes", _quebra)
+    logging.getLogger(logs.LOGGER_DA_API).setLevel(logging.INFO)
+    c = _app()
+    _perguntar(c, _conversa(c), "quais pautas nas redes?", ["redes"])
+    eventos = [json.loads(linha) for linha in saida.getvalue().splitlines()]
+    achados = [e for e in eventos if e["evento"] == "consulta.busca_falhou"]
+    assert [(e["nivel"], e["escopo"], e["tipo_erro"], e["sqlstate"]) for e in achados] == [
+        (nivel, "redes", tipo, sqlstate)
+    ]
+    assert "SENTINELA" not in saida.getvalue()

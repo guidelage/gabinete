@@ -275,11 +275,12 @@ def destinatarios_do_card(
 
 def _anexo_de_texto(nome: str, mime: str, texto: str) -> Response:
     """Anexo trazido do Drive: não há arquivo no storage, só o texto extraído. É ele que se baixa, e o nome diz isso."""
-    if not nome.lower().endswith((".txt", ".csv")):
-        nome = f"{nome}.txt"
+    tipo, extensao = ("text/csv", ".csv") if mime == "text/csv" else ("text/plain", ".txt")
+    if not nome.lower().endswith(extensao):
+        nome = f"{nome}{extensao}"
     return Response(
         content=texto.encode("utf-8"),
-        media_type="text/csv; charset=utf-8" if mime == "text/csv" else "text/plain; charset=utf-8",
+        media_type=f"{tipo}; charset=utf-8",
         headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(nome, safe='')}",
             "Content-Security-Policy": _CSP_ARQUIVO,

@@ -515,6 +515,23 @@ def test_drive_anexo_da_consulta_baixa_o_texto_anexado_e_so_para_o_dono(cliente:
     assert cliente.get(caminho, headers=_h(COORD_ATEND)).status_code == 404
 
 
+def test_drive_planilha_anexada_baixa_como_csv(cliente: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    planilha = "PLANILHA_NA_RAIZ_001"
+    monkeypatch.setitem(
+        _ARQUIVOS,
+        planilha,
+        {"name": "Orçamento", "mimeType": "application/vnd.google-apps.spreadsheet", "parents": [PASTA_A]},
+    )
+    _conectar_google(cliente, CHEFIA)
+    h = _h(CHEFIA)
+    cid = cliente.post("/consulta/conversas", headers=h, json={}).json()["id"]
+    anexo = cliente.post(f"/consulta/conversas/{cid}/anexar-drive", headers=h, json={"arquivo_id": planilha}).json()
+    r = cliente.get(f"/consulta/conversas/anexos/{anexo['id']}", headers=h)
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"] == "text/csv; charset=utf-8"
+    assert r.headers["content-disposition"].endswith(".csv")
+
+
 # --- Agendador -----------------------------------------------------------------------------------------------------------------
 def _rss(titulo: str = "ALERJ aprova fiscalização do orçamento da saúde") -> bytes:
     agora = format_datetime(datetime.now(UTC) - timedelta(hours=2))

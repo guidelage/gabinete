@@ -75,7 +75,7 @@ export function PopoverFontes({ fontes, aoMudar, semIa }: Props) {
   const usaIa = fontes.geral || fontes.web;
 
   return (
-    // No celular o painel se ancora no compositor (o `relative` é do form), não no botão, que fica longe da borda.
+    // No celular o painel se ancora na linha de botões do compositor, não no botão, que fica longe da borda.
     <div className="sm:relative">
       <Dica content={`Onde a Consulta30 procura: ${resumoDasFontes(fontes)}`}>
         <button
@@ -108,7 +108,7 @@ export function PopoverFontes({ fontes, aoMudar, semIa }: Props) {
             id={id}
             role="group"
             aria-label="Fontes da pesquisa"
-            className="surge-popover absolute bottom-full left-0 z-40 mb-2 grid w-80 overflow-y-auto max-w-[calc(100vw-3rem)] origin-bottom-left gap-1 rounded-painel border border-borda-cartao bg-superficie p-2 shadow-cartao max-sm:right-3 max-sm:left-3 max-sm:max-h-[60dvh] max-sm:w-auto max-sm:max-w-none"
+            className="surge-popover absolute bottom-full left-0 z-40 mb-2 grid w-80 overflow-y-auto max-w-[calc(100vw-3rem)] origin-bottom-left gap-1 rounded-painel border border-borda-cartao bg-superficie p-2 shadow-cartao max-sm:right-0 max-sm:left-0 max-sm:max-h-[60dvh] max-sm:w-auto max-sm:max-w-none"
           >
             {OPCOES.map(({ chave, rotulo, dica, Icone }) => (
               <div key={chave} className="grid gap-1.5">

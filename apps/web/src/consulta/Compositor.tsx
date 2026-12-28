@@ -52,7 +52,7 @@ export function Compositor({ texto, aoMudarTexto, enviando, anexando, anexos, ao
         e.preventDefault();
         enviar();
       }}
-      className="relative mx-auto grid w-full max-w-3xl grid-cols-1 gap-2 rounded-painel border border-borda-cartao bg-cartao p-3 shadow-cartao"
+      className="mx-auto grid w-full max-w-3xl grid-cols-1 gap-2 rounded-painel border border-borda-cartao bg-cartao p-3 shadow-cartao"
     >
       {anexos.length > 0 && (
         <div className="flex flex-wrap gap-1.5" aria-label="Anexos desta mensagem">
@@ -85,7 +85,8 @@ export function Compositor({ texto, aoMudarTexto, enviando, anexando, anexos, ao
           {tamanho} de {LIMITE} caracteres: apague {excesso} para enviar. Nada foi cortado.
         </p>
       )}
-      <div className="flex items-center justify-between gap-2">
+      {/* `relative`: no celular o popover de Fontes se ancora nesta linha e sobe por cima do texto, sem sair da tela. */}
+      <div className="relative flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <input
             ref={entrada}

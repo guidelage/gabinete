@@ -18,13 +18,14 @@ async function injetar(page: Page): Promise<void> {
     return rota.fulfill({
       json: {
         ...resumo,
-        anexos_pendentes: [],
+        // dois anexos já no compositor: o pior caso de altura para o popover
+        anexos_pendentes: [1, 2].map((n) => ({ id: `an${n + 1}`, nome: `${n}_${LONGO}.pdf`, mime_type: "application/pdf" })),
         mensagens: [
           { id: "u1", papel: "usuario", conteudo: `veja https://exemplo.invalid/${LONGO}`, anexos: [{ id: "an1", nome: `${LONGO}.pdf`, mime_type: "application/pdf" }] },
           {
             id: "a1",
             papel: "assistente",
-            conteudo: `Encontrei o registro ${LONGO}.`,
+            conteudo: `Encontrei o registro ${LONGO}.\n- ${LONGO}`,
             modo: "local",
             fontes: [{ rotulo: LONGO, href: "#/mesa", escopo: "flow30" }],
             fontes_web: [{ titulo: LONGO, url: "https://exemplo.invalid/a", dominio: "exemplo.invalid", trecho: LONGO }],
@@ -70,9 +71,18 @@ test("Consulta30 em 375px: fio, popover de Fontes, foco no compositor e barra la
     await titulo.click();
 
     // U1: o fio, com as fontes abertas, cabe na janela
-    await page.locator("[data-pilula-fontes='gabinete']").click();
-    await page.locator("[data-pilula-fontes='web']").click();
+    for (const tipo of ["gabinete", "web"]) {
+      // o fio não remonta entre os temas: clicar de novo recolheria o que já está aberto
+      const pilula = page.locator(`[data-pilula-fontes='${tipo}']`);
+      if ((await pilula.getAttribute("aria-expanded")) === "false") await pilula.click();
+      await expect.soft(page.locator(`[data-fontes-abertas='${tipo}'] a`).first(), `U1 ${tema}: cartão de ${tipo}`).toBeVisible();
+    }
     await page.waitForTimeout(600);
+    // o item de lista quebra dentro da própria caixa, sem texto escondido pelo overflow
+    const item = page.locator("[data-bloco-resposta] li");
+    expect.soft(await item.evaluate((el) => el.scrollWidth - el.clientWidth), `U1 ${tema}: item de lista transborda`).toBeLessThanOrEqual(0);
+    const caixaDoItem = (await item.boundingBox())!;
+    expect.soft(caixaDoItem.x + caixaDoItem.width, `U1 ${tema}: item de lista sai da tela`).toBeLessThanOrEqual(375);
     expect.soft(await foraDaTela(page, "[data-consulta-mensagens] ol"), `U1 ${tema}`).toEqual([]);
     await page.screenshot({ path: info.outputPath(`u1-fio-${tema}.png`) });
 
@@ -87,6 +97,24 @@ test("Consulta30 em 375px: fio, popover de Fontes, foco no compositor e barra la
     }
     await page.screenshot({ path: info.outputPath(`u2-fontes-${tema}.png`) });
     await page.keyboard.press("Escape");
+
+    // U2 no pior caso: tela baixa, campo na altura máxima e anexos
+    await page.setViewportSize({ width: 375, height: 553 });
+    const texto = page.getByRole("textbox", { name: "Pergunte algo ao Base30" });
+    await texto.fill(Array.from({ length: 14 }, (_, i) => `linha ${i}`).join("\n"));
+    expect((await texto.boundingBox())!.height).toBeGreaterThanOrEqual(190);
+    await page.locator("[data-botao-fontes]").click();
+    await expect(painel).toBeVisible();
+    await page.waitForTimeout(600);
+    expect.soft((await painel.boundingBox())!.y, `U2 ${tema}: topo do popover cortado`).toBeGreaterThanOrEqual(0);
+    await painel.locator("[data-fonte='gabinete']").click({ trial: true, timeout: 2000 }).catch(() => expect.soft(false, `U2 ${tema}: "Base do gabinete" inacessível`).toBe(true));
+    for (const modulo of ["Disk30", "CRM30", "Território"]) {
+      await painel.getByRole("button", { name: modulo }).click({ trial: true, timeout: 2000 }).catch(() => expect.soft(false, `U2 ${tema}: ${modulo} inacessível`).toBe(true));
+    }
+    await page.screenshot({ path: info.outputPath(`u2-cheio-${tema}.png`) });
+    await page.keyboard.press("Escape");
+    await texto.fill("");
+    await page.setViewportSize({ width: 375, height: 812 });
 
     // U3: chegando pelo teclado, o campo mostra o anel
     await page.getByRole("button", { name: "Anexar arquivo" }).focus();

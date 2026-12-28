@@ -77,7 +77,7 @@ describe("U1 · o fio não alarga com texto longo", () => {
       <Mensagens
         mensagens={[
           { id: "u1", papel: "usuario", conteudo: "pergunta", anexos: [{ id: "an1", nome: `${"a".repeat(120)}.pdf`, mime_type: "application/pdf" }] },
-          { id: "a1", papel: "assistente", conteudo: "resposta", fontes: [{ rotulo: "x".repeat(160), href: "#/mesa/card/1", escopo: "flow30" }] },
+          { id: "a1", papel: "assistente", conteudo: `resposta\n- ${"y".repeat(160)}`, fontes: [{ rotulo: "x".repeat(160), href: "#/mesa/card/1", escopo: "flow30" }] },
         ]}
         enviando={false}
         aviso={null}
@@ -90,6 +90,9 @@ describe("U1 · o fio não alarga com texto longo", () => {
     const fio = tela.caixa.querySelector("ol[aria-label='Mensagens']") as HTMLElement;
     expect(fio.classList).toContain("grid-cols-1");
     expect(tela.caixa.querySelector("article")?.classList).toContain("grid-cols-1");
+    const itens = tela.caixa.querySelector("[data-bloco-resposta] ul") as HTMLElement;
+    expect(itens.classList).toContain("grid-cols-1");
+    expect(itens.classList).toContain("min-w-0");
     const bolha = tela.caixa.querySelector("[data-mensagem-usuario] > div:last-child") as HTMLElement;
     expect(bolha.classList).toContain("grid-cols-1");
     expect(bolha.classList).toContain("min-w-0");
@@ -111,13 +114,15 @@ describe("U2 e U3 · popover de Fontes e foco do compositor", () => {
 
   it("U2: no celular o popover se ancora no compositor, de borda a borda, com rolagem própria", async () => {
     const caixa = await compositor();
-    expect(caixa.querySelector("form")?.classList).toContain("relative");
+    // a âncora é a linha dos botões: o painel cobre o texto e os anexos em vez de começar acima deles
+    expect(caixa.querySelector("form")?.classList).not.toContain("relative");
+    expect(caixa.querySelector("[data-botao-fontes]")?.closest("form > div")?.classList).toContain("relative");
     const ancora = caixa.querySelector("[data-botao-fontes]")?.closest("form > div > div > div") as HTMLElement;
     expect(ancora.classList).toContain("sm:relative");
     expect(ancora.classList).not.toContain("relative");
     await clicar(caixa.querySelector("[data-botao-fontes]"));
     const painel = caixa.querySelector("[aria-label='Fontes da pesquisa']") as HTMLElement;
-    for (const c of ["max-sm:right-3", "max-sm:left-3", "max-sm:w-auto", "max-sm:max-h-[60dvh]", "overflow-y-auto"]) expect(painel.classList, c).toContain(c);
+    for (const c of ["max-sm:right-0", "max-sm:left-0", "max-sm:w-auto", "max-sm:max-h-[60dvh]", "overflow-y-auto"]) expect(painel.classList, c).toContain(c);
   });
 
   it("U3: o campo principal mantém o anel de foco do teclado", async () => {

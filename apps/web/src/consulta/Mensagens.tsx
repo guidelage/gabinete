@@ -382,7 +382,7 @@ export function Mensagens({ mensagens, enviando, aviso, fontes, aoCopiar, aoVira
                       </p>
                     ))}
                     {b.itens.length > 0 && (
-                      <ul className="m-0 grid list-disc gap-0.5 pl-5 text-sm leading-relaxed break-words text-texto marker:text-texto-fraco">
+                      <ul className="m-0 grid min-w-0 grid-cols-1 list-disc gap-0.5 pl-5 text-sm leading-relaxed break-words text-texto marker:text-texto-fraco">
                         {b.itens.map((t, k) => (
                           <li key={k}>{t}</li>
                         ))}

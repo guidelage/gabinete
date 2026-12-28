@@ -52,3 +52,37 @@ def test_cabecalhos_de_download_sao_sempre_no_store_e_anexo() -> None:
     resposta = responder_csv("x.csv", ["a"], [["1"]])
     assert resposta.headers["cache-control"] == "no-store"
     assert resposta.headers["content-disposition"].startswith("attachment")
+
+
+def _reescrito(texto: str, rodape: str | None = None) -> list[list[str]]:
+    bruto = csv_seguro.reescrever_csv(texto, rodape)
+    assert bruto.startswith(b"\xef\xbb\xbf")
+    return list(csv.reader(io.StringIO(bruto.decode("utf-8-sig"), newline=""), delimiter=";"))
+
+
+@pytest.mark.parametrize(
+    "titulo",
+    ["Gastos 2026", "Gastos de janeiro, 2026"],
+)
+def test_csv_brasileiro_com_linha_de_titulo_nao_parte_a_virgula_decimal(titulo: str) -> None:
+    texto = f"{titulo}\r\nEscola;1000,50\r\nPosto;2,00\r\n"
+    assert _reescrito(texto) == [[titulo], ["Escola", "1000,50"], ["Posto", "2,00"]]
+
+
+def test_csv_brasileiro_com_titulo_e_uma_linha_de_dados() -> None:
+    assert _reescrito("Gastos\r\nEscola;1000,50\r\n") == [["Gastos"], ["Escola", "1000,50"]]
+
+
+def test_csv_brasileiro_com_titulo_mantem_formula_neutralizada_e_aviso_de_corte() -> None:
+    texto = "Gastos 2026\r\nEscola;1000,50\r\n=1+1;-2,00\r\nPos"  # a última linha foi cortada no meio
+    assert _reescrito(texto, "AVISO: conteúdo truncado.") == [
+        ["Gastos 2026"],
+        ["Escola", "1000,50"],
+        ["'=1+1", "-2,00"],
+        ["Pos"],
+        ["AVISO: conteúdo truncado."],
+    ]
+
+
+def test_csv_de_virgula_com_ponto_e_virgula_no_texto_continua_de_virgula() -> None:
+    assert _reescrito("nome,obs\r\nA,x; y\r\nB,w; z\r\n") == [["nome", "obs"], ["A", "x; y"], ["B", "w; z"]]

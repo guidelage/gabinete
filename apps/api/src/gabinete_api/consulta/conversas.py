@@ -39,6 +39,7 @@ from gabinete_api.auth.contexto import Contexto, SessaoDeTrabalho, contexto_do_u
 from gabinete_api.consulta import arquivos_texto, busca, card, ia, visibilidade, web
 from gabinete_api.consulta.card import VirarDemanda
 from gabinete_api.equipe.erros import erros_do_banco
+from gabinete_api.exportacao.csv_seguro import reescrever_csv
 from gabinete_api.mesa.anexos import ServicoDeAnexos, _servico
 from gabinete_api.seguranca.chaves import SemPermissaoParaDecifrar
 from gabinete_api.seguranca.cifra import CifraInvalida
@@ -264,21 +265,67 @@ def _anexos_da_conversa(conn: psycopg.Connection, conversa_id: UUID) -> list[dic
     )
 
 
+@router.get("/destinatarios-do-card")
+def destinatarios_do_card(
+    response: Response, ctx: Ctx, area: Annotated[str, Query(pattern=card.PADRAO_AREA)]
+) -> dict[str, Any]:
+    """Para o "Encaminhar": a tela escolhe a pessoa ANTES de o card ser criado."""
+    response.headers.update(_SEM_CACHE)
+    return {"itens": card.destinatarios_do_card(ctx, area)}
+
+
+_AVISO_DE_CORTE = (
+    "AVISO: conteúdo truncado. Este arquivo traz só os primeiros 20 mil caracteres do texto extraído, não o original"
+    " inteiro."
+)
+
+
+def _anexo_de_texto(nome: str, mime: str, texto: str) -> Response:
+    """Anexo trazido do Drive: não há arquivo no storage, só o texto extraído. É ele que se baixa, e o nome diz isso.
+    A extração corta em `LIMITE_TEXTO` e não há coluna que registre o corte: texto no teto sai como `(trecho)`, com o
+    aviso na última linha. CSV sai pelo mesmo tratamento das exportações (`csv_seguro`)."""
+    tipo, extensao = ("text/csv", ".csv") if mime == "text/csv" else ("text/plain", ".txt")
+    if nome.lower().endswith(extensao):
+        nome, extensao = nome[: -len(extensao)], nome[-len(extensao) :]
+    aviso = _AVISO_DE_CORTE if len(texto) >= arquivos_texto.LIMITE_TEXTO else None
+    if aviso is not None:
+        nome = f"{nome} (trecho)"
+    if tipo == "text/csv":
+        conteudo = reescrever_csv(texto, aviso)
+    else:
+        conteudo = (texto if aviso is None else f"{texto}\n{aviso}\n").encode("utf-8")
+    nome = f"{nome}{extensao}"
+    return Response(
+        content=conteudo,
+        media_type=f"{tipo}; charset=utf-8",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(nome, safe='')}",
+            "Content-Security-Policy": _CSP_ARQUIVO,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @router.get("/conversas/anexos/{anexo_id}")
 def baixar_anexo(anexo_id: UUID, request: Request, sessao: Sessao, baixar: bool = False) -> Response:
     """Imagem sai `inline` (a tela a mostra por esta URL autenticada, nunca por `blob:`); o resto sai `attachment`. A
     transação só autoriza e fecha ANTES de falar com o storage; o arquivo é decifrado e conferido antes do 1º byte."""
-    servico_anexos: ServicoDeAnexos = _servico(request)
     with sessao.transacao() as ctx, erros_do_banco():
         achados = _linhas(
             ctx.conn,
-            "SELECT id, conversa_id, arquivo_id, nome_arquivo_seguro, mime_type, sha256, dek_cifrada, chave_versao"
-            " FROM core.consulta_anexo WHERE id = %s",
+            "SELECT id, conversa_id, arquivo_id, nome_arquivo_seguro, mime_type, sha256, dek_cifrada, chave_versao,"
+            " texto_extraido FROM core.consulta_anexo WHERE id = %s",
             (anexo_id,),
         )
-    if not achados or achados[0]["arquivo_id"] is None:
+    if not achados:
         raise _nao_achou()
     a = achados[0]
+    if a["arquivo_id"] is None:
+        if a["texto_extraido"] is None:
+            raise _nao_achou()
+        return _anexo_de_texto(str(a["nome_arquivo_seguro"]), str(a["mime_type"]), str(a["texto_extraido"]))
+    servico_anexos: ServicoDeAnexos = _servico(request)
     try:
         blob = servico_anexos.storage.ler(arquivos_texto.chave_do_objeto(a["arquivo_id"]))
     except ObjetoNaoEncontrado:

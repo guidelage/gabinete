@@ -422,7 +422,7 @@ export function Aplicacao({ aviso = null }: { aviso?: Aviso }) {
     ) : rota === "conexoes" ? (
       <ConexoesTela cliente={clienteAgenda} clienteConversas={clienteConversas} clienteSaude={clienteSaude} clienteCofre={clienteCofre} />
     ) : rota === "consulta" ? (
-      <ConsultaTela cliente={clienteConsulta} />
+      <ConsultaTela cliente={clienteConsulta} areas={falhaAreas ? "falha" : areas === null ? null : areasAtivas} />
     ) : rota === "automacoes" ? (
       <AutomacoesTela cliente={clienteAutomacoes} clienteEquipe={clienteEquipe} clienteMesa={cliente} areas={areasAtivas} />
     ) : rota === "redes" ? (

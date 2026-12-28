@@ -52,6 +52,8 @@ CAMPOS = frozenset(
         "status_idp",
         "motivo",
         "acao",
+        # Consulta30: o nome fixo do escopo da busca que falhou (`flow30`, `redes`...).
+        "escopo",
         # Cifra (migration 0056 e degradação das listagens): versão da chave, origem da tabela cifrada e o id técnico da
         # linha (nunca nome, telefone, e-mail nem qualquer campo do cidadão).
         "chave_versao",

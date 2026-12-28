@@ -64,14 +64,13 @@ export function CartaoApiPublica({ fonte, titulo, campo, dica, consultar, comTri
       tituloInicial: entrada.titulo.slice(0, 160),
       encaminhar,
       areas: AREAS_DA_API,
-      criar: (d) =>
+      criar: ({ area, ...d }) =>
         cliente.virarDemandaPublica({
+          ...d, // título, prioridade e, no Encaminhar, o destinatário e o recado
           fonte,
-          titulo: d.titulo,
           resumo: entrada.resumo,
           url: entrada.url,
-          area: d.area === "legislativo" ? "legislativo" : "fiscalizacao",
-          prioridade: d.prioridade,
+          area: area === "legislativo" ? "legislativo" : "fiscalizacao",
         }),
     });
   }

@@ -5,7 +5,9 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ProvedorAvisos } from "../components/ui/toast";
-import { botao, clicar, digitar, esperar, falha, montar, ok } from "../mesa/teste-apoio";
+import type { ClienteDrive } from "../drive/api-drive";
+import type { Area } from "../mesa/api";
+import { area, botao, clicar, digitar, esperar, falha, montar, ok, opcoesDe } from "../mesa/teste-apoio";
 import { criarClienteConsulta, type ClienteConsulta, type ConversaCompleta, type ConversaResumo, type PreviaDaDemanda, type Projeto, type RespostaMensagem } from "./api";
 import { ConsultaTela } from "./ConsultaTela";
 import { agruparConversas, blocosDaResposta, faixaDe, guardarPerguntaDaCentral } from "./conversas-util";
@@ -46,6 +48,10 @@ const RESPOSTA: RespostaMensagem = {
   },
 };
 
+const escrita = (codigo: string, pode_escrever = true) => area({ id: `a-${codigo}`, codigo, nome: codigo, pode_escrever });
+const AREAS = ["legislativo", "fiscalizacao", "comunicacao", "atendimento", "articulacao", "administrativo", "chefia"].map((c) => escrita(c));
+const COLEGA = { id: "d0000000-0000-4000-8000-000000000001", nome: "Colega Sintética", handle: "colega", avatar_url: null, nivel: "assessor", titulo_cargo: null };
+
 const previa = (p: Partial<PreviaDaDemanda> = {}): PreviaDaDemanda => ({ omitidos: [], pergunta_omitida: false, sem_resposta: false, ...p });
 
 type C = { [K in keyof ClienteConsulta]: ReturnType<typeof vi.fn> };
@@ -67,6 +73,7 @@ function cliente(p: Partial<Record<keyof ClienteConsulta, unknown>> = {}): C & C
     anexar: vi.fn(async () => ok({ id: "an1", nome: "foto.png", mime_type: "image/png", tamanho_bytes: 10, mensagem_id: null })),
     removerAnexo: vi.fn(async () => ok(null)),
     previaDaDemanda: vi.fn(async () => ok(previa())),
+    destinatariosDoCard: vi.fn(async () => ok({ itens: [COLEGA] })),
     catalogo: vi.fn(async () => ok({ itens: [{ fonte: "datajud", rotulo: "DataJud", host: "h", estado: "pronto", falta: null, ultima_consulta: null }] })),
     cnpj: vi.fn(async () => ok({ fonte: "brasilapi", rotulo: "BrasilAPI", cache: false, consultado_em: "2026-12-10T10:00:00+00:00", dados: { cnpj: "11222333000181", razao_social: "EMPRESA TESTE LTDA", situacao: "ATIVA" } })),
     cep: vi.fn(async () => ok({ fonte: "brasilapi", rotulo: "BrasilAPI", dados: { cep: "20010000", logradouro: "Rua A" } })),
@@ -79,11 +86,11 @@ function cliente(p: Partial<Record<keyof ClienteConsulta, unknown>> = {}): C & C
   } as never;
 }
 
-async function abrir(c: ClienteConsulta) {
+async function abrir(c: ClienteConsulta, extra: { areas?: readonly Area[] | null; clienteDrive?: ClienteDrive } = {}) {
   tela = montar();
   await tela.render(
     <ProvedorAvisos>
-      <ConsultaTela cliente={c} />
+      <ConsultaTela cliente={c} areas={AREAS} {...extra} />
     </ProvedorAvisos>,
   );
   await esperar();
@@ -157,7 +164,13 @@ describe("Consulta30 · conversas e projetos", () => {
   });
 
   it("multi-turno: a segunda pergunta reaproveita a conversa e o escopo escolhido vai no pedido", async () => {
-    const c = cliente();
+    let turno = 0; // o servidor nunca repete id de mensagem
+    const c = cliente({
+      enviarMensagem: vi.fn(async () => {
+        turno += 1;
+        return ok({ ...RESPOSTA, mensagem_usuario: { ...RESPOSTA.mensagem_usuario, id: `u${turno}` }, mensagem: { ...RESPOSTA.mensagem, id: `a${turno}` } });
+      }),
+    });
     await abrir(c);
     await perguntar();
     await clicar(document.querySelector("[data-botao-fontes]"));
@@ -298,16 +311,6 @@ describe("Consulta30 · conversas e projetos", () => {
     await clicar(botao(document.body, "Virar demanda no Flow30"));
     await clicar(botao(document.querySelector("dialog[open]") as HTMLElement, "Criar demanda"));
     expect(document.body.textContent).toContain("Você não pode criar cards nesta área");
-  });
-
-  it("Encaminhar cria o card interno e abre o diálogo de encaminhamento", async () => {
-    const c = cliente();
-    await abrir(c);
-    await perguntar();
-    await clicar(botao(document.body, "Encaminhar resposta"));
-    await clicar(botao(document.querySelector("dialog[open]") as HTMLElement, "Criar e encaminhar"));
-    expect(c.virarDemandaDaMensagem).toHaveBeenCalledTimes(1);
-    expect(document.querySelector("dialog[open]")).not.toBeNull();
   });
 
   it("Copiar manda título, resposta e fontes para a área de transferência", async () => {
@@ -589,9 +592,12 @@ describe("Consulta30 · popover Fontes, ações da conversa, espera e edição (
     expect(c.virarDemandaDaMensagem).not.toHaveBeenCalled();
     await clicar(botao(cabecalho, "Ações da conversa"));
     await clicar(botao(cabecalho, "Encaminhar conversa inteira"));
-    await clicar(botao(document.querySelector("dialog[open]") as HTMLElement, "Criar e encaminhar"));
+    await clicar(botao(document.querySelector("dialog[open]") as HTMLElement, "Escolher destinatário"));
+    expect(c.virarDemandaDaConversa).toHaveBeenCalledTimes(1); // nada criado antes de confirmar o destinatário
+    await clicar(document.querySelector("dialog[open] [data-destinatario]"));
+    await clicar(botao(document.querySelector("dialog[open]") as HTMLElement, "Criar card e encaminhar"));
     expect(c.virarDemandaDaConversa).toHaveBeenCalledTimes(2);
-    expect(document.querySelector("dialog[open]")).not.toBeNull(); // o diálogo de encaminhamento (RLS do card)
+    expect(c.virarDemandaDaConversa).toHaveBeenLastCalledWith("novo", expect.objectContaining({ destinatario_id: COLEGA.id }));
   });
 
   it("espera estilo LLM: orbe, etapa que avança conforme as fontes e linhas de brilho, sem estilo inline", async () => {
@@ -652,6 +658,7 @@ describe("Consulta30 · popover Fontes, ações da conversa, espera e edição (
     await clicar(editar());
     await digitar(document.querySelector("textarea#edit-m1"), "quais demandas de esgoto?");
     await clicar(botao(document.querySelector("form[aria-label='Editar mensagem']")!, "Salvar e reenviar"));
+    await clicar(botao(document.querySelector("dialog[open]")!, "Apagar e reenviar"));
     expect(c.editarMensagem).toHaveBeenCalledWith("cv1", "m1", { conteudo: "quais demandas de esgoto?", escopos: ["tudo"], modo_pesquisa: "gabinete", usar_gabinete: true });
     expect(document.body.textContent).toContain("Resposta nova.");
     expect(document.body.textContent).not.toContain("Antiga resposta.");
@@ -665,6 +672,7 @@ describe("Consulta30 · popover Fontes, ações da conversa, espera e edição (
     await clicar(document.querySelector("[data-mensagem-usuario='m1'] button[aria-label='Editar mensagem']"));
     await digitar(document.querySelector("textarea#edit-m1"), "texto novo");
     await clicar(botao(document.querySelector("form[aria-label='Editar mensagem']")!, "Salvar e reenviar"));
+    await clicar(botao(document.querySelector("dialog[open]")!, "Apagar e reenviar"));
     expect((document.querySelector("textarea#edit-m1") as HTMLTextAreaElement).value).toBe("texto novo");
     expect(document.body.textContent).toContain("Não foi possível concluir");
   });
@@ -796,5 +804,606 @@ describe("Consulta30 · o que não vai para o card", () => {
       "/consulta/conversas/c%201/previa-demanda?area=chefia",
     ]);
     for (const nome of ["perguntar", "historico", "apagarHistorico", "virarDemanda"]) expect(c).not.toHaveProperty(nome);
+  });
+});
+
+/** Promessa que o teste resolve quando quiser: o pedido "em voo". */
+function emVoo<T = unknown>() {
+  let soltar: (v: T) => void = () => undefined;
+  const promessa = new Promise<T>((r) => (soltar = r));
+  return { promessa, soltar: async (v: T) => act(async () => soltar(v)) };
+}
+const conversaNaLista = (titulo: string) =>
+  [...document.querySelectorAll("nav[aria-label='Conversas da Consulta30'] button")].find((b) => b.textContent?.includes(titulo));
+const novaConversa = () => clicar(botao(document.querySelector("nav[aria-label='Conversas da Consulta30']")!, "Nova conversa"));
+const enviarBotao = () => document.querySelector("form[aria-label='Enviar mensagem'] button[aria-label='Enviar']") as HTMLButtonElement;
+const fio = () => document.querySelector("[data-consulta-mensagens]") as HTMLElement;
+const dialogoAberto = () => document.querySelector("dialog[open]") as HTMLElement;
+const enter = () => new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+async function escolherArquivo() {
+  const entrada = document.querySelector("input[type='file']") as HTMLInputElement;
+  Object.defineProperty(entrada, "files", { value: [new File([new Uint8Array([1])], "foto.png", { type: "image/png" })], configurable: true });
+  await act(async () => {
+    entrada.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await esperar();
+}
+const ANEXO = { id: "an1", nome: "foto.png", mime_type: "image/png", tamanho_bytes: 10, mensagem_id: null };
+const OUTRA: ConversaCompleta = {
+  ...FIXADA,
+  mensagens: [
+    { id: "o1", papel: "usuario", conteudo: "pergunta da outra conversa", anexos: [] },
+    { id: "o2", papel: "assistente", conteudo: "Resposta da outra conversa.", modo: "local", fontes: [], escopos: [] },
+  ],
+};
+const duasConversas = (p: Partial<Record<keyof ClienteConsulta, unknown>> = {}) =>
+  cliente({ conversa: vi.fn(async (id: string) => ok(id === "cv2" ? OUTRA : COMPLETA)), ...p });
+
+describe("Consulta30 · troca de conversa e travas de envio (PR #122)", () => {
+  it("F7: a resposta que chega depois da troca não entra na outra conversa", async () => {
+    const pedido = emVoo();
+    const c = duasConversas({ enviarMensagem: vi.fn(() => pedido.promessa) });
+    await abrir(c);
+    await clicar(conversaNaLista("Demandas paradas"));
+    await perguntar();
+    expect(fio().querySelector("[data-consulta-pensando]")).not.toBeNull();
+    await clicar(conversaNaLista("Pauta fixa"));
+    expect(fio().querySelector("[data-consulta-pensando]")).toBeNull();
+    await digitar(compositor(), "outra pergunta");
+    expect(enviarBotao().disabled).toBe(false);
+    await pedido.soltar(ok({ ...RESPOSTA, aviso: "llm_indisponivel" }));
+    await esperar();
+    expect(fio().textContent).toContain("Resposta da outra conversa.");
+    expect(fio().textContent).not.toContain("Encontrei 1 demanda parada");
+    expect(fio().textContent).not.toContain("demandas paradas de esgoto");
+    expect(fio().querySelector("[data-aviso-modo]")).toBeNull();
+    expect(compositor().value).toBe("outra pergunta");
+  });
+
+  it("F7: voltar à conversa com o envio pendente mostra a pergunta e a espera", async () => {
+    const pedido = emVoo();
+    await abrir(duasConversas({ enviarMensagem: vi.fn(() => pedido.promessa) }));
+    await clicar(conversaNaLista("Demandas paradas"));
+    await perguntar();
+    await clicar(conversaNaLista("Pauta fixa"));
+    await clicar(conversaNaLista("Demandas paradas"));
+    expect(fio().textContent).toContain("demandas paradas de esgoto");
+    expect(fio().querySelector("[data-consulta-pensando]")).not.toBeNull();
+    await pedido.soltar(ok(RESPOSTA));
+    await esperar();
+    expect(fio().textContent).toContain("Encontrei 1 demanda parada");
+    expect(fio().querySelector("[data-consulta-pensando]")).toBeNull();
+  });
+
+  it("F7: a falha de um envio não vai para a outra conversa e o texto volta ao abrir a de origem", async () => {
+    const pedido = emVoo();
+    await abrir(duasConversas({ enviarMensagem: vi.fn(() => pedido.promessa) }));
+    await clicar(conversaNaLista("Demandas paradas"));
+    await perguntar();
+    await clicar(conversaNaLista("Pauta fixa"));
+    await pedido.soltar(falha(500, "http_500"));
+    await esperar();
+    expect(compositor().value).toBe("");
+    expect(document.querySelector("[data-falha-de-envio]")).toBeNull();
+    await clicar(conversaNaLista("Demandas paradas"));
+    expect(compositor().value).toBe("demandas paradas de esgoto");
+    expect(document.querySelector("[data-falha-de-envio]")).not.toBeNull();
+  });
+
+  it("F7: a conversa nova cujo envio falha depois da troca entra na lista e devolve a pergunta ao ser aberta", async () => {
+    const pedido = emVoo();
+    let criada = false;
+    const NOVA = { ...CONVERSA, id: "novo", titulo: "Conversa recém-criada", total_mensagens: 0 };
+    const c = duasConversas({
+      conversas: vi.fn(async () => ok({ itens: criada ? [NOVA, CONVERSA, FIXADA] : [CONVERSA, FIXADA] })),
+      criarConversa: vi.fn(async () => {
+        criada = true;
+        return ok(NOVA);
+      }),
+      conversa: vi.fn(async (id: string) => ok(id === "novo" ? { ...NOVA, mensagens: [], anexos_pendentes: [] } : OUTRA)),
+      enviarMensagem: vi.fn(() => pedido.promessa),
+    });
+    await abrir(c);
+    await perguntar();
+    await clicar(conversaNaLista("Pauta fixa"));
+    await pedido.soltar(falha(503, "http_503"));
+    await esperar();
+    expect(conversaNaLista("Conversa recém-criada")).toBeDefined();
+    await clicar(conversaNaLista("Conversa recém-criada"));
+    expect(compositor().value).toBe("demandas paradas de esgoto");
+    expect(document.querySelector("[data-falha-de-envio]")).not.toBeNull();
+  });
+
+  it("F7: o anexo que termina de subir depois da troca não vira chip da outra conversa", async () => {
+    const pedido = emVoo();
+    await abrir(duasConversas({ anexar: vi.fn(() => pedido.promessa) }));
+    await clicar(conversaNaLista("Demandas paradas"));
+    await escolherArquivo();
+    await clicar(conversaNaLista("Pauta fixa"));
+    await pedido.soltar(ok(ANEXO));
+    await esperar();
+    expect(document.querySelector("[aria-label='Anexos desta mensagem']")).toBeNull();
+  });
+
+  it("F8: dois Enter seguidos numa conversa nova criam 1 conversa e 1 envio", async () => {
+    const criacao = emVoo();
+    const c = cliente({ criarConversa: vi.fn(() => criacao.promessa) });
+    await abrir(c);
+    await digitar(compositor(), "demandas paradas de esgoto");
+    await act(async () => {
+      compositor().dispatchEvent(enter());
+      compositor().dispatchEvent(enter());
+    });
+    await esperar();
+    await teclar(compositor(), "Enter");
+    await criacao.soltar(ok({ id: "novo", titulo: "Nova conversa", projeto_id: null, fixada: false, atualizado_em: AGORA }));
+    await esperar();
+    expect(c.criarConversa).toHaveBeenCalledTimes(1);
+    expect(c.enviarMensagem).toHaveBeenCalledTimes(1);
+  });
+
+  it("F8: anexar e perguntar enquanto a conversa nasce não cria uma segunda conversa", async () => {
+    const criacao = emVoo();
+    const c = cliente({ criarConversa: vi.fn(() => criacao.promessa) });
+    await abrir(c);
+    await escolherArquivo();
+    await perguntar("analise a foto");
+    await criacao.soltar(ok({ id: "novo", titulo: "Nova conversa", projeto_id: null, fixada: false, atualizado_em: AGORA }));
+    await esperar();
+    expect(c.criarConversa).toHaveBeenCalledTimes(1);
+    expect(c.enviarMensagem).not.toHaveBeenCalled(); // F9: o anexo ainda não tinha subido
+    expect(compositor().value).toBe("analise a foto");
+  });
+
+  it("F9: com o anexo subindo, Enviar fica desativado e o Enter não manda; depois vai com o anexo", async () => {
+    const pedido = emVoo();
+    const c = cliente({ anexar: vi.fn(() => pedido.promessa) });
+    await abrir(c);
+    await digitar(compositor(), "analise a foto");
+    await escolherArquivo();
+    expect(enviarBotao().disabled).toBe(true);
+    await teclar(compositor(), "Enter");
+    expect(c.enviarMensagem).not.toHaveBeenCalled();
+    expect(compositor().value).toBe("analise a foto");
+    await pedido.soltar(ok(ANEXO));
+    await esperar();
+    expect(enviarBotao().disabled).toBe(false);
+    await teclar(compositor(), "Enter");
+    expect(c.enviarMensagem).toHaveBeenCalledWith("novo", expect.objectContaining({ anexo_ids: ["an1"] }));
+  });
+
+  it("F9: anexo vindo do Drive também segura o envio até chegar", async () => {
+    const pedido = emVoo();
+    const doc = { id: "d1", nome: "ata", mime_type: "text/plain", eh_pasta: false, modificado_em: null, link: null, tamanho_bytes: null };
+    const clienteDrive = {
+      listar: vi.fn(async () => ok({ pasta_id: "raiz", raiz: true, itens: [doc] })),
+      anexarNaConsulta: vi.fn(() => pedido.promessa),
+    } as unknown as ClienteDrive;
+    const c = cliente();
+    await abrir(c, { clienteDrive });
+    await digitar(compositor(), "resuma a ata");
+    await clicar(botao(document.body, "Anexar do Drive"));
+    await clicar(botao(dialogoAberto(), "Anexar"));
+    await clicar(botao(dialogoAberto(), "Fechar"));
+    expect(enviarBotao().disabled).toBe(true);
+    await teclar(compositor(), "Enter");
+    expect(c.enviarMensagem).not.toHaveBeenCalled();
+    await pedido.soltar(ok({ ...ANEXO, nome: "ata", mime_type: "text/plain", tem_texto: true, origem: "drive" }));
+    await esperar();
+    expect(enviarBotao().disabled).toBe(false);
+  });
+
+  it("F10: o campo esvazia no envio e o que se digita na espera continua lá depois da resposta", async () => {
+    const pedido = emVoo();
+    await abrir(cliente({ enviarMensagem: vi.fn(() => pedido.promessa) }));
+    await perguntar();
+    expect(compositor().value).toBe("");
+    await digitar(compositor(), "já escrevendo a próxima");
+    await pedido.soltar(ok(RESPOSTA));
+    await esperar();
+    expect(compositor().value).toBe("já escrevendo a próxima");
+  });
+
+  it("F10: se o envio falhar, a pergunta volta sem apagar o que foi digitado na espera", async () => {
+    const pedido = emVoo();
+    await abrir(cliente({ enviarMensagem: vi.fn(() => pedido.promessa) }));
+    await perguntar();
+    await digitar(compositor(), "mais um detalhe");
+    await pedido.soltar(falha(503, "http_503"));
+    await esperar();
+    expect(compositor().value).toBe("demandas paradas de esgoto\nmais um detalhe");
+  });
+});
+
+describe("Consulta30 · sem falha silenciosa (PR #122)", () => {
+  it.each([
+    [500, "http_500"],
+    [0, "sem_conexao"],
+  ])("F11: erro %i ao listar conversas mostra aviso com Tentar novamente, nunca o estado vazio", async (status, codigo) => {
+    let falhar = true;
+    const c = cliente({ conversas: vi.fn(async () => (falhar ? falha(status, codigo) : ok({ itens: [CONVERSA] }))) });
+    await abrir(c);
+    const nav = () => document.querySelector("nav[aria-label='Conversas da Consulta30']") as HTMLElement;
+    expect(nav().textContent).not.toContain("Nenhuma conversa ainda");
+    expect(nav().querySelector("[role='alert']")).not.toBeNull();
+    falhar = false;
+    await clicar(botao(nav().querySelector("[role='alert']")!, "Tentar novamente"));
+    expect(nav().querySelector("[role='alert']")).toBeNull();
+    expect(nav().textContent).toContain("Demandas paradas");
+  });
+
+  it.each([["enviarMensagem"], ["criarConversa"]])("F11: a pergunta da Central volta ao campo quando %s falha", async (qual) => {
+    guardarPerguntaDaCentral("quais demandas estão paradas?");
+    await abrir(cliente({ [qual]: vi.fn(async () => falha(500, "http_500")) }));
+    expect(compositor().value).toBe("quais demandas estão paradas?");
+    const aviso = document.querySelector("[data-falha-de-envio]") as HTMLElement;
+    expect(aviso.closest("[role='alert']")).not.toBeNull();
+    expect(aviso.textContent).toContain("Sua pergunta voltou para o campo");
+  });
+});
+
+describe("Consulta30 · edição de mensagem (PR #122)", () => {
+  const LONGA: ConversaCompleta = {
+    ...CONVERSA,
+    mensagens: [
+      { id: "m1", papel: "usuario", conteudo: "quais demandas?", anexos: [{ ...ANEXO, id: "an0", mensagem_id: "m1" }] },
+      { id: "m2", papel: "assistente", conteudo: "Primeira.", modo: "local", fontes: [], escopos: [] },
+      { id: "m3", papel: "usuario", conteudo: "e de saneamento?", anexos: [{ ...ANEXO, id: "an1", mensagem_id: "m3" }, { ...ANEXO, id: "an2", mensagem_id: "m3" }] },
+      { id: "m4", papel: "assistente", conteudo: "Segunda.", modo: "local", fontes: [], escopos: [] },
+    ],
+  };
+  async function editarPrimeira(c: ClienteConsulta) {
+    await abrir(c);
+    await clicar(conversaNaLista("Demandas paradas"));
+    await clicar(document.querySelector("[data-mensagem-usuario='m1'] button[aria-label='Editar mensagem']"));
+    return document.querySelector("textarea#edit-m1") as HTMLTextAreaElement;
+  }
+  const salvar = () => botao(document.querySelector("form[aria-label='Editar mensagem']")!, "Salvar e reenviar")!;
+  const comLonga = () => cliente({ conversa: vi.fn(async () => ok(LONGA)), editarMensagem: vi.fn(async () => ok({ ...LONGA, aviso: null })) });
+
+  it("F12: sem mudança, o botão fica desativado e Enter só fecha a edição", async () => {
+    const c = comLonga();
+    const campo = await editarPrimeira(c);
+    expect(salvar().disabled).toBe(true);
+    await digitar(campo, "quais demandas?  ");
+    expect(salvar().disabled).toBe(true);
+    await teclar(campo, "Enter");
+    expect(c.editarMensagem).not.toHaveBeenCalled();
+    expect(document.querySelector("textarea#edit-m1")).toBeNull();
+    expect(document.querySelector("dialog[open]")).toBeNull();
+  });
+
+  it("F12: com mudança, confirma antes e conta mensagens e anexos que serão apagados", async () => {
+    const c = comLonga();
+    const campo = await editarPrimeira(c);
+    await digitar(campo, "quais demandas de esgoto?");
+    await teclar(campo, "Enter");
+    expect(c.editarMensagem).not.toHaveBeenCalled();
+    const d = dialogoAberto();
+    expect(d.textContent).toContain("3 mensagens depois desta (1 pergunta e 2 respostas)");
+    expect(d.textContent).toContain("2 anexos");
+    await clicar(botao(d, "Voltar"));
+    expect(c.editarMensagem).not.toHaveBeenCalled();
+    expect((document.querySelector("textarea#edit-m1") as HTMLTextAreaElement).value).toBe("quais demandas de esgoto?");
+    await clicar(salvar());
+    await clicar(botao(dialogoAberto(), "Apagar e reenviar"));
+    expect(c.editarMensagem).toHaveBeenCalledTimes(1);
+    expect(c.editarMensagem).toHaveBeenCalledWith("cv1", "m1", expect.objectContaining({ conteudo: "quais demandas de esgoto?" }));
+  });
+});
+
+describe("Consulta30 · criar e encaminhar card (PR #122)", () => {
+  const HREF = "#/mesa/card/20000000-0000-4000-8000-000000000002";
+  async function perguntarE(c: ClienteConsulta, acao: string, extra: Parameters<typeof abrir>[1] = {}) {
+    await abrir(c, extra);
+    await perguntar();
+    await clicar(botao(document.body, acao));
+  }
+
+  it("F14: cancelar em qualquer passo do Encaminhar não cria card", async () => {
+    const c = cliente();
+    await perguntarE(c, "Encaminhar resposta");
+    await clicar(botao(dialogoAberto(), "Escolher destinatário"));
+    expect(c.virarDemandaDaMensagem).not.toHaveBeenCalled();
+    expect(c.destinatariosDoCard).toHaveBeenCalledWith("legislativo");
+    await clicar(dialogoAberto().querySelector("[data-destinatario]"));
+    await clicar(botao(dialogoAberto(), "Cancelar"));
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    expect(c.virarDemandaDaMensagem).not.toHaveBeenCalled();
+    expect(c.virarDemandaDaConversa).not.toHaveBeenCalled();
+  });
+
+  it("F14: o card nasce só ao confirmar o destinatário, num pedido só, e a tela leva ao card", async () => {
+    const c = cliente();
+    await perguntarE(c, "Encaminhar resposta");
+    await clicar(botao(dialogoAberto(), "Escolher destinatário"));
+    await clicar(dialogoAberto().querySelector("[data-destinatario]"));
+    await clicar(botao(dialogoAberto(), "Criar card e encaminhar"));
+    expect(c.virarDemandaDaMensagem).toHaveBeenCalledTimes(1);
+    expect(c.virarDemandaDaMensagem).toHaveBeenCalledWith("novo", "a1", {
+      area: "legislativo",
+      titulo: "Consulta30: demandas paradas de esgoto",
+      prioridade: "media",
+      destinatario_id: COLEGA.id,
+    });
+    expect(dialogoAberto().textContent).toContain("Encaminhado para Colega Sintética.");
+    expect(dialogoAberto().querySelector("a")?.getAttribute("href")).toBe(HREF);
+  });
+
+  it("F14: se o envio for recusado, o diálogo fica aberto e diz o motivo", async () => {
+    const c = cliente({ virarDemandaDaMensagem: vi.fn(async () => falha(403, "destinatario_sem_acesso")) });
+    await perguntarE(c, "Encaminhar resposta");
+    await clicar(botao(dialogoAberto(), "Escolher destinatário"));
+    await clicar(dialogoAberto().querySelector("[data-destinatario]"));
+    await clicar(botao(dialogoAberto(), "Criar card e encaminhar"));
+    expect(dialogoAberto().querySelector("[role='alert']")?.textContent).toContain("não tem acesso a este item");
+  });
+
+  it("F14: cancelar o Encaminhar de uma fonte pública também não cria card", async () => {
+    const c = cliente();
+    await abrir(c);
+    await clicar(botao(document.body, "Fontes públicas"));
+    const camara = [...document.querySelectorAll("dialog[open] li")].find((li) => li.querySelector("input") && li.textContent?.includes("Câmara")) as HTMLElement;
+    await digitar(camara.querySelector("input"), "saneamento");
+    await act(async () => {
+      camara.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await esperar();
+    await clicar(botao(document.body, "Encaminhar"));
+    await clicar(botao(dialogoAberto(), "Escolher destinatário"));
+    await clicar(botao(dialogoAberto(), "Cancelar"));
+    expect(c.virarDemandaPublica).not.toHaveBeenCalled();
+  });
+
+  it("F15: o diálogo oferece só as áreas em que a pessoa escreve", async () => {
+    const c = cliente();
+    await perguntarE(c, "Virar demanda no Flow30", { areas: [escrita("legislativo", false), escrita("fiscalizacao"), escrita("comunicacao"), escrita("chefia", false)] });
+    const seletor = dialogoAberto().querySelector("button[data-seletor]") as HTMLButtonElement;
+    expect((await opcoesDe(seletor)).map((o) => o.valor)).toEqual(["fiscalizacao", "comunicacao"]);
+    expect(c.previaDaDemanda).toHaveBeenCalledWith("novo", { area: "fiscalizacao", mensagem_id: "a1" });
+    expect(c.previaDaDemanda).not.toHaveBeenCalledWith("novo", { area: "legislativo", mensagem_id: "a1" });
+  });
+
+  it("F15: sem área de escrita, diz isso e não deixa confirmar", async () => {
+    const c = cliente();
+    await perguntarE(c, "Virar demanda no Flow30", { areas: [escrita("legislativo", false)] });
+    expect(dialogoAberto().textContent).toContain("Você não pode criar cards em nenhuma área");
+    expect(botao(dialogoAberto(), "Criar demanda")?.disabled).toBe(true);
+  });
+
+  it("F15: depois de criar, há um link direto para o card", async () => {
+    await perguntarE(cliente(), "Virar demanda no Flow30");
+    await clicar(botao(dialogoAberto(), "Criar demanda"));
+    const link = [...document.querySelectorAll("a")].find((a) => a.textContent?.includes("Abrir o card"));
+    expect(link?.getAttribute("href")).toBe(HREF);
+  });
+});
+
+describe("Consulta30 · rascunho, corrida e limite (code-review do PR #127)", () => {
+  const falhaDeEnvio = () => document.querySelector("[data-falha-de-envio]") as HTMLElement | null;
+  const semResposta = () => falha(500, "http_500");
+  const apagarPelaLista = async () => {
+    await clicar(botao(document.querySelector("section[aria-label='Hoje']")!, "Apagar"));
+    await clicar(botao(dialogoAberto(), "Apagar conversa"));
+  };
+
+  it("cada conversa tem o seu rascunho: trocar não leva o texto de uma para a outra", async () => {
+    await abrir(duasConversas());
+    await digitar(compositor(), "da conversa nova");
+    await clicar(conversaNaLista("Demandas paradas"));
+    expect(compositor().value).toBe("");
+    await digitar(compositor(), "só da A");
+    await clicar(conversaNaLista("Pauta fixa"));
+    expect(compositor().value).toBe("");
+    await digitar(compositor(), "só da B");
+    await clicar(conversaNaLista("Demandas paradas"));
+    expect(compositor().value).toBe("só da A");
+    await clicar(conversaNaLista("Pauta fixa"));
+    expect(compositor().value).toBe("só da B");
+    await novaConversa();
+    expect(compositor().value).toBe("da conversa nova");
+  });
+
+  it("o que se digita enquanto a conversa nasce vai com ela, e a próxima Nova conversa começa vazia", async () => {
+    const criacao = emVoo();
+    await abrir(cliente({ criarConversa: vi.fn(() => criacao.promessa) }));
+    await perguntar();
+    await digitar(compositor(), "a próxima");
+    await criacao.soltar(ok({ id: "novo", titulo: "Nova conversa", projeto_id: null, fixada: false, atualizado_em: AGORA }));
+    await esperar();
+    expect(compositor().value).toBe("a próxima");
+    await novaConversa();
+    expect(compositor().value).toBe("");
+  });
+
+  it("duas conversas novas que falham com a pessoa fora acumulam as duas perguntas em Nova conversa", async () => {
+    const criacoes = [emVoo(), emVoo()];
+    let n = 0;
+    await abrir(duasConversas({ criarConversa: vi.fn(() => criacoes[n++]!.promessa) }));
+    await perguntar("primeira pergunta");
+    await novaConversa();
+    await perguntar("segunda pergunta");
+    await clicar(conversaNaLista("Pauta fixa"));
+    await criacoes[0]!.soltar(semResposta());
+    await criacoes[1]!.soltar(semResposta());
+    await esperar();
+    expect(compositor().value).toBe("");
+    expect(document.body.textContent).toContain("no campo de “Nova conversa” enquanto você não sair da Consulta30");
+    await novaConversa();
+    expect(compositor().value).toContain("primeira pergunta");
+    expect(compositor().value).toContain("segunda pergunta");
+    expect(falhaDeEnvio()).not.toBeNull();
+  });
+
+  it("a pergunta de uma conversa nova que falhou não entra em outra conversa nova com envio em voo", async () => {
+    const criacoes = [emVoo(), emVoo()];
+    let n = 0;
+    await abrir(cliente({ criarConversa: vi.fn(() => criacoes[n++]!.promessa) }));
+    await perguntar("primeira pergunta");
+    await novaConversa();
+    await perguntar("segunda pergunta");
+    await criacoes[0]!.soltar(semResposta());
+    await esperar();
+    expect(compositor().value).toBe("");
+    expect(falhaDeEnvio()).toBeNull();
+    await novaConversa();
+    expect(compositor().value).toBe("primeira pergunta");
+  });
+
+  it("o que se digitou numa conversa nova que não nasceu vai junto para a Nova conversa", async () => {
+    const criacao = emVoo();
+    await abrir(cliente({ criarConversa: vi.fn(() => criacao.promessa) }));
+    await perguntar("primeira pergunta");
+    await digitar(compositor(), "com um detalhe");
+    await novaConversa();
+    await digitar(compositor(), "outra coisa");
+    await criacao.soltar(semResposta());
+    await esperar();
+    expect(compositor().value).toBe("primeira pergunta\ncom um detalhe\noutra coisa");
+  });
+
+  it("falha numa conversa que existe: o aviso diz onde a pergunta está", async () => {
+    const pedido = emVoo();
+    await abrir(duasConversas({ enviarMensagem: vi.fn(() => pedido.promessa) }));
+    await clicar(conversaNaLista("Demandas paradas"));
+    await perguntar();
+    await clicar(conversaNaLista("Pauta fixa"));
+    await pedido.soltar(semResposta());
+    await esperar();
+    expect(document.body.textContent).toContain("no campo daquela conversa enquanto você não sair da Consulta30");
+  });
+
+  it.each([["antes"], ["depois"]])("conversa apagada (envio falha %s de apagar): a pergunta volta na hora ao campo em uso", async (quando) => {
+    const pedido = emVoo();
+    await abrir(duasConversas({ enviarMensagem: vi.fn(() => pedido.promessa) }));
+    await clicar(conversaNaLista("Demandas paradas"));
+    await perguntar();
+    await clicar(conversaNaLista("Pauta fixa"));
+    await digitar(compositor(), "o que eu escrevia aqui");
+    if (quando === "antes") await pedido.soltar(semResposta());
+    await apagarPelaLista();
+    if (quando === "depois") await pedido.soltar(falha(404, "nao_encontrado"));
+    await esperar();
+    expect(compositor().value).toBe("demandas paradas de esgoto\no que eu escrevia aqui");
+    expect(falhaDeEnvio()?.textContent).toContain("não abre mais");
+  });
+
+  it("conversa apagada em outro lugar (404 ao reabrir): a pergunta dela vem para o campo em uso", async () => {
+    const pedido = emVoo();
+    let apagada = false;
+    const c = duasConversas({
+      conversa: vi.fn(async (id: string) => (id === "cv2" ? ok(OUTRA) : apagada ? falha(404, "nao_encontrado") : ok(COMPLETA))),
+      enviarMensagem: vi.fn(() => pedido.promessa),
+    });
+    await abrir(c);
+    await clicar(conversaNaLista("Demandas paradas"));
+    await perguntar();
+    await clicar(conversaNaLista("Pauta fixa"));
+    await pedido.soltar(semResposta());
+    apagada = true;
+    await clicar(conversaNaLista("Demandas paradas"));
+    expect(compositor().value).toBe("demandas paradas de esgoto");
+    expect(falhaDeEnvio()?.textContent).toContain("não abre mais");
+  });
+
+  it.each([
+    ["saiu e voltou", true],
+    ["clicou de novo nela", false],
+  ])("resposta que chega enquanto a conversa reabre (%s) não se perde, e o anexo enviado não volta", async (_, sair) => {
+    const envio = emVoo();
+    const reabertura = emVoo();
+    const antiga = ok({ ...COMPLETA, anexos_pendentes: [ANEXO] });
+    const atual = ok({ ...COMPLETA, mensagens: [...COMPLETA.mensagens, RESPOSTA.mensagem_usuario, RESPOSTA.mensagem], anexos_pendentes: [] });
+    let aberturas = 0;
+    const c = cliente({
+      conversa: vi.fn((id: string) => {
+        if (id === "cv2") return Promise.resolve(ok(OUTRA));
+        aberturas += 1;
+        if (aberturas === 1) return Promise.resolve(antiga);
+        return aberturas === 2 ? reabertura.promessa : Promise.resolve(atual);
+      }),
+      enviarMensagem: vi.fn(() => envio.promessa),
+    });
+    await abrir(c);
+    await clicar(conversaNaLista("Demandas paradas"));
+    await perguntar();
+    if (sair) await clicar(conversaNaLista("Pauta fixa"));
+    await clicar(conversaNaLista("Demandas paradas"));
+    await envio.soltar(ok(RESPOSTA));
+    await reabertura.soltar(antiga);
+    await esperar();
+    expect(fio().textContent).toContain("Encontrei 1 demanda parada");
+    expect(fio().querySelector("[data-consulta-pensando]")).toBeNull();
+    expect(document.querySelector("[aria-label='Anexos desta mensagem']")).toBeNull();
+    expect(aberturas).toBe(3);
+  });
+
+  it("anexo que termina de subir enquanto a conversa reabre aparece no campo", async () => {
+    const envio = emVoo();
+    const reabertura = emVoo();
+    let aberturas = 0;
+    const c = cliente({
+      conversa: vi.fn((id: string) => {
+        if (id === "cv2") return Promise.resolve(ok(OUTRA));
+        aberturas += 1;
+        if (aberturas === 2) return reabertura.promessa;
+        return Promise.resolve(ok({ ...COMPLETA, anexos_pendentes: aberturas === 1 ? [] : [ANEXO] }));
+      }),
+      anexar: vi.fn(() => envio.promessa),
+    });
+    await abrir(c);
+    await clicar(conversaNaLista("Demandas paradas"));
+    await escolherArquivo();
+    await clicar(conversaNaLista("Pauta fixa"));
+    await clicar(conversaNaLista("Demandas paradas"));
+    await envio.soltar(ok(ANEXO));
+    await reabertura.soltar(ok({ ...COMPLETA, anexos_pendentes: [] }));
+    await esperar();
+    expect(document.querySelector("[aria-label='Anexos desta mensagem']")?.textContent).toContain("foto.png");
+  });
+
+  it("com um envio em andamento, Salvar e reenviar fica desativado e diz por quê; Enter não abre o diálogo", async () => {
+    const envio = emVoo();
+    const c = duasConversas({ enviarMensagem: vi.fn(() => envio.promessa), editarMensagem: vi.fn(async () => ok({ ...COMPLETA, aviso: null })) });
+    await abrir(c);
+    await clicar(conversaNaLista("Demandas paradas"));
+    await clicar(document.querySelector("[data-mensagem-usuario='m1'] button[aria-label='Editar mensagem']"));
+    const campo = document.querySelector("textarea#edit-m1") as HTMLTextAreaElement;
+    await digitar(campo, "quais demandas de esgoto?");
+    await perguntar("mais uma pergunta");
+    const form = () => document.querySelector("form[aria-label='Editar mensagem']") as HTMLElement;
+    const salvar = () => botao(form(), "Salvar e reenviar")!;
+    expect(salvar().disabled).toBe(true);
+    expect(form().textContent).toContain("Há um envio em andamento");
+    await teclar(campo, "Enter");
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    expect(campo.value).toBe("quais demandas de esgoto?");
+    await envio.soltar(ok(RESPOSTA));
+    await esperar();
+    expect(salvar().disabled).toBe(false);
+    expect(form().textContent).not.toContain("Há um envio em andamento");
+  });
+
+  it("texto devolvido mais rascunho acima de 4000 não é cortado: a tela diz quanto passa e trava o envio", async () => {
+    const envio = emVoo();
+    const c = cliente({ enviarMensagem: vi.fn(() => envio.promessa) });
+    await abrir(c);
+    await perguntar("a".repeat(3000));
+    await digitar(compositor(), "b".repeat(2000));
+    await envio.soltar(falha(503, "http_503"));
+    await esperar();
+    expect(compositor().value).toHaveLength(5001);
+    expect(compositor().hasAttribute("maxlength")).toBe(false);
+    const excesso = document.querySelector("[data-excesso]") as HTMLElement;
+    expect(excesso.textContent).toContain("5001 de 4000");
+    expect(excesso.textContent).toContain("apague 1001");
+    expect(compositor().getAttribute("aria-invalid")).toBe("true");
+    expect(compositor().getAttribute("aria-describedby")).toBe(excesso.id);
+    expect(enviarBotao().disabled).toBe(true);
+    await teclar(compositor(), "Enter");
+    expect(c.enviarMensagem).toHaveBeenCalledTimes(1);
+    await digitar(compositor(), "b".repeat(4000));
+    expect(document.querySelector("[data-excesso]")).toBeNull();
+    expect(enviarBotao().disabled).toBe(false);
   });
 });

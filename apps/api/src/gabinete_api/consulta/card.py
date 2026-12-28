@@ -11,13 +11,16 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
+import psycopg
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from gabinete_api.auth.contexto import Contexto
 from gabinete_api.consulta import visibilidade
 from gabinete_api.consulta.busca import dobrar
+from gabinete_api.equipe.encaminhar import destinatarios_de_card_novo, encaminhar_card
 from gabinete_api.equipe.erros import erros_do_banco
 
 PADRAO_AREA = r"^[a-z]{3,20}$"
@@ -40,6 +43,9 @@ class VirarDemanda(BaseModel):
     area: Annotated[str, Field(pattern=PADRAO_AREA)] = "legislativo"
     titulo: Annotated[str | None, Field(min_length=3, max_length=160)] = None
     prioridade: Literal["baixa", "media", "alta"] = "media"
+    # "Encaminhar": o card só nasce já enviado a esta pessoa.
+    destinatario_id: UUID | None = None
+    recado: Annotated[str | None, Field(max_length=500)] = None
 
 
 @dataclass(frozen=True)
@@ -192,4 +198,16 @@ def inserir_card(ctx: Contexto, titulo: str, descricao: str, corpo: VirarDemanda
     ctx.conn.execute(
         "SELECT auditoria.registrar('consulta.virar_demanda', 'mesa.tarefa', %s, '{}'::jsonb)", (str(linha[0]),)
     )
+    if corpo.destinatario_id is not None:
+        encaminhar_card(ctx, linha[0], corpo.destinatario_id, corpo.recado)
     return {"card_id": linha[0], "href": f"#/mesa/card/{linha[0]}"}
+
+
+def destinatarios_do_card(ctx: Contexto, codigo: str) -> list[dict[str, Any]]:
+    """Quem poderia receber um card NOVO desta área, antes de ele existir. Só leitura: gravar um card de ensaio, mesmo
+    desfeito, travaria `auditoria.cabeca`. Sem escrita na área: o mesmo 403 auditado que o INSERT daria."""
+    area_id = area_ativa(ctx, codigo)
+    pode = ctx.conn.execute("SELECT app.pode_escrever_area(%s)", (area_id,)).fetchone()
+    if not (pode and pode[0]):
+        raise psycopg.errors.InsufficientPrivilege("sem escrita na área")
+    return destinatarios_de_card_novo(ctx, area_id)

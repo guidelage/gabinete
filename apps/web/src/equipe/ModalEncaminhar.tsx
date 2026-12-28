@@ -7,6 +7,7 @@ import { Button } from "../components/ui/button";
 import { Dialog } from "../components/ui/dialog";
 import { Carregando, Esqueleto } from "../components/ui/esqueleto";
 import { cn } from "../lib/cn";
+import type { Resultado } from "../mesa/api";
 import { mensagemDeErro } from "../mesa/regras";
 import { tocarEnvio } from "../notificacoes/som";
 import { NOME_DO_NIVEL, versaoDoAvatar } from "./Organograma";
@@ -23,17 +24,40 @@ const MENSAGEM_FALHA: Record<string, string> = {
   http_404: "Você não tem mais acesso a este item.",
 };
 
-interface Props {
+/**
+ * Um card que só nasce quando o destinatário é confirmado (Consulta30): quem cria é o servidor, num pedido só, junto
+ * com o encaminhamento. Cancelar não deixa nada para trás. O objeto precisa ser o mesmo entre renders.
+ */
+export interface CardAindaNaoCriado {
+  destinatarios: () => Promise<Resultado<{ itens: DestinatarioEncaminhar[] }>>;
+  encaminhar: (destinatarioId: string, recado: string | undefined) => Promise<Resultado<{ href: string }>>;
+}
+
+/** Ou o item já existe (`itemId`), ou é um card ainda por criar (`novo`). */
+type Alvo =
+  | {
+      tipo: TipoDeReferencia;
+      /** O id do item (card, protocolo, cidadão ou pauta). Só o id vai à API; a prévia o destinatário resolve com o acesso dele. */
+      itemId: string;
+      novo?: undefined;
+    }
+  | { tipo: "card"; itemId?: undefined; novo: CardAindaNaoCriado };
+
+type Props = Alvo & {
   aberto: boolean;
   aoFechar: () => void;
-  tipo: TipoDeReferencia;
-  /** O id do item (card, protocolo, cidadão ou pauta). Só o id vai à API; a prévia o destinatário resolve com o acesso dele. */
-  itemId: string;
   /** Nome do item para o cabeçalho (quem encaminha já o vê na tela). Opcional. */
   rotulo?: string;
   /** Troca o cliente HTTP (testes). */
   cliente?: ClienteEquipe;
   somAtivo?: boolean;
+};
+
+/** A recusa em frase de tela. No card ainda por criar, 403 sem código próprio é falta de escrita na área. */
+function textoDaFalha(r: { ok: false; status: number; codigo: string }, cardNovo: boolean): string {
+  const fixa = MENSAGEM_FALHA[r.codigo];
+  if (fixa !== undefined) return fixa;
+  return cardNovo && r.status === 403 ? "Você não pode criar cards nesta área." : mensagemDeErro(r);
 }
 
 /**
@@ -41,7 +65,7 @@ interface Props {
  * da tela. A lista traz SÓ colegas ativos que realmente têm acesso ao item (`/equipe/encaminhar/destinatarios`); a recusa
  * real continua no banco. O recado é opcional (até 500 caracteres) e `Enter` envia. Depois de enviar, oferece abrir a conversa.
  */
-export function ModalEncaminhar({ aberto, aoFechar, tipo, itemId, rotulo, cliente = clientePadrao, somAtivo = false }: Props) {
+export function ModalEncaminhar({ aberto, aoFechar, tipo, itemId, novo, rotulo, cliente = clientePadrao, somAtivo = false }: Props) {
   const [lista, setLista] = useState<DestinatarioEncaminhar[] | null>(null);
   const [erroLista, setErroLista] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
@@ -50,6 +74,7 @@ export function ModalEncaminhar({ aberto, aoFechar, tipo, itemId, rotulo, client
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [enviadoPara, setEnviadoPara] = useState<DestinatarioEncaminhar | null>(null);
+  const [cardCriado, setCardCriado] = useState<string | null>(null);
   const idBusca = useId();
   const idRecado = useId();
   const campoBusca = useRef<HTMLInputElement>(null);
@@ -64,16 +89,18 @@ export function ModalEncaminhar({ aberto, aoFechar, tipo, itemId, rotulo, client
     setRecado("");
     setErro(null);
     setEnviadoPara(null);
+    setCardCriado(null);
     let ativo = true;
-    void cliente.destinatariosDoEncaminhamento(tipo, itemId).then((r) => {
+    const pedido = novo !== undefined ? novo.destinatarios() : cliente.destinatariosDoEncaminhamento(tipo, itemId);
+    void pedido.then((r) => {
       if (!ativo) return;
       if (r.ok) setLista(r.dados.itens);
-      else setErroLista(MENSAGEM_FALHA[r.codigo] ?? mensagemDeErro(r));
+      else setErroLista(textoDaFalha(r, novo !== undefined));
     });
     return () => {
       ativo = false;
     };
-  }, [aberto, cliente, tipo, itemId]);
+  }, [aberto, cliente, tipo, itemId, novo]);
 
   // O diálogo abre com o cursor na busca: já dá para digitar o nome do colega.
   useEffect(() => {
@@ -93,17 +120,21 @@ export function ModalEncaminhar({ aberto, aoFechar, tipo, itemId, rotulo, client
     setEnviando(true);
     setErro(null);
     const limpo = recado.trim();
-    const r = await cliente.encaminhar({
-      ref_tipo: tipo,
-      ref_id: itemId,
-      destinatario_id: alvo.id,
-      ...(limpo === "" ? {} : { comentario: limpo }),
-    });
+    const r =
+      novo !== undefined
+        ? await novo.encaminhar(alvo.id, limpo === "" ? undefined : limpo)
+        : await cliente.encaminhar({
+            ref_tipo: tipo,
+            ref_id: itemId,
+            destinatario_id: alvo.id,
+            ...(limpo === "" ? {} : { comentario: limpo }),
+          });
     setEnviando(false);
     if (!r.ok) {
-      setErro(MENSAGEM_FALHA[r.codigo] ?? mensagemDeErro(r));
+      setErro(textoDaFalha(r, novo !== undefined));
       return;
     }
+    if ("href" in r.dados) setCardCriado(r.dados.href);
     if (somAtivo) tocarEnvio();
     setEnviadoPara(alvo);
   }
@@ -137,19 +168,21 @@ export function ModalEncaminhar({ aberto, aoFechar, tipo, itemId, rotulo, client
       aoFechar={aoFechar}
       sobretitulo={modulo.nome}
       titulo="Encaminhar para um colega"
+      // Com o card sendo criado, fechar não desfaz o pedido: o diálogo espera a resposta.
+      bloqueado={novo !== undefined && enviando}
       rodape={
         enviadoPara === null ? (
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             {escolhido === null && (
               <p data-dica-encaminhar="" className="m-0 mr-auto text-xs text-texto-fraco">
                 Escolha um colega para encaminhar.
               </p>
             )}
-            <Button variante="secundaria" onClick={aoFechar}>
+            <Button variante="secundaria" onClick={aoFechar} disabled={novo !== undefined && enviando}>
               Cancelar
             </Button>
             <Button onClick={() => void enviar()} disabled={escolhido === null || enviando || excedeu}>
-              {enviando ? "Enviando…" : "Encaminhar"}
+              {enviando ? "Enviando…" : novo !== undefined ? "Criar card e encaminhar" : "Encaminhar"}
             </Button>
           </div>
         ) : (
@@ -173,13 +206,21 @@ export function ModalEncaminhar({ aberto, aoFechar, tipo, itemId, rotulo, client
       }
     >
       {enviadoPara !== null ? (
-        <p role="status" data-encaminhado className="m-0 flex items-center gap-2 text-sm text-texto">
-          <Check aria-hidden="true" focusable="false" size={16} className="text-sucesso" />
-          Encaminhado para {enviadoPara.nome}.
-        </p>
+        <div className="grid gap-2">
+          <p role="status" data-encaminhado className="m-0 flex items-center gap-2 text-sm text-texto">
+            <Check aria-hidden="true" focusable="false" size={16} className="text-sucesso" />
+            Encaminhado para {enviadoPara.nome}.
+          </p>
+          {cardCriado !== null && (
+            <a href={cardCriado} onClick={aoFechar} className="w-fit text-sm font-semibold text-link underline">
+              Abrir o card no Flow30
+            </a>
+          )}
+        </div>
       ) : (
         <div className="space-y-3">
           {rotulo && <p className="m-0 truncate text-sm text-texto-fraco">{rotulo}</p>}
+          {novo !== undefined && <p className="mx-0 mt-0 mb-2 text-xs text-texto-fraco">O card só é criado quando você confirmar.</p>}
           <div className="relative">
             <label htmlFor={idBusca} className="sr-only">
               Buscar colega
@@ -242,7 +283,7 @@ export function ModalEncaminhar({ aberto, aoFechar, tipo, itemId, rotulo, client
               ))}
               {visiveis.length === 0 && (
                 <li className="px-2 py-3 text-center text-sm text-texto-fraco">
-                  {lista.length === 0 ? "Ninguém mais tem acesso a este item." : "Ninguém encontrado."}
+                  {lista.length === 0 ? (novo !== undefined ? "Ninguém mais veria um card desta área." : "Ninguém mais tem acesso a este item.") : "Ninguém encontrado."}
                 </li>
               )}
             </ul>

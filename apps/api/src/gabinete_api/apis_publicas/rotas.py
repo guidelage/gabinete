@@ -16,6 +16,7 @@ import re
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -26,6 +27,7 @@ from gabinete_api.apis_publicas import fontes as f
 from gabinete_api.auth.contexto import Contexto, contexto_do_usuario
 from gabinete_api.config import Settings
 from gabinete_api.conversas.servico import cliente_http
+from gabinete_api.equipe.encaminhar import encaminhar_card
 from gabinete_api.equipe.erros import erros_do_banco
 
 FUSO = ZoneInfo("America/Sao_Paulo")
@@ -300,6 +302,9 @@ class VirarDemanda(BaseModel):
     url: Annotated[str | None, Field(max_length=300)] = None
     area: Literal["fiscalizacao", "legislativo"] = "fiscalizacao"
     prioridade: Literal["baixa", "media", "alta"] = "media"
+    # "Encaminhar": o card só nasce já enviado a esta pessoa.
+    destinatario_id: UUID | None = None
+    recado: Annotated[str | None, Field(max_length=500)] = None
 
     @field_validator("url")
     @classmethod
@@ -345,4 +350,6 @@ def virar_demanda(corpo: VirarDemanda, ctx: Ctx) -> dict[str, Any]:
         "SELECT auditoria.registrar('apis_publicas.virar_demanda', 'mesa.tarefa', %s, %s::jsonb)",
         (str(linha[0]), json.dumps({"fonte": corpo.fonte})),
     )
+    if corpo.destinatario_id is not None:
+        encaminhar_card(ctx, linha[0], corpo.destinatario_id, corpo.recado)
     return {"card_id": linha[0], "href": f"#/mesa/card/{linha[0]}"}

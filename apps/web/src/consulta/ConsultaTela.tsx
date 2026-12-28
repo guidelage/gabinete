@@ -1,6 +1,7 @@
-import { PanelLeftClose, PanelLeftOpen, Send, Sparkles, Workflow } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, Send, Sparkles, Workflow, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Dialog } from "../components/ui/dialog";
 import { MenuAcoes } from "../components/ui/menu-acoes";
@@ -9,8 +10,8 @@ import { cn } from "../lib/cn";
 import { useAvisos } from "../components/ui/toast";
 import { criarClienteDrive, type ClienteDrive, type ItemDrive } from "../drive/api-drive";
 import { SeletorDrive } from "../drive/SeletorDrive";
-import { ModalEncaminhar } from "../equipe/ModalEncaminhar";
-import type { Resultado } from "../mesa/api";
+import { ModalEncaminhar, type CardAindaNaoCriado } from "../equipe/ModalEncaminhar";
+import type { Area, Resultado } from "../mesa/api";
 import { mensagemDeErro } from "../mesa/regras";
 import { NOME_AREA } from "../rotulos";
 import {
@@ -50,13 +51,37 @@ export interface PedidoDeDemanda {
   areas?: readonly { codigo: string; nome: string }[];
 }
 
+/** Áreas do catálogo da pessoa: `null` enquanto carregam, "falha" se não vieram. */
+export type AreasDaPessoa = readonly Area[] | null | "falha";
+
+/** Conversa que ainda não existe no servidor: cada "Nova conversa" tem a sua chave, para nada vazar entre elas. */
+const ehNova = (chave: string) => chave.startsWith("nova:");
+const juntar = (devolvido: string, digitado: string) => (digitado.trim() === "" ? devolvido : `${devolvido}\n${digitado}`);
+const semChave = <T,>(registro: Record<string, T>, chave: string): Record<string, T> =>
+  Object.fromEntries(Object.entries(registro).filter(([k]) => k !== chave));
+
+/** O campo de uma conversa: o texto e, quando ele guarda uma pergunta que não saiu, por que ela está ali. */
+interface Campo {
+  texto: string;
+  falha?: "envio" | "apagada";
+}
+const TEXTO_DA_FALHA = {
+  envio: "A mensagem não saiu. Sua pergunta voltou para o campo: confira e envie de novo.",
+  apagada: "A conversa de onde saiu esta pergunta não abre mais. Ela veio para este campo: confira antes de enviar.",
+};
+/** Junta a pergunta que voltou ao que já está no campo `chave`, sem apagar nada. */
+const comPergunta = (campos: Record<string, Campo>, chave: string, texto: string, falha: "envio" | "apagada"): Record<string, Campo> => ({
+  ...campos,
+  [chave]: { texto: juntar(texto, campos[chave]?.texto ?? ""), falha },
+});
+
 /**
  * Consulta30: a IA do gabinete em conversa. Coluna esquerda com projetos e conversas (privados de quem as vê, RLS por
  * usuário no banco), fio de mensagens no centro e compositor flutuante. Cada resposta cruza só o que a pessoa já pode
  * ver no Base30 e cita os registros; sem chave de IA o servidor responde em "Modo local analítico". As fontes públicas
  * (BrasilAPI, PNCP, Câmara, Senado, DataJud) abrem num diálogo, não mais numa aba.
  */
-export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsulta; clienteDrive?: ClienteDrive }) {
+export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: ClienteConsulta; clienteDrive?: ClienteDrive; areas: AreasDaPessoa }) {
   const { avisar } = useAvisos();
   const [seletorDrive, setSeletorDrive] = useState(false);
   const [recolhida, setRecolhida] = useState(false);
@@ -64,27 +89,67 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
   const [conversas, setConversas] = useState<ConversaResumo[] | null>(null);
   const [projetoFiltro, setProjetoFiltro] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
-  const [atualId, setAtualId] = useState<string | null>(null);
+  const [falhaConversas, setFalhaConversas] = useState<string | null>(null);
+  const [falhaProjetos, setFalhaProjetos] = useState<string | null>(null);
+  // O que está na tela: o id da conversa ou "nova:<n>". Envio, anexo e erro ficam presos à chave de ORIGEM, e a resposta
+  // só mexe na tela se ela ainda for a mesma.
+  const [atual, setAtual] = useState("nova:0");
+  const atualRef = useRef("nova:0");
+  const contador = useRef(0);
+  const navegacao = useRef(0);
   const [mensagens, setMensagens] = useState<MensagemConsulta[]>([]);
   const [anexos, setAnexos] = useState<AnexoDaMensagem[]>([]);
   const [fontes, setFontes] = useState<FontesDaPesquisa>(FONTES_PADRAO);
-  const [enviando, setEnviando] = useState(false);
+  /** Um campo por conversa: trocar de conversa troca o rascunho junto. */
+  const [campos, setCampos] = useState<Record<string, Campo>>({});
+  /** Envios e edições em voo, por conversa: a pergunta provisória (ou `null` na edição). */
+  const [pendentes, setPendentes] = useState<Record<string, MensagemConsulta | null>>({});
+  const [subindo, setSubindo] = useState<readonly { n: number; chave: string }[]>([]);
+  /** Trava síncrona: dois Enter seguidos chegam antes de o React redesenhar a tela. */
+  const travas = useRef(new Set<string>());
+  const criando = useRef(new Map<string, Promise<string | null>>());
+  /** A "Nova conversa" em branco: a mesma até ser usada, para o rascunho dela não se perder. */
+  const novaLivre = useRef("nova:0");
+  /** Conversas que não abrem mais: o que delas voltar vai para o campo em uso. */
+  const apagadas = useRef(new Set<string>());
+  /** Gravações terminadas por conversa: um GET que estava no ar quando uma delas terminou traz uma foto velha. */
+  const gravacoes = useRef(new Map<string, number>());
+  const [cardCriado, setCardCriado] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [acaoConversa, setAcaoConversa] = useState<AcaoDeConversa | null>(null);
   const [acaoProjeto, setAcaoProjeto] = useState<AcaoDeProjeto | null>(null);
   const [fontesAbertas, setFontesAbertas] = useState(false);
   const [listaMovel, setListaMovel] = useState(false);
   const [pedido, setPedido] = useState<PedidoDeDemanda | null>(null);
-  const [encaminhando, setEncaminhando] = useState<{ cardId: string; rotulo: string } | null>(null);
+  const [encaminhando, setEncaminhando] = useState<{ novo: CardAindaNaoCriado; rotulo: string } | null>(null);
   const consumiu = useRef(false);
+
+  const atualId = ehNova(atual) ? null : atual;
+  const enviando = atual in pendentes;
+  const anexando = subindo.some((x) => x.chave === atual);
+  const provisoria = pendentes[atual] ?? null;
+  const rascunho = campos[atual]?.texto ?? "";
+  const falha = campos[atual]?.falha;
+  const visiveis = provisoria === null ? mensagens : [...mensagens, provisoria];
+  const anexosNoCampo = anexos.filter((a) => !provisoria?.anexos?.some((x) => x.id === a.id));
 
   const recarregarConversas = useCallback(async () => {
     const r = await cliente.conversas(busca);
-    setConversas(r.ok ? projetoFiltro === null ? r.dados.itens : r.dados.itens.filter((c) => c.projeto_id === projetoFiltro) : []);
+    if (!r.ok) {
+      setFalhaConversas(`Não foi possível carregar as conversas. ${mensagemDeErro(r)}`);
+      return;
+    }
+    setFalhaConversas(null);
+    setConversas(projetoFiltro === null ? r.dados.itens : r.dados.itens.filter((c) => c.projeto_id === projetoFiltro));
   }, [cliente, busca, projetoFiltro]);
   const recarregarProjetos = useCallback(async () => {
     const r = await cliente.projetos();
-    if (r.ok) setProjetos(r.dados.itens);
+    if (!r.ok) {
+      setFalhaProjetos(`Não foi possível carregar os projetos. ${mensagemDeErro(r)}`);
+      return;
+    }
+    setFalhaProjetos(null);
+    setProjetos(r.dados.itens);
   }, [cliente]);
 
   useEffect(() => {
@@ -94,83 +159,211 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
     void recarregarProjetos();
   }, [recarregarProjetos]);
 
+  const mostrar = useCallback((chave: string) => {
+    atualRef.current = chave;
+    setAtual(chave);
+    setCardCriado(null);
+  }, []);
+
+  const gravou = useCallback((id: string) => {
+    gravacoes.current.set(id, (gravacoes.current.get(id) ?? 0) + 1);
+  }, []);
+
+  /** Campo esvaziado deixa de guardar a pergunta que voltou: o aviso dela sai junto. */
+  const escrever = useCallback((texto: string) => {
+    const chave = atualRef.current;
+    setCampos((c) => (texto === "" ? semChave(c, chave) : { ...c, [chave]: { ...c[chave], texto } }));
+  }, []);
+
+  /** A chave da "Nova conversa" em branco: só muda quando a anterior já começou a ser criada no servidor. */
+  const novaEmBranco = useCallback(() => {
+    if (criando.current.has(novaLivre.current)) novaLivre.current = `nova:${++contador.current}`;
+    return novaLivre.current;
+  }, []);
+
+  /**
+   * Devolve a um campo a pergunta que não foi respondida: o da conversa de origem; o da "Nova conversa", se ela não
+   * chegou a nascer; o que está na tela, se ela não abre mais.
+   */
+  const devolver = useCallback(
+    (origem: string, texto: string) => {
+      const apagada = apagadas.current.has(origem);
+      const destino = apagada ? atualRef.current : ehNova(origem) ? novaEmBranco() : origem;
+      setCampos((c) => comPergunta(c, destino, texto, apagada ? "apagada" : "envio"));
+      if (destino === atualRef.current) return;
+      avisar(
+        ehNova(origem)
+          ? "Uma pergunta feita antes de trocar de conversa não foi enviada. Ela está no campo de “Nova conversa” enquanto você não sair da Consulta30."
+          : "Uma pergunta feita antes de trocar de conversa não foi respondida. Ela está no campo daquela conversa enquanto você não sair da Consulta30.",
+        "erro",
+      );
+    },
+    [avisar, novaEmBranco],
+  );
+
+  /** A conversa não abre mais: a pergunta que esperava no campo dela vem para o campo em uso. */
+  const esquecer = useCallback((id: string) => {
+    apagadas.current.add(id);
+    const destino = atualRef.current;
+    setCampos((c) => {
+      const preso = c[id];
+      const resto = semChave(c, id);
+      return preso?.falha === undefined ? resto : comPergunta(resto, destino, preso.texto, "apagada");
+    });
+  }, []);
+
   const nova = useCallback(() => {
-    setAtualId(null);
+    navegacao.current += 1;
+    mostrar(novaEmBranco());
     setMensagens([]);
     setAnexos([]);
     setAviso(null);
-  }, []);
+  }, [mostrar, novaEmBranco]);
 
   const abrir = useCallback(
     async (id: string) => {
-      const r = await cliente.conversa(id);
-      if (!r.ok) {
-        avisar(mensagemDeErro(r), "erro");
+      const vez = ++navegacao.current;
+      for (;;) {
+        const antes = gravacoes.current.get(id) ?? 0;
+        const r = await cliente.conversa(id);
+        if (navegacao.current !== vez) return; // a pessoa já pediu outra
+        // Envio, edição ou anexo desta conversa terminou com o pedido no ar: pede de novo.
+        if ((gravacoes.current.get(id) ?? 0) !== antes) continue;
+        if (!r.ok) {
+          avisar(mensagemDeErro(r), "erro");
+          if (r.status === 404) {
+            if (atualRef.current === id) nova();
+            esquecer(id);
+            void recarregarConversas();
+          }
+          return;
+        }
+        mostrar(id);
+        setMensagens(r.dados.mensagens);
+        setAnexos(r.dados.anexos_pendentes ?? []);
+        setAviso(null);
         return;
       }
-      setAtualId(id);
-      setMensagens(r.dados.mensagens);
-      setAnexos(r.dados.anexos_pendentes ?? []);
-      setAviso(null);
     },
-    [avisar, cliente],
+    [avisar, cliente, esquecer, mostrar, nova, recarregarConversas],
   );
 
-  /** Garante uma conversa (cria na primeira mensagem ou no primeiro anexo) e devolve o id. */
-  const garantirConversa = useCallback(async (): Promise<string | null> => {
-    if (atualId !== null) return atualId;
-    const r = await cliente.criarConversa({ projeto_id: projetoFiltro, escopos: pedidoDasFontes(fontes).escopos });
-    if (!r.ok) {
-      avisar(mensagemDeErro(r), "erro");
-      return null;
-    }
-    setAtualId(r.dados.id);
-    return r.dados.id;
-  }, [atualId, avisar, cliente, fontes, projetoFiltro]);
-
-  const enviar = useCallback(
-    async (texto: string): Promise<boolean> => {
-      const conversaId = await garantirConversa();
-      if (conversaId === null) return false;
-      const provisorio: MensagemConsulta = { id: `local-${String(mensagens.length)}`, papel: "usuario", conteudo: texto, anexos };
-      setMensagens((atuais) => [...atuais, provisorio]);
-      setEnviando(true);
-      setAviso(null);
-      const r = await cliente.enviarMensagem(conversaId, { conteudo: texto, anexo_ids: anexos.map((a) => a.id), ...pedidoDasFontes(fontes) });
-      setEnviando(false);
-      if (!r.ok) {
-        setMensagens((atuais) => atuais.filter((m) => m.id !== provisorio.id));
-        avisar(mensagemDeErro(r), "erro");
-        return false;
+  /** Garante a conversa daquela chave (cria uma única vez, na primeira mensagem ou no primeiro anexo) e devolve o id. */
+  const garantirConversa = useCallback(
+    (chave: string): Promise<string | null> => {
+      if (!ehNova(chave)) return Promise.resolve(chave);
+      let promessa = criando.current.get(chave);
+      if (promessa === undefined) {
+        promessa = cliente.criarConversa({ projeto_id: projetoFiltro, escopos: pedidoDasFontes(fontes).escopos }).then((r) => {
+          if (!r.ok) {
+            criando.current.delete(chave);
+            avisar(mensagemDeErro(r), "erro");
+            // A pessoa já está noutra "Nova conversa": o que digitou nesta, que não nasceu, vai junto para lá.
+            const destino = atualRef.current === chave ? chave : novaEmBranco();
+            if (destino !== chave) {
+              setCampos((c) => {
+                const campo = c[chave];
+                if (campo === undefined) return c;
+                const texto = [campo.texto, c[destino]?.texto].filter(Boolean).join("\n");
+                return { ...semChave(c, chave), [destino]: { ...c[destino], texto } };
+              });
+            }
+            return null;
+          }
+          const id = r.dados.id;
+          // O que estava preso à conversa nova passa a ser do id dela.
+          if (travas.current.delete(chave)) travas.current.add(id);
+          setPendentes((p) => (chave in p ? { ...semChave(p, chave), [id]: p[chave] ?? null } : p));
+          setSubindo((lista) => lista.map((x) => (x.chave === chave ? { ...x, chave: id } : x)));
+          setCampos((c) => {
+            const campo = c[chave];
+            return campo === undefined ? c : { ...semChave(c, chave), [id]: campo };
+          });
+          if (atualRef.current === chave) {
+            atualRef.current = id;
+            setAtual(id);
+          }
+          // Já entra na lista: se o primeiro envio falhar com a pessoa em outra conversa, é por ali que ela volta.
+          void recarregarConversas();
+          return id;
+        });
+        criando.current.set(chave, promessa);
       }
-      setMensagens((atuais) => [...atuais.filter((m) => m.id !== provisorio.id), r.dados.mensagem_usuario, r.dados.mensagem]);
-      setAnexos([]);
-      setAviso(r.dados.aviso);
-      void recarregarConversas();
-      void recarregarProjetos();
-      return true;
+      return promessa;
     },
-    [anexos, avisar, cliente, fontes, garantirConversa, mensagens.length, recarregarConversas, recarregarProjetos],
+    [avisar, cliente, fontes, novaEmBranco, projetoFiltro, recarregarConversas],
+  );
+
+  /** `doCampo`: a pergunta saiu do compositor, que se esvazia já (o que for digitado na espera fica). */
+  const enviar = useCallback(
+    (texto: string, doCampo = false) => {
+      const origem = atualRef.current;
+      if (travas.current.has(origem) || subindo.some((x) => x.chave === origem)) return;
+      travas.current.add(origem);
+      const provisorio: MensagemConsulta = { id: `local-${++contador.current}`, papel: "usuario", conteudo: texto, anexos };
+      const enviados = anexos.map((a) => a.id);
+      setCampos((c) => {
+        const fica = doCampo ? "" : (c[origem]?.texto ?? "");
+        return fica === "" ? semChave(c, origem) : { ...c, [origem]: { texto: fica } };
+      });
+      setAviso(null);
+      setPendentes((p) => ({ ...p, [origem]: provisorio }));
+      let chave = origem;
+      void (async () => {
+        try {
+          const id = await garantirConversa(origem);
+          if (id === null) return devolver(origem, texto);
+          chave = id;
+          const r = await cliente.enviarMensagem(id, { conteudo: texto, anexo_ids: enviados, ...pedidoDasFontes(fontes) });
+          gravou(id);
+          if (!r.ok) {
+            avisar(mensagemDeErro(r), "erro");
+            return devolver(id, texto);
+          }
+          if (atualRef.current === id) {
+            const { mensagem_usuario: pergunta, mensagem: resposta } = r.dados;
+            setMensagens((ja) => [...ja.filter((m) => m.id !== pergunta.id && m.id !== resposta.id), pergunta, resposta]);
+            setAnexos((ja) => ja.filter((a) => !enviados.includes(a.id)));
+            setAviso(r.dados.aviso);
+          }
+          void recarregarConversas();
+          void recarregarProjetos();
+        } finally {
+          travas.current.delete(chave);
+          setPendentes((p) => semChave(p, chave));
+        }
+      })();
+    },
+    [anexos, avisar, cliente, devolver, fontes, garantirConversa, gravou, recarregarConversas, recarregarProjetos, subindo],
   );
 
   /** Edita uma mensagem já enviada: o servidor apaga o que veio depois e gera a nova resposta (devolve a conversa inteira). */
   const editar = useCallback(
     async (m: MensagemConsulta, texto: string): Promise<boolean> => {
-      if (atualId === null) return false;
-      setEnviando(true);
+      const id = atualRef.current;
+      if (ehNova(id) || travas.current.has(id)) return false;
+      travas.current.add(id);
+      setPendentes((p) => ({ ...p, [id]: null }));
       setAviso(null);
-      const r = await cliente.editarMensagem(atualId, m.id, { conteudo: texto, ...pedidoDasFontes(fontes) });
-      setEnviando(false);
-      if (!r.ok) {
-        avisar(mensagemDeErro(r), "erro");
-        return false;
+      try {
+        const r = await cliente.editarMensagem(id, m.id, { conteudo: texto, ...pedidoDasFontes(fontes) });
+        gravou(id);
+        if (!r.ok) {
+          avisar(mensagemDeErro(r), "erro");
+          return false;
+        }
+        if (atualRef.current === id) {
+          setMensagens(r.dados.mensagens);
+          setAviso(r.dados.aviso);
+        }
+        void recarregarConversas();
+        return true;
+      } finally {
+        travas.current.delete(id);
+        setPendentes((p) => semChave(p, id));
       }
-      setMensagens(r.dados.mensagens);
-      setAviso(r.dados.aviso);
-      void recarregarConversas();
-      return true;
     },
-    [atualId, avisar, cliente, fontes, recarregarConversas],
+    [avisar, cliente, fontes, gravou, recarregarConversas],
   );
 
   // Pergunta que veio da barra da Central: abre uma conversa nova e envia uma única vez.
@@ -178,33 +371,36 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
     if (consumiu.current) return;
     consumiu.current = true;
     const texto = consumirPerguntaDaCentral();
-    if (texto !== null) void enviar(texto);
+    if (texto !== null) enviar(texto);
   }, [enviar]);
 
-  async function anexar(arquivo: File) {
-    const conversaId = await garantirConversa();
-    if (conversaId === null) return;
-    const r = await cliente.anexar(conversaId, arquivo);
-    if (!r.ok) {
-      avisar(mensagemDeErro(r), "erro");
-      return;
+  /** Anexo (arquivo ou Drive) preso à conversa em que a pessoa o escolheu; enquanto sobe, a mensagem dela não sai. */
+  async function subirAnexo(subir: (conversaId: string) => Promise<Resultado<AnexoDaMensagem>>): Promise<boolean> {
+    const n = ++contador.current;
+    const origem = atualRef.current;
+    setSubindo((lista) => [...lista, { n, chave: origem }]);
+    try {
+      const id = await garantirConversa(origem);
+      if (id === null) return false;
+      const r = await subir(id);
+      gravou(id);
+      if (!r.ok) {
+        avisar(mensagemDeErro(r), "erro");
+        return false;
+      }
+      if (atualRef.current === id) setAnexos((ja) => [...ja.filter((a) => a.id !== r.dados.id), r.dados]);
+      return true;
+    } finally {
+      setSubindo((lista) => lista.filter((x) => x.n !== n));
     }
-    setAnexos((atuais) => [...atuais, r.dados]);
   }
   const drive = useMemo<ClienteDrive>(() => clienteDrive ?? criarClienteDrive(), [clienteDrive]);
-  async function anexarDoDrive(item: ItemDrive): Promise<boolean> {
-    const conversaId = await garantirConversa();
-    if (conversaId === null) return false;
-    const r = await drive.anexarNaConsulta(conversaId, item.id);
-    if (!r.ok) {
-      avisar(mensagemDeErro(r), "erro");
-      return false;
-    }
-    setAnexos((atuais) => [...atuais, r.dados]);
-    return true;
-  }
+  const anexar = (arquivo: File) => subirAnexo((id) => cliente.anexar(id, arquivo));
+  const anexarDoDrive = (item: ItemDrive) => subirAnexo((id) => drive.anexarNaConsulta(id, item.id));
   async function removerAnexo(id: string) {
+    const conversaId = atualRef.current;
     const r = await cliente.removerAnexo(id);
+    gravou(conversaId);
     if (!r.ok) {
       avisar(mensagemDeErro(r), "erro");
       return;
@@ -235,7 +431,8 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
     const r = await cliente.apagarConversa(id);
     if (!r.ok) return avisar(mensagemDeErro(r), "erro");
     setAcaoConversa(null);
-    if (atualId === id) nova();
+    if (atualRef.current === id) nova();
+    esquecer(id);
     void recarregarConversas();
     void recarregarProjetos();
   };
@@ -275,7 +472,7 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
       areaInicial: "legislativo",
       tituloInicial: `Consulta30: ${perguntaAntesDe(m)}`.slice(0, 160),
       encaminhar,
-      criar: (d) => cliente.virarDemandaDaMensagem(conversaId, m.id, { area: d.area, titulo: d.titulo, prioridade: d.prioridade }),
+      criar: (d) => cliente.virarDemandaDaMensagem(conversaId, m.id, d),
       previa: (area) => cliente.previaDaDemanda(conversaId, { area, mensagem_id: m.id }),
     });
   }
@@ -289,37 +486,61 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
       areaInicial: "legislativo",
       tituloInicial: `Consulta30: ${titulo}`.slice(0, 160),
       encaminhar,
-      criar: (d) => cliente.virarDemandaDaConversa(conversaId, { area: d.area, titulo: d.titulo, prioridade: d.prioridade }),
+      criar: (d) => cliente.virarDemandaDaConversa(conversaId, d),
       previa: (area) => cliente.previaDaDemanda(conversaId, { area }),
     });
   }
   const confirmar = useCallback(
     async (dados: DadosDaDemanda) => {
       if (pedido === null) return;
+      // "Encaminhar": nada é criado aqui. O card nasce quando a pessoa confirma o destinatário.
+      if (pedido.encaminhar) {
+        const criar = pedido.criar;
+        setPedido(null);
+        setEncaminhando({
+          rotulo: dados.titulo,
+          novo: {
+            destinatarios: () => cliente.destinatariosDoCard(dados.area),
+            encaminhar: async (destinatario_id, recado) => {
+              const r = await criar({ ...dados, destinatario_id, ...(recado === undefined ? {} : { recado }) });
+              if (r.ok) setCardCriado(r.dados.href);
+              return r;
+            },
+          },
+        });
+        return;
+      }
       const r = await pedido.criar(dados);
       if (!r.ok) {
         avisar(r.status === 403 ? "Você não pode criar cards nesta área." : mensagemDeErro(r), "erro");
         return;
       }
-      const encaminhar = pedido.encaminhar;
       setPedido(null);
-      if (encaminhar) {
-        setEncaminhando({ cardId: r.dados.card_id, rotulo: dados.titulo });
-        return;
-      }
+      setCardCriado(r.dados.href);
       avisar("Demanda criada no Flow30");
     },
-    [avisar, pedido],
+    [avisar, cliente, pedido],
   );
 
-  const vazia = mensagens.length === 0 && !enviando;
-  const atual = conversas?.find((c) => c.id === atualId) ?? null;
-  const projetoAtual = projetos.find((x) => x.id === atual?.projeto_id) ?? null;
+  const vazia = visiveis.length === 0 && !enviando;
+  const conversaAtual = conversas?.find((c) => c.id === atualId) ?? null;
+  const projetoAtual = projetos.find((x) => x.id === conversaAtual?.projeto_id) ?? null;
+  const graveis = new Set(Array.isArray(areas) ? areas.filter((a) => a.ativa && a.pode_escrever).map((a) => a.codigo) : []);
+  const semAreas =
+    areas === null
+      ? "Carregando as suas áreas…"
+      : areas === "falha"
+        ? "Não foi possível carregar as suas áreas. Recarregue a página."
+        : "Você não pode criar cards em nenhuma área disponível aqui.";
 
   const lateral = (
     <BarraLateral
       conversas={conversas}
       projetos={projetos}
+      falhaConversas={falhaConversas}
+      falhaProjetos={falhaProjetos}
+      aoTentarConversas={() => void recarregarConversas()}
+      aoTentarProjetos={() => void recarregarProjetos()}
       atualId={atualId}
       projetoFiltro={projetoFiltro}
       aoFiltrarProjeto={setProjetoFiltro}
@@ -374,8 +595,8 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
             </button>
           </Dica>
           <Sparkles aria-hidden="true" focusable="false" size={17} className="shrink-0 text-texto-fraco" />
-          {atual !== null ? (
-            <TituloEditavel titulo={atual.titulo} aoSalvar={(t) => renomear(atual.id, t)} />
+          {conversaAtual !== null ? (
+            <TituloEditavel key={conversaAtual.id} titulo={conversaAtual.titulo} aoSalvar={(t) => renomear(conversaAtual.id, t)} />
           ) : (
             <h2 className="m-0 min-w-0 truncate font-display text-base font-bold">Consulta30</h2>
           )}
@@ -410,7 +631,8 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
                     <li key={c.titulo}>
                       <button
                         type="button"
-                        onClick={() => void enviar(c.pergunta)}
+                        onClick={() => enviar(c.pergunta)}
+                        disabled={anexando}
                         className="grid h-full w-full cursor-pointer gap-1 rounded-painel border border-borda-cartao bg-cartao p-3 text-left shadow-cartao transicao active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-foco [@media(any-hover:hover)]:hover:border-texto-fraco"
                       >
                         <span className="font-display text-sm font-bold text-texto">{c.titulo}</span>
@@ -421,19 +643,47 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
                 </ul>
               </div>
             ) : (
-              <Mensagens mensagens={mensagens} enviando={enviando} aviso={aviso} fontes={fontes} aoCopiar={(m) => void copiar(m)} aoVirarDemanda={pedirDemanda} aoEditar={editar} />
+              <Mensagens key={atual} mensagens={visiveis} enviando={enviando} aviso={aviso} fontes={fontes} aoCopiar={(m) => void copiar(m)} aoVirarDemanda={pedirDemanda} aoEditar={editar} />
             )}
           </div>
         </div>
 
         <div data-consulta-compositor className="shrink-0 px-6 pt-2 pb-4">
+          {falha !== undefined && (
+            <Alert variante="perigo" className="mx-auto mb-2 w-full max-w-3xl">
+              <p data-falha-de-envio className="m-0">
+                {TEXTO_DA_FALHA[falha]}
+              </p>
+            </Alert>
+          )}
+          {cardCriado !== null && (
+            <Alert variante="sucesso" className="mx-auto mb-2 flex w-full max-w-3xl items-center justify-between gap-2">
+              <span data-card-criado>
+                Demanda criada no Flow30.{" "}
+                <a href={cardCriado} className="font-semibold text-link underline">
+                  Abrir o card
+                </a>
+              </span>
+              <button
+                type="button"
+                aria-label="Dispensar o aviso"
+                onClick={() => setCardCriado(null)}
+                className="ml-auto inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-campo border-0 bg-transparent text-texto-fraco focus-visible:outline-2 focus-visible:outline-foco"
+              >
+                <X aria-hidden="true" focusable="false" size={14} />
+              </button>
+            </Alert>
+          )}
           <Compositor
+            texto={rascunho}
+            aoMudarTexto={escrever}
             enviando={enviando}
-            anexos={anexos}
+            anexando={anexando}
+            anexos={anexosNoCampo}
             aoAnexar={anexar}
             aoRemoverAnexo={(id) => void removerAnexo(id)}
             aoAnexarDoDrive={() => setSeletorDrive(true)}
-            aoEnviar={enviar}
+            aoEnviar={(t) => enviar(t, true)}
             fontes={fontes}
             aoMudarFontes={setFontes}
             semIa={aviso === "ia_nao_configurada"}
@@ -457,16 +707,17 @@ export function ConsultaTela({ cliente, clienteDrive }: { cliente: ClienteConsul
           aberto
           aoFechar={() => setPedido(null)}
           titulo={pedido.titulo}
-          areas={pedido.areas ?? AREAS_DO_CARD}
+          areas={(pedido.areas ?? AREAS_DO_CARD).filter((a) => graveis.has(a.codigo))}
+          semAreas={semAreas}
           areaInicial={pedido.areaInicial}
           tituloInicial={pedido.tituloInicial}
-          rotuloDoBotao={pedido.encaminhar ? "Criar e encaminhar" : "Criar demanda"}
+          rotuloDoBotao={pedido.encaminhar ? "Escolher destinatário" : "Criar demanda"}
           aoConfirmar={confirmar}
           previa={pedido.previa}
         />
       )}
       {encaminhando !== null && (
-        <ModalEncaminhar aberto aoFechar={() => setEncaminhando(null)} tipo="card" itemId={encaminhando.cardId} rotulo={encaminhando.rotulo} />
+        <ModalEncaminhar aberto aoFechar={() => setEncaminhando(null)} tipo="card" novo={encaminhando.novo} rotulo={encaminhando.rotulo} />
       )}
     </div>
   );

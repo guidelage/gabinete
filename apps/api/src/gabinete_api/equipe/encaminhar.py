@@ -68,6 +68,51 @@ def com_referencia(ctx: Contexto, mensagens: list[dict[str, Any]]) -> list[dict[
     return mensagens
 
 
+def _para_a_tela(linhas: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": r["o_id"],
+            "nome": r["o_nome"],
+            "handle": r["o_handle"],
+            "avatar_url": f"/pessoas/{r['o_id']}/avatar?v={r['o_avatar_versao']}" if r["o_avatar_versao"] else None,
+            "nivel": r["o_nivel"],
+            "titulo_cargo": r["o_titulo_cargo"],
+        }
+        for r in linhas
+    ]
+
+
+def destinatarios_de(ctx: Contexto, ref_tipo: str, ref_id: UUID) -> list[dict[str, Any]]:
+    """Colegas ativos com acesso ao item, do jeito que a tela mostra. Quem envia sem acesso ao item: 404."""
+    with erros_do_banco(), ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT * FROM equipe.encaminhar_destinatarios(%s, %s)", (ref_tipo, ref_id))
+        return _para_a_tela(cur.fetchall())
+
+
+def destinatarios_de_card_novo(ctx: Contexto, area_id: UUID) -> list[dict[str, Any]]:
+    """Os mesmos colegas, para um card `interno` que AINDA NÃO existe na área: chefia, deputado e membros ativos dela (o
+    que `mesa.usuario_ve_card` diria de um card sem responsável, convite nem compartilhamento). Só leitura. Um teste
+    compara, área por área, com `equipe.encaminhar_destinatarios` de um card de verdade."""
+    with erros_do_banco(), ctx.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "SELECT o.o_id, o.o_nome, o.o_handle, o.o_avatar_versao, o.o_nivel, o.o_titulo_cargo"
+            " FROM equipe.organograma() o"
+            " WHERE o.o_id <> app.usuario_atual()"
+            "   AND (app.usuario_tem_papel(o.o_id, 'chefia') OR app.usuario_tem_papel(o.o_id, 'deputado')"
+            "        OR EXISTS (SELECT 1 FROM core.membro_area m"
+            "                    WHERE m.usuario_id = o.o_id AND m.ativo AND m.area_id = %s))"
+            " ORDER BY lower(o.o_nome), o.o_id",
+            (area_id,),
+        )
+        return _para_a_tela(cur.fetchall())
+
+
+def encaminhar_card(ctx: Contexto, card_id: UUID, destinatario_id: UUID, recado: str | None) -> None:
+    """Para o card recém-criado, NA MESMA transação do pedido: se o banco recusar o envio, o card também não fica."""
+    with erros_do_banco():
+        ctx.conn.execute("SELECT equipe.encaminhar('card', %s, %s, NULL, %s)", (card_id, destinatario_id, recado))
+
+
 @router.get("/destinatarios")
 def destinatarios(
     ctx: Ctx,
@@ -78,20 +123,8 @@ def destinatarios(
 ) -> dict[str, Any]:
     """Colegas ativos que realmente têm acesso ao item (a tela só oferece estes). Quem envia sem acesso ao item: 404."""
     response.headers.update(_SEM_CACHE)
-    with erros_do_banco(), ctx.conn.cursor(row_factory=dict_row) as cur:
-        cur.execute("SELECT * FROM equipe.encaminhar_destinatarios(%s, %s)", (ref_tipo, ref_id))
-        linhas = cur.fetchall()
     termo = (q or "").strip().lower()
-    itens = [
-        {
-            "id": r["o_id"],
-            "nome": r["o_nome"],
-            "handle": r["o_handle"],
-            "avatar_url": f"/pessoas/{r['o_id']}/avatar?v={r['o_avatar_versao']}" if r["o_avatar_versao"] else None,
-            "nivel": r["o_nivel"],
-            "titulo_cargo": r["o_titulo_cargo"],
-        }
-        for r in linhas
-        if not termo or termo in r["o_nome"].lower() or termo in (r["o_handle"] or "").lower()
-    ]
+    itens = destinatarios_de(ctx, ref_tipo, ref_id)
+    if termo:
+        itens = [i for i in itens if termo in i["nome"].lower() or termo in (i["handle"] or "").lower()]
     return {"itens": itens}

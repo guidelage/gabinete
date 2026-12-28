@@ -11,6 +11,7 @@ import io
 import json
 import logging
 import os
+import threading
 from collections.abc import Iterator
 from typing import Any
 from uuid import UUID
@@ -618,6 +619,47 @@ def test_destinatarios_do_card_saem_antes_de_ele_existir_e_nada_fica_gravado() -
     assert _destinatarios(c, "chefia", ASSESSOR_FISC).status_code == 403
     assert _destinatarios(c, "naoexiste").status_code == 422
     assert _contagens() == antes
+
+
+def test_destinatarios_do_card_nao_esperam_a_trava_da_auditoria() -> None:
+    """Gravar card (mesmo de ensaio, desfeito depois) audita e trava `auditoria.cabeca`, que serializa toda escrita
+    auditada do sistema. Listar destinatários é leitura: responde com a trava ocupada por outra transação."""
+    c = _app()
+    cabecalhos = _h(CHEFIA)
+    respostas: list[httpx2.Response] = []
+    pedido = threading.Thread(
+        target=lambda: respostas.append(
+            c.get("/consulta/destinatarios-do-card", params={"area": "legislativo"}, headers=cabecalhos)
+        ),
+        daemon=True,
+    )
+    with _su() as outra, outra.transaction():
+        outra.execute("SELECT 1 FROM auditoria.cabeca WHERE id = 1 FOR UPDATE")
+        pedido.start()
+        pedido.join(10)
+        respondeu_com_a_trava_ocupada = not pedido.is_alive()
+    pedido.join(30)  # solta a trava; quem esperava termina
+    assert respondeu_com_a_trava_ocupada
+    assert [r.status_code for r in respostas] == [200]
+
+
+def test_destinatarios_do_card_sao_os_mesmos_de_um_card_de_verdade_em_cada_area() -> None:
+    """A lista antecipada repete a regra de visibilidade do card `interno` novo; se o banco mudar a regra, falha aqui."""
+    c = _app()
+    with _su() as su:
+        areas = [str(a[0]) for a in su.execute("SELECT codigo FROM core.area WHERE ativa ORDER BY codigo").fetchall()]
+    assert areas
+    conv = _conversa(c)
+    _perguntar(c, conv, "quais pautas nas redes?", ["redes"])
+    for area in areas:
+        antes = _destinatarios(c, area).json()["itens"]
+        card = c.post(f"/consulta/conversas/{conv}/virar-demanda", json={"area": area}, headers=_h(CHEFIA)).json()
+        depois = c.get(
+            "/equipe/encaminhar/destinatarios",
+            params={"ref_tipo": "card", "ref_id": card["card_id"]},
+            headers=_h(CHEFIA),
+        ).json()["itens"]
+        assert antes == depois, area
 
 
 def _caminhos_de_card(c: TestClient) -> list[tuple[str, dict[str, Any]]]:

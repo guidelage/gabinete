@@ -890,6 +890,30 @@ describe("Consulta30 · troca de conversa e travas de envio (PR #122)", () => {
     expect(document.querySelector("[data-falha-de-envio]")).not.toBeNull();
   });
 
+  it("F7: a conversa nova cujo envio falha depois da troca entra na lista e devolve a pergunta ao ser aberta", async () => {
+    const pedido = emVoo();
+    let criada = false;
+    const NOVA = { ...CONVERSA, id: "novo", titulo: "Conversa recém-criada", total_mensagens: 0 };
+    const c = duasConversas({
+      conversas: vi.fn(async () => ok({ itens: criada ? [NOVA, CONVERSA, FIXADA] : [CONVERSA, FIXADA] })),
+      criarConversa: vi.fn(async () => {
+        criada = true;
+        return ok(NOVA);
+      }),
+      conversa: vi.fn(async (id: string) => ok(id === "novo" ? { ...NOVA, mensagens: [], anexos_pendentes: [] } : OUTRA)),
+      enviarMensagem: vi.fn(() => pedido.promessa),
+    });
+    await abrir(c);
+    await perguntar();
+    await clicar(conversaNaLista("Pauta fixa"));
+    await pedido.soltar(falha(503, "http_503"));
+    await esperar();
+    expect(conversaNaLista("Conversa recém-criada")).toBeDefined();
+    await clicar(conversaNaLista("Conversa recém-criada"));
+    expect(compositor().value).toBe("demandas paradas de esgoto");
+    expect(document.querySelector("[data-falha-de-envio]")).not.toBeNull();
+  });
+
   it("F7: o anexo que termina de subir depois da troca não vira chip da outra conversa", async () => {
     const pedido = emVoo();
     await abrir(duasConversas({ anexar: vi.fn(() => pedido.promessa) }));

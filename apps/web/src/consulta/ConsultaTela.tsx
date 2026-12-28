@@ -214,13 +214,15 @@ export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: Client
             atualRef.current = id;
             setAtual(id);
           }
+          // Já entra na lista: se o primeiro envio falhar com a pessoa em outra conversa, é por ali que ela volta.
+          void recarregarConversas();
           return id;
         });
         criando.current.set(chave, promessa);
       }
       return promessa;
     },
-    [avisar, cliente, fontes, projetoFiltro],
+    [avisar, cliente, fontes, projetoFiltro, recarregarConversas],
   );
 
   /** `doCampo`: a pergunta saiu do compositor, que se esvazia já (o que for digitado na espera fica). */

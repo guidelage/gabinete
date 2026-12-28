@@ -427,6 +427,24 @@ describe("Consulta30 · Fontes públicas (diálogo)", () => {
     expect(c.virarDemandaPublica).toHaveBeenCalledWith({ fonte: "camara", titulo: "PL · 1/2026", resumo: "Ementa X", url: "https://www.camara.leg.br/p", area: "legislativo", prioridade: "media" });
   });
 
+  it("PNCP sem correspondência mostra o recorte lido e não diz que a contratação não existe", async () => {
+    const dados = {
+      itens: [],
+      analisados: 50,
+      correspondencias: 0,
+      total_no_periodo: 1234,
+      recorte: { modalidade: 6, modalidade_nome: "Pregão eletrônico", uf: "RJ", de: "2026-11-27", ate: "2026-12-27", pagina: 1 },
+    };
+    await abrirApis(cliente({ pncp: vi.fn(async () => ok({ fonte: "pncp", rotulo: "PNCP", dados })) }));
+    const li = document.querySelectorAll("ul[aria-label='Fontes públicas'] > li")[2] as HTMLElement;
+    expect(li.textContent).toContain("Só pregão eletrônico do RJ");
+    await digitar(li.querySelector("input"), "ambulância");
+    await clicar(botao(li, "Consultar"));
+    expect(li.textContent).toContain("pregão eletrônico (RJ), publicações de 27/11/2026 a 27/12/2026");
+    expect(li.querySelector("[role='status']")?.textContent).toContain("Isso não quer dizer que não existam contratações");
+    expect(li.textContent).not.toContain("A fonte não devolveu registros");
+  });
+
   it("DataJud sem chave explica o que falta, sem campo de busca", async () => {
     await abrirApis(cliente({ catalogo: vi.fn(async () => ok({ itens: [{ fonte: "datajud", rotulo: "DataJud", host: "h", estado: "nao_configurado", falta: "GABINETE_DATAJUD_API_KEY", ultima_consulta: null }] })) }));
     const datajud = document.querySelectorAll("ul[aria-label='Fontes públicas'] > li")[5] as HTMLElement;

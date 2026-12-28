@@ -261,18 +261,23 @@ def params_pncp(
     return params
 
 
+# Folga sobre qualquer objeto de compra real: o filtro por palavra não pode parar no corte de exibição.
+_OBJETO_INTEIRO = 20_000
+
+
 def normalizar_pncp(dado: Any, termo: str | None = None) -> dict[str, Any]:
     """Resposta de `/api/consulta/v1/contratacoes/publicacao` (`data`, `totalRegistros`, `totalPaginas`). A API não tem
-    busca por palavra: `termo` filtra o OBJETO da compra na página recebida (sem acento e sem caixa)."""
+    busca por palavra: `termo` filtra o OBJETO da compra na página recebida (sem acento e sem caixa). `analisados` e
+    `correspondencias` dizem o tamanho do recorte, para a tela não passar "nada nesta página" por "não existe"."""
     itens = _chave(dado, "data")
     alvo = _sem_acento(termo.strip()) if termo and termo.strip() else None
+    recebidos = [it for it in itens if isinstance(it, dict)] if isinstance(itens, list) else []
     saida: list[dict[str, Any]] = []
-    for it in itens if isinstance(itens, list) else []:
-        if not isinstance(it, dict):
+    for it in recebidos:
+        inteiro = limpar(it.get("objetoCompra"), _OBJETO_INTEIRO)
+        if alvo is not None and alvo not in _sem_acento(inteiro or ""):
             continue
-        objeto = limpar(it.get("objetoCompra"), 400)
-        if alvo is not None and alvo not in _sem_acento(objeto or ""):
-            continue
+        objeto = inteiro[:400] if inteiro else None
         orgao: dict[str, Any] = it["orgaoEntidade"] if isinstance(it.get("orgaoEntidade"), dict) else {}
         unidade: dict[str, Any] = it["unidadeOrgao"] if isinstance(it.get("unidadeOrgao"), dict) else {}
         cnpj, ano, seq = str(orgao.get("cnpj") or ""), it.get("anoCompra"), it.get("sequencialCompra")
@@ -300,6 +305,8 @@ def normalizar_pncp(dado: Any, termo: str | None = None) -> dict[str, Any]:
         if alvo is not None
         else (total if isinstance(total, int) and not isinstance(total, bool) else len(saida)),
         "total_no_periodo": total if isinstance(total, int) and not isinstance(total, bool) else None,
+        "analisados": len(recebidos),
+        "correspondencias": len(saida),
     }
 
 

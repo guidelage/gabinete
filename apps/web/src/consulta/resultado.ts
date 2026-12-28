@@ -1,6 +1,7 @@
 // Regras puras da tela de APIs Públicas (PR #64): transforma o dado já normalizado pelo servidor em cartões de leitura e
 // traduz os códigos de erro. Sem React e sem rede; os testes conferem aqui o que a tela mostra.
 
+import { dataBr, lerDataIso } from "../lib/datas";
 import type { FonteApi, ResultadoApi } from "./api";
 
 export interface EntradaDeResultado {
@@ -15,6 +16,43 @@ const texto = (v: unknown): string => (typeof v === "string" ? v : typeof v === 
 const juntar = (...partes: unknown[]): string => partes.map(texto).filter((p) => p !== "").join(" · ");
 const lista = (v: unknown): Record<string, unknown>[] =>
   Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null) : [];
+
+/**
+ * O que o PNCP de fato leu (uma página de uma modalidade num período): a API oficial não busca por palavra, então "nada
+ * nesta página" não é "não existe". `linha` acompanha todo resultado; `vazio` é o texto de quando nada casou.
+ */
+export function recorteDoPncp(r: ResultadoApi): { linha: string; vazio: string } | null {
+  const d = r.dados;
+  if (r.fonte !== "pncp" || typeof d.recorte !== "object" || d.recorte === null) return null;
+  const recorte = d.recorte as Record<string, unknown>;
+  const dia = (v: unknown): string => {
+    const lido = lerDataIso(texto(v));
+    return lido === null ? texto(v) : dataBr(lido);
+  };
+  const numero = (n: number): string => n.toLocaleString("pt-BR");
+  const modalidade = texto(recorte.modalidade_nome).toLowerCase();
+  const analisados = typeof d.analisados === "number" ? d.analisados : 0;
+  const total = typeof d.total_no_periodo === "number" ? d.total_no_periodo : null;
+  const correspondencias = typeof d.correspondencias === "number" ? d.correspondencias : 0;
+  const mostrados = lista(d.itens).length;
+  const linha = [
+    `Recorte consultado: ${modalidade} (${texto(recorte.uf) || "todo o país"}), publicações de ${dia(recorte.de)} a ${dia(recorte.ate)}.`,
+    total === null
+      ? `Analisados ${numero(analisados)} registros (página ${texto(recorte.pagina)}); a fonte não informou o total do período.`
+      : `Analisados ${numero(analisados)} de ${numero(total)} registros do período (página ${texto(recorte.pagina)}).`,
+    correspondencias > mostrados ? `Mostrando ${numero(mostrados)} de ${numero(correspondencias)} correspondências.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const fora = "outras modalidades ficam fora desta busca.";
+  const parcial = `Nada encontrado nos ${numero(analisados)} registros analisados. Isso não quer dizer que não existam contratações: `;
+  let vazio: string;
+  if (total === null) vazio = `${parcial}pode haver outros registros no período, e ${fora}`;
+  else if (analisados < total) vazio = `${parcial}${numero(total - analisados)} registros do período não foram lidos, e ${fora}`;
+  else if (total === 0) vazio = `Nenhum registro de ${modalidade} publicado nesse período. Outras modalidades ficam fora desta busca.`;
+  else vazio = `Nenhum dos ${numero(total)} registros de ${modalidade} do período cita o termo. Outras modalidades ficam fora desta busca.`;
+  return { linha, vazio };
+}
 
 export function entradasDoResultado(r: ResultadoApi): EntradaDeResultado[] {
   const d = r.dados;

@@ -26,7 +26,7 @@ export function ApisPublicasDialogo({ cliente, aberto, aoFechar, aoPedirDemanda 
     () => [
       { fonte: "brasilapi" as const, chave: "cnpj", titulo: "CNPJ (BrasilAPI)", campo: "CNPJ", dica: "14 dígitos, com ou sem pontuação", consultar: (v: string) => cliente.cnpj(v.replace(/[.\-/\s]/g, "")) },
       { fonte: "brasilapi" as const, chave: "cep", titulo: "CEP (BrasilAPI)", campo: "CEP", dica: "8 dígitos", consultar: (v: string) => cliente.cep(v.replace(/\D/g, "")) },
-      { fonte: "pncp" as const, chave: "pncp", titulo: "Contratações (PNCP)", campo: "Objeto da contratação", dica: "Ex.: ambulância, merenda; últimos 30 dias, filtra o RJ", consultar: (v: string) => cliente.pncp(v) },
+      { fonte: "pncp" as const, chave: "pncp", titulo: "Contratações (PNCP)", campo: "Objeto da contratação", dica: "Ex.: ambulância, merenda. Só pregão eletrônico do RJ, últimos 30 dias, nos primeiros 50 registros", consultar: (v: string) => cliente.pncp(v) },
       { fonte: "camara" as const, chave: "camara", titulo: "Proposições (Câmara dos Deputados)", campo: "Palavra-chave", dica: "Ementa da proposição", consultar: (v: string) => cliente.camara(v) },
       { fonte: "senado" as const, chave: "senado", titulo: "Matérias (Senado Federal)", campo: "Palavra-chave", dica: "Ementa da matéria", consultar: (v: string) => cliente.senado(v) },
       {

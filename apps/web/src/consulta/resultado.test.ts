@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ResultadoApi } from "./api";
-import { AREA_PADRAO_DA_FONTE, entradasDoResultado, mensagemDaApiPublica, resumoParaCopiar } from "./resultado";
+import { AREA_PADRAO_DA_FONTE, entradasDoResultado, mensagemDaApiPublica, recorteDoPncp, resumoParaCopiar } from "./resultado";
 
 const r = (fonte: ResultadoApi["fonte"], dados: Record<string, unknown>): ResultadoApi => ({ fonte, rotulo: fonte, dados });
 
@@ -30,6 +30,44 @@ describe("entradasDoResultado", () => {
   it("sem itens, devolve lista vazia (nada é inventado)", () => {
     expect(entradasDoResultado(r("pncp", { itens: [] }))).toEqual([]);
     expect(entradasDoResultado(r("camara", {}))).toEqual([]);
+  });
+});
+
+describe("recorteDoPncp", () => {
+  const recorte = { modalidade: 6, modalidade_nome: "Pregão eletrônico", uf: "RJ", de: "2026-11-27", ate: "2026-12-27", pagina: 1 };
+  const pncp = (dados: Record<string, unknown>) => recorteDoPncp(r("pncp", { recorte, itens: [], ...dados }));
+
+  it("diz a modalidade, a UF, o período e quanto foi lido (sem deslocar o dia em nenhum fuso)", () => {
+    expect(pncp({ analisados: 50, total_no_periodo: 1234, correspondencias: 0 })?.linha).toBe(
+      "Recorte consultado: pregão eletrônico (RJ), publicações de 27/11/2026 a 27/12/2026. Analisados 50 de 1.234 registros do período (página 1).",
+    );
+  });
+
+  it("sem resultado numa leitura parcial, nunca afirma que não existe contratação", () => {
+    const vazio = pncp({ analisados: 50, total_no_periodo: 1234, correspondencias: 0 })?.vazio;
+    expect(vazio).toContain("Nada encontrado nos 50 registros analisados");
+    expect(vazio).toContain("Isso não quer dizer que não existam contratações");
+    expect(vazio).toContain("1.184 registros do período não foram lidos");
+    expect(vazio).toContain("outras modalidades ficam fora");
+  });
+
+  it("leitura completa do período, período sem registro e total não informado", () => {
+    expect(pncp({ analisados: 12, total_no_periodo: 12 })?.vazio).toBe(
+      "Nenhum dos 12 registros de pregão eletrônico do período cita o termo. Outras modalidades ficam fora desta busca.",
+    );
+    expect(pncp({ analisados: 0, total_no_periodo: 0 })?.vazio).toBe(
+      "Nenhum registro de pregão eletrônico publicado nesse período. Outras modalidades ficam fora desta busca.",
+    );
+    const semTotal = pncp({ analisados: 50, total_no_periodo: null });
+    expect(semTotal?.linha).toContain("Analisados 50 registros (página 1); a fonte não informou o total do período.");
+    expect(semTotal?.vazio).toContain("pode haver outros registros no período");
+  });
+
+  it("avisa quando há mais correspondências do que as mostradas; sem recorte, não inventa um", () => {
+    const itens = Array.from({ length: 20 }, () => ({}));
+    expect(pncp({ itens, analisados: 50, total_no_periodo: 60, correspondencias: 27 })?.linha).toContain("Mostrando 20 de 27 correspondências.");
+    expect(recorteDoPncp(r("pncp", { itens: [] }))).toBeNull();
+    expect(recorteDoPncp(r("camara", { recorte, itens: [] }))).toBeNull();
   });
 });
 

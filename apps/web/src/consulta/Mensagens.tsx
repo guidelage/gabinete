@@ -160,7 +160,7 @@ function BolhaDoUsuario({ m, depois, bloqueada, aoEditar }: { m: MensagemConsult
           </button>
         </Dica>
       )}
-      <div className={`grid gap-2 rounded-painel border border-borda-cartao bg-selecao px-4 py-2.5 ${editando ? "w-full max-w-[85%]" : "max-w-[85%]"}`}>
+      <div className={`grid min-w-0 grid-cols-1 gap-2 rounded-painel border border-borda-cartao bg-selecao px-4 py-2.5 ${editando ? "w-full max-w-[85%]" : "max-w-[85%]"}`}>
         {editando ? (
           <form
             aria-label="Editar mensagem"
@@ -259,7 +259,7 @@ function PilulaDeFontes({ rotulo, total, tipo, children }: { rotulo: string; tot
         <ChevronDown aria-hidden="true" focusable="false" size={13} className={cn("transicao", aberta && "rotate-180")} />
       </button>
       {aberta && (
-        <div id={id} data-fontes-abertas={tipo} className="consulta-abre basis-full">
+        <div id={id} data-fontes-abertas={tipo} className="consulta-abre min-w-0 basis-full">
           {children}
         </div>
       )}
@@ -274,7 +274,7 @@ function FontesDaResposta({ fontes, web }: { fontes: FonteConsulta[]; web: Fonte
     <div className="flex flex-wrap items-start gap-1.5" data-fontes-resposta>
       {fontes.length > 0 && (
         <PilulaDeFontes rotulo="Fontes do gabinete" total={fontes.length} tipo="gabinete">
-          <ul className="m-0 grid list-none gap-1.5 p-0 sm:grid-cols-2">
+          <ul className="m-0 grid grid-cols-1 list-none gap-1.5 p-0 sm:grid-cols-2">
             {fontes.map((f) => (
               <li key={f.href + f.rotulo}>
                 <a
@@ -291,14 +291,14 @@ function FontesDaResposta({ fontes, web }: { fontes: FonteConsulta[]; web: Fonte
       )}
       {seguras.length > 0 && (
         <PilulaDeFontes rotulo="Fontes da web" total={seguras.length} tipo="web">
-          <ol data-fontes-web className="m-0 grid list-none gap-1.5 p-0">
+          <ol data-fontes-web className="m-0 grid grid-cols-1 list-none gap-1.5 p-0">
             {seguras.map((f, i) => (
               <li key={f.url}>
                 <a
                   href={f.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="grid gap-0.5 rounded-campo border border-borda-campo bg-superficie px-3 py-2 text-sm text-texto no-underline transicao active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-foco [@media(any-hover:hover)]:hover:border-texto-fraco"
+                  className="grid grid-cols-1 gap-0.5 rounded-campo border border-borda-campo bg-superficie px-3 py-2 text-sm text-texto no-underline transicao active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-foco [@media(any-hover:hover)]:hover:border-texto-fraco"
                 >
                   <span className="flex items-center justify-between gap-2">
                     <span className="min-w-0 truncate font-medium">
@@ -308,7 +308,7 @@ function FontesDaResposta({ fontes, web }: { fontes: FonteConsulta[]; web: Fonte
                     <ExternalLink aria-hidden="true" focusable="false" size={13} className="shrink-0 text-texto-fraco" />
                   </span>
                   <span className="text-xs text-texto-fraco">{f.dominio}</span>
-                  {f.trecho !== "" && <span className="line-clamp-2 text-xs text-texto-fraco">{f.trecho}</span>}
+                  {f.trecho !== "" && <span className="line-clamp-2 text-xs break-words text-texto-fraco">{f.trecho}</span>}
                 </a>
               </li>
             ))}
@@ -343,7 +343,7 @@ function caiuParaLocal(m: MensagemConsulta, pergunta: MensagemConsulta | undefin
 /** Fio da conversa: bolhas do usuário à direita; respostas à esquerda em texto corrido, fontes recolhidas e ações leves. */
 export function Mensagens({ mensagens, enviando, aviso, fontes, aoCopiar, aoVirarDemanda, aoEditar }: Props) {
   return (
-    <ol aria-label="Mensagens" aria-live="polite" className="m-0 grid list-none gap-8 p-0">
+    <ol aria-label="Mensagens" aria-live="polite" className="m-0 grid grid-cols-1 list-none gap-8 p-0">
       {mensagens.map((m, idx) => {
         if (m.papel === "usuario") return <BolhaDoUsuario key={m.id} m={m} depois={mensagens.slice(idx + 1)} bloqueada={enviando} aoEditar={aoEditar} />;
         const pergunta = mensagens
@@ -366,16 +366,16 @@ export function Mensagens({ mensagens, enviando, aviso, fontes, aoCopiar, aoVira
                 <Sparkles aria-hidden="true" focusable="false" size={14} />
               </span>
             </Dica>
-            <article aria-label="Resposta do Base30" className="grid min-w-0 flex-1 gap-3">
+            <article aria-label="Resposta do Base30" className="grid min-w-0 flex-1 grid-cols-1 gap-3">
               {caiu && (
                 <span data-caiu-modo-local className="w-fit rounded-full bg-trilho px-2 py-0.5 text-[11px] font-medium text-texto-fraco">
                   Modo local
                 </span>
               )}
-              <div className="grid gap-3">
+              <div className="grid grid-cols-1 gap-3">
                 {blocosDaResposta(m.conteudo).map((b, i) => (
-                  <section key={i} data-bloco-resposta className="grid gap-1">
-                    {b.titulo !== null && <h4 className="m-0 font-display text-sm font-bold text-texto">{b.titulo}</h4>}
+                  <section key={i} data-bloco-resposta className="grid grid-cols-1 gap-1">
+                    {b.titulo !== null && <h4 className="m-0 font-display text-sm font-bold break-words text-texto">{b.titulo}</h4>}
                     {b.paragrafos.map((t, k) => (
                       <p key={k} className="m-0 text-sm leading-relaxed break-words text-texto">
                         {t}

@@ -2,6 +2,7 @@
 // da pergunta da Central para a tela. A pergunta fica só em memória do módulo (NUNCA localStorage/sessionStorage: é
 // texto do usuário) e é consumida uma única vez.
 
+import { diasAtrasEmBrasilia } from "../lib/datas";
 import type { ConversaResumo, CorProjeto } from "./api";
 
 /** Classes literais (o Tailwind só gera o que enxerga no código). */
@@ -22,19 +23,16 @@ export const ROTULO_COR: Record<CorProjeto, string> = {
   neutra: "Cinza",
 };
 
-export type FaixaDaConversa = "Fixadas" | "Hoje" | "Últimos 7 dias" | "Anteriores";
-export const FAIXAS: readonly FaixaDaConversa[] = ["Fixadas", "Hoje", "Últimos 7 dias", "Anteriores"];
+export type FaixaDaConversa = "Fixadas" | "Hoje" | "Ontem" | "Últimos 7 dias" | "Anteriores";
+export const FAIXAS: readonly FaixaDaConversa[] = ["Fixadas", "Hoje", "Ontem", "Últimos 7 dias", "Anteriores"];
 
-function inicioDoDia(d: Date): number {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-}
-
-export function faixaDe(c: Pick<ConversaResumo, "fixada" | "atualizado_em">, agora: Date = new Date()): FaixaDaConversa {
+/** Faixa pelo dia civil de Brasília da última atividade, qualquer que seja o fuso do navegador. */
+export function faixaDe(c: Pick<ConversaResumo, "fixada" | "atualizado_em" | "ultima_atividade_em">, agora: Date = new Date()): FaixaDaConversa {
   if (c.fixada) return "Fixadas";
-  const data = new Date(c.atualizado_em);
-  if (Number.isNaN(data.getTime())) return "Anteriores";
-  const dias = Math.round((inicioDoDia(agora) - inicioDoDia(data)) / 86_400_000);
+  const dias = diasAtrasEmBrasilia(new Date(c.ultima_atividade_em ?? c.atualizado_em), agora);
+  if (Number.isNaN(dias)) return "Anteriores";
   if (dias <= 0) return "Hoje";
+  if (dias === 1) return "Ontem";
   return dias < 7 ? "Últimos 7 dias" : "Anteriores";
 }
 

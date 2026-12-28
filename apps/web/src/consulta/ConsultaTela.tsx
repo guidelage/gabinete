@@ -60,6 +60,21 @@ const juntar = (devolvido: string, digitado: string) => (digitado.trim() === "" 
 const semChave = <T,>(registro: Record<string, T>, chave: string): Record<string, T> =>
   Object.fromEntries(Object.entries(registro).filter(([k]) => k !== chave));
 
+/** O campo de uma conversa: o texto e, quando ele guarda uma pergunta que não saiu, por que ela está ali. */
+interface Campo {
+  texto: string;
+  falha?: "envio" | "apagada";
+}
+const TEXTO_DA_FALHA = {
+  envio: "A mensagem não saiu. Sua pergunta voltou para o campo: confira e envie de novo.",
+  apagada: "A conversa de onde saiu esta pergunta não abre mais. Ela veio para este campo: confira antes de enviar.",
+};
+/** Junta a pergunta que voltou ao que já está no campo `chave`, sem apagar nada. */
+const comPergunta = (campos: Record<string, Campo>, chave: string, texto: string, falha: "envio" | "apagada"): Record<string, Campo> => ({
+  ...campos,
+  [chave]: { texto: juntar(texto, campos[chave]?.texto ?? ""), falha },
+});
+
 /**
  * Consulta30: a IA do gabinete em conversa. Coluna esquerda com projetos e conversas (privados de quem as vê, RLS por
  * usuário no banco), fio de mensagens no centro e compositor flutuante. Cada resposta cruza só o que a pessoa já pode
@@ -85,16 +100,20 @@ export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: Client
   const [mensagens, setMensagens] = useState<MensagemConsulta[]>([]);
   const [anexos, setAnexos] = useState<AnexoDaMensagem[]>([]);
   const [fontes, setFontes] = useState<FontesDaPesquisa>(FONTES_PADRAO);
-  const [rascunho, setRascunho] = useState("");
+  /** Um campo por conversa: trocar de conversa troca o rascunho junto. */
+  const [campos, setCampos] = useState<Record<string, Campo>>({});
   /** Envios e edições em voo, por conversa: a pergunta provisória (ou `null` na edição). */
   const [pendentes, setPendentes] = useState<Record<string, MensagemConsulta | null>>({});
   const [subindo, setSubindo] = useState<readonly { n: number; chave: string }[]>([]);
   /** Trava síncrona: dois Enter seguidos chegam antes de o React redesenhar a tela. */
   const travas = useRef(new Set<string>());
   const criando = useRef(new Map<string, Promise<string | null>>());
-  /** Perguntas que falharam com a pessoa em outra conversa: voltam ao campo quando ela reabre a de origem. */
-  const devolvidas = useRef(new Map<string, string>());
-  const [falhaDeEnvio, setFalhaDeEnvio] = useState(false);
+  /** A "Nova conversa" em branco: a mesma até ser usada, para o rascunho dela não se perder. */
+  const novaLivre = useRef("nova:0");
+  /** Conversas que não abrem mais: o que delas voltar vai para o campo em uso. */
+  const apagadas = useRef(new Set<string>());
+  /** Gravações terminadas por conversa: um GET que estava no ar quando uma delas terminou traz uma foto velha. */
+  const gravacoes = useRef(new Map<string, number>());
   const [cardCriado, setCardCriado] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [acaoConversa, setAcaoConversa] = useState<AcaoDeConversa | null>(null);
@@ -109,6 +128,8 @@ export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: Client
   const enviando = atual in pendentes;
   const anexando = subindo.some((x) => x.chave === atual);
   const provisoria = pendentes[atual] ?? null;
+  const rascunho = campos[atual]?.texto ?? "";
+  const falha = campos[atual]?.falha;
   const visiveis = provisoria === null ? mensagens : [...mensagens, provisoria];
   const anexosNoCampo = anexos.filter((a) => !provisoria?.anexos?.some((x) => x.id === a.id));
 
@@ -141,56 +162,90 @@ export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: Client
   const mostrar = useCallback((chave: string) => {
     atualRef.current = chave;
     setAtual(chave);
-    setFalhaDeEnvio(false);
     setCardCriado(null);
   }, []);
 
-  /** Devolve ao campo a pergunta que não foi respondida: agora, ou quando a pessoa voltar à conversa dela. */
+  const gravou = useCallback((id: string) => {
+    gravacoes.current.set(id, (gravacoes.current.get(id) ?? 0) + 1);
+  }, []);
+
+  /** Campo esvaziado deixa de guardar a pergunta que voltou: o aviso dela sai junto. */
+  const escrever = useCallback((texto: string) => {
+    const chave = atualRef.current;
+    setCampos((c) => (texto === "" ? semChave(c, chave) : { ...c, [chave]: { ...c[chave], texto } }));
+  }, []);
+
+  /** A chave da "Nova conversa" em branco: só muda quando a anterior já começou a ser criada no servidor. */
+  const novaEmBranco = useCallback(() => {
+    if (criando.current.has(novaLivre.current)) novaLivre.current = `nova:${++contador.current}`;
+    return novaLivre.current;
+  }, []);
+
+  /**
+   * Devolve a um campo a pergunta que não foi respondida: o da conversa de origem; o da "Nova conversa", se ela não
+   * chegou a nascer; o que está na tela, se ela não abre mais.
+   */
   const devolver = useCallback(
     (origem: string, texto: string) => {
-      if (atualRef.current === origem) {
-        setRascunho((digitado) => juntar(texto, digitado));
-        setFalhaDeEnvio(true);
-        return;
-      }
-      devolvidas.current.set(ehNova(origem) ? "nova" : origem, texto);
-      avisar("Uma pergunta feita antes de trocar de conversa não foi respondida. Ela volta ao campo quando você abrir aquela conversa.", "erro");
+      const apagada = apagadas.current.has(origem);
+      const destino = apagada ? atualRef.current : ehNova(origem) ? novaEmBranco() : origem;
+      setCampos((c) => comPergunta(c, destino, texto, apagada ? "apagada" : "envio"));
+      if (destino === atualRef.current) return;
+      avisar(
+        ehNova(origem)
+          ? "Uma pergunta feita antes de trocar de conversa não foi enviada. Ela está no campo de “Nova conversa” enquanto você não sair da Consulta30."
+          : "Uma pergunta feita antes de trocar de conversa não foi respondida. Ela está no campo daquela conversa enquanto você não sair da Consulta30.",
+        "erro",
+      );
     },
-    [avisar],
+    [avisar, novaEmBranco],
   );
-  const recuperar = useCallback((chave: string) => {
-    const texto = devolvidas.current.get(chave);
-    if (texto === undefined) return;
-    devolvidas.current.delete(chave);
-    setRascunho((digitado) => juntar(texto, digitado));
-    setFalhaDeEnvio(true);
+
+  /** A conversa não abre mais: a pergunta que esperava no campo dela vem para o campo em uso. */
+  const esquecer = useCallback((id: string) => {
+    apagadas.current.add(id);
+    const destino = atualRef.current;
+    setCampos((c) => {
+      const preso = c[id];
+      const resto = semChave(c, id);
+      return preso?.falha === undefined ? resto : comPergunta(resto, destino, preso.texto, "apagada");
+    });
   }, []);
 
   const nova = useCallback(() => {
     navegacao.current += 1;
-    mostrar(`nova:${++contador.current}`);
+    mostrar(novaEmBranco());
     setMensagens([]);
     setAnexos([]);
     setAviso(null);
-    recuperar("nova");
-  }, [mostrar, recuperar]);
+  }, [mostrar, novaEmBranco]);
 
   const abrir = useCallback(
     async (id: string) => {
       const vez = ++navegacao.current;
-      const r = await cliente.conversa(id);
-      if (navegacao.current !== vez) return; // a pessoa já pediu outra
-      if (!r.ok) {
-        avisar(mensagemDeErro(r), "erro");
+      for (;;) {
+        const antes = gravacoes.current.get(id) ?? 0;
+        const r = await cliente.conversa(id);
+        if (navegacao.current !== vez) return; // a pessoa já pediu outra
+        // Envio, edição ou anexo desta conversa terminou com o pedido no ar: pede de novo.
+        if ((gravacoes.current.get(id) ?? 0) !== antes) continue;
+        if (!r.ok) {
+          avisar(mensagemDeErro(r), "erro");
+          if (r.status === 404) {
+            if (atualRef.current === id) nova();
+            esquecer(id);
+            void recarregarConversas();
+          }
+          return;
+        }
+        mostrar(id);
+        setMensagens(r.dados.mensagens);
+        setAnexos(r.dados.anexos_pendentes ?? []);
+        setAviso(null);
         return;
       }
-      mostrar(id);
-      setMensagens(r.dados.mensagens);
-      setAnexos(r.dados.anexos_pendentes ?? []);
-      setAviso(null);
-      recuperar(id);
     },
-    [avisar, cliente, mostrar, recuperar],
+    [avisar, cliente, esquecer, mostrar, nova, recarregarConversas],
   );
 
   /** Garante a conversa daquela chave (cria uma única vez, na primeira mensagem ou no primeiro anexo) e devolve o id. */
@@ -203,6 +258,16 @@ export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: Client
           if (!r.ok) {
             criando.current.delete(chave);
             avisar(mensagemDeErro(r), "erro");
+            // A pessoa já está noutra "Nova conversa": o que digitou nesta, que não nasceu, vai junto para lá.
+            const destino = atualRef.current === chave ? chave : novaEmBranco();
+            if (destino !== chave) {
+              setCampos((c) => {
+                const campo = c[chave];
+                if (campo === undefined) return c;
+                const texto = [campo.texto, c[destino]?.texto].filter(Boolean).join("\n");
+                return { ...semChave(c, chave), [destino]: { ...c[destino], texto } };
+              });
+            }
             return null;
           }
           const id = r.dados.id;
@@ -210,6 +275,10 @@ export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: Client
           if (travas.current.delete(chave)) travas.current.add(id);
           setPendentes((p) => (chave in p ? { ...semChave(p, chave), [id]: p[chave] ?? null } : p));
           setSubindo((lista) => lista.map((x) => (x.chave === chave ? { ...x, chave: id } : x)));
+          setCampos((c) => {
+            const campo = c[chave];
+            return campo === undefined ? c : { ...semChave(c, chave), [id]: campo };
+          });
           if (atualRef.current === chave) {
             atualRef.current = id;
             setAtual(id);
@@ -222,7 +291,7 @@ export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: Client
       }
       return promessa;
     },
-    [avisar, cliente, fontes, projetoFiltro, recarregarConversas],
+    [avisar, cliente, fontes, novaEmBranco, projetoFiltro, recarregarConversas],
   );
 
   /** `doCampo`: a pergunta saiu do compositor, que se esvazia já (o que for digitado na espera fica). */
@@ -233,8 +302,10 @@ export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: Client
       travas.current.add(origem);
       const provisorio: MensagemConsulta = { id: `local-${++contador.current}`, papel: "usuario", conteudo: texto, anexos };
       const enviados = anexos.map((a) => a.id);
-      if (doCampo) setRascunho("");
-      setFalhaDeEnvio(false);
+      setCampos((c) => {
+        const fica = doCampo ? "" : (c[origem]?.texto ?? "");
+        return fica === "" ? semChave(c, origem) : { ...c, [origem]: { texto: fica } };
+      });
       setAviso(null);
       setPendentes((p) => ({ ...p, [origem]: provisorio }));
       let chave = origem;
@@ -244,6 +315,7 @@ export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: Client
           if (id === null) return devolver(origem, texto);
           chave = id;
           const r = await cliente.enviarMensagem(id, { conteudo: texto, anexo_ids: enviados, ...pedidoDasFontes(fontes) });
+          gravou(id);
           if (!r.ok) {
             avisar(mensagemDeErro(r), "erro");
             return devolver(id, texto);
@@ -262,7 +334,7 @@ export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: Client
         }
       })();
     },
-    [anexos, avisar, cliente, devolver, fontes, garantirConversa, recarregarConversas, recarregarProjetos, subindo],
+    [anexos, avisar, cliente, devolver, fontes, garantirConversa, gravou, recarregarConversas, recarregarProjetos, subindo],
   );
 
   /** Edita uma mensagem já enviada: o servidor apaga o que veio depois e gera a nova resposta (devolve a conversa inteira). */
@@ -275,6 +347,7 @@ export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: Client
       setAviso(null);
       try {
         const r = await cliente.editarMensagem(id, m.id, { conteudo: texto, ...pedidoDasFontes(fontes) });
+        gravou(id);
         if (!r.ok) {
           avisar(mensagemDeErro(r), "erro");
           return false;
@@ -290,7 +363,7 @@ export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: Client
         setPendentes((p) => semChave(p, id));
       }
     },
-    [avisar, cliente, fontes, recarregarConversas],
+    [avisar, cliente, fontes, gravou, recarregarConversas],
   );
 
   // Pergunta que veio da barra da Central: abre uma conversa nova e envia uma única vez.
@@ -310,6 +383,7 @@ export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: Client
       const id = await garantirConversa(origem);
       if (id === null) return false;
       const r = await subir(id);
+      gravou(id);
       if (!r.ok) {
         avisar(mensagemDeErro(r), "erro");
         return false;
@@ -324,7 +398,9 @@ export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: Client
   const anexar = (arquivo: File) => subirAnexo((id) => cliente.anexar(id, arquivo));
   const anexarDoDrive = (item: ItemDrive) => subirAnexo((id) => drive.anexarNaConsulta(id, item.id));
   async function removerAnexo(id: string) {
+    const conversaId = atualRef.current;
     const r = await cliente.removerAnexo(id);
+    gravou(conversaId);
     if (!r.ok) {
       avisar(mensagemDeErro(r), "erro");
       return;
@@ -356,6 +432,7 @@ export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: Client
     if (!r.ok) return avisar(mensagemDeErro(r), "erro");
     setAcaoConversa(null);
     if (atualRef.current === id) nova();
+    esquecer(id);
     void recarregarConversas();
     void recarregarProjetos();
   };
@@ -572,10 +649,10 @@ export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: Client
         </div>
 
         <div data-consulta-compositor className="shrink-0 px-6 pt-2 pb-4">
-          {falhaDeEnvio && (
+          {falha !== undefined && (
             <Alert variante="perigo" className="mx-auto mb-2 w-full max-w-3xl">
               <p data-falha-de-envio className="m-0">
-                A mensagem não saiu. Sua pergunta voltou para o campo: confira e envie de novo.
+                {TEXTO_DA_FALHA[falha]}
               </p>
             </Alert>
           )}
@@ -599,7 +676,7 @@ export function ConsultaTela({ cliente, clienteDrive, areas }: { cliente: Client
           )}
           <Compositor
             texto={rascunho}
-            aoMudarTexto={setRascunho}
+            aoMudarTexto={escrever}
             enviando={enviando}
             anexando={anexando}
             anexos={anexosNoCampo}

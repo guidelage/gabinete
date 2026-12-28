@@ -1178,3 +1178,232 @@ describe("Consulta30 · criar e encaminhar card (PR #122)", () => {
     expect(link?.getAttribute("href")).toBe(HREF);
   });
 });
+
+describe("Consulta30 · rascunho, corrida e limite (code-review do PR #127)", () => {
+  const falhaDeEnvio = () => document.querySelector("[data-falha-de-envio]") as HTMLElement | null;
+  const semResposta = () => falha(500, "http_500");
+  const apagarPelaLista = async () => {
+    await clicar(botao(document.querySelector("section[aria-label='Hoje']")!, "Apagar"));
+    await clicar(botao(dialogoAberto(), "Apagar conversa"));
+  };
+
+  it("cada conversa tem o seu rascunho: trocar não leva o texto de uma para a outra", async () => {
+    await abrir(duasConversas());
+    await digitar(compositor(), "da conversa nova");
+    await clicar(conversaNaLista("Demandas paradas"));
+    expect(compositor().value).toBe("");
+    await digitar(compositor(), "só da A");
+    await clicar(conversaNaLista("Pauta fixa"));
+    expect(compositor().value).toBe("");
+    await digitar(compositor(), "só da B");
+    await clicar(conversaNaLista("Demandas paradas"));
+    expect(compositor().value).toBe("só da A");
+    await clicar(conversaNaLista("Pauta fixa"));
+    expect(compositor().value).toBe("só da B");
+    await novaConversa();
+    expect(compositor().value).toBe("da conversa nova");
+  });
+
+  it("o que se digita enquanto a conversa nasce vai com ela, e a próxima Nova conversa começa vazia", async () => {
+    const criacao = emVoo();
+    await abrir(cliente({ criarConversa: vi.fn(() => criacao.promessa) }));
+    await perguntar();
+    await digitar(compositor(), "a próxima");
+    await criacao.soltar(ok({ id: "novo", titulo: "Nova conversa", projeto_id: null, fixada: false, atualizado_em: AGORA }));
+    await esperar();
+    expect(compositor().value).toBe("a próxima");
+    await novaConversa();
+    expect(compositor().value).toBe("");
+  });
+
+  it("duas conversas novas que falham com a pessoa fora acumulam as duas perguntas em Nova conversa", async () => {
+    const criacoes = [emVoo(), emVoo()];
+    let n = 0;
+    await abrir(duasConversas({ criarConversa: vi.fn(() => criacoes[n++]!.promessa) }));
+    await perguntar("primeira pergunta");
+    await novaConversa();
+    await perguntar("segunda pergunta");
+    await clicar(conversaNaLista("Pauta fixa"));
+    await criacoes[0]!.soltar(semResposta());
+    await criacoes[1]!.soltar(semResposta());
+    await esperar();
+    expect(compositor().value).toBe("");
+    expect(document.body.textContent).toContain("no campo de “Nova conversa” enquanto você não sair da Consulta30");
+    await novaConversa();
+    expect(compositor().value).toContain("primeira pergunta");
+    expect(compositor().value).toContain("segunda pergunta");
+    expect(falhaDeEnvio()).not.toBeNull();
+  });
+
+  it("a pergunta de uma conversa nova que falhou não entra em outra conversa nova com envio em voo", async () => {
+    const criacoes = [emVoo(), emVoo()];
+    let n = 0;
+    await abrir(cliente({ criarConversa: vi.fn(() => criacoes[n++]!.promessa) }));
+    await perguntar("primeira pergunta");
+    await novaConversa();
+    await perguntar("segunda pergunta");
+    await criacoes[0]!.soltar(semResposta());
+    await esperar();
+    expect(compositor().value).toBe("");
+    expect(falhaDeEnvio()).toBeNull();
+    await novaConversa();
+    expect(compositor().value).toBe("primeira pergunta");
+  });
+
+  it("o que se digitou numa conversa nova que não nasceu vai junto para a Nova conversa", async () => {
+    const criacao = emVoo();
+    await abrir(cliente({ criarConversa: vi.fn(() => criacao.promessa) }));
+    await perguntar("primeira pergunta");
+    await digitar(compositor(), "com um detalhe");
+    await novaConversa();
+    await digitar(compositor(), "outra coisa");
+    await criacao.soltar(semResposta());
+    await esperar();
+    expect(compositor().value).toBe("primeira pergunta\ncom um detalhe\noutra coisa");
+  });
+
+  it("falha numa conversa que existe: o aviso diz onde a pergunta está", async () => {
+    const pedido = emVoo();
+    await abrir(duasConversas({ enviarMensagem: vi.fn(() => pedido.promessa) }));
+    await clicar(conversaNaLista("Demandas paradas"));
+    await perguntar();
+    await clicar(conversaNaLista("Pauta fixa"));
+    await pedido.soltar(semResposta());
+    await esperar();
+    expect(document.body.textContent).toContain("no campo daquela conversa enquanto você não sair da Consulta30");
+  });
+
+  it.each([["antes"], ["depois"]])("conversa apagada (envio falha %s de apagar): a pergunta volta na hora ao campo em uso", async (quando) => {
+    const pedido = emVoo();
+    await abrir(duasConversas({ enviarMensagem: vi.fn(() => pedido.promessa) }));
+    await clicar(conversaNaLista("Demandas paradas"));
+    await perguntar();
+    await clicar(conversaNaLista("Pauta fixa"));
+    await digitar(compositor(), "o que eu escrevia aqui");
+    if (quando === "antes") await pedido.soltar(semResposta());
+    await apagarPelaLista();
+    if (quando === "depois") await pedido.soltar(falha(404, "nao_encontrado"));
+    await esperar();
+    expect(compositor().value).toBe("demandas paradas de esgoto\no que eu escrevia aqui");
+    expect(falhaDeEnvio()?.textContent).toContain("não abre mais");
+  });
+
+  it("conversa apagada em outro lugar (404 ao reabrir): a pergunta dela vem para o campo em uso", async () => {
+    const pedido = emVoo();
+    let apagada = false;
+    const c = duasConversas({
+      conversa: vi.fn(async (id: string) => (id === "cv2" ? ok(OUTRA) : apagada ? falha(404, "nao_encontrado") : ok(COMPLETA))),
+      enviarMensagem: vi.fn(() => pedido.promessa),
+    });
+    await abrir(c);
+    await clicar(conversaNaLista("Demandas paradas"));
+    await perguntar();
+    await clicar(conversaNaLista("Pauta fixa"));
+    await pedido.soltar(semResposta());
+    apagada = true;
+    await clicar(conversaNaLista("Demandas paradas"));
+    expect(compositor().value).toBe("demandas paradas de esgoto");
+    expect(falhaDeEnvio()?.textContent).toContain("não abre mais");
+  });
+
+  it.each([
+    ["saiu e voltou", true],
+    ["clicou de novo nela", false],
+  ])("resposta que chega enquanto a conversa reabre (%s) não se perde, e o anexo enviado não volta", async (_, sair) => {
+    const envio = emVoo();
+    const reabertura = emVoo();
+    const antiga = ok({ ...COMPLETA, anexos_pendentes: [ANEXO] });
+    const atual = ok({ ...COMPLETA, mensagens: [...COMPLETA.mensagens, RESPOSTA.mensagem_usuario, RESPOSTA.mensagem], anexos_pendentes: [] });
+    let aberturas = 0;
+    const c = cliente({
+      conversa: vi.fn((id: string) => {
+        if (id === "cv2") return Promise.resolve(ok(OUTRA));
+        aberturas += 1;
+        if (aberturas === 1) return Promise.resolve(antiga);
+        return aberturas === 2 ? reabertura.promessa : Promise.resolve(atual);
+      }),
+      enviarMensagem: vi.fn(() => envio.promessa),
+    });
+    await abrir(c);
+    await clicar(conversaNaLista("Demandas paradas"));
+    await perguntar();
+    if (sair) await clicar(conversaNaLista("Pauta fixa"));
+    await clicar(conversaNaLista("Demandas paradas"));
+    await envio.soltar(ok(RESPOSTA));
+    await reabertura.soltar(antiga);
+    await esperar();
+    expect(fio().textContent).toContain("Encontrei 1 demanda parada");
+    expect(fio().querySelector("[data-consulta-pensando]")).toBeNull();
+    expect(document.querySelector("[aria-label='Anexos desta mensagem']")).toBeNull();
+    expect(aberturas).toBe(3);
+  });
+
+  it("anexo que termina de subir enquanto a conversa reabre aparece no campo", async () => {
+    const envio = emVoo();
+    const reabertura = emVoo();
+    let aberturas = 0;
+    const c = cliente({
+      conversa: vi.fn((id: string) => {
+        if (id === "cv2") return Promise.resolve(ok(OUTRA));
+        aberturas += 1;
+        if (aberturas === 2) return reabertura.promessa;
+        return Promise.resolve(ok({ ...COMPLETA, anexos_pendentes: aberturas === 1 ? [] : [ANEXO] }));
+      }),
+      anexar: vi.fn(() => envio.promessa),
+    });
+    await abrir(c);
+    await clicar(conversaNaLista("Demandas paradas"));
+    await escolherArquivo();
+    await clicar(conversaNaLista("Pauta fixa"));
+    await clicar(conversaNaLista("Demandas paradas"));
+    await envio.soltar(ok(ANEXO));
+    await reabertura.soltar(ok({ ...COMPLETA, anexos_pendentes: [] }));
+    await esperar();
+    expect(document.querySelector("[aria-label='Anexos desta mensagem']")?.textContent).toContain("foto.png");
+  });
+
+  it("com um envio em andamento, Salvar e reenviar fica desativado e diz por quê; Enter não abre o diálogo", async () => {
+    const envio = emVoo();
+    const c = duasConversas({ enviarMensagem: vi.fn(() => envio.promessa), editarMensagem: vi.fn(async () => ok({ ...COMPLETA, aviso: null })) });
+    await abrir(c);
+    await clicar(conversaNaLista("Demandas paradas"));
+    await clicar(document.querySelector("[data-mensagem-usuario='m1'] button[aria-label='Editar mensagem']"));
+    const campo = document.querySelector("textarea#edit-m1") as HTMLTextAreaElement;
+    await digitar(campo, "quais demandas de esgoto?");
+    await perguntar("mais uma pergunta");
+    const form = () => document.querySelector("form[aria-label='Editar mensagem']") as HTMLElement;
+    const salvar = () => botao(form(), "Salvar e reenviar")!;
+    expect(salvar().disabled).toBe(true);
+    expect(form().textContent).toContain("Há um envio em andamento");
+    await teclar(campo, "Enter");
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    expect(campo.value).toBe("quais demandas de esgoto?");
+    await envio.soltar(ok(RESPOSTA));
+    await esperar();
+    expect(salvar().disabled).toBe(false);
+    expect(form().textContent).not.toContain("Há um envio em andamento");
+  });
+
+  it("texto devolvido mais rascunho acima de 4000 não é cortado: a tela diz quanto passa e trava o envio", async () => {
+    const envio = emVoo();
+    const c = cliente({ enviarMensagem: vi.fn(() => envio.promessa) });
+    await abrir(c);
+    await perguntar("a".repeat(3000));
+    await digitar(compositor(), "b".repeat(2000));
+    await envio.soltar(falha(503, "http_503"));
+    await esperar();
+    expect(compositor().value).toHaveLength(5001);
+    expect(compositor().hasAttribute("maxlength")).toBe(false);
+    const excesso = document.querySelector("[data-excesso]") as HTMLElement;
+    expect(excesso.textContent).toContain("5001 de 4000");
+    expect(excesso.textContent).toContain("apague 1001");
+    expect(compositor().getAttribute("aria-invalid")).toBe("true");
+    expect(compositor().getAttribute("aria-describedby")).toBe(excesso.id);
+    expect(enviarBotao().disabled).toBe(true);
+    await teclar(compositor(), "Enter");
+    expect(c.enviarMensagem).toHaveBeenCalledTimes(1);
+    await digitar(compositor(), "b".repeat(4000));
+    expect(document.querySelector("[data-excesso]")).toBeNull();
+    expect(enviarBotao().disabled).toBe(false);
+  });
+});

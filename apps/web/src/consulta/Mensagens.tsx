@@ -119,7 +119,9 @@ function BolhaDoUsuario({ m, depois, bloqueada, aoEditar }: { m: MensagemConsult
   const campo = useRef<HTMLTextAreaElement>(null);
   const persistida = !m.id.startsWith("local-");
   const mudou = texto.trim() !== m.conteudo.trim();
-  const pode = mudou && texto.trim().length >= 2 && !salvando;
+  const pode = mudou && texto.trim().length >= 2 && !salvando && !bloqueada;
+  /** Outro envio desta conversa está no ar: o servidor recusaria a edição, então a tela diz e não deixa confirmar. */
+  const esperandoEnvio = bloqueada && !salvando;
 
   useEffect(() => {
     if (editando) campo.current?.focus();
@@ -135,8 +137,8 @@ function BolhaDoUsuario({ m, depois, bloqueada, aoEditar }: { m: MensagemConsult
     else if (pode) setConfirmando(true);
   };
   const salvar = async () => {
-    setConfirmando(false);
     if (!pode) return;
+    setConfirmando(false);
     setSalvando(true);
     const deu = await aoEditar(m, texto.trim());
     setSalvando(false);
@@ -191,6 +193,11 @@ function BolhaDoUsuario({ m, depois, bloqueada, aoEditar }: { m: MensagemConsult
               className="field-sizing-content max-h-48 min-h-14 w-full resize-none rounded-campo border border-borda-campo bg-superficie px-2 py-1.5 text-sm text-texto focus-visible:outline-2 focus-visible:outline-foco"
             />
             <p className="m-0 text-xs text-texto-fraco">O que vem depois desta mensagem será apagado e uma nova resposta será gerada.</p>
+            {esperandoEnvio && (
+              <p role="status" className="m-0 text-xs text-texto">
+                Há um envio em andamento nesta conversa: espere a resposta para salvar a edição.
+              </p>
+            )}
             <div className="flex justify-end gap-1.5">
               <Button variante="fantasma" tamanho="compacto" onClick={cancelar}>
                 Cancelar
@@ -221,7 +228,7 @@ function BolhaDoUsuario({ m, depois, bloqueada, aoEditar }: { m: MensagemConsult
               <Button variante="fantasma" onClick={() => setConfirmando(false)}>
                 Voltar
               </Button>
-              <Button variante="perigo" onClick={() => void salvar()}>
+              <Button variante="perigo" disabled={!pode} onClick={() => void salvar()}>
                 Apagar e reenviar
               </Button>
             </>

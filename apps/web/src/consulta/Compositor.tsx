@@ -27,6 +27,8 @@ interface Props {
 }
 
 const ACEITA = ".pdf,.txt,.csv,.docx,image/png,image/jpeg,image/webp";
+/** O teto do servidor. O campo não corta o texto (sem `maxLength`): a tela diz quanto passa e segura o envio. */
+const LIMITE = 4000;
 
 /**
  * Compositor flutuante: textarea que cresce com o texto (`field-sizing`, sem JS nem estilo inline), Enter envia e
@@ -35,7 +37,9 @@ const ACEITA = ".pdf,.txt,.csv,.docx,image/png,image/jpeg,image/webp";
 export function Compositor({ texto, aoMudarTexto, enviando, anexando, anexos, aoAnexar, aoRemoverAnexo, aoAnexarDoDrive, aoEnviar, fontes, aoMudarFontes, semIa }: Props) {
   const id = useId();
   const entrada = useRef<HTMLInputElement>(null);
-  const pode = texto.trim().length >= 2 && !enviando && !anexando;
+  const tamanho = texto.trim().length;
+  const excesso = tamanho - LIMITE;
+  const pode = tamanho >= 2 && excesso <= 0 && !enviando && !anexando;
 
   function enviar() {
     if (pode) aoEnviar(texto.trim());
@@ -64,7 +68,8 @@ export function Compositor({ texto, aoMudarTexto, enviando, anexando, anexos, ao
         id={`${id}-texto`}
         value={texto}
         rows={1}
-        maxLength={4000}
+        aria-invalid={excesso > 0}
+        aria-describedby={excesso > 0 ? `${id}-excesso` : undefined}
         placeholder="Pergunte algo ao Base30…"
         onChange={(e) => aoMudarTexto(e.target.value)}
         onKeyDown={(e) => {
@@ -75,6 +80,11 @@ export function Compositor({ texto, aoMudarTexto, enviando, anexando, anexos, ao
         }}
         className="field-sizing-content max-h-48 min-h-10 w-full resize-none border-0 bg-transparent px-1 py-2 text-base text-texto placeholder:text-texto-fraco focus-visible:outline-none"
       />
+      {excesso > 0 && (
+        <p id={`${id}-excesso`} data-excesso role="status" className="m-0 px-1 text-sm text-perigo tabular-nums">
+          {tamanho} de {LIMITE} caracteres: apague {excesso} para enviar. Nada foi cortado.
+        </p>
+      )}
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <input

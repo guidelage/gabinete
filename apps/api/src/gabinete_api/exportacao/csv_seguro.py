@@ -19,6 +19,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from datetime import date, datetime
 from decimal import Decimal
@@ -34,6 +35,7 @@ GATILHOS = ("=", "+", "-", "@", "\t", "\r")
 _BOM = "\ufeff"
 # Só sinal, moeda, dígitos, separadores e `%`: não há como isto ser fórmula.
 _NUMERO_COM_SINAL = re.compile(r"[+-](?:R\$ ?)?[0-9][0-9.,]*%?")
+_VIRGULA_DECIMAL = re.compile(r"(?<=[0-9]),(?=[0-9])")
 
 
 def neutralizar(valor: Any) -> str:
@@ -82,13 +84,19 @@ def _ler(texto: str, separador: str) -> list[list[str]]:
     return list(csv.reader(io.StringIO(texto, newline=""), delimiter=separador))
 
 
+def _linhas_que_concordam(texto: str, separador: str) -> int:
+    """Entre as primeiras linhas partidas em mais de uma coluna, quantas têm a largura mais comum."""
+    larguras = Counter(len(linha) for linha in _ler(texto, separador)[:20] if len(linha) > 1)
+    return max(larguras.values(), default=0)
+
+
 def _celulas_de_fora(texto: str) -> list[list[str]]:
-    """O Google exporta com vírgula; um `.csv` brasileiro vem com `;`. É `;` quando as primeiras linhas concordam em
-    ter mais de uma coluna assim (a vírgula decimal engana mais que um `;` repetido em toda linha). A última linha fica
-    fora da conta: pode ter sido cortada."""
-    linhas = _ler(texto, ";")
-    larguras = {len(linha) for linha in (linhas[:-1] or linhas)[:20] if linha}
-    return linhas if len(larguras) == 1 and larguras.pop() > 1 else _ler(texto, ",")
+    """O Google exporta com vírgula; um `.csv` brasileiro vem com `;`. Ganha o separador em que mais linhas concordam
+    na largura, com `;` no empate. Linha de uma coluna só (título) não conta, e a vírgula entre dígitos não conta como
+    separador na disputa: é o decimal."""
+    ponto = _linhas_que_concordam(texto, ";")
+    virgula = _linhas_que_concordam(_VIRGULA_DECIMAL.sub("", texto), ",")
+    return _ler(texto, ";" if ponto and ponto >= virgula else ",")
 
 
 def reescrever_csv(texto: str, rodape: str | None = None) -> bytes:

@@ -243,7 +243,9 @@ def test_fixar_e_renomear_nao_mudam_a_data_de_atividade_nem_a_ordem(cliente: Tes
     for corpo in ({"titulo": "Renomeada"}, {"fixada": True}, {"fixada": False}):
         assert cliente.patch(f"/consulta/conversas/{antiga['id']}", json=corpo, headers=h).status_code == 200
         assert {c["id"]: c["ultima_atividade_em"] for c in lista()} == antes
-        assert [c["id"] for c in lista()] == [vazia["id"], antiga["id"]]
+        # fixada vem primeiro; solta, volta ao lugar da sua última mensagem (não ao de agora)
+        topo = [antiga["id"], vazia["id"]] if corpo.get("fixada") else [vazia["id"], antiga["id"]]
+        assert [c["id"] for c in lista()] == topo
     _perguntar(cliente, antiga["id"], "agora sim voltou a ter assunto")
     assert [c["id"] for c in lista()] == [antiga["id"], vazia["id"]]
 

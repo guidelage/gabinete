@@ -24,7 +24,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import UUID
 
 import httpx2
@@ -102,6 +102,7 @@ class GoogleFalso:
     def __init__(self) -> None:
         self.chamadas: list[httpx2.Request] = []
         self.sem_drive = False
+        self.exportado = (TEXTO_DOC + "\x00 fim").encode()
 
     def transporte(self) -> httpx2.MockTransport:
         return httpx2.MockTransport(self._responder)
@@ -124,7 +125,7 @@ class GoogleFalso:
         caminho = req.url.path.removeprefix("/drive/v3/files").strip("/")
         q = req.url.params.get("q", "")
         if caminho.endswith("/export"):
-            return httpx2.Response(200, content=(TEXTO_DOC + "\x00 fim").encode())
+            return httpx2.Response(200, content=self.exportado)
         if caminho:
             arquivo = _ARQUIVOS.get(caminho)
             if arquivo is None:
@@ -530,6 +531,39 @@ def test_drive_planilha_anexada_baixa_como_csv(cliente: TestClient, monkeypatch:
     assert r.status_code == 200, r.text
     assert r.headers["content-type"] == "text/csv; charset=utf-8"
     assert r.headers["content-disposition"].endswith(".csv")
+    assert "trecho" not in r.headers["content-disposition"] and "truncado" not in r.text
+
+
+@pytest.mark.parametrize(
+    ("tipo", "extensao", "linha"),
+    [
+        ("spreadsheet", ".csv", "Escola;1000,00"),
+        ("document", ".txt", "Item da ata."),
+        ("spreadsheet", ".csv", '"obs longa'),
+    ],
+)
+def test_drive_anexo_cortado_no_teto_baixa_marcado_como_trecho(
+    cliente: TestClient, google: GoogleFalso, monkeypatch: pytest.MonkeyPatch, tipo: str, extensao: str, linha: str
+) -> None:
+    arquivo = "ARQUIVO_GRANDE_00001"
+    monkeypatch.setitem(
+        _ARQUIVOS,
+        arquivo,
+        {"name": "Orçamento", "mimeType": f"application/vnd.google-apps.{tipo}", "parents": [PASTA_A]},
+    )
+    google.exportado = (f"{linha}\n" * 3000).encode()  # bem mais que os 20 mil caracteres do teto
+    _conectar_google(cliente, CHEFIA)
+    h = _h(CHEFIA)
+    cid = cliente.post("/consulta/conversas", headers=h, json={}).json()["id"]
+    anexo = cliente.post(f"/consulta/conversas/{cid}/anexar-drive", headers=h, json={"arquivo_id": arquivo}).json()
+    r = cliente.get(f"/consulta/conversas/anexos/{anexo['id']}", headers=h)
+    assert r.status_code == 200, r.text
+    assert unquote(r.headers["content-disposition"]).endswith(f"Orçamento (trecho){extensao}")
+    aviso = r.text.rstrip("\n").rsplit("\n", 1)[1]
+    assert "AVISO" in aviso and "truncado" in aviso
+    if extensao == ".csv":
+        # o aviso é uma célula própria, mesmo quando o corte cai no meio de um campo entre aspas
+        assert aviso.startswith('"AVISO') and r.text[: r.text.rindex(aviso)].count('"') % 2 == 0
 
 
 # --- Agendador -----------------------------------------------------------------------------------------------------------------

@@ -273,11 +273,27 @@ def destinatarios_do_card(
     return {"itens": card.destinatarios_do_card(ctx, area)}
 
 
+_AVISO_DE_CORTE = (
+    "AVISO: conteúdo truncado. Este arquivo traz só os primeiros 20 mil caracteres do texto extraído, não o original"
+    " inteiro."
+)
+
+
 def _anexo_de_texto(nome: str, mime: str, texto: str) -> Response:
-    """Anexo trazido do Drive: não há arquivo no storage, só o texto extraído. É ele que se baixa, e o nome diz isso."""
+    """Anexo trazido do Drive: não há arquivo no storage, só o texto extraído. É ele que se baixa, e o nome diz isso.
+    A extração corta em `LIMITE_TEXTO` e não há coluna que registre o corte: texto no teto sai como `(trecho)`, com o
+    aviso na última linha (no CSV, numa célula própria, fechando antes as aspas que o corte tenha deixado abertas)."""
     tipo, extensao = ("text/csv", ".csv") if mime == "text/csv" else ("text/plain", ".txt")
-    if not nome.lower().endswith(extensao):
-        nome = f"{nome}{extensao}"
+    if nome.lower().endswith(extensao):
+        nome, extensao = nome[: -len(extensao)], nome[-len(extensao) :]
+    if len(texto) >= arquivos_texto.LIMITE_TEXTO:
+        nome = f"{nome} (trecho)"
+        if tipo == "text/csv":
+            aspas = '"' if texto.count('"') % 2 else ""
+            texto = f'{texto}{aspas}\n"{_AVISO_DE_CORTE}"\n'
+        else:
+            texto = f"{texto}\n{_AVISO_DE_CORTE}\n"
+    nome = f"{nome}{extensao}"
     return Response(
         content=texto.encode("utf-8"),
         media_type=f"{tipo}; charset=utf-8",

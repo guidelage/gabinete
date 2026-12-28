@@ -172,7 +172,7 @@ export function ModalEncaminhar({ aberto, aoFechar, tipo, itemId, novo, rotulo, 
       bloqueado={novo !== undefined && enviando}
       rodape={
         enviadoPara === null ? (
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             {escolhido === null && (
               <p data-dica-encaminhar="" className="m-0 mr-auto text-xs text-texto-fraco">
                 Escolha um colega para encaminhar.
@@ -220,7 +220,7 @@ export function ModalEncaminhar({ aberto, aoFechar, tipo, itemId, novo, rotulo, 
       ) : (
         <div className="space-y-3">
           {rotulo && <p className="m-0 truncate text-sm text-texto-fraco">{rotulo}</p>}
-          {novo !== undefined && <p className="m-0 text-xs text-texto-fraco">O card só é criado quando você confirmar.</p>}
+          {novo !== undefined && <p className="mx-0 mt-0 mb-2 text-xs text-texto-fraco">O card só é criado quando você confirmar.</p>}
           <div className="relative">
             <label htmlFor={idBusca} className="sr-only">
               Buscar colega

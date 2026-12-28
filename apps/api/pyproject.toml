@@ -48,7 +48,7 @@ dev = [
 # não baixa nenhuma dependência de build do PyPI (o uv.lock não trava dependências de build, então elas viriam sem
 # hash). O CI e o Dockerfile.dev rodam com --require-build-hashes: se o uv sair da faixa e precisar baixar o uv_build,
 # falha em vez de baixar sem hash. Ao subir o uv (Dockerfile.dev e ci.yml), suba esta faixa junto.
-requires = ["uv_build>=0.13.10,<0.14"]
+requires = ["uv_build>=0.13.10,<0.15"]
 build-backend = "uv_build"
 
 [tool.pytest.ini_options]

@@ -8,6 +8,7 @@ O banco é compartilhado com os outros testes: as afirmações são sobre os reg
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from collections.abc import Iterator
@@ -84,9 +85,25 @@ def _provedor() -> ProvedorLocal:
 _CHAVES = _provedor() if (URL and PG) else None
 
 
-def _app() -> TestClient:
+def _app(pedidos_a_ia: list[str] | None = None) -> TestClient:
+    """Sem `pedidos_a_ia`, Modo Local; com a lista, um modelo falso que guarda o que recebeu."""
     assert URL and _CHAVES
-    return TestClient(criar_app(Settings(database_url=SecretStr(URL)), chaves=_CHAVES), base_url="https://testserver")
+    extra: dict[str, Any] = {}
+    if pedidos_a_ia is not None:
+        extra = {
+            "ia_consulta_url": "https://llm.example/v1/chat/completions",
+            "ia_consulta_chave": SecretStr("k" * 12),
+            "ia_consulta_modelo": "modelo-teste",
+        }
+    app = criar_app(Settings(database_url=SecretStr(URL), **extra), chaves=_CHAVES)
+    if pedidos_a_ia is not None:
+
+        def _modelo(req: httpx2.Request) -> httpx2.Response:
+            pedidos_a_ia.append(str(json.loads(req.content)["messages"][-1]["content"]))
+            return httpx2.Response(200, json={"choices": [{"message": {"content": "Paráfrase do modelo."}}]})
+
+        app.state.ia_consulta_http = httpx2.Client(transport=httpx2.MockTransport(_modelo))
+    return TestClient(app, base_url="https://testserver")
 
 
 def _h(usuario: UUID = CHEFIA) -> dict[str, str]:
@@ -101,6 +118,7 @@ def _perguntar(
     escopos: list[str] | None = None,
     conversa: str | None = None,
     usuario: UUID = CHEFIA,
+    modo: str = "gabinete",
 ) -> dict[str, Any]:
     if conversa is None:
         r = c.post("/consulta/conversas", json={}, headers=_h(usuario))
@@ -108,7 +126,7 @@ def _perguntar(
         conversa = str(r.json()["id"])
     r = c.post(
         f"/consulta/conversas/{conversa}/mensagens",
-        json={"conteudo": texto, "escopos": escopos or ["tudo"]},
+        json={"conteudo": texto, "escopos": escopos or ["tudo"], "modo_pesquisa": modo},
         headers=_h(usuario),
     )
     assert r.status_code == 201, r.text
@@ -618,3 +636,71 @@ def test_fallback_da_agenda_e_do_disk30_mantem_as_omissoes_do_card() -> None:
     disk = _perguntar(c, "protocolos sobre t81nada desta semana", ["disk30"])
     assert "T81-RESERVADO" in disk["mensagem"]["conteudo"]
     assert "disk30" in _previa(c, disk, "fiscalizacao")
+
+
+# --- pre-pr do #121, rodada 3 ----------------------------------------------------------------------------------------
+def test_o_que_tem_pra_hoje_lista_todos_os_compromissos_de_hoje() -> None:
+    _compromisso("T81 visita à Praça XV", _dia(0, 22))
+    _compromisso("T81 reunião de equipe", _dia(0, 21))
+    resposta = _texto(_app(), "O que tem pra hoje?", ["agenda"])
+    assert "T81 visita à Praça XV" in resposta and "T81 reunião de equipe" in resposta, resposta
+
+
+def test_protocolos_registrados_ontem_lista_os_de_ontem() -> None:
+    _protocolo("T81-DE-ONTEM", "respondida", criada=_dia(-1, 12).isoformat())
+    _protocolo("T81-DE-HOJE")
+    _protocolo("T81-DE-2001", criada="2001-01-01 12:00-03")
+    resposta = _texto(_app(), "Quais protocolos foram registrados ontem?", ["disk30"])
+    assert "T81-DE-ONTEM" in resposta and "registrado(s) ontem" in resposta, resposta
+    assert "T81-DE-HOJE" not in resposta and "T81-DE-2001" not in resposta, resposta
+
+
+def test_vai_vencer_esta_semana_nao_traz_o_que_ja_venceu() -> None:
+    _card("T81 venceu na véspera", prazo_interno=_dia(-1).date().isoformat())
+    _card("T81 vence ainda hoje", prazo_interno=_dia(0).date().isoformat())
+    resposta = _texto(_app(), "O que vai vencer esta semana?", ["flow30"])
+    assert "T81 vence ainda hoje" in resposta and "T81 venceu na véspera" not in resposta, resposta
+
+
+def test_venceu_ontem_nao_perde_o_item_no_corte_de_oito() -> None:
+    for n in range(1, 10):
+        _card(f"T81 velho {n}", prazo_interno=f"2001-01-0{n}")
+    _card("T81 venceu de fato ontem", prazo_interno=_dia(-1).date().isoformat())
+    c = _app()
+    ontem = _texto(c, "O que venceu ontem?", ["flow30"])
+    assert "T81 venceu de fato ontem" in ontem and "T81 velho" not in ontem, ontem
+    assert "T81 velho 1" in _texto(c, "O que está atrasado hoje?", ["flow30"])
+
+
+def test_depois_de_amanha_responde_sobre_o_dia_certo() -> None:
+    _compromisso("T81 só amanhã", _dia(1))
+    _compromisso("T81 dois dias à frente", _dia(2))
+    resposta = _texto(_app(), "O que está na agenda depois de amanhã?", ["agenda"])
+    assert "T81 dois dias à frente" in resposta and "T81 só amanhã" not in resposta, resposta
+
+
+def test_com_ia_o_aviso_do_mural_que_casou_vai_ao_modelo_e_o_card_continua_restrito() -> None:
+    _aviso("T81 reforma do gabinete")
+    _compromisso("T81 pessoal de amanhã", _dia(1, 9), escopo="pessoal")
+    pedidos: list[str] = []
+    c = _app(pedidos)
+    r = _perguntar(c, "O que temos sobre reforma amanhã?", ["agenda"], modo="ia_livre")
+    assert r["mensagem"]["modo"] == "byok"
+    assert "T81 reforma do gabinete" in pedidos[-1], pedidos[-1]
+    assert "compromisso_pessoal" in _previa(c, r, "fiscalizacao")
+    descricao = _descricao_do_card(c, r, "fiscalizacao")
+    assert "Paráfrase do modelo." not in descricao and "T81 pessoal" not in descricao
+
+
+def test_com_ia_o_que_vence_hoje_leva_o_total_e_o_card_de_outra_area_segue_omitido() -> None:
+    hoje = _dia(0).date().isoformat()
+    for n in range(9):
+        _card(f"T81 vence já {n}", prazo_interno=hoje)
+    _card("T81 vence já legis", area="legislativo", prazo_interno=hoje)
+    pedidos: list[str] = []
+    c = _app(pedidos)
+    r = _perguntar(c, "o que vence hoje?", ["flow30"], modo="ia_livre")
+    assert "mostrando 8 de" in pedidos[-1] and "é parcial" not in pedidos[-1], pedidos[-1]
+    assert _previa(c, r, "fiscalizacao") == ["cards_outra_area"]
+    descricao = _descricao_do_card(c, r, "fiscalizacao")
+    assert "Paráfrase do modelo." not in descricao and "T81 vence já legis" not in descricao

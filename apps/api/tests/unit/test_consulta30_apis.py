@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx2
@@ -413,3 +413,49 @@ def test_no_acompanhamento_o_periodo_novo_substitui_o_anterior() -> None:
     assert periodo is not None and (periodo.de, periodo.ate) == (date(2027, 1, 6), date(2027, 1, 6))
     sem = busca.periodo_da(conversas._busca_texto("e o segundo?", historico), _AGORA)
     assert sem is not None and (sem.de, sem.ate) == (date(2027, 1, 4), date(2027, 1, 10))
+
+
+# --- pre-pr do #121, rodada 3 --------------------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("pergunta", "ligacao"),
+    [("O que tem pra hoje?", "pra"), ("O que vence até amanhã?", "até"), ("O que não andou?", "não")],
+)
+def test_palavra_de_ligacao_nao_vira_filtro(pergunta: str, ligacao: str) -> None:
+    assert ligacao not in busca.termos_da(pergunta)
+
+
+def _datas(grupo: object) -> list[date]:
+    return [v for v in grupo.params if isinstance(v, date)]  # type: ignore[attr-defined]
+
+
+def test_a_vencer_no_periodo_corrente_comeca_hoje() -> None:
+    hoje = datetime.now(busca.FUSO).date()
+    (grupo,) = busca._grupos_do_flow30("O que vai vencer esta semana?", [])
+    assert _datas(grupo)[0] == hoje, grupo
+
+
+def test_venceu_ontem_restringe_o_vencimento_e_atrasado_hoje_nao() -> None:
+    ontem = datetime.now(busca.FUSO).date() - timedelta(days=1)
+    (venceu,) = busca._grupos_do_flow30("O que venceu ontem?", [])
+    assert _datas(venceu) == [ontem, ontem] and "ontem" in venceu.foco, venceu
+    (atrasado,) = busca._grupos_do_flow30("O que está atrasado hoje?", [])
+    assert _datas(atrasado) == [], atrasado
+
+
+def test_depois_de_amanha_nao_e_amanha() -> None:
+    periodo = busca.periodo_da("O que está na agenda depois de amanhã?", _AGORA)
+    assert periodo is not None and (periodo.de, periodo.ate) == (date(2027, 1, 7), date(2027, 1, 7))
+    assert busca.termos_da("O que está na agenda depois de amanhã?") == []
+    assert busca.periodo_da("o que muda a partir de amanhã?", _AGORA) is None
+
+
+@pytest.mark.parametrize(
+    "pergunta",
+    ["o que vence hoje?", "o que vai vencer amanhã?", "o que venceu?", "como está o SLA?", "o que está aberto?"],
+)
+def test_foco_de_prazo_conta_como_falar_do_flow30(pergunta: str) -> None:
+    assert busca.mencionou(pergunta, "flow30")
+
+
+def test_abertura_nao_conta_como_falar_do_flow30() -> None:
+    assert not busca.mencionou("como foi a abertura da sessão?", "flow30")

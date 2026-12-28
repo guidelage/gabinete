@@ -55,6 +55,7 @@ _PALAVRAS_QUE_NAO_FILTRAM = (
     " algo alguns algumas nada acontece acontecer acontecendo aconteceu entrou entraram chegou chegaram marcado marcada"
     " marcados marcadas agendado agendada agendados agendadas registrado registrada registrados registradas previsto"
     " prevista previstos previstas ultimo ultima ultimos ultimas recente recentes"
+    " pra pro pras pros ate nao desde depois antes entre partir durante"
     # o tempo (o período é lido por `periodo_da`)
     " hoje amanha ontem semana mes dia dias agora proximo proxima proximos proximas passada passado vem desta deste"
     " dessa desse nesta neste nessa nesse este essa esse atual"
@@ -86,7 +87,7 @@ _ASSUNTO_DO_ESCOPO: dict[str, re.Pattern[str]] = {
     # inclui as palavras que a busca do Flow30 usa como foco (atraso, parados, sem movimento...)
     "flow30": re.compile(
         r"\b(flow30|flow|cards?|demandas?|tarefas?|kanban|prazos?|atras|vencid|urgent|parad|sem movimento|estagn"
-        r"|em aberto|pendenc)"
+        r"|em aberto|pendenc|venc(?:e|em|er|era|erao|endo|eu|eram|imentos?)\b|sla\b|abert[oa]s?\b)"
     ),
     "disk30": re.compile(r"\b(disk30|disk|protocolos?|atendimentos?|conversas? do disk|fila|relatos?|denuncias?)"),
     "crm30": re.compile(r"\b(crm30|crm|cidadaos?|liderancas?|contatos?|base unificada|eleitor)"),
@@ -128,7 +129,8 @@ _MES = "|".join(_MESES)
 # "semana" ou "mês" depois destas palavras é outra coisa: sem período, em vez do período atual.
 _OUTRA_COISA = r"primeir[ao]|segund[ao]|terceir[ao]|quart[ao]|cada|por|uma?|fim de"
 _PERIODO = re.compile(
-    r"\b(?:(?P<dia>hoje|ontem|amanha)"
+    r"\b(?:(?P<seguinte>depois de amanha)"
+    r"|(?:(?P<outro_dia>partir de|desde|antes de|depois de) )?(?P<dia>hoje|ontem|amanha)"
     rf"|(?:mes de |em )(?P<nome>{_MES})(?: de (?P<ano>20\d\d))?"
     r"|(?P<unidade>semana|mes) (?P<depois>passad[ao]|que vem)"
     r"|(?P<antes>proxim[ao]|ultim[ao]) (?P<qual>semana|mes)"
@@ -137,7 +139,7 @@ _PERIODO = re.compile(
 
 
 def _periodos_ditos(chapado: str) -> list[re.Match[str]]:
-    return [m for m in _PERIODO.finditer(chapado) if not m["outra"]]
+    return [m for m in _PERIODO.finditer(chapado) if not (m["outra"] or m["outro_dia"])]
 
 
 def sem_periodo(texto: str) -> str:
@@ -179,7 +181,12 @@ class Periodo(NamedTuple):
         return datetime.combine(self.ate + timedelta(days=1), time.min, FUSO)
 
 
-_DIAS = {"ontem": (-1, "ontem"), "hoje": (0, "hoje"), "amanha": (1, "amanhã")}
+_DIAS = {
+    "ontem": (-1, "ontem"),
+    "hoje": (0, "hoje"),
+    "amanha": (1, "amanhã"),
+    "depois de amanha": (2, "depois de amanhã"),
+}
 # Verbo no passado: "o que houve em março" é o março que já passou.
 _NO_PASSADO = re.compile(
     r"\b(?:houve|foi|foram|teve|tiveram|aconteceu|aconteceram|registrad\w*|entrou|entraram|chegou|chegaram)\b"
@@ -196,8 +203,8 @@ def _o_mes(primeiro: date) -> Periodo:
 
 
 def _periodo_de(m: re.Match[str], hoje: date, no_passado: bool) -> Periodo:
-    if m["dia"]:
-        passos, nome = _DIAS[m["dia"]]
+    if dito := m["seguinte"] or m["dia"]:
+        passos, nome = _DIAS[dito]
         dia = hoje + timedelta(days=passos)
         return Periodo(f"{nome} ({dia:%d/%m})", dia, dia)
     este_mes = hoje.replace(day=1)
@@ -309,10 +316,18 @@ _VENCE_ENTRE = (
     + "]) AS v(dia) WHERE v.dia BETWEEN %s AND %s)"
 )
 # Desde quando está vencido: a data mais antiga entre o prazo interno, o legal e o relógio de SLA estourado.
-_VENCEU_EM = (
-    "least(t.prazo_interno, t.prazo_externo, CASE WHEN mesa.sla_situacao(t) = 'estourado' THEN CASE mesa.sla_relogio(t)"
-    " WHEN 'primeira_acao' THEN t.sla_primeira_acao_vence_em ELSE t.sla_vence_em END END)"
+_DIA_ESTOURADO = (
+    "CASE WHEN mesa.sla_situacao(t) = 'estourado' THEN CASE mesa.sla_relogio(t) WHEN 'primeira_acao'"
+    " THEN t.sla_primeira_acao_vence_em ELSE t.sla_vence_em END END"
 )
+_VENCEU_EM = f"least(t.prazo_interno, t.prazo_externo, {_DIA_ESTOURADO})"
+_VENCIDO_ENTRE = (
+    "EXISTS (SELECT 1 FROM unnest(ARRAY[t.prazo_interno, t.prazo_externo, "  # noqa: S608
+    + _DIA_ESTOURADO
+    + "]) AS v(dia) WHERE v.dia BETWEEN %s AND %s)"
+)
+# Pergunta pelo que venceu NUM período, não por tudo o que está atrasado nele.
+_VENCEU_QUANDO = re.compile(r"\bvence(?:u|ram)\b|\bvencid[oa]s? ontem\b")
 _PARADO = (
     "t.status IN ('em_andamento', 'aguardando_terceiro', 'em_revisao') AND t.atualizado_em < now() - interval '7 days'"
 )
@@ -337,17 +352,28 @@ def _grupos_do_flow30(pergunta: str, termos: list[str]) -> list[_Grupo]:
     )
     parados = re.search(r"parad|sem movimento|estagn", p)
     grupos: list[_Grupo] = []
+    hoje = datetime.now(FUSO).date()
+    periodo = periodo_da(pergunta)
+    do_periodo = periodo if periodo and _VENCEU_QUANDO.search(p) else None
     if atrasados:
         ordem = f"{_VENCEU_EM}, t.atualizado_em, t.id"
-        grupos.append(_Grupo("com prazo vencido", [_ATRASADO], [], ordem, "prazo vencido"))
+        vencidos = _Grupo("com prazo vencido", [_ATRASADO], [], ordem, "prazo vencido")
+        if do_periodo:
+            vencidos = vencidos._replace(
+                foco=f"com prazo vencido {do_periodo.rotulo}",
+                filtros=[_ATRASADO, _VENCIDO_ENTRE],
+                params=[do_periodo.de, min(do_periodo.ate, hoje - timedelta(days=1))],
+            )
+        grupos.append(vencidos)
     if a_vencer:
-        periodo = periodo_da(pergunta)
-        de, ate = (periodo.de, periodo.ate) if periodo else (datetime.now(FUSO).date(), date.max)
+        de, ate = (periodo.de, periodo.ate) if periodo else (hoje, date.max)
         foco = f"que vencem {periodo.rotulo}" if periodo else "a vencer"
+        if de < hoje <= ate:  # 3. o que já venceu no começo do período não "vai vencer"
+            de, foco = hoje, f"{foco}, de hoje em diante"
         ordem = f"least(t.prazo_interno, t.prazo_externo, {_DIA_DO_SLA}), t.atualizado_em, t.id"
         grupos.append(_Grupo(foco, [_VENCE_ENTRE], [list(_ABERTOS), de, ate], ordem, "a vencer"))
     if parados:
-        foco = "parados há mais de 7 dias" + (" sem prazo vencido" if atrasados else "")
+        foco = "parados há mais de 7 dias" + (" sem prazo vencido" if atrasados and not do_periodo else "")
         grupos.append(_Grupo(foco, [_PARADO], [], "t.atualizado_em, t.id", "parado"))
     # o que restringe TODOS os grupos entra depois da exclusão entre eles
     comuns: list[str] = []
@@ -533,7 +559,7 @@ def buscar_disk30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
                 protocolos = _listar_protocolos(cur, [], registrados, abertos_pedidos or registrados is None, esperam)
                 sem_palavra = bool(protocolos)
         else:
-            protocolos = _listar_protocolos(cur, [], None, True, esperam)
+            protocolos = _listar_protocolos(cur, [], registrados, abertos_pedidos or registrados is None, esperam)
         cur.execute(
             f"SELECT count(*) FILTER (WHERE {_PROTOCOLO_ABERTO})::int AS abertos,"  # noqa: S608
             " count(*) FILTER (WHERE d.criada_em >= %s AND d.criada_em < %s)::int AS no_periodo"
@@ -547,10 +573,13 @@ def buscar_disk30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
     if not termos:
         abertos = numeros.get("abertos", 0)
         resumo = f"Protocolos em aberto: {abertos}"
-        if total > len(protocolos):
-            resumo += f", {_contagem(len(protocolos), total)}"
+        corte = f", {_contagem(len(protocolos), total)}" if total > len(protocolos) else ""
+        if not registrados:
+            resumo += corte
         if periodo:
             resumo += f"; {numeros.get('no_periodo', 0)} registrado(s) {periodo.rotulo}"
+        if registrados:  # a lista abaixo é a dos registrados no período
+            resumo += (f", {total} em aberto" if abertos_pedidos else "") + corte
         saida["linhas"].append(resumo + ".")
     elif sem_palavra:
         aviso = _sem_achado("Disk30: nenhum protocolo", termos).removesuffix(".")
@@ -646,6 +675,7 @@ def buscar_agenda(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
         compromissos = _listar_compromissos(cur, periodo, termos)
         avisos = _listar_avisos(cur, termos)
         filtrou = bool(termos)
+        casaram = filtrou and bool(compromissos or avisos)
         if termos and not compromissos and (periodo or mencionou(pergunta, "agenda")):
             sem_filtro = _listar_compromissos(cur, periodo, [])
             do_mural = [] if avisos else _listar_avisos(cur, [])
@@ -664,7 +694,7 @@ def buscar_agenda(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
         )
         escalas = (cur.fetchone() or {}).get("n", 0)
     saida["contagens"] = {"compromissos": len(compromissos), "avisos": len(avisos), "escalas_ativas": escalas}
-    saida["casou"] = bool(termos) and not sem_palavra and bool(compromissos or avisos)
+    saida["casou"] = casaram
     if sem_palavra:
         _anotar(saida, sem_palavra, None)
     elif termos:

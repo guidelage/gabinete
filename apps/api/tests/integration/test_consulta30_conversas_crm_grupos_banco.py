@@ -221,6 +221,35 @@ def test_multi_turno_titulo_automatico_busca_e_acompanhamento(cliente: TestClien
     assert cliente.get(f"/consulta/conversas/{conv['id']}", headers=h).status_code == 404
 
 
+def test_fixar_e_renomear_nao_mudam_a_data_de_atividade_nem_a_ordem(cliente: TestClient) -> None:
+    antiga = _nova_conversa(cliente)
+    _perguntar(cliente, antiga["id"], "conversa antiga sobre saneamento")
+    with _su() as su:
+        su.execute("UPDATE core.consulta_mensagem SET criado_em = now() - interval '40 days'")
+        su.execute(
+            "UPDATE core.consulta_conversa SET criado_em = now() - interval '41 days',"
+            " atualizado_em = now() - interval '40 days'"
+        )
+    vazia = _nova_conversa(cliente)
+    h = _h(CHEFIA)
+
+    def lista() -> list[dict[str, Any]]:
+        return list(cliente.get("/consulta/conversas", headers=h).json()["itens"])
+
+    antes = {c["id"]: c["ultima_atividade_em"] for c in lista()}
+    # sem mensagem, a atividade é a criação; com mensagem, a última mensagem
+    assert antes[vazia["id"]] == vazia["criado_em"]
+    assert antes[antiga["id"]] < antes[vazia["id"]]
+    for corpo in ({"titulo": "Renomeada"}, {"fixada": True}, {"fixada": False}):
+        assert cliente.patch(f"/consulta/conversas/{antiga['id']}", json=corpo, headers=h).status_code == 200
+        assert {c["id"]: c["ultima_atividade_em"] for c in lista()} == antes
+        # fixada vem primeiro; solta, volta ao lugar da sua última mensagem (não ao de agora)
+        topo = [antiga["id"], vazia["id"]] if corpo.get("fixada") else [vazia["id"], antiga["id"]]
+        assert [c["id"] for c in lista()] == topo
+    _perguntar(cliente, antiga["id"], "agora sim voltou a ter assunto")
+    assert [c["id"] for c in lista()] == [antiga["id"], vazia["id"]]
+
+
 def test_resposta_respeita_o_acesso_da_sessao_e_nao_vaza_restrito(cliente: TestClient) -> None:
     _card("T65: Obra secreta na Rua Beta", restrito=True)
     conv = _nova_conversa(cliente, ASSESSOR_FISC)

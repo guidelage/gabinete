@@ -44,6 +44,8 @@ export interface ConversaResumo {
   projeto_id: string | null;
   fixada: boolean;
   atualizado_em: string;
+  /** Última mensagem (ou criação): é por ela que a lista agrupa. `atualizado_em` muda ao fixar e renomear. */
+  ultima_atividade_em?: string;
   escopos?: string[];
   total_mensagens?: number;
 }

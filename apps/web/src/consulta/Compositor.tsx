@@ -52,7 +52,7 @@ export function Compositor({ texto, aoMudarTexto, enviando, anexando, anexos, ao
         e.preventDefault();
         enviar();
       }}
-      className="mx-auto grid w-full max-w-3xl gap-2 rounded-painel border border-borda-cartao bg-cartao p-3 shadow-cartao"
+      className="mx-auto grid w-full max-w-3xl grid-cols-1 gap-2 rounded-painel border border-borda-cartao bg-cartao p-3 shadow-cartao"
     >
       {anexos.length > 0 && (
         <div className="flex flex-wrap gap-1.5" aria-label="Anexos desta mensagem">
@@ -78,14 +78,15 @@ export function Compositor({ texto, aoMudarTexto, enviando, anexando, anexos, ao
             enviar();
           }
         }}
-        className="field-sizing-content max-h-48 min-h-10 w-full resize-none border-0 bg-transparent px-1 py-2 text-base text-texto placeholder:text-texto-fraco focus-visible:outline-none"
+        className="field-sizing-content max-h-48 min-h-10 w-full resize-none rounded-campo border-0 bg-transparent px-1 py-2 text-base text-texto placeholder:text-texto-fraco focus-visible:outline-2 focus-visible:outline-foco"
       />
       {excesso > 0 && (
         <p id={`${id}-excesso`} data-excesso role="status" className="m-0 px-1 text-sm text-perigo tabular-nums">
           {tamanho} de {LIMITE} caracteres: apague {excesso} para enviar. Nada foi cortado.
         </p>
       )}
-      <div className="flex items-center justify-between gap-2">
+      {/* `relative`: no celular o popover de Fontes se ancora nesta linha e sobe por cima do texto, sem sair da tela. */}
+      <div className="relative flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <input
             ref={entrada}

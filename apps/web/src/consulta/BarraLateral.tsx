@@ -127,7 +127,7 @@ export function BarraLateral(p: Props) {
                 {g.itens.map((c) => {
                   const proj = projetoDe(c.projeto_id);
                   return (
-                    <li key={c.id} className="group relative flex min-w-0 items-center">
+                    <li key={c.id} className="group relative flex min-w-0 items-center max-md:flex-col max-md:items-stretch [@media(hover:none)]:flex-col [@media(hover:none)]:items-stretch">
                       <button
                         type="button"
                         aria-current={p.atualId === c.id ? "page" : undefined}
@@ -143,7 +143,7 @@ export function BarraLateral(p: Props) {
                           <span className="block truncate">{c.titulo}</span>
                         </Dica>
                       </button>
-                      <span className="absolute top-1/2 right-0.5 flex -translate-y-1/2 rounded-campo bg-superficie opacity-0 shadow-cartao transition-opacity focus-within:opacity-100 group-focus-within:opacity-100 [@media(any-hover:hover)]:group-hover:opacity-100 [@media(any-hover:none)]:opacity-100">
+                      <span className="absolute top-1/2 right-0.5 flex -translate-y-1/2 rounded-campo bg-superficie opacity-0 shadow-cartao transition-opacity focus-within:opacity-100 group-focus-within:opacity-100 [@media(any-hover:hover)]:group-hover:opacity-100 max-md:static max-md:translate-y-0 max-md:justify-end max-md:opacity-100 max-md:shadow-none [@media(hover:none)]:static [@media(hover:none)]:translate-y-0 [@media(hover:none)]:justify-end [@media(hover:none)]:opacity-100 [@media(hover:none)]:shadow-none">
                         <Acao rotulo={c.fixada ? "Desafixar" : "Fixar"} aoClicar={() => p.aoFixar(c)}>
                           {c.fixada ? <PinOff aria-hidden="true" focusable="false" size={14} /> : <Pin aria-hidden="true" focusable="false" size={14} />}
                         </Acao>

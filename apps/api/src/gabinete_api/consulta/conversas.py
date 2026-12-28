@@ -221,7 +221,8 @@ def listar_conversas(
     sem_projeto: bool = False,
     q: Annotated[str | None, Query(max_length=100)] = None,
 ) -> dict[str, Any]:
-    """Fixadas primeiro, depois a mais recente. `q` casa com o título ou com o texto das mensagens (sem LIKE: a busca
+    """Fixadas primeiro, depois a de mensagem mais recente (`ultima_atividade_em`: sem mensagem, a criação; fixar ou
+    renomear mexe só em `atualizado_em`). `q` casa com o título ou com o texto das mensagens (sem LIKE: a busca
     não interpreta `%` nem `_`)."""
     response.headers.update(_SEM_CACHE)
     termo = (q or "").strip().lower()
@@ -229,14 +230,16 @@ def listar_conversas(
         "itens": _linhas(
             ctx.conn,
             "SELECT c.id, c.titulo, c.projeto_id, c.escopos, c.fixada, c.criado_em, c.atualizado_em,"
-            " (SELECT count(*)::integer FROM core.consulta_mensagem m WHERE m.conversa_id = c.id) AS total_mensagens"
+            " (SELECT count(*)::integer FROM core.consulta_mensagem m WHERE m.conversa_id = c.id) AS total_mensagens,"
+            " coalesce((SELECT max(m.criado_em) FROM core.consulta_mensagem m WHERE m.conversa_id = c.id),"
+            "          c.criado_em) AS ultima_atividade_em"
             " FROM core.consulta_conversa c"
             " WHERE (%(projeto)s::uuid IS NULL OR c.projeto_id = %(projeto)s)"
             "   AND (NOT %(sem)s OR c.projeto_id IS NULL)"
             "   AND (%(q)s = '' OR position(%(q)s in lower(c.titulo)) > 0"
             "        OR EXISTS (SELECT 1 FROM core.consulta_mensagem m"
             "                    WHERE m.conversa_id = c.id AND position(%(q)s in lower(m.conteudo)) > 0))"
-            " ORDER BY c.fixada DESC, c.atualizado_em DESC, c.id LIMIT 300",
+            " ORDER BY c.fixada DESC, ultima_atividade_em DESC, c.id LIMIT 300",
             {"projeto": projeto_id, "sem": sem_projeto, "q": termo},  # type: ignore[arg-type]
         )
     }

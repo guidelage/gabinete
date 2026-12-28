@@ -126,9 +126,10 @@ describe("Consulta30 · conversas e projetos", () => {
   });
 
   it("agrupa por Fixadas, Hoje, Últimos 7 dias e Anteriores", () => {
-    const agora = new Date(2026, 11, 13, 12, 0, 0);
+    // instantes com fuso explícito: o resultado não depende do fuso da máquina que roda o teste
+    const agora = new Date("2026-12-13T12:00:00-03:00");
     const mk = (id: string, atualizado_em: string, fixada = false): ConversaResumo => ({ id, titulo: id, projeto_id: null, fixada, atualizado_em });
-    const grupos = agruparConversas([mk("a", new Date(2026, 11, 13, 8).toISOString()), mk("b", new Date(2026, 11, 9).toISOString()), mk("c", new Date(2026, 10, 1).toISOString()), mk("d", "2020-01-01T00:00:00Z", true)], agora);
+    const grupos = agruparConversas([mk("a", "2026-12-13T08:00:00-03:00"), mk("b", "2026-12-09T12:00:00-03:00"), mk("c", "2026-11-01T12:00:00-03:00"), mk("d", "2020-01-01T00:00:00Z", true)], agora);
     expect(grupos.map((g) => [g.faixa, g.itens.map((i) => i.id)])).toEqual([["Fixadas", ["d"]], ["Hoje", ["a"]], ["Últimos 7 dias", ["b"]], ["Anteriores", ["c"]]]);
     expect(faixaDe({ fixada: false, atualizado_em: "lixo" }, agora)).toBe("Anteriores");
   });

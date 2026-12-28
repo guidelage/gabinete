@@ -39,6 +39,7 @@ from gabinete_api.auth.contexto import Contexto, SessaoDeTrabalho, contexto_do_u
 from gabinete_api.consulta import arquivos_texto, busca, card, ia, visibilidade, web
 from gabinete_api.consulta.card import VirarDemanda
 from gabinete_api.equipe.erros import erros_do_banco
+from gabinete_api.exportacao.csv_seguro import reescrever_csv
 from gabinete_api.mesa.anexos import ServicoDeAnexos, _servico
 from gabinete_api.seguranca.chaves import SemPermissaoParaDecifrar
 from gabinete_api.seguranca.cifra import CifraInvalida
@@ -282,20 +283,20 @@ _AVISO_DE_CORTE = (
 def _anexo_de_texto(nome: str, mime: str, texto: str) -> Response:
     """Anexo trazido do Drive: não há arquivo no storage, só o texto extraído. É ele que se baixa, e o nome diz isso.
     A extração corta em `LIMITE_TEXTO` e não há coluna que registre o corte: texto no teto sai como `(trecho)`, com o
-    aviso na última linha (no CSV, numa célula própria, fechando antes as aspas que o corte tenha deixado abertas)."""
+    aviso na última linha. CSV sai pelo mesmo tratamento das exportações (`csv_seguro`)."""
     tipo, extensao = ("text/csv", ".csv") if mime == "text/csv" else ("text/plain", ".txt")
     if nome.lower().endswith(extensao):
         nome, extensao = nome[: -len(extensao)], nome[-len(extensao) :]
-    if len(texto) >= arquivos_texto.LIMITE_TEXTO:
+    aviso = _AVISO_DE_CORTE if len(texto) >= arquivos_texto.LIMITE_TEXTO else None
+    if aviso is not None:
         nome = f"{nome} (trecho)"
-        if tipo == "text/csv":
-            aspas = '"' if texto.count('"') % 2 else ""
-            texto = f'{texto}{aspas}\n"{_AVISO_DE_CORTE}"\n'
-        else:
-            texto = f"{texto}\n{_AVISO_DE_CORTE}\n"
+    if tipo == "text/csv":
+        conteudo = reescrever_csv(texto, aviso)
+    else:
+        conteudo = (texto if aviso is None else f"{texto}\n{aviso}\n").encode("utf-8")
     nome = f"{nome}{extensao}"
     return Response(
-        content=texto.encode("utf-8"),
+        content=conteudo,
         media_type=f"{tipo}; charset=utf-8",
         headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(nome, safe='')}",

@@ -15,6 +15,7 @@ O Google, o YouTube e os feeds são SEMPRE simulados (`httpx2.MockTransport`): n
 
 from __future__ import annotations
 
+import csv
 import io
 import json
 import logging
@@ -125,6 +126,8 @@ class GoogleFalso:
         caminho = req.url.path.removeprefix("/drive/v3/files").strip("/")
         q = req.url.params.get("q", "")
         if caminho.endswith("/export"):
+            return httpx2.Response(200, content=self.exportado)
+        if caminho and req.url.params.get("alt") == "media":
             return httpx2.Response(200, content=self.exportado)
         if caminho:
             arquivo = _ARQUIVOS.get(caminho)
@@ -534,10 +537,55 @@ def test_drive_planilha_anexada_baixa_como_csv(cliente: TestClient, monkeypatch:
     assert "trecho" not in r.headers["content-disposition"] and "truncado" not in r.text
 
 
+def _planilha_baixada(cliente: TestClient, monkeypatch: pytest.MonkeyPatch, mime: str) -> tuple[bytes, list[list[str]]]:
+    """Anexa do Drive um arquivo com o `mime` dado, baixa e devolve os bytes e as células, lidas como o Excel pt-BR lê."""
+    arquivo = "PLANILHA_DE_TESTE_01"
+    monkeypatch.setitem(_ARQUIVOS, arquivo, {"name": "Orçamento", "mimeType": mime, "parents": [PASTA_A]})
+    _conectar_google(cliente, CHEFIA)
+    h = _h(CHEFIA)
+    cid = cliente.post("/consulta/conversas", headers=h, json={}).json()["id"]
+    anexo = cliente.post(f"/consulta/conversas/{cid}/anexar-drive", headers=h, json={"arquivo_id": arquivo}).json()
+    r = cliente.get(f"/consulta/conversas/anexos/{anexo['id']}", headers=h)
+    assert r.status_code == 200, r.text
+    texto = r.content.decode("utf-8-sig")
+    return r.content, list(csv.reader(io.StringIO(texto, newline=""), delimiter=";"))
+
+
+def test_drive_planilha_baixa_como_as_exportacoes_com_bom_ponto_e_virgula_e_sem_formula(
+    cliente: TestClient, google: GoogleFalso, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # como o Google exporta: vírgula, e aspas só onde a célula pede
+    google.exportado = (
+        "Item,Valor,Obs\r\n"
+        'Educação;Ação,"-1.000,00","=HYPERLINK(""http://exemplo.invalid"";""ver"")"\r\n'
+        "+1+1,-2+3,@SUM(A1)\r\n"
+        '"-R$ 25,50",+10%,- pendente\r\n'
+    ).encode()
+    conteudo, celulas = _planilha_baixada(cliente, monkeypatch, "application/vnd.google-apps.spreadsheet")
+    assert conteudo.startswith(b"\xef\xbb\xbf")
+    assert celulas == [
+        ["Item", "Valor", "Obs"],
+        ["Educação;Ação", "-1.000,00", '\'=HYPERLINK("http://exemplo.invalid";"ver")'],
+        ["'+1+1", "'-2+3", "'@SUM(A1)"],
+        # número com sinal continua número (dá para somar); texto que começa com o sinal, não
+        ["-R$ 25,50", "+10%", "'- pendente"],
+    ]
+
+
+def test_drive_csv_ja_separado_por_ponto_e_virgula_nao_perde_as_colunas(
+    cliente: TestClient, google: GoogleFalso, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    google.exportado = b"Escola;1000,50\r\n=1+1;2,00\r\n"
+    conteudo, celulas = _planilha_baixada(cliente, monkeypatch, "text/csv")
+    assert conteudo.startswith(b"\xef\xbb\xbf")
+    assert celulas == [["Escola", "1000,50"], ["'=1+1", "2,00"]]
+
+
 @pytest.mark.parametrize(
     ("tipo", "extensao", "linha"),
     [
         ("spreadsheet", ".csv", "Escola;1000,00"),
+        ("spreadsheet", ".csv", "=1+1,Escola"),
         ("document", ".txt", "Item da ata."),
         ("spreadsheet", ".csv", '"obs longa'),
     ],
@@ -562,8 +610,13 @@ def test_drive_anexo_cortado_no_teto_baixa_marcado_como_trecho(
     aviso = r.text.rstrip("\n").rsplit("\n", 1)[1]
     assert "AVISO" in aviso and "truncado" in aviso
     if extensao == ".csv":
-        # o aviso é uma célula própria, mesmo quando o corte cai no meio de um campo entre aspas
-        assert aviso.startswith('"AVISO') and r.text[: r.text.rindex(aviso)].count('"') % 2 == 0
+        assert r.content.startswith(b"\xef\xbb\xbf")
+        texto = r.content.decode("utf-8-sig")
+        celulas = list(csv.reader(io.StringIO(texto, newline=""), delimiter=";"))
+        # o aviso é uma linha e uma célula próprias, mesmo quando o corte cai no meio de um campo entre aspas
+        assert len(celulas[-1]) == 1 and celulas[-1][0].startswith("AVISO: conteúdo truncado")
+        if not linha.startswith('"'):
+            assert len(celulas[0]) == 2 and not any(c.startswith("=") for fileira in celulas for c in fileira)
 
 
 # --- Agendador -----------------------------------------------------------------------------------------------------------------

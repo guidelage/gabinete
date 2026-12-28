@@ -704,3 +704,61 @@ def test_com_ia_o_que_vence_hoje_leva_o_total_e_o_card_de_outra_area_segue_omiti
     assert _previa(c, r, "fiscalizacao") == ["cards_outra_area"]
     descricao = _descricao_do_card(c, r, "fiscalizacao")
     assert "Paráfrase do modelo." not in descricao and "T81 vence já legis" not in descricao
+
+
+# --- /code-review 121 --------------------------------------------------------------------------------------------------
+def test_venceu_ate_hoje_traz_os_vencidos_e_vence_ate_amanha_inclui_hoje() -> None:
+    _card("T81 vencido faz tempo", prazo_interno="2001-01-01")
+    _card("T81 prazo de hoje", prazo_interno=_dia(0).date().isoformat())
+    _card("T81 prazo de amanhã", prazo_interno=_dia(1).date().isoformat())
+    c = _app()
+    venceu = _texto(c, "O que venceu até hoje?", ["flow30"])
+    assert "T81 vencido faz tempo" in venceu and "T81 prazo de amanhã" not in venceu, venceu
+    vence = _texto(c, "O que vence até amanhã?", ["flow30"])
+    assert "T81 prazo de hoje" in vence and "T81 prazo de amanhã" in vence, vence
+    assert "T81 vencido faz tempo" not in vence, vence
+
+
+def test_semana_anterior_e_nome_proprio_com_semana() -> None:
+    segunda = _segunda_desta_semana()
+    _compromisso("T81 da anterior", segunda - timedelta(days=7) + timedelta(hours=10))
+    _compromisso("T81 desta", segunda + timedelta(hours=10))
+    _compromisso("T81 Semana do Meio Ambiente", _dia(30))
+    c = _app()
+    anterior = _texto(c, "O que houve na agenda na semana anterior?", ["agenda"])
+    assert "T81 da anterior" in anterior and "T81 desta" not in anterior, anterior
+    nome = _texto(c, "O que temos na agenda sobre a Semana do Meio Ambiente?", ["agenda"])
+    assert "T81 Semana do Meio Ambiente" in nome and "na semana de" not in nome, nome
+
+
+def test_vencidas_na_semana_passada_nao_ficam_atras_dos_atrasos_antigos() -> None:
+    for n in range(1, 10):
+        _card(f"T81 antigo {n}", prazo_interno=f"2001-01-0{n}")
+    passada = _segunda_desta_semana().date() - timedelta(days=5)
+    _card("T81 venceu semana passada", prazo_interno=passada.isoformat())
+    resposta = _texto(_app(), "Quais demandas vencidas na semana passada?", ["flow30"])
+    assert "T81 venceu semana passada" in resposta and "T81 antigo" not in resposta, resposta
+
+
+def test_pendentes_hoje_e_a_fila_de_agora() -> None:
+    # registrado depois de hoje de propósito: não é "de hoje" e vem primeiro na ordem, sem depender do banco
+    _protocolo("T81-PENDENTE", criada=_dia(1).isoformat())
+    _protocolo("T81-RESPONDIDO-HOJE", "respondida")
+    c = _app()
+    for pergunta in ("Quais atendimentos estão pendentes hoje?", "quais protocolos estão em aberto hoje?"):
+        resposta = _texto(c, pergunta, ["disk30"])
+        assert "T81-PENDENTE" in resposta and "T81-RESPONDIDO-HOJE" not in resposta, (pergunta, resposta)
+    registrados = _texto(c, "protocolos em aberto registrados hoje", ["disk30"])
+    assert "T81-PENDENTE" not in registrados, registrados
+
+
+def test_prazos_de_um_periodo_presente_ou_futuro_sao_os_que_vencem_nele() -> None:
+    for n in range(1, 10):
+        _card(f"T81 antigo {n}", prazo_interno=f"2001-01-0{n}")
+    _card("T81 entrega de hoje", prazo_interno=_dia(0).date().isoformat())
+    _card("T81 entrega de amanhã", prazo_interno=_dia(1).date().isoformat())
+    c = _app()
+    amanha = _texto(c, "Quais os prazos de amanhã?", ["flow30"])
+    assert "T81 entrega de amanhã" in amanha and "T81 antigo" not in amanha, amanha
+    semana = _texto(c, "Quais os prazos desta semana?", ["flow30"])
+    assert "T81 entrega de hoje" in semana and "T81 antigo" not in semana, semana

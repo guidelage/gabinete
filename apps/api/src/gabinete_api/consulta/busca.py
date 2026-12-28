@@ -126,20 +126,27 @@ _MESES = (
     "dezembro",
 )
 _MES = "|".join(_MESES)
-# "semana" ou "mês" depois destas palavras é outra coisa: sem período, em vez do período atual.
-_OUTRA_COISA = r"primeir[ao]|segund[ao]|terceir[ao]|quart[ao]|cada|por|uma?|fim de"
+# "semana" e "mês" só são período com qualificador conhecido: "Semana do Meio Ambiente" é nome, "toda semana" é rotina.
+_UNIDADE = r"(?:semana|mes)"
+_DEPOIS = r"passad[ao]|que vem|anterior|retrasad[ao]|seguinte"
+# "na semana passada" é do qualificador que vem depois
+_SEM_DEPOIS = rf"(?! (?:{_DEPOIS}))"
 _PERIODO = re.compile(
-    r"\b(?:(?P<seguinte>depois de amanha)"
+    r"\b(?:(?P<ate>ate) (?:o (?:fim|final) )?(?:(?:o|a) )?)?"
+    r"(?:(?P<seguinte>depois de amanha)"
     r"|(?:(?P<outro_dia>partir de|desde|antes de|depois de) )?(?P<dia>hoje|ontem|amanha)"
     rf"|(?:mes de |em )(?P<nome>{_MES})(?: de (?P<ano>20\d\d))?"
-    r"|(?P<unidade>semana|mes) (?P<depois>passad[ao]|que vem)"
-    r"|(?P<antes>proxim[ao]|ultim[ao]) (?P<qual>semana|mes)"
-    rf"|(?:(?P<outra>{_OUTRA_COISA}) )?(?P<so>semana|mes))\b"
+    rf"|(?P<unidade>{_UNIDADE}) (?P<depois>{_DEPOIS})"
+    rf"|(?P<antes>proxim[ao]|ultim[ao]) (?P<qual>{_UNIDADE})"
+    rf"|[nd]?es[st][ae] (?P<esta>{_UNIDADE}){_SEM_DEPOIS}"
+    # artigo ou possessivo, desde que não venha um "de ..." dando nome à semana
+    rf"|(?:a|o|na|no|da|do|pela|pelo|minha|nossa|sua) (?P<artigo>{_UNIDADE}){_SEM_DEPOIS}(?! d[eoa]s? \w)"
+    rf"|(?P<atual>{_UNIDADE}) (?:atual|toda|inteir[ao]))\b"
 )
 
 
 def _periodos_ditos(chapado: str) -> list[re.Match[str]]:
-    return [m for m in _PERIODO.finditer(chapado) if not (m["outra"] or m["outro_dia"])]
+    return [m for m in _PERIODO.finditer(chapado) if not m["outro_dia"]]
 
 
 def sem_periodo(texto: str) -> str:
@@ -217,18 +224,32 @@ def _periodo_de(m: re.Match[str], hoje: date, no_passado: bool) -> Periodo:
         if passos > 6 or (no_passado and passos > 0):
             passos -= 12
         return _o_mes(_somar_meses(este_mes, passos))
-    unidade = m["unidade"] or m["qual"] or m["so"]
+    unidade = m["unidade"] or m["qual"] or m["esta"] or m["artigo"] or m["atual"]
     qualificador = m["depois"] or m["antes"] or ""
     passo = 0
-    if qualificador.startswith(("passad", "ultim")):
+    if qualificador.startswith("retrasad"):
+        passo = -2
+    elif qualificador.startswith(("passad", "ultim", "anterior")):
         passo = -1
-    elif qualificador.startswith(("que vem", "proxim")):
+    elif qualificador.startswith(("que vem", "proxim", "seguinte")):
         passo = 1
     if unidade == "mes":
         return _o_mes(_somar_meses(este_mes, passo))
     segunda = hoje - timedelta(days=hoje.weekday()) + timedelta(weeks=passo)
     domingo = segunda + timedelta(days=6)
     return Periodo(f"na semana de {segunda:%d/%m} a {domingo:%d/%m}", segunda, domingo)
+
+
+# Onde começa "até X" quando a pergunta é sobre o que já passou: não há limite inferior.
+_DESDE_SEMPRE = date(2000, 1, 1)
+# O que já passou do prazo: "venceu até hoje" não começa hoje, nem "prazos estourados desta semana" são os que vêm.
+_JA_PASSOU = re.compile(r"\b(?:atras\w*|vencid[oa]s?|venceu|venceram|estour\w+|prazos? perdidos?)\b")
+
+
+def _ate(x: Periodo, hoje: date, para_tras: bool) -> Periodo:
+    """ "Até X": de hoje até X, sem deixar de fora o que é de hoje; olhando para trás, tudo até X."""
+    rotulo = f"até {x.rotulo}" if x.de == x.ate else f"até {x.ate:%d/%m}"
+    return Periodo(rotulo, _DESDE_SEMPRE if para_tras or x.ate < hoje else hoje, x.ate)
 
 
 def periodo_da(pergunta: str, agora: datetime | None = None) -> Periodo | None:
@@ -240,7 +261,11 @@ def periodo_da(pergunta: str, agora: datetime | None = None) -> Periodo | None:
         return None
     hoje = (agora or datetime.now(FUSO)).astimezone(FUSO).date()
     no_passado = bool(_NO_PASSADO.search(p))
-    citados = [_periodo_de(m, hoje, no_passado) for m in ditos]
+    para_tras = no_passado or bool(_JA_PASSOU.search(p))
+    citados = []
+    for m in ditos:
+        citado = _periodo_de(m, hoje, no_passado)
+        citados.append(_ate(citado, hoje, para_tras) if m["ate"] else citado)
     de, ate = min(c.de for c in citados), max(c.ate for c in citados)
     for c in citados:
         if (c.de, c.ate) == (de, ate):
@@ -326,8 +351,8 @@ _VENCIDO_ENTRE = (
     + _DIA_ESTOURADO
     + "]) AS v(dia) WHERE v.dia BETWEEN %s AND %s)"
 )
-# Pergunta pelo que venceu NUM período, não por tudo o que está atrasado nele.
-_VENCEU_QUANDO = re.compile(r"\bvence(?:u|ram)\b|\bvencid[oa]s? ontem\b")
+# Pergunta pelo que venceu NUM período, não por tudo o que está atrasado nele ("vencidas" só com período já passado).
+_VENCEU_QUANDO = re.compile(r"\bvence(?:u|ram)\b")
 _PARADO = (
     "t.status IN ('em_andamento', 'aguardando_terceiro', 'em_revisao') AND t.atualizado_em < now() - interval '7 days'"
 )
@@ -346,15 +371,24 @@ class _Grupo(NamedTuple):
 
 def _grupos_do_flow30(pergunta: str, termos: list[str]) -> list[_Grupo]:
     p = dobrar(pergunta)
-    a_vencer = _A_VENCER.search(p)
+    hoje = datetime.now(FUSO).date()
+    periodo = periodo_da(pergunta)
+    # "quais os prazos de amanhã?" pergunta pelo que vence, não pelo que já atrasou
+    prazos_do_periodo = bool(
+        periodo
+        and periodo.ate >= hoje
+        and re.search(r"\bprazos?\b", p)
+        and not _JA_PASSOU.search(p)
+        and not _NO_PASSADO.search(p)
+    )
+    a_vencer = bool(_A_VENCER.search(p)) or prazos_do_periodo
     atrasados = re.search(r"atras|vencid|\bvenceu\b|\bvenceram\b", p) or (
         not a_vencer and re.search(r"prazo|\bsla\b", p)
     )
     parados = re.search(r"parad|sem movimento|estagn", p)
     grupos: list[_Grupo] = []
-    hoje = datetime.now(FUSO).date()
-    periodo = periodo_da(pergunta)
-    do_periodo = periodo if periodo and _VENCEU_QUANDO.search(p) else None
+    so_as_passadas = bool(periodo and periodo.ate < hoje and re.search(r"\bvencid", p))
+    do_periodo = periodo if periodo and (_VENCEU_QUANDO.search(p) or so_as_passadas) else None
     if atrasados:
         ordem = f"{_VENCEU_EM}, t.atualizado_em, t.id"
         vencidos = _Grupo("com prazo vencido", [_ATRASADO], [], ordem, "prazo vencido")
@@ -533,6 +567,18 @@ def _listar_protocolos(
     return cur.fetchall()
 
 
+# Falando de registro ou entrada, "hoje" volta a ser a data em que o protocolo foi criado.
+_DA_ENTRADA = re.compile(r"\b(?:registr\w+|entr(?:ou|aram|ad[ao]s?)|receb\w+|criad[oa]s?|chegou|chegaram)\b")
+_PENDENTES = re.compile(r"\bpendent|\bpendenc|\bem aberto\b")
+
+
+def _fila_de_hoje(p: str, periodo: Periodo | None) -> bool:
+    """ "Pendentes hoje" é o retrato da fila agora, não o que foi registrado hoje."""
+    hoje = datetime.now(FUSO).date()
+    so_hoje = periodo is not None and periodo.de == periodo.ate == hoje
+    return bool(so_hoje and _PENDENTES.search(p) and not _DA_ENTRADA.search(p))
+
+
 def buscar_disk30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, Any]:
     if not _gestao_ou_disk30(ctx):
         return _vazio("disk30", acesso=False)
@@ -542,7 +588,7 @@ def buscar_disk30(ctx: Contexto, pergunta: str, termos: list[str]) -> dict[str, 
     esperam = bool(_QUER_OS_QUE_ESPERAM.search(p))
     abertos_pedidos = bool(_QUER_OS_ABERTOS.search(p))
     # "quem espera resposta hoje" é a fila de agora; nas outras buscas por assunto o período filtra o registro
-    registrados = None if esperam else periodo
+    registrados = None if esperam or _fila_de_hoje(p, periodo) else periodo
     sem_palavra = False
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         cur.execute("SELECT o_minhas, o_fila, o_todas, o_nao_lidas FROM atendimento.conversa_contadores()")

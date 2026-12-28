@@ -459,3 +459,48 @@ def test_foco_de_prazo_conta_como_falar_do_flow30(pergunta: str) -> None:
 
 def test_abertura_nao_conta_como_falar_do_flow30() -> None:
     assert not busca.mencionou("como foi a abertura da sessão?", "flow30")
+
+
+# --- /code-review 121 ----------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("pergunta", "de", "ate"),
+    [
+        ("o que vence até amanhã?", date(2027, 1, 5), date(2027, 1, 6)),
+        ("agenda até a próxima semana", date(2027, 1, 5), date(2027, 1, 17)),
+        ("o que temos até o fim do mês?", date(2027, 1, 5), date(2027, 1, 31)),
+        ("o que venceu até hoje?", date(2000, 1, 1), date(2027, 1, 5)),
+        ("o que houve até ontem?", date(2000, 1, 1), date(2027, 1, 4)),
+        ("agenda da semana anterior", date(2026, 12, 28), date(2027, 1, 3)),
+        ("agenda da semana retrasada", date(2026, 12, 21), date(2026, 12, 27)),
+        ("agenda da semana seguinte", date(2027, 1, 11), date(2027, 1, 17)),
+        ("o que houve no mês anterior?", date(2026, 12, 1), date(2026, 12, 31)),
+        ("agenda do mês seguinte", date(2027, 2, 1), date(2027, 2, 28)),
+        ("agenda na semana que vem", date(2027, 1, 11), date(2027, 1, 17)),
+        ("o que tem na semana?", date(2027, 1, 4), date(2027, 1, 10)),
+        ("como está a semana atual?", date(2027, 1, 4), date(2027, 1, 10)),
+    ],
+)
+def test_intervalo_ate_e_qualificador_depois(pergunta: str, de: date, ate: date) -> None:
+    periodo = busca.periodo_da(pergunta, _AGORA)
+    assert periodo is not None and (periodo.de, periodo.ate) == (de, ate), periodo
+
+
+@pytest.mark.parametrize(
+    "pergunta",
+    [
+        "O que temos sobre a Semana do Meio Ambiente?",
+        "programação na Semana do Servidor",
+        "o que acontece toda semana?",
+        "reunião de duas semanas",
+        "relatório semana do gabinete",
+    ],
+)
+def test_semana_sem_qualificador_valido_nao_e_periodo(pergunta: str) -> None:
+    assert busca.periodo_da(pergunta, _AGORA) is None
+
+
+def test_pncp_filtra_o_objeto_inteiro_e_so_corta_o_que_mostra() -> None:
+    dado = {"data": [{"objetoCompra": "x" * 450 + " merenda escolar"}], "totalRegistros": 1}
+    saida = f.normalizar_pncp(dado, "merenda")
+    assert (saida["correspondencias"], len(saida["itens"])) == (1, 1)
+    assert len(saida["itens"][0]["descricao"]) == 400

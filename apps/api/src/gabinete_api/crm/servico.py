@@ -75,6 +75,14 @@ def recusar_mascara(telefone: str | None, email: str | None) -> None:
         raise HTTPException(status_code=422, detail="contato_mascarado")
 
 
+def recusar_contato_protegido(enviados: set[str], telefone: str | None, email: str | None) -> None:
+    """Para quem vê o contato mascarado (CRM30 e Disk30): telefone ou e-mail já preenchido não se troca nem se apaga;
+    campo vazio se preenche. Recusa pela presença do campo no corpo, sem comparar o valor: aceitar o valor igual
+    confirmaria um telefone ou e-mail que a pessoa não vê."""
+    if ("telefone" in enviados and telefone) or ("email" in enviados and email):
+        raise HTTPException(status_code=403, detail="contato_protegido")
+
+
 def provedor_chaves(request: Request) -> ProvedorDeChaves:
     provedor = getattr(request.app.state, "chaves", None)
     if provedor is None:

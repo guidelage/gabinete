@@ -76,7 +76,8 @@ class PessoaNova(_CamposPessoa):
 
 
 class PessoaEdicao(_CamposPessoa):
-    """Parcial: campo ausente não muda; `null` limpa (telefone, e-mail, endereço, observação, município, bairro)."""
+    """Parcial: campo ausente não muda; `null` limpa (telefone, e-mail, endereço, observação, município, bairro).
+    Quem vê o contato mascarado não envia telefone ou e-mail já preenchido (403 `contato_protegido`)."""
 
     nome: str | None = Field(default=None, max_length=200)
     categoria: Categoria | None = None

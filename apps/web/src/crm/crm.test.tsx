@@ -662,3 +662,48 @@ describe("CRM30 — chave de cifra incompatível em uma linha (PR #87)", () => {
     expect(c.editar).not.toHaveBeenCalled();
   });
 });
+
+describe("contato protegido no dossiê (estagiário)", () => {
+  const campo = (rotulo: string) => {
+    const r = [...document.querySelectorAll("form[aria-label='Editar contato'] label")].find((l) => l.textContent === rotulo)!;
+    return document.getElementById(r.getAttribute("for")!) as HTMLInputElement;
+  };
+  const abrir = async (contato: PessoaCrm["contato"]) => {
+    const dossie: Dossie = { ...DOSSIE, pessoa: { ...DOSSIE.pessoa, contato } };
+    const c = cliente({ dossie: vi.fn(async () => ok(dossie)) });
+    tela = montar();
+    await renderizar(c, { dossieDoLink: ID_MARIA });
+    await clicar(botaoPor("Editar contato"));
+    return c;
+  };
+
+  it("preenchido fica desabilitado, mostra a máscara, diz por quê e não vai no corpo", async () => {
+    const c = await abrir({ telefone: "+55 21 *****-4321", email: "ma***@exemplo.invalid", mascarado: true });
+    for (const [rotulo, valor] of [["Telefone com DDD", "+55 21 *****-4321"], ["E-mail", "ma***@exemplo.invalid"]] as const) {
+      expect(campo(rotulo).disabled).toBe(true);
+      expect(campo(rotulo).value).toBe(valor);
+      const dica = document.getElementById(campo(rotulo).getAttribute("aria-describedby")!);
+      expect(dica?.textContent).toContain("protegido");
+    }
+    await digitar(campo("Nome"), "Maria Corrigida");
+    await clicar(botaoPor("Salvar contato"));
+    expect(c.editar).toHaveBeenCalledWith(ID_MARIA, { nome: "Maria Corrigida" });
+  });
+
+  it("vazio continua habilitado e vai no corpo; o outro, preenchido, não", async () => {
+    const c = await abrir({ telefone: "+55 21 *****-4321", email: null, mascarado: true });
+    expect(campo("Telefone com DDD").disabled).toBe(true);
+    expect(campo("E-mail").disabled).toBe(false);
+    await digitar(campo("E-mail"), "nova@exemplo.invalid");
+    await clicar(botaoPor("Salvar contato"));
+    expect(c.editar).toHaveBeenCalledWith(ID_MARIA, { email: "nova@exemplo.invalid" });
+  });
+
+  it("quem vê inteiro edita e apaga normalmente", async () => {
+    const c = await abrir({ telefone: "+5521987654321", email: "maria@exemplo.invalid", mascarado: false });
+    expect(campo("Telefone com DDD").disabled).toBe(false);
+    await digitar(campo("E-mail"), "");
+    await clicar(botaoPor("Salvar contato"));
+    expect(c.editar).toHaveBeenCalledWith(ID_MARIA, { email: null });
+  });
+});

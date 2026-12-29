@@ -549,6 +549,7 @@ const ERROS_CRM: Record<string, string> = {
   cifra_invalida: "Não foi possível abrir os dados desta pessoa.",
   nada_a_alterar: "Nenhuma alteração para salvar.",
   contato_mascarado: "Digite o telefone ou o e-mail por inteiro: valor parcial não é salvo.",
+  contato_protegido: "Este telefone ou e-mail já está cadastrado e seu perfil não altera nem apaga. Nada foi salvo.",
   contato_invalido: "Confira os dados (telefone com DDD e e-mail válido).",
   contato_ilegivel: "Não foi possível abrir o contato deste cadastro agora, então nada foi alterado.",
   etiqueta_invalida: "Confira as etiquetas (até 40 caracteres cada).",

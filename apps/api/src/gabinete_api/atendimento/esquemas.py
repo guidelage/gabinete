@@ -90,7 +90,8 @@ class ContatoEntrada(BaseModel):
 
 
 class ContatoEdicao(BaseModel):
-    """Parcial: campo ausente não muda; `null` ou vazio limpa. Quem vê mascarado só envia o que digitar de novo."""
+    """Parcial: campo ausente não muda; `null` ou vazio limpa. Quem vê mascarado só envia telefone ou e-mail para
+    preencher um que esteja vazio (o preenchido é recusado com 403 `contato_protegido`)."""
 
     model_config = ConfigDict(extra="forbid")
 

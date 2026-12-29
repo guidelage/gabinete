@@ -66,10 +66,10 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          # Mesma versão do Dockerfile.dev; checksum oficial do uv-x86_64-unknown-linux-gnu.tar.gz da release 0.13.10.
+          # Mesma versão do Dockerfile.dev; checksum oficial do uv-x86_64-unknown-linux-gnu.tar.gz da release 0.14.0.
           # O Dependabot sobe o uv só no Dockerfile.dev: no PR dele, atualize aqui versão e checksum juntos.
-          version: "0.13.10"
-          checksum: bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+          version: "0.14.0"
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
           # Segunda camada: sem o checksum acima (ou um embutido na action), falha em vez de aceitar o do manifesto,
           # que vem da mesma infraestrutura que o binário.
           require-checksums: true
@@ -77,7 +77,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: apps/api/uv.lock
 
-      # --require-build-hashes (experimental no uv 0.13): falha se algo precisar de dependência de build sem hash. O
+      # --require-build-hashes (experimental no uv 0.14): falha se algo precisar de dependência de build sem hash. O
       # pacote da API sai do "direct build" do uv_build, sem baixar nada; se o uv sair da faixa do [build-system], quebra.
       - name: dependências (falha se o uv.lock estiver desatualizado)
         id: deps
@@ -161,7 +161,7 @@ jobs:
       # Mesmo Node do Dockerfile.dev (a engine do e2e/package.json é a mesma do apps/web).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "26.13.1"
+          node-version: "26.15.1"
 
       - name: pnpm e dependências do E2E (lockfile travado)
         run: |

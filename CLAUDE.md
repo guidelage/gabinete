@@ -4,7 +4,7 @@
 
 \## Contexto e Fonte de Verdade
 
-\- Monorepo privado do sistema do gabinete (ALERJ, legislatura 2027–2031).
+\- Monorepo do sistema do gabinete (ALERJ, legislatura 2027–2031). O repositório no GitHub é \*\*público\*\*: nunca commitar segredo, arquivo `.env`, dado pessoal (PII) nem dado real do gabinete.
 
 \- Fonte de verdade da arquitetura, cronograma e escopo: `03-onda-0-plataforma-gabinete.md` (versão 28/11/2026, com o ajuste de 29/11/2026 sobre o IdP).
 

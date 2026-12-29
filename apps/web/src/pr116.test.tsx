@@ -92,7 +92,7 @@ const detalhe = (c: ReturnType<typeof atende>, crm?: ClienteCrm, podeEscrever = 
   );
 
 describe("FormularioContato", () => {
-  it("mascarado: telefone e e-mail começam vazios e só o digitado é enviado", async () => {
+  it("mascarado: o preenchido fica desabilitado e o valor parcial nunca volta ao servidor", async () => {
     const salvar = vi.fn();
     await renderizar(
       <FormularioContato
@@ -103,8 +103,8 @@ describe("FormularioContato", () => {
         aoSalvar={salvar}
       />,
     );
-    expect(campo("Telefone com DDD").value).toBe("");
-    expect(campo("E-mail").value).toBe("");
+    expect(campo("Telefone com DDD").disabled).toBe(true);
+    expect(campo("E-mail").disabled).toBe(true);
     await digitar(campo("Nome"), "Ana Paula");
     await clicar(botao("Salvar contato"));
     expect(salvar).toHaveBeenCalledWith({ nome: "Ana Paula" });

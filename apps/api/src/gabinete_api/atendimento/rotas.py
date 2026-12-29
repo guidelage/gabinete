@@ -895,6 +895,8 @@ def editar_contato(
     provedor = _provedor_chaves(request)
     pessoa_id = _travar_demanda(ctx.conn, demanda_id)
     atual = _contato_atual(ctx.conn, provedor, demanda_id)
+    if acesso.estagiario_apenas and atual is not None:
+        crm.recusar_contato_protegido(enviados, atual.telefone, atual.email)
     if pessoa_id is not None:
         # Casca do CRM30 ainda sem nome se preenche por ESTE contato: hidrata antes que os índices mudem.
         crm.hidratar(ctx.conn, provedor, [{"o_id": pessoa_id, "o_cifra_pendente": True}])

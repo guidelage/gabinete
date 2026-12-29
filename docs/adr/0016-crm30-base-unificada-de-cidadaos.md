@@ -40,8 +40,9 @@ novo nem IA.
 ## Ajuste de acesso e de rótulos (antes do merge do PR #59)
 
 - **Quem entra no CRM30:** chefia, deputado e membro ativo de `atendimento` ou de `articulacao` (função interna
-  `crm._area_com_acesso`). Escrever exige chefia ou poder de escrita na área (estagiário não escreve); contato inteiro e
-  exportação com contato só para chefia, deputado e quem conclui na área (estagiário mascarado). Comunicação, administrativo,
+  `crm._area_com_acesso`). Escrever exige chefia ou ser membro ativo da área (o estagiário
+  escreve, com o limite da seção "Escrita de quem vê o contato mascarado"); contato inteiro e exportação com contato só
+  para chefia, deputado e quem conclui na área (estagiário mascarado). Comunicação, administrativo,
   legislativo, fiscalização e as demais áreas continuam bloqueadas. Os portões são os mesmos; só o conjunto de áreas cresceu.
 - **Efeito a ter em mente:** o dossiê lista os protocolos da pessoa (tema, status, data) por função `SECURITY DEFINER`, então
   um membro de `articulacao` enxerga essa linha do tempo (a partir da migration `0039` ele também abre o Disk30, ver a
@@ -110,3 +111,19 @@ completo igual (`crm.homonimos`, índice cego; consulta auditada) ou por busca.
   `mesclagem_id`. A tabela não tem `GRANT` para papel de aplicação. Ela guarda também a nota de origem dos grupos (texto
   livre, que já existia em `crm.grupo_membro`).
 
+## Escrita de quem vê o contato mascarado (estagiário), no CRM30 e no Disk30
+
+O estagiário de `atendimento` ou `articulacao` é membro da área, então `app.pode_escrever_area()` o deixa escrever. Versões
+anteriores deste ADR (e o comentário da migration `0038`) diziam que ele não escrevia; a regra em vigor é a escrita
+parcial:
+
+- **Pode:** cadastrar pessoa e abrir protocolo com telefone e e-mail; preencher telefone ou e-mail que esteja vazio; editar
+  os demais campos (nome, endereço, classificação, etiquetas), sem reenviar o contato.
+- **Não pode:** trocar nem apagar (`""` ou `null`) telefone ou e-mail já preenchido, em `PATCH /crm/pessoas/{id}` e em
+  `PATCH /atendimento/demandas/{id}/contato`. A resposta é 403 `contato_protegido` e nada do pedido é gravado. O valor não é
+  comparado: aceitar o valor igual confirmaria um dado que ele não vê. Valor com `*` segue 422 `contato_mascarado`.
+- Os dois registros são independentes: o contato do protocolo e o do cadastro são travados cada um pelo que ele guarda.
+- A tela (`FormularioContato`) mostra o campo preenchido desabilitado.
+
+A regra mora na API (`crm.servico.recusar_contato_protegido`), como o mascaramento: as funções `crm.atualizar_pessoa()` e
+`atendimento.atualizar_contato()` recebem o contato já cifrado e não distinguem campo trocado de campo preservado.

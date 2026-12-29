@@ -7,6 +7,7 @@
 - Listagem: UM evento `crm.listar` por chamada (só filtros por nome e contagens); abertura do
   dossiê: `crm.ver` (só o id).
 - Contato mascarado para quem o Disk30 já mascara (estagiário); exportação com contato só para quem vê contato inteiro.
+  Quem vê mascarado cadastra, preenche telefone ou e-mail vazio e edita o resto, mas não troca nem apaga o preenchido.
 - Resposta com dado pessoal sai `no-store`.
 - Mesclagem de duplicatas (migration 0063): mais estreita que escrever (chefia, coordenação e assessoria das duas
   áreas); a tela escolhe o LADO de cada campo, nunca o valor.
@@ -590,6 +591,8 @@ def _editar(pessoa_id: UUID, corpo: PessoaEdicao, ctx: Contexto, request: Reques
     if antes.cifra_invalida:
         # Recifrar a partir de campos vazios apagaria o que ainda é recuperável com a chave certa.
         raise HTTPException(status_code=500, detail="cifra_invalida")
+    if not a.contato_completo:
+        servico.recusar_contato_protegido(enviados, antes.telefone, antes.email)
 
     def novo(campo: str, atual: Any) -> Any:
         return getattr(corpo, campo) if campo in enviados else atual

@@ -780,6 +780,7 @@ const ERROS_ATENDE: Record<string, string> = {
   orgao_invalido: "Escolha um órgão da lista.",
   contato_vazio: "O protocolo precisa de ao menos um dado de contato: substitua em vez de apagar.",
   contato_mascarado: "Digite o telefone ou o e-mail por inteiro: valor parcial não é salvo.",
+  contato_protegido: "Este telefone ou e-mail já está cadastrado e seu perfil não altera nem apaga. Nada foi salvo.",
   protocolo_ja_vinculado: "Este protocolo já está ligado a um cadastro do CRM30.",
   protocolo_invalido: "Informe o protocolo completo no formato AAAA-NNNNNN (ex.: 2026-000001).",
   cifra_indisponivel: "Os dados do denunciante não estão disponíveis neste ambiente.",

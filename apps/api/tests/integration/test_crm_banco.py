@@ -116,12 +116,12 @@ def test_criar_buscar_sugerir_e_duplicado(cli: TestClient) -> None:
     assert pid in [i["id"] for i in r.json()["itens"]]
 
 
-def test_estagiaria_ve_contato_mascarado_e_nao_escreve(cli: TestClient) -> None:
+def test_estagiaria_ve_contato_mascarado_e_escreve(cli: TestClient) -> None:
     p = _nova(cli)
     r = cli.get(f"/crm/pessoas/{p['id']}", headers=_h(ESTAGIARIA))
     assert r.status_code == 200
     d = r.json()
-    assert d["pode_escrever"] is True or d["pode_escrever"] is False
+    assert d["pode_escrever"] is True
     assert d["pessoa"]["contato"]["mascarado"] is True
     assert "*" in d["pessoa"]["contato"]["telefone"] and d["pessoa"]["contato"]["telefone"] != p["_corpo"]["telefone"]
     chefia = cli.get(f"/crm/pessoas/{p['id']}", headers=_h(CHEFIA)).json()
@@ -635,3 +635,98 @@ def test_aguardando_retorno_vem_dos_protocolos(cli: TestClient) -> None:
     assert cli.patch(f"/crm/pessoas/{pid}", json={"situacao": "arquivado"}, headers=h).json()["situacao"] == "arquivado"
     assert linha(segmento="aguardando_retorno") == []
     assert cartao() == "arquivado"
+
+
+# --- contato já preenchido é intocável para quem o vê mascarado (CRM30 e Disk30) -------------------------------------
+def _alvo(cli: TestClient, onde: str, **contato: str) -> tuple[str, str]:
+    """(rota de edição, rota de leitura) de um cadastro do CRM30 ou de um protocolo do Disk30 com o contato dado."""
+    nome = f"Trava Contato{uuid.uuid4().hex[:8]}"
+    if onde == "crm":
+        r = cli.post("/crm/pessoas", json={"nome": nome, **contato}, headers=_h(CHEFIA))
+        assert r.status_code == 201, r.text
+        rota = f"/crm/pessoas/{r.json()['id']}"
+        return rota, rota
+    d = _protocolo(cli, contato={"nome": nome, **contato})
+    return f"/atendimento/demandas/{d['id']}/contato", f"/atendimento/demandas/{d['id']}"
+
+
+def _contato_inteiro(cli: TestClient, leitura: str) -> tuple[str, str | None, str | None]:
+    """(nome, telefone, e-mail) como a chefia os vê: é o que está gravado."""
+    r = cli.get(leitura, headers=_h(CHEFIA))
+    assert r.status_code == 200, r.text
+    corpo = r.json().get("pessoa", r.json())
+    c = corpo["contato"]
+    return corpo.get("nome") or c.get("nome"), c["telefone"], c["email"]
+
+
+def _email() -> str:
+    return f"t{uuid.uuid4().hex[:8]}@exemplo.invalid"
+
+
+@pytest.mark.parametrize("onde", ["crm", "disk"])
+@pytest.mark.parametrize("campo", ["telefone", "email"])
+@pytest.mark.parametrize("novo", ["outro", "", None], ids=["troca", "vazio", "nulo"])
+def test_estagiaria_nao_altera_nem_apaga_contato_preenchido(
+    cli: TestClient, onde: str, campo: str, novo: str | None
+) -> None:
+    rota, leitura = _alvo(cli, onde, telefone=_tel(), email=_email())
+    antes = _contato_inteiro(cli, leitura)
+    valor = {"telefone": _tel(), "email": _email()}[campo] if novo == "outro" else novo
+    # junto vai um campo livre: a recusa vale para o pedido inteiro, nada é gravado pela metade
+    r = cli.patch(rota, json={"nome": "Nao Deve Gravar", campo: valor}, headers=_h(ESTAGIARIA))
+    assert r.status_code == 403 and r.json()["detail"] == "contato_protegido", r.text
+    assert _contato_inteiro(cli, leitura) == antes
+
+
+@pytest.mark.parametrize("onde", ["crm", "disk"])
+def test_estagiaria_edita_o_resto_sem_reenviar_o_contato(cli: TestClient, onde: str) -> None:
+    rota, leitura = _alvo(cli, onde, telefone=_tel(), email=_email())
+    _, telefone, email = _contato_inteiro(cli, leitura)
+    r = cli.patch(rota, json={"nome": "Nome Corrigido"}, headers=_h(ESTAGIARIA))
+    assert r.status_code == 200, r.text
+    assert _contato_inteiro(cli, leitura) == ("Nome Corrigido", telefone, email)
+
+
+@pytest.mark.parametrize("onde", ["crm", "disk"])
+@pytest.mark.parametrize(("cheio", "falta"), [("telefone", "email"), ("email", "telefone")])
+def test_estagiaria_preenche_o_campo_vazio_uma_vez(cli: TestClient, onde: str, cheio: str, falta: str) -> None:
+    valores = {"telefone": _tel(), "email": _email()}
+    rota, leitura = _alvo(cli, onde, **{cheio: valores[cheio]})
+    r = cli.patch(rota, json={falta: valores[falta]}, headers=_h(ESTAGIARIA))
+    assert r.status_code == 200, r.text
+    gravado = _contato_inteiro(cli, leitura)
+    assert gravado[1] is not None and gravado[1].endswith(valores["telefone"][-4:])
+    assert gravado[2] == valores["email"]
+    # preenchido, passa a ser intocável
+    r = cli.patch(rota, json={falta: None}, headers=_h(ESTAGIARIA))
+    assert r.status_code == 403 and r.json()["detail"] == "contato_protegido", r.text
+    assert _contato_inteiro(cli, leitura) == gravado
+
+
+@pytest.mark.parametrize("onde", ["crm", "disk"])
+def test_estagiaria_cadastra_com_telefone_e_email(cli: TestClient, onde: str) -> None:
+    tel, email = _tel(), _email()
+    contato = {"nome": "Cadastro Estagiaria", "telefone": tel, "email": email}
+    if onde == "crm":
+        r = cli.post("/crm/pessoas", json=contato, headers=_h(ESTAGIARIA))
+        leitura = f"/crm/pessoas/{r.json().get('id')}"
+    else:
+        corpo = {"canal": "presencial", "relato": "Aberto no balcão.", "contato": contato}
+        r = cli.post("/atendimento/demandas", json=corpo, headers=_h(ESTAGIARIA))
+        leitura = f"/atendimento/demandas/{r.json().get('id')}"
+    assert r.status_code == 201, r.text
+    gravado = _contato_inteiro(cli, leitura)
+    assert gravado[1] is not None and gravado[1].endswith(tel[-4:]) and gravado[2] == email
+
+
+@pytest.mark.parametrize("onde", ["crm", "disk"])
+def test_quem_ve_o_contato_inteiro_troca_e_apaga(cli: TestClient, onde: str) -> None:
+    rota, leitura = _alvo(cli, onde, telefone=_tel(), email=_email())
+    tel, email = _tel(), _email()
+    r = cli.patch(rota, json={"telefone": tel, "email": email}, headers=_h(COORD_ATEND))
+    assert r.status_code == 200, r.text
+    gravado = _contato_inteiro(cli, leitura)
+    assert gravado[1] is not None and gravado[1].endswith(tel[-4:]) and gravado[2] == email
+    r = cli.patch(rota, json={"email": None}, headers=_h(CHEFIA))
+    assert r.status_code == 200, r.text
+    assert _contato_inteiro(cli, leitura)[2] is None

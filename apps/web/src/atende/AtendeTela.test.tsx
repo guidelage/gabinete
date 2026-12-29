@@ -932,3 +932,34 @@ describe("AtendeTela — chave de cifra incompatível em um protocolo (PR #87)",
     expect(gaveta.textContent).toContain("Protocolo 2026-000001"); // o protocolo em si abre
   });
 });
+
+describe("contato protegido na gaveta do protocolo (estagiário)", () => {
+  const campo = (rotulo: string) => {
+    const r = [...document.querySelectorAll("form[aria-label='Editar contato'] label")].find((l) => l.textContent === rotulo)!;
+    return document.getElementById(r.getAttribute("for")!) as HTMLInputElement;
+  };
+  const botao = (texto: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === texto);
+
+  it.each([
+    ["telefone preenchido e e-mail vazio", "+55 21 *****-4321", null, "E-mail", "nova@exemplo.invalid", { email: "nova@exemplo.invalid" }],
+    ["e-mail preenchido e telefone vazio", null, "ma***@exemplo.invalid", "Telefone com DDD", "21988887777", { telefone: "21988887777" }],
+  ] as const)("%s: trava o preenchido e só envia o que foi digitado", async (_caso, telefone, email, vazio, valor, corpo) => {
+    const contato = { nome: "Maria da Silva", telefone, email, mascarado: true };
+    const cliente = clienteAtendeFalso({ detalhar: vi.fn(async () => ok({ ...DETALHE_EX, contato })) });
+    tela = montar();
+    await tela.render(
+      <ProvedorAvisos>
+        <AtendeTela cliente={cliente} protocoloDoLink={DEMANDA_ID} aoFecharProtocoloDoLink={vi.fn()} />
+      </ProvedorAvisos>,
+    );
+    await assentar();
+    await clicar(botao("Editar contato"));
+    const preenchido = vazio === "E-mail" ? "Telefone com DDD" : "E-mail";
+    expect(campo(preenchido).disabled).toBe(true);
+    expect(campo(preenchido).value).toBe(telefone ?? email);
+    expect(campo(vazio).disabled).toBe(false);
+    await digitar(campo(vazio), valor);
+    await clicar(botao("Salvar contato"));
+    expect(cliente.editarContato).toHaveBeenCalledWith(DEMANDA_ID, corpo);
+  });
+});

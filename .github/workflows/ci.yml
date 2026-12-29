@@ -161,7 +161,7 @@ jobs:
       # Mesmo Node do Dockerfile.dev (a engine do e2e/package.json é a mesma do apps/web).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "26.13.1"
+          node-version: "26.15.1"
 
       - name: pnpm e dependências do E2E (lockfile travado)
         run: |
